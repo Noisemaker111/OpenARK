@@ -1390,7 +1390,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Pawn.OwnedComponents") {
                 row2.push(f.thing(["this.Pawn.OwnedComponents.$i"]))
             }
-            let this_pawn = APawn { owned_components: row2, owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
+            let this_pawn = APawn { owned_components__: row2, owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
             let this_pawn_owned_components_each_at: Vec<UAudioComponent> = []
             for i in 0..f.count("this.Pawn.OwnedComponents") {
                 this_pawn_owned_components_each_at.push(UAudioComponent { class: f.thing(["this.Pawn.OwnedComponents.$i*.Class"]), b_is_active: f.bool(["this.Pawn.OwnedComponents.$i*.bIsActive"]), sound: f.thing(["this.Pawn.OwnedComponents.$i*.Sound"]) })
@@ -1554,7 +1554,7 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), b_is_official_server: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bIsOfficialServer"]) }
-            let this_player_state = APlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
+            let this_player_state = AShooterPlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
             AShooterPlayerController.on_add_item_finished(this, arg0, arg1, arg2, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_player_state, mut f.heard)
             f.give("-")
         }
@@ -1564,7 +1564,7 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let arg1 = f.number(["arg1"])
             let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
             let this_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), b_is_official_server: f.bool(["this.Outer.OwningWorld.GameState.bIsOfficialServer"]) }
-            let this_player_state = APlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
+            let this_player_state = AShooterPlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
             AShooterPlayerController.on_consume_item_finished(this, arg0, arg1, this_outer_owning_world, this_outer_owning_world_game_state, this_player_state, mut f.heard)
             f.give("-")
         }
@@ -1595,7 +1595,7 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), b_is_official_server: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bIsOfficialServer"]) }
-            let this_player_state = APlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
+            let this_player_state = AShooterPlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
             AShooterPlayerController.on_refresh_steam_inventory_finished(this, arg0, arg1, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_player_state, mut f.heard)
             f.give("-")
         }
@@ -1606,7 +1606,7 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), b_is_official_server: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bIsOfficialServer"]) }
-            let this_player_state = APlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
+            let this_player_state = AShooterPlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
             AShooterPlayerController.on_refresh_steam_inventory_to_check_consume_finished(this, arg0, arg1, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_player_state, mut f.heard)
             f.give("-")
         }
@@ -1827,7 +1827,7 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), b_is_official_server: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bIsOfficialServer"]) }
-            let this_player_state = APlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
+            let this_player_state = AShooterPlayerState { unique_id_unique_net_id_object: f.thing(["this.PlayerState.UniqueId.UniqueNetId.Object"]) }
             AShooterPlayerController.on_server_refresh_steam_inventory_finished(this, arg0, arg1, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_player_state, mut f.heard)
             f.give("-")
         }
@@ -4129,7 +4129,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
                 row17.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
             }
             let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { level_experience_ramps_0_experience_points_for_level_: row10, level_experience_ramps_1_experience_points_for_level_: row11, level_experience_ramps_2_experience_points_for_level_: row12, level_experience_ramps_3_experience_points_for_level_: row13, single_player_level_experience_ramps_0_experience_points_for_level_: row14, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level_: row15, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level_: row16, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level_: row17, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let row18: Vec<FLevelExperienceRamp> = []
             for i in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides") {
@@ -4434,6 +4434,40 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             }
             let given = UPrimalInventoryComponent.bp_find_item_with_id(this, arg0, arg1, program, this_equipped_items_each_at, this_inventory_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::BPGetExtraItemDisplay" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg0 = f.bool(["arg0"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row1.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items___: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg2") {
+                row2.push(f.number(["arg2.$i"]).to_u16())
+            }
+            let arg2 = FString { items_: row2, data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32(), room: f.number(["arg2#max"]).to_i32() }
+            let arg3 = f.thing(["arg3"])
+            let arg4 = f.thing(["arg4"])
+            let was_0 = arg1.data
+            let was_1 = arg1.room
+            let was_2 = arg2.data
+            let was_3 = arg2.room
+            UPrimalInventoryComponent.bp_get_extra_item_display(this, arg0, mut arg1, mut arg2, arg3, arg4, mut f.heard)
+            f.grow_list("arg1", arg1.items___.len())
+            for i in 0..arg1.items___.len() {
+                f.put(["arg1.$i"], "${arg1.items___[i]}")
+            }
+            if arg1.data != was_0 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.room != was_1 { f.put(["arg1#max"], "${arg1.room}") }
+            f.grow_list("arg2", arg2.items_.len())
+            for i in 0..arg2.items_.len() {
+                f.put(["arg2.$i"], "${arg2.items_[i]}")
+            }
+            if arg2.data != was_2 { f.put(["arg2#data"], f.heard.thing(arg2.data)) }
+            if arg2.room != was_3 { f.put(["arg2#max"], "${arg2.room}") }
+            f.give("-")
         }
         "UPrimalInventoryComponent::BPInitializeInventory" => {
             let this = UPrimalInventoryComponent {  }
@@ -5217,6 +5251,13 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.has_item_of_same_type(this, arg0, every_u_class, this_equipped_items_each_at, this_equipped_items_each_at_my_item_skin_at, this_equipped_items_each_at_my_map_override_item_skin_at, this_inventory_items_each_at, this_inventory_items_each_at_my_item_skin_at, this_inventory_items_each_at_my_map_override_item_skin_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::HasItemsEquipped" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EquippedItems") {
@@ -5251,13 +5292,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.has_items_equipped(this, arg0, arg1, arg2, arg3, every_u_class, program, this_ark_tribute_items_each_at, this_equipped_items_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::HasResources" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {
@@ -6273,6 +6307,14 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_can_use(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalItem::BPClientHandleItemNetExecCommand" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.name(["arg0"])
+            let arg1 = FBPNetExecParams { int_param1: f.number(["arg1.IntParam1"]).to_i32(), int_param2: f.number(["arg1.IntParam2"]).to_i32(), int_param3: f.number(["arg1.IntParam3"]).to_i32(), float_param1: f.f32(["arg1.FloatParam1"]), float_param2: f.f32(["arg1.FloatParam2"]), float_param3: f.f32(["arg1.FloatParam3"]), obj_param1: f.thing(["arg1.ObjParam1"]), obj_param2: f.thing(["arg1.ObjParam2"]), obj_param3: f.thing(["arg1.ObjParam3"]), string_param1_data: f.thing(["arg1.StringParam1#data"]), string_param1_count: f.number(["arg1.StringParam1#num"]).to_i32() }
+            let arg2 = f.thing(["arg2"])
+            UPrimalItem.bp_client_handle_item_net_exec_command(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
         "UPrimalItem::BPCrafted" => {
             let this = UPrimalItem {  }
             UPrimalItem.bp_crafted(this, mut f.heard)
@@ -6296,6 +6338,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.bp_equipped_item_on_xp_earning(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::BPForceAllowRemoteAddToInventory" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -6307,13 +6356,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_get_custom_auto_decrease_durability_per_interval(this, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BPGetCustomDurabilityText" => {
             let this = UPrimalItem {  }
             let given = UPrimalItem.bp_get_custom_durability_text(this, mut f.heard)
@@ -6351,6 +6393,14 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_get_fuel_particle_system_override(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UPrimalItem::BPGetItemDescription" => {
+            let this = UPrimalItem {  }
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let given = UPrimalItem.bp_get_item_description(this, arg0, arg1, arg2, mut f.heard)
+            f.give("s;")
+        }
         "UPrimalItem::BPGetItemDurabilityPercentage" => {
             let this = UPrimalItem {  }
             let given = UPrimalItem.bp_get_item_durability_percentage(this, mut f.heard)
@@ -6372,6 +6422,13 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let given = UPrimalItem.bp_get_item_icon(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UPrimalItem::BPGetItemName" => {
+            let this = UPrimalItem {  }
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let given = UPrimalItem.bp_get_item_name(this, arg0, arg1, mut f.heard)
+            f.give("s;")
         }
         "UPrimalItem::BPGetItemNetInfo" => {
             let this = UPrimalItem {  }
@@ -6491,6 +6548,21 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem {  }
             let given = UPrimalItem.bp_prevent_weapon_equip(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::BPProcessEditText" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FString { data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let given = UPrimalItem.bp_process_edit_text(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::BPServerHandleItemNetExecCommand" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let arg2 = FBPNetExecParams { int_param1: f.number(["arg2.IntParam1"]).to_i32(), int_param2: f.number(["arg2.IntParam2"]).to_i32(), int_param3: f.number(["arg2.IntParam3"]).to_i32(), float_param1: f.f32(["arg2.FloatParam1"]), float_param2: f.f32(["arg2.FloatParam2"]), float_param3: f.f32(["arg2.FloatParam3"]), obj_param1: f.thing(["arg2.ObjParam1"]), obj_param2: f.thing(["arg2.ObjParam2"]), obj_param3: f.thing(["arg2.ObjParam3"]), string_param1_data: f.thing(["arg2.StringParam1#data"]), string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32() }
+            UPrimalItem.bp_server_handle_item_net_exec_command(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
         }
         "UPrimalItem::BPServerVerifyStructurePlacementData" => {
             let this = UPrimalItem {  }
@@ -6873,6 +6945,21 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["this.HUDIconMaterial"], f.heard.thing(this.hud_icon_material))
             f.give("-")
         }
+        "UPrimalItem::ClientHandleItemNetExecCommand" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.name(["arg0"])
+            let arg1 = FBPNetExecParams { int_param1: f.number(["arg1.IntParam1"]).to_i32(), int_param2: f.number(["arg1.IntParam2"]).to_i32(), int_param3: f.number(["arg1.IntParam3"]).to_i32(), float_param1: f.f32(["arg1.FloatParam1"]), float_param2: f.f32(["arg1.FloatParam2"]), float_param3: f.f32(["arg1.FloatParam3"]), obj_param1: f.thing(["arg1.ObjParam1"]), obj_param2: f.thing(["arg1.ObjParam2"]), obj_param3: f.thing(["arg1.ObjParam3"]), string_param1_data: f.thing(["arg1.StringParam1#data"]), string_param1_count: f.number(["arg1.StringParam1#num"]).to_i32() }
+            let arg2 = f.thing(["arg2"])
+            UPrimalItem.client_handle_item_net_exec_command(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::ClientUpdatedWeaponClipAmmo" => {
             let this = UPrimalItem {  }
             UPrimalItem.client_updated_weapon_clip_ammo(this, mut f.heard)
@@ -6979,13 +7066,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             }
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::GetAttachedComponentsNum" => {
             let this = UPrimalItem { item_attachment_infos: f.thing(["this.ItemAttachmentInfos"]) }
             let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
@@ -7608,6 +7688,14 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             UPrimalItem.selected_custom_context_menu_item(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        "UPrimalItem::ServerHandleItemNetExecCommand" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let arg2 = FBPNetExecParams { int_param1: f.number(["arg2.IntParam1"]).to_i32(), int_param2: f.number(["arg2.IntParam2"]).to_i32(), int_param3: f.number(["arg2.IntParam3"]).to_i32(), float_param1: f.f32(["arg2.FloatParam1"]), float_param2: f.f32(["arg2.FloatParam2"]), float_param3: f.f32(["arg2.FloatParam3"]), obj_param1: f.thing(["arg2.ObjParam1"]), obj_param2: f.thing(["arg2.ObjParam2"]), obj_param3: f.thing(["arg2.ObjParam3"]), string_param1_data: f.thing(["arg2.StringParam1#data"]), string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32() }
+            UPrimalItem.server_handle_item_net_exec_command(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
         "UPrimalItem::ServerUpdatedWeaponClipAmmo" => {
             let this = UPrimalItem {  }
             UPrimalItem.server_updated_weapon_clip_ammo(this, mut f.heard)
@@ -7867,6 +7955,13 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"], f.heard.thing(arg0_at.linked_specified_color_shared_reference_count_reference_controller))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FTickPrerequisite>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FTickPrerequisite {  }
             let arg0 = f.thing(["arg0"])

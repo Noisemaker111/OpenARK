@@ -267,6 +267,11 @@ def ext(n, lo, w):
     if op == "ite":
         na = n.a
         return ite(na[0], ext(na[1], lo, w), ext(na[2], lo, w))
+    if lo == 0 and w < 32 and op in ("add", "sub", "mul"):
+        ea, eb = ext(n.a[0], 0, w), ext(n.a[1], 0, w)
+        if ea.op == "const" and eb.op == "const":
+            av, bv = ea.a[0], eb.a[0]
+            return const(av + bv if op == "add" else av - bv if op == "sub" else av * bv, w)
     if lo == 0 and w >= 32 and op in ("add", "sub", "mul"):
         na = n.a
         return ARITH[op](ext(na[0], 0, w), ext(na[1], 0, w))
@@ -2378,8 +2383,14 @@ class Reader:
                 raw_name = self.fetch(this_p, 8, s)
                 if raw_name.op == "named":
                     text = raw_name.a[0] + (f"_{raw_name.a[1] - 1}" if raw_name.a[1] else "")
-                elif is_const(raw_name, 0):
-                    text = "None"
+                elif raw_name.op == "const":
+                    idx, num = raw_name.a[0] & 0xFFFFFFFF, raw_name.a[0] >> 32
+                    if idx == 0:
+                        text = "None"
+                    elif idx in self.a.name_of_index:
+                        text = self.a.name_of_index[idx] + (f"_{num - 1}" if num else "")
+                    else:
+                        raise NotPlain("calls " + name)
                 else:
                     raise NotPlain("calls " + name)
                 if name == "FName::AppendString":
@@ -2422,19 +2433,37 @@ class Reader:
                 self.forget(s)
                 s.regs["rax"] = out
                 return s
-            if name in ("UObject::Modify", "atexit") or re.fullmatch(r"FFileHelper::LoadFileTo\w+", name):
+            if name == "FTickFunction::RegisterTickFunction":
+                this_p = self.reg(s, "rcx")
+                sig = self.p.prototype(rva, *self.p.names[rva])
+                s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                b_off, b_sz, b_bit, _, _ = self.a.layouts.field("FTickFunction", "bAllowTickOnDedicatedServer")
+                r_off, r_sz, r_bit, _, _ = self.a.layouts.field("FTickFunction", "bRegistered")
+                allow = ext(self.fetch(add(this_p, const(b_off, 64)), b_sz, s), b_bit, 1)
+                was = self.fetch(add(this_p, const(r_off, 64)), r_sz, s)
+                set_reg = bitwise("or", was, const(1 << r_bit, 8 * r_sz))
+                self.store(s, *self.deeper(*self.reach(add(this_p, const(r_off, 64)), s), r_sz), ite(allow, set_reg, was))
+                self.forget(s)
+                s.regs["rax"] = const(0, 64)
+                return s
+            if name in ("UObject::Modify", "atexit", "FTickTaskLevel::AddTickFunction",
+                        "FTickTaskLevel::RemoveTickFunction") or re.fullmatch(r"FFileHelper::LoadFileTo\w+", name):
                 sig = self.p.prototype(rva, *self.p.names[rva])
                 s.calls += ((">" + quoted(name), self.handed(sig, s)),)
                 self.forget(s)
                 s.regs["rax"] = const(0, 64)
                 return s
             if name in ("UObjectBaseUtility::MarkPackageDirty", "AActor::PostActorConstruction",
-                        "ATrueSkySequenceActor::SetTime", "FBodyInstance::SetCollisionProfileName"):
+                        "AActor::ExecuteConstruction", "ATrueSkySequenceActor::SetTime",
+                        "FBodyInstance::SetCollisionProfileName", "FBodyInstance::LoadProfileData",
+                        "FPostConstructInitializeProperties::AssertIfSubobjectSetupIsNotAllowed"):
                 sig = self.p.prototype(rva, *self.p.names[rva])
                 s.calls += ((">" + quoted(name), self.handed(sig, s)),)
                 self.forget(s)
                 return s
-            if re.fullmatch(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", name):
+            if (name in ("UMaterialParameterCollectionInstance::SetScalarParameterValue",
+                         "UMaterialParameterCollectionInstance::SetVectorParameterValue")
+                    or re.fullmatch(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", name)):
                 sig = self.p.prototype(rva, *self.p.names[rva])
                 s.calls += ((">" + quoted(name), self.handed(sig, s)),)
                 self.forget(s)
@@ -2502,20 +2531,25 @@ class Reader:
             owner = quoted(name).rpartition("::")[0]
             if sig.member and rva not in self.p.folded and self.is_object(owner):
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
-        return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
+        out = self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
+        if out is not None and rva not in self.p.folded and sig.result.endswith("*"):
+            ret_kind = sig.result[:-1].strip()
+            if self.is_object(ret_kind):
+                out.facts |= {node("isa", 1, self.solid(out.regs["rax"])[0], ret_kind)}
+        return out
 
     def caller_realloc(self, ptr, count, s=None):
         """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
         live = self.unwrap_array_ptr(self.solid(ptr)[0], s)
         if live.op == "var" and (first := live.a[0].first.get(live)) is not None and first is not live:
             return self.caller_realloc(first, count, s)
-        if live.op == "leaf" and live.a[-1].kind == "data":
-            at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
+        if live.op == "leaf" and (live.a[-1].kind == "data" or (live.a[-1].kind == "obj" and live.a[-1].paths[0].endswith(".Data"))):
+            at = live.a[0] + (live.a[-1].paths[0].replace("#data", "[]") if live.a[-1].kind == "data" else live.a[-1].paths[0] + "[]")
             if hasattr(self, "grown"):
                 self.grown.add(at)
             return ite(same(count, const(0, 64)), const(0, 64), live)
-        if live.op == "elem" and live.a[-1].kind == "data" and live.a[1].op != "pair" and (live.a[0][0] == "*" or live.a[0].count("[]") == 1):
-            at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
+        if live.op == "elem" and (live.a[-1].kind == "data" or (live.a[-1].kind == "obj" and live.a[-1].paths[0].endswith(".Data"))) and live.a[1].op != "pair" and (live.a[0][0] == "*" or live.a[0].count("[]") == 1):
+            at = live.a[0] + (live.a[-1].paths[0].replace("#data", "[]") if live.a[-1].kind == "data" else live.a[-1].paths[0] + "[]")
             if hasattr(self, "grown"):
                 self.grown.add(at)
             return ite(same(count, const(0, 64)), const(0, 64), live)
@@ -2668,7 +2702,7 @@ class Reader:
                 return v
             if v.op == "const" and BASE <= v.a[0] < image.TRAPS:
                 return v
-            if v.op in ("leaf", "elem") and v.a[-1].kind == "data":
+            if v.op in ("leaf", "elem") and v.a[-1].kind in ("data", "obj"):
                 return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
@@ -2691,9 +2725,13 @@ class Reader:
         """Collapse `ite(c, heapN/0, caller_array_data)` back to `caller_array_data` when `heapN` is empty."""
         if depth > 6:
             return v
+        def is_data_leaf(n):
+            return n.op == "leaf" and (n.a[-1].kind == "data" or (n.a[-1].kind == "obj" and n.a[-1].paths[0].endswith(".Data")))
+        def grown_name(n):
+            return n.a[0] + (n.a[-1].paths[0].replace("#data", "[]") if n.a[-1].kind == "data" else n.a[-1].paths[0] + "[]")
         if v.op == "var" and (first := v.a[0].first.get(v)) is not None and first is not v:
             u = self.unwrap_array_ptr(first, s, depth + 1)
-            if u.op == "leaf" and u.a[-1].kind == "data":
+            if is_data_leaf(u):
                 nxt = v.a[0].next.get(v)
                 if nxt is None or self.unwrap_array_ptr(nxt, s, depth + 1) is u:
                     return u
@@ -2708,13 +2746,13 @@ class Reader:
                 if n.op == "ptr" and n.a[0] in self.allocations and not n.a[1]:
                     return s is None or (not s.heap.get(n.a[0]) and n.a[0] not in s.heap_copy)
                 return False
-            if a.op == "leaf" and a.a[-1].kind == "data" and is_empty_alloc_or_null(b):
+            if is_data_leaf(a) and is_empty_alloc_or_null(b):
                 if hasattr(self, "grown"):
-                    self.grown.add(a.a[0] + a.a[-1].paths[0].replace("#data", "[]"))
+                    self.grown.add(grown_name(a))
                 return a
-            if b.op == "leaf" and b.a[-1].kind == "data" and is_empty_alloc_or_null(a):
+            if is_data_leaf(b) and is_empty_alloc_or_null(a):
                 if hasattr(self, "grown"):
-                    self.grown.add(b.a[0] + b.a[-1].paths[0].replace("#data", "[]"))
+                    self.grown.add(grown_name(b))
                 return b
         return v
 
@@ -3602,18 +3640,30 @@ class Reader:
                 v = ext(self.load(s, "stack", given.a[1] + lo, hi - lo), leaf.at - 8 * lo, leaf.width) if leaf.width else const(0, 1)
                 held.append(v)
             by_path = {leaf.paths[0]: (i, leaf, v) for i, (leaf, v) in enumerate(zip(leaves, held))}
+            def resolve_event_str(v, depth=0):
+                if depth > 6:
+                    return None
+                if is_const(v, 0):
+                    return v
+                if v.op == "const" and BASE <= v.a[0] < image.TRAPS:
+                    return node("text", 64, self.a.wide(v.a[0]))
+                if v.op in ("leaf", "elem") and v.a[-1].kind == "data" and v.a[-1].to == "wchar_t":
+                    return v
+                if v.op == "ptr" and v.a[0] in s.heap_copy:
+                    return resolve_event_str(s.heap_copy[v.a[0]][0], depth + 1)
+                if v.op == "ite":
+                    a, b = resolve_event_str(v.a[1], depth + 1), resolve_event_str(v.a[2], depth + 1)
+                    if a is not None and b is not None and a.op != "text" and b.op != "text":
+                        return ite(v.a[0], a, b)
+                return None
             for path, (i, leaf, v) in by_path.items():
                 if path.endswith("#data") and leaf.to == "wchar_t":
                     num_entry = by_path.get(path[:-5] + "#num")
                     if num_entry:
                         if (tv := heap_text(v, num_entry[2], s.heap)) is not None:
                             held[i] = tv
-                        else:
-                            lv, _ = self.solid(v)
-                            if lv.op == "ptr" and lv.a[0] in s.heap_copy:
-                                src_p = s.heap_copy[lv.a[0]][0]
-                                if src_p.op == "const" and BASE <= src_p.a[0] < image.TRAPS:
-                                    held[i] = node("text", 64, self.a.wide(src_p.a[0]))
+                        elif (rv := resolve_event_str(v)) is not None:
+                            held[i] = rv if rv.op == "text" else ite(same(num_entry[2], const(0, 32)), const(0, 64), rv)
             given = node("block", 64, kind, given.a[1], *held)
         elif kind:
             raise NotPlain("hands an event what lies elsewhere")
@@ -3792,6 +3842,10 @@ class Reader:
                     out.append((t, node("unseen", 64)))
                     continue
             v = self.argument(s, i, t)
+            if (i < 4 and (t in ("bool", "int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long")
+                           or t.startswith("enum ") and not t.endswith(("*", "&"))) and points(v)):
+                out.append((t, node("unseen", 64)))
+                continue
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
             out.append((t, ext(v, 0, 8 * n)))
@@ -4354,6 +4408,7 @@ class Reader:
         for place, cuts in loop.places.items():
             was, parts = self.held(s, place), []
             cuts = sorted(cuts | seams(was))
+            cuts = [c for c in cuts if not any(at == place and lo < c < hi for at, lo, hi in loop.steps)]
             for lo, hi in zip(cuts, cuts[1:]):
                 now = ext(was, lo, hi - lo)
                 if (place, lo, hi) not in loop.pieces and not any(p == place and a < hi and lo < b for p, a, b in loop.pieces) or now.op == "unk":
@@ -4400,7 +4455,10 @@ class Reader:
             if was.w == 64 and (whole in loop.steps or place not in loop.places):
                 # What moves on by one step is counted whole, before the bits a step of 8 never touches are told from the others.
                 step, begins = sub_const(now, was), self.held(s, place)
-                if step and whole not in loop.steps and (points(begins) or begins.op == "const"):
+                if step and whole not in loop.steps and (
+                    points(begins) or begins.op == "const"
+                    or (abs(step) > 1 and (b_terms := linear(begins)) and b_terms[1] % step == 0 and all(k % step == 0 for k in b_terms[0].values()))
+                ):
                     loop.steps[whole] = step
                     loop.pieces.add(whole)
                     loop.places[place] = {0, 64}
@@ -5045,7 +5103,12 @@ class Reader:
                     return self.is_of(("*" + kind, p), kind, p), off
                 if p.op == "ite" and p is not whole:
                     base, more = self.reach(p, s)
-                    return base, more + off
+                    total = more + off
+                    if isinstance(base, tuple) and base[0] in self.lists and base[1].op != "pair":
+                        sz = self.places.size(self.kinds[base[0]])
+                        if sz and (total < 0 or total >= sz):
+                            return (base[0], add(base[1], const(total // sz, 64))), total % sz
+                    return base, total
             raise NotPlain("through a pointer it works out")
         p, = holders
         rest = {x: k for x, k in some.items() if x is not p}
@@ -5077,7 +5140,7 @@ class Reader:
         else:
             base, index, _ = p.a
             at = base + leaf.paths[0].replace("#data", "[]") + ("*" if leaf.kind == "obj" else "")
-        if leaf.kind == "obj" and rest and p.op == "leaf":
+        if leaf.kind == "obj" and p.op == "leaf" and (rest or (off > 0 and (leaf.to in NUMBERS or leaf.paths[0].endswith(".Data")) and off >= self.places.size(leaf.to))):
             at = base + leaf.paths[0] + "[]"
         elif leaf.kind == "obj" and not rest and index is None:
             at = self.is_of(at, self.really(p, leaf.to, held, s), p)
@@ -5085,7 +5148,7 @@ class Reader:
                 raise NotPlain("an object of an object")
             self.addrs[at] = p
             return at, off
-        elif leaf.kind == "obj" and rest:
+        elif leaf.kind == "obj" and (rest or (p.op == "elem" and off > 0 and (leaf.to in NUMBERS or leaf.paths[0].endswith(".Data")) and off >= self.places.size(leaf.to))):
             # A row that something in a list points at: each of its things is known by where it lies.
             place = p
             for x, k in sorted(rest.items(), key=lambda t: t[0].n):

@@ -8,39 +8,40 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let this = APlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player: f.thing(["this.Player"]) }
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_player = UChildConnection { class: f.thing(["this.Player.Class"]), children_count: f.number(["this.Player.Children#num"]).to_i32() }
-            let this_player_package_map = UPackageMap { outer: f.thing(["this.Player.PackageMap.Outer"]) }
-            let this_player_package_map_outer = UEngine { world_list_array_count: f.number(["this.Player.PackageMap.Outer.WorldList.Array#num"]).to_i32() }
-            let this_player_package_map_outer_world_list_array_each_at: Vec<FWorldContext> = []
-            for i in 0..f.count("this.Player.PackageMap.Outer.WorldList.Array") {
-                this_player_package_map_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player.PackageMap.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player.PackageMap.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            let this_player = ULocalPlayer { class: f.thing(["this.Player.Class"]), outer: f.thing(["this.Player.Outer"]) }
+            let this_player_outer = UEngine { world_list_array_count: f.number(["this.Player.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player.Outer.WorldList.Array") {
+                this_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
             }
-            let this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
-            for i in 0..f.count("this.Player.PackageMap.Outer.WorldList.Array") {
-                this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player.PackageMap.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            let this_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player.Outer.WorldList.Array") {
+                this_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
             }
-            let this_player_parent = UNetConnection { children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
-            let this_player_u_local_player = ULocalPlayer { class: f.thing(["this.Player~ULocalPlayer.Class"]), outer: f.thing(["this.Player~ULocalPlayer.Outer"]) }
-            let this_player_u_local_player_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array#num"]).to_i32() }
-            let this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
-                this_player_u_local_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            let this_player_viewport_client = UGameViewportClient { outer: f.thing(["this.Player.ViewportClient.Outer"]) }
+            let this_player_viewport_client_outer = UEngine { world_list_array_count: f.number(["this.Player.ViewportClient.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player.ViewportClient.Outer.WorldList.Array") {
+                this_player_viewport_client_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player.ViewportClient.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
             }
-            let this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
-                this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            let this_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player.ViewportClient.Outer.WorldList.Array") {
+                this_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
             }
-            let this_player_u_local_player_viewport_client = UGameViewportClient { outer: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer"]) }
-            let this_player_u_local_player_viewport_client_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array#num"]).to_i32() }
-            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
-                this_player_u_local_player_viewport_client_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            let this_player_u_child_connection = UChildConnection { class: f.thing(["this.Player~UChildConnection.Class"]), children_count: f.number(["this.Player~UChildConnection.Children#num"]).to_i32() }
+            let this_player_u_child_connection_parent = UNetConnection { children_count: f.number(["this.Player~UChildConnection.Parent.Children#num"]).to_i32() }
+            let this_player_u_net_connection = UNetConnection { class: f.thing(["this.Player~UNetConnection.Class"]), children_count: f.number(["this.Player~UNetConnection.Children#num"]).to_i32() }
+            let this_player_u_net_connection_package_map = UPackageMap { outer: f.thing(["this.Player~UNetConnection.PackageMap.Outer"]) }
+            let this_player_u_net_connection_package_map_outer = UEngine { world_list_array_count: f.number(["this.Player~UNetConnection.PackageMap.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_u_net_connection_package_map_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player~UNetConnection.PackageMap.Outer.WorldList.Array") {
+                this_player_u_net_connection_package_map_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~UNetConnection.PackageMap.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~UNetConnection.PackageMap.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
             }
-            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
-                this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            let this_player_u_net_connection_package_map_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player~UNetConnection.PackageMap.Outer.WorldList.Array") {
+                this_player_u_net_connection_package_map_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~UNetConnection.PackageMap.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
             }
-            let given = APlayerController.get_splitscreen_player_count(this, program, this_outer, this_player, this_player_package_map, this_player_package_map_outer, this_player_package_map_outer_world_list_array_each_at, this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at, this_player_parent, this_player_u_local_player, this_player_u_local_player_outer, this_player_u_local_player_outer_world_list_array_each_at, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_local_player_viewport_client, this_player_u_local_player_viewport_client_outer, this_player_u_local_player_viewport_client_outer_world_list_array_each_at, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
+            let given = APlayerController.get_splitscreen_player_count(this, program, this_outer, this_player, this_player_outer, this_player_outer_world_list_array_each_at, this_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_viewport_client, this_player_viewport_client_outer, this_player_viewport_client_outer_world_list_array_each_at, this_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_child_connection, this_player_u_child_connection_parent, this_player_u_net_connection, this_player_u_net_connection_package_map, this_player_u_net_connection_package_map_outer, this_player_u_net_connection_package_map_outer_world_list_array_each_at, this_player_u_net_connection_package_map_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
             f.give("${given}")
         }
         "FArrangedChildren::Append" => {
@@ -884,13 +885,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items_: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
+            let this = FString { items____: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_i32()
             let given = FString.append(mut this, arg0, arg1, mut f.heard)
-            f.grow_list("this", this.items_.len())
-            for i in 0..this.items_.len() {
-                f.put(["this.$i"], "${this.items_[i]}")
+            f.grow_list("this", this.items____.len())
+            for i in 0..this.items____.len() {
+                f.put(["this.$i"], "${this.items____[i]}")
             }
             f.put(["this#data"], f.heard.thing(this.data))
             f.put(["this#num"], "${this.count}")
@@ -2124,14 +2125,14 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row1, count: f.number(["arg0#num"]).to_i32() }
             let this_options_each_object_at: Vec<FString> = []
             for i in 0..f.count("this.Options") {
                 let row2: Vec<u16> = []
                 for i2 in 0..f.count("this.Options.$i.Object*") {
                     row2.push(f.number(["this.Options.$i.Object*.$i2"]).to_u16())
                 }
-                this_options_each_object_at.push(FString { items___: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
+                this_options_each_object_at.push(FString { items_____: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
             }
             let given = UComboBoxString.find_option_index(this, arg0, this_options_each_object_at, mut f.heard)
             f.give("${given}")

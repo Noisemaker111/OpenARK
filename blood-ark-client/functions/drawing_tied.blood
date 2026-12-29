@@ -480,6 +480,23 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDeferredShadingSceneRenderer.render_light_function_for_material(this, arg0, arg1, arg2, arg3, arg4)
             f.give(if given { "T" } else { "F" })
         }
+        "FDeferredShadingSceneRenderer::RenderLightShaftOcclusion" => {
+            let this = FDeferredShadingSceneRenderer { scene: f.thing(["this.Scene"]), view_family_engine_show_flags_visualize_hdr: f.bool(["this.ViewFamily.EngineShowFlags.VisualizeHDR"]), view_family_engine_show_flags_visualize_buffer: f.bool(["this.ViewFamily.EngineShowFlags.VisualizeBuffer"]), view_family_engine_show_flags_visualize_dof: f.bool(["this.ViewFamily.EngineShowFlags.VisualizeDOF"]), view_family_engine_show_flags_visualize_adaptive_dof: f.bool(["this.ViewFamily.EngineShowFlags.VisualizeAdaptiveDOF"]), view_family_engine_show_flags_visualize_motion_blur: f.bool(["this.ViewFamily.EngineShowFlags.VisualizeMotionBlur"]), view_family_engine_show_flags_shader_complexity: f.bool(["this.ViewFamily.EngineShowFlags.ShaderComplexity"]), view_family_engine_show_flags_lighting: f.bool(["this.ViewFamily.EngineShowFlags.Lighting"]), view_family_engine_show_flags_light_shafts: f.bool(["this.ViewFamily.EngineShowFlags.LightShafts"]) }
+            let arg0 = FRHICommandListImmediate {  }
+            let program = ArkProgram {}
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.Scene.Lights.AllocationFlags.SecondaryData.Data") {
+                row1.push(f.number(["this.Scene.Lights.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this_scene = FScene { lights_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.Scene.Lights.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), lights_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.Scene.Lights.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), lights_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.Scene.Lights.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), lights_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.Scene.Lights.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), lights_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.Scene.Lights.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), lights_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.Scene.Lights.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), lights_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.Scene.Lights.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), lights_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.Scene.Lights.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), lights_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.Scene.Lights.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), lights_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.Scene.Lights.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), lights_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.Scene.Lights.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), lights_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.Scene.Lights.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), lights_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.Scene.Lights.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), lights_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.Scene.Lights.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), lights_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.Scene.Lights.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), lights_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.Scene.Lights.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), lights_allocation_flags_secondary_data_data_: row1, lights_allocation_flags_secondary_data_data: f.thing(["this.Scene.Lights.AllocationFlags.SecondaryData.Data"]), lights_allocation_flags_num_bits: f.number(["this.Scene.Lights.AllocationFlags.NumBits"]).to_i32() }
+            let this_scene_lights_allocation_flags_secondary_data_data = f.number(["this.Scene.Lights.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let this_scene_lights_data_each_light_scene_info_at: Vec<FLightSceneInfo> = []
+            for i in 0..f.count("this.Scene.Lights.Data") {
+                this_scene_lights_data_each_light_scene_info_at.push(FLightSceneInfo { proxy: f.thing(["this.Scene.Lights.Data.$i.LightSceneInfo*.Proxy"]) })
+            }
+            let given = FDeferredShadingSceneRenderer.render_light_shaft_occlusion(this, arg0, program, this_scene, this_scene_lights_allocation_flags_secondary_data_data, this_scene_lights_data_each_light_scene_info_at, mut f.heard)
+            f.give("(LightShaftsOutput bRendered=${if given.b_rendered { "T" } else { "F" }},LightShaftOcclusion=(TRefCountPtr<IPooledRenderTarget> Reference=${f.heard.thing(given.light_shaft_occlusion_reference)}))")
+        }
         "FDirectionalLightSceneProxy::GetAmbientShadowIntensityMultiplier" => {
             let this = FDirectionalLightSceneProxy { ambient_shadow_intensity_multiplier: f.f32(["this.AmbientShadowIntensityMultiplier"]) }
             let given = FDirectionalLightSceneProxy.get_ambient_shadow_intensity_multiplier(this)
@@ -706,12 +723,6 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             let given = FGroundClutterVertexFactory.get_type(this)
             f.give(f.heard.thing(given))
         }
-        "FHZBOcclusionTester::ReleaseDynamicRHI" => {
-            let this = FHZBOcclusionTester { feature_level: f.number(["this.FeatureLevel"]).to_u32(), results_texture_cpu_reference: f.thing(["this.ResultsTextureCPU.Reference"]) }
-            let program = ArkProgram {}
-            FHZBOcclusionTester.release_dynamic_rhi(this, program, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -719,6 +730,12 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "FHZBOcclusionTester::ReleaseDynamicRHI" => {
+            let this = FHZBOcclusionTester { feature_level: f.number(["this.FeatureLevel"]).to_u32(), results_texture_cpu_reference: f.thing(["this.ResultsTextureCPU.Reference"]) }
+            let program = ArkProgram {}
+            FHZBOcclusionTester.release_dynamic_rhi(this, program, mut f.heard)
+            f.give("-")
+        }
         "FHeightfieldLightingAtlas::ReleaseDynamicRHI" => {
             let this = FHeightfieldLightingAtlas { height_reference: f.thing(["this.Height.Reference"]), directional_light_shadowing_reference: f.thing(["this.DirectionalLightShadowing.Reference"]) }
             let program = ArkProgram {}
@@ -825,6 +842,24 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let this = FIndirectLightingCache { texture0_reference: f.thing(["this.Texture0.Reference"]), texture1_reference: f.thing(["this.Texture1.Reference"]), texture2_reference: f.thing(["this.Texture2.Reference"]) }
             let program = ArkProgram {}
             FIndirectLightingCache.release_dynamic_rhi(this, program, mut f.heard)
+            f.give("-")
+        }
+        "FIndirectLightingCache::SetLightingCacheDirty" => {
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row1.push(f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FIndirectLightingCache { b_update_all_cache_entries: f.bool(["this.bUpdateAllCacheEntries"]), primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), primitive_allocations_pairs_elements_allocation_flags_secondary_data_data_: row1, primitive_allocations_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), primitive_allocations_pairs_elements_allocation_flags_num_bits: f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let this_primitive_allocations_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.PrimitiveAllocations.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let this_primitive_allocations_pairs_elements_data_each_value_value_at: Vec<FIndirectLightingCacheAllocation> = []
+            for i in 0..f.count("this.PrimitiveAllocations.Pairs.Elements.Data") {
+                this_primitive_allocations_pairs_elements_data_each_value_value_at.push(FIndirectLightingCacheAllocation { b_is_dirty: f.bool(["this.PrimitiveAllocations.Pairs.Elements.Data.$i.Value.Value*.bIsDirty"]) })
+            }
+            FIndirectLightingCache.set_lighting_cache_dirty(mut this, this_primitive_allocations_pairs_elements_allocation_flags_secondary_data_data, mut this_primitive_allocations_pairs_elements_data_each_value_value_at, mut f.heard)
+            f.put(["this.bUpdateAllCacheEntries"], if this.b_update_all_cache_entries { "T" } else { "F" })
+            for i in 0..this_primitive_allocations_pairs_elements_data_each_value_value_at.len() {
+                f.put(["this.PrimitiveAllocations.Pairs.Elements.Data.$i.Value.Value*.bIsDirty"], if this_primitive_allocations_pairs_elements_data_each_value_value_at[i].b_is_dirty { "T" } else { "F" })
+            }
             f.give("-")
         }
         "FIndirectLightingCache::UpdateTransitionsOverTime" => {
@@ -1481,6 +1516,46 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bKeepAndUpdateThisFrame"], if this.b_keep_and_update_this_frame { "T" } else { "F" })
             f.give("-")
         }
+        "FMotionBlurInfoData::ApplyOffset" => {
+            let row1: Vec<TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo> = []
+            for i in 0..f.count("this.MotionBlurInfos.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo { value_value_previous_local_to_world_m_12: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.12"]), value_value_previous_local_to_world_m_13: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.13"]), value_value_previous_local_to_world_m_14: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.14"]), value_value_paused_local_to_world_m_12: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.12"]), value_value_paused_local_to_world_m_13: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.13"]), value_value_paused_local_to_world_m_14: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.14"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FMotionBlurInfoData { motion_blur_infos_pairs_elements_data: row1, motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data_: row2, motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), motion_blur_infos_pairs_elements_allocation_flags_num_bits: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let this_motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            FMotionBlurInfoData.apply_offset(mut this, arg0, this_motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data, mut f.heard)
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.12"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_12))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.13"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_13))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.14"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_14))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.12"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_paused_local_to_world_m_12))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.13"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_paused_local_to_world_m_13))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.14"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_paused_local_to_world_m_14))
+            }
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FMotionBlurInfoData::FindMBInfoIndex" => {
             let row1: Vec<TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo> = []
             for i in 0..f.count("this.MotionBlurInfos.Pairs.Elements.Data") {
@@ -1527,21 +1602,104 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1.M.15"], f.heard.f32(arg1.m_15))
             f.give(if given { "T" } else { "F" })
         }
+        "FMotionBlurInfoData::RestoreForPausedMotionBlur" => {
+            let row1: Vec<TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo> = []
+            for i in 0..f.count("this.MotionBlurInfos.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo { value_value_previous_local_to_world_m_0: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.0"]), value_value_previous_local_to_world_m_1: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.1"]), value_value_previous_local_to_world_m_2: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.2"]), value_value_previous_local_to_world_m_3: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.3"]), value_value_previous_local_to_world_m_4: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.4"]), value_value_previous_local_to_world_m_5: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.5"]), value_value_previous_local_to_world_m_6: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.6"]), value_value_previous_local_to_world_m_7: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.7"]), value_value_previous_local_to_world_m_8: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.8"]), value_value_previous_local_to_world_m_9: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.9"]), value_value_previous_local_to_world_m_10: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.10"]), value_value_previous_local_to_world_m_11: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.11"]), value_value_previous_local_to_world_m_12: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.12"]), value_value_previous_local_to_world_m_13: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.13"]), value_value_previous_local_to_world_m_14: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.14"]), value_value_previous_local_to_world_m_15: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.15"]), value_value_paused_local_to_world_m_0: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.0"]), value_value_paused_local_to_world_m_1: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.1"]), value_value_paused_local_to_world_m_2: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.2"]), value_value_paused_local_to_world_m_3: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.3"]), value_value_paused_local_to_world_m_4: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.4"]), value_value_paused_local_to_world_m_5: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.5"]), value_value_paused_local_to_world_m_6: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.6"]), value_value_paused_local_to_world_m_7: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.7"]), value_value_paused_local_to_world_m_8: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.8"]), value_value_paused_local_to_world_m_9: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.9"]), value_value_paused_local_to_world_m_10: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.10"]), value_value_paused_local_to_world_m_11: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.11"]), value_value_paused_local_to_world_m_12: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.12"]), value_value_paused_local_to_world_m_13: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.13"]), value_value_paused_local_to_world_m_14: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.14"]), value_value_paused_local_to_world_m_15: f.f32(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PausedLocalToWorld.M.15"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FMotionBlurInfoData { motion_blur_infos_pairs_elements_data: row1, motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data_: row2, motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), motion_blur_infos_pairs_elements_allocation_flags_num_bits: f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let this_motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.MotionBlurInfos.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            FMotionBlurInfoData.restore_for_paused_motion_blur(mut this, this_motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data, mut f.heard)
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.0"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_0))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.1"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_1))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.2"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_2))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.3"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_3))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.4"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_4))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.5"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_5))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.6"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_6))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.7"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_7))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.8"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_8))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.9"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_9))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.10"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_10))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.11"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_11))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.12"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_12))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.13"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_13))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.14"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_14))
+            }
+            for i in 0..this.motion_blur_infos_pairs_elements_data.len() {
+                f.put(["this.MotionBlurInfos.Pairs.Elements.Data.$i.Value.Value.PreviousLocalToWorld.M.15"], f.heard.f32(this.motion_blur_infos_pairs_elements_data[i].value_value_previous_local_to_world_m_15))
+            }
+            f.give("-")
+        }
         "FNULLSceneInterface::GetDirectionalWindParameters" => {
             let this = FNULLSceneInterface {  }
             let given = FNULLSceneInterface.get_directional_wind_parameters(this)
             f.give("(Vector4 X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FNavLinkRenderingProxy::GetMemoryFootprint" => {
             let this = FNavLinkRenderingProxy { owners_room: f.number(["this.Owners#max"]).to_i32(), off_mesh_point_links_room: f.number(["this.OffMeshPointLinks#max"]).to_i32(), off_mesh_segment_links_room: f.number(["this.OffMeshSegmentLinks#max"]).to_i32() }
             let given = FNavLinkRenderingProxy.get_memory_footprint(this, mut f.heard)
+            f.give("${given}")
+        }
+        "FNavTestSceneProxy::GetAllocatedSize" => {
+            let row1: Vec<TSetElement_FNavTestSceneProxy_FNodeDebugData> = []
+            for i in 0..f.count("this.NodeDebug.Elements.Data") {
+                row1.push(TSetElement_FNavTestSceneProxy_FNodeDebugData { value_desc_room: f.number(["this.NodeDebug.Elements.Data.$i.Value.Desc#max"]).to_i32() })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FNavTestSceneProxy { owners_room: f.number(["this.Owners#max"]).to_i32(), cylinders_room: f.number(["this.Cylinders#max"]).to_i32(), arrow_lines_room: f.number(["this.ArrowLines#max"]).to_i32(), stars_room: f.number(["this.Stars#max"]).to_i32(), dashed_lines_room: f.number(["this.DashedLines#max"]).to_i32(), lines_room: f.number(["this.Lines#max"]).to_i32(), wire_boxes_room: f.number(["this.WireBoxes#max"]).to_i32(), solid_spheres_room: f.number(["this.SolidSpheres#max"]).to_i32(), texts_room: f.number(["this.Texts#max"]).to_i32(), path_points_room: f.number(["this.PathPoints#max"]).to_i32(), path_point_flags_room: f.number(["this.PathPointFlags#max"]).to_i32(), open_set_verts_room: f.number(["this.OpenSetVerts#max"]).to_i32(), open_set_indices_room: f.number(["this.OpenSetIndices#max"]).to_i32(), closed_set_verts_room: f.number(["this.ClosedSetVerts#max"]).to_i32(), closed_set_indices_room: f.number(["this.ClosedSetIndices#max"]).to_i32(), node_debug_elements_data: row1, node_debug_elements_data_data: f.thing(["this.NodeDebug.Elements.Data#data"]), node_debug_elements_data_room: f.number(["this.NodeDebug.Elements.Data#max"]).to_i32(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_secondary_data_data_: row2, node_debug_elements_allocation_flags_secondary_data_data: f.thing(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data"]), node_debug_elements_allocation_flags_num_bits: f.number(["this.NodeDebug.Elements.AllocationFlags.NumBits"]).to_i32(), node_debug_elements_allocation_flags_max_bits: f.number(["this.NodeDebug.Elements.AllocationFlags.MaxBits"]).to_i32(), node_debug_hash_size: f.number(["this.NodeDebug.HashSize"]).to_i32() }
+            let this_node_debug_elements_allocation_flags_secondary_data_data = f.number(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let given = FNavTestSceneProxy.get_allocated_size(this, this_node_debug_elements_allocation_flags_secondary_data_data, mut f.heard)
+            f.give("${given}")
+        }
+        "FNavTestSceneProxy::GetMemoryFootprint" => {
+            let row1: Vec<TSetElement_FNavTestSceneProxy_FNodeDebugData> = []
+            for i in 0..f.count("this.NodeDebug.Elements.Data") {
+                row1.push(TSetElement_FNavTestSceneProxy_FNodeDebugData { value_desc_room: f.number(["this.NodeDebug.Elements.Data.$i.Value.Desc#max"]).to_i32() })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FNavTestSceneProxy { owners_room: f.number(["this.Owners#max"]).to_i32(), cylinders_room: f.number(["this.Cylinders#max"]).to_i32(), arrow_lines_room: f.number(["this.ArrowLines#max"]).to_i32(), stars_room: f.number(["this.Stars#max"]).to_i32(), dashed_lines_room: f.number(["this.DashedLines#max"]).to_i32(), lines_room: f.number(["this.Lines#max"]).to_i32(), wire_boxes_room: f.number(["this.WireBoxes#max"]).to_i32(), solid_spheres_room: f.number(["this.SolidSpheres#max"]).to_i32(), texts_room: f.number(["this.Texts#max"]).to_i32(), path_points_room: f.number(["this.PathPoints#max"]).to_i32(), path_point_flags_room: f.number(["this.PathPointFlags#max"]).to_i32(), open_set_verts_room: f.number(["this.OpenSetVerts#max"]).to_i32(), open_set_indices_room: f.number(["this.OpenSetIndices#max"]).to_i32(), closed_set_verts_room: f.number(["this.ClosedSetVerts#max"]).to_i32(), closed_set_indices_room: f.number(["this.ClosedSetIndices#max"]).to_i32(), node_debug_elements_data: row1, node_debug_elements_data_data: f.thing(["this.NodeDebug.Elements.Data#data"]), node_debug_elements_data_room: f.number(["this.NodeDebug.Elements.Data#max"]).to_i32(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), node_debug_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.NodeDebug.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), node_debug_elements_allocation_flags_secondary_data_data_: row2, node_debug_elements_allocation_flags_secondary_data_data: f.thing(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data"]), node_debug_elements_allocation_flags_num_bits: f.number(["this.NodeDebug.Elements.AllocationFlags.NumBits"]).to_i32(), node_debug_elements_allocation_flags_max_bits: f.number(["this.NodeDebug.Elements.AllocationFlags.MaxBits"]).to_i32(), node_debug_hash_size: f.number(["this.NodeDebug.HashSize"]).to_i32() }
+            let this_node_debug_elements_allocation_flags_secondary_data_data = f.number(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let given = FNavTestSceneProxy.get_memory_footprint(this, this_node_debug_elements_allocation_flags_secondary_data_data, mut f.heard)
             f.give("${given}")
         }
         "FNavTestSceneProxy::GetViewRelevance" => {
@@ -2037,6 +2195,13 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             FRCPassPostProcessLensBlur.process(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FRCPassPostProcessLensFlares::Process" => {
             let this = FRCPassPostProcessLensFlares {  }
             let arg0 = FRenderingCompositePassContext {  }
@@ -2073,13 +2238,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             FRCPassPostProcessMotionBlurSetup.process(this, arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FRCPassPostProcessPassThrough::Process" => {
             let this = FRCPassPostProcessPassThrough {  }
             let arg0 = FRenderingCompositePassContext {  }
@@ -2232,6 +2390,21 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let this = FRendererModule {  }
             let given = FRendererModule.get_filter_vertex_declaration(this)
             f.give(f.heard.thing(given))
+        }
+        "FRendererModule::UpdateStaticDrawListsForMaterials" => {
+            let row1: Vec<TSetElement_FSceneInterface> = []
+            for i in 0..f.count("this.AllocatedScenes.Elements.Data") {
+                row1.push(TSetElement_FSceneInterface { value: f.thing(["this.AllocatedScenes.Elements.Data.$i.Value"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.AllocatedScenes.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.AllocatedScenes.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FRendererModule { allocated_scenes_elements_data: row1, allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.AllocatedScenes.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), allocated_scenes_elements_allocation_flags_secondary_data_data_: row2, allocated_scenes_elements_allocation_flags_secondary_data_data: f.thing(["this.AllocatedScenes.Elements.AllocationFlags.SecondaryData.Data"]), allocated_scenes_elements_allocation_flags_num_bits: f.number(["this.AllocatedScenes.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let arg0 = TArray_FMaterial_TSizedDefaultAllocator_32 {  }
+            let this_allocated_scenes_elements_allocation_flags_secondary_data_data = f.number(["this.AllocatedScenes.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            FRendererModule.update_static_draw_lists_for_materials(this, arg0, this_allocated_scenes_elements_allocation_flags_secondary_data_data, mut f.heard)
+            f.give("-")
         }
         "FRenderingCompositionGraph::Free" => {
             let this = FRenderingCompositionGraph { nodes_data: f.thing(["this.Nodes#data"]), nodes_count: f.number(["this.Nodes#num"]).to_i32(), nodes_room: f.number(["this.Nodes#max"]).to_i32() }
@@ -2519,6 +2692,18 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FSkeletalMeshSceneProxy.get_memory_footprint(this, mut f.heard)
             f.give("${given}")
         }
+        "FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread" => {
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.MaterialsInUse_GameThread.Elements.AllocationFlags.SecondaryData.Data") {
+                row1.push(f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FSkeletalMeshSceneProxy { materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), materials_in_use_game_thread_elements_allocation_flags_secondary_data_data_: row1, materials_in_use_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.SecondaryData.Data"]), materials_in_use_game_thread_elements_allocation_flags_num_bits: f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.NumBits"]).to_i32(), b_materials_need_morph_usage_game_thread: f.bool(["this.bMaterialsNeedMorphUsage_GameThread"]) }
+            let arg0 = f.bool(["arg0"])
+            let this_materials_in_use_game_thread_elements_allocation_flags_secondary_data_data = f.number(["this.MaterialsInUse_GameThread.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            FSkeletalMeshSceneProxy.update_morph_material_usage_game_thread(mut this, arg0, this_materials_in_use_game_thread_elements_allocation_flags_secondary_data_data, mut f.heard)
+            f.put(["this.bMaterialsNeedMorphUsage_GameThread"], if this.b_materials_need_morph_usage_game_thread { "T" } else { "F" })
+            f.give("-")
+        }
         "FSplineMeshVertexFactory::GetType" => {
             let this = FSplineMeshVertexFactory {  }
             let given = FSplineMeshVertexFactory.get_type(this)
@@ -2535,6 +2720,13 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FSpotLightSceneProxy.get_bounding_sphere(this)
             f.give("(Sphere Center=(Vector X=${f.heard.f32(given.center_x)},Y=${f.heard.f32(given.center_y)},Z=${f.heard.f32(given.center_z)}),W=${f.heard.f32(given.w)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FSpotLightSceneProxy::GetDirectionalLightDistanceFadeParameters" => {
             let this = FSpotLightSceneProxy { injection_proxy: f.thing(["this.InjectionProxy"]), max_injected_whole_scene_dynamic_shadow_radius: f.f32(["this.MaxInjectedWholeSceneDynamicShadowRadius"]), max_injected_shadow_distance_fadeout_fraction: f.f32(["this.MaxInjectedShadowDistanceFadeoutFraction"]) }
             let given = FSpotLightSceneProxy.get_directional_light_distance_fade_parameters(this, mut f.heard)
@@ -2619,13 +2811,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStaticLightingMesh.get_lighting_guid(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FStaticMeshInstanceBuffer::GetFriendlyName" => {
             let this = FStaticMeshInstanceBuffer {  }
             let given = FStaticMeshInstanceBuffer.get_friendly_name(this, mut f.heard)
@@ -2901,6 +3086,23 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let this = FTextureRenderTarget2DResource { mip_bias_fade_mip_count_fading_rate: f.f32(["this.MipBiasFade.MipCountFadingRate"]), mip_bias_fade_bias_offset: f.f32(["this.MipBiasFade.BiasOffset"]) }
             let given = FTextureRenderTarget2DResource.get_size_xy(this)
             f.give("(IntPoint X=${given.x},Y=${given.y})")
+        }
+        "FTimingSeries::ComputeTimingFromSortedRange" => {
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let row1: Vec<f32> = []
+            for i in 0..f.count("arg2") {
+                row1.push(f.f32(["arg2.$i"]))
+            }
+            let arg2 = TArray_float_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg2#num"]).to_i32() }
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let was_0 = arg3
+            let was_1 = arg4
+            let given = FTimingSeries.compute_timing_from_sorted_range(arg0, arg1, arg2, mut arg3, mut arg4)
+            if arg3.to_bits() != was_0.to_bits() { f.put(["arg3"], f.heard.f32(arg3)) }
+            if arg4.to_bits() != was_1.to_bits() { f.put(["arg4"], f.heard.f32(arg4)) }
+            f.give(f.heard.f32(given))
         }
         "FTranslucentPrimSet::RenderPrimitive" => {
             let this = FTranslucentPrimSet {  }
@@ -3239,6 +3441,13 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_compute_triangle_cd_fs_cs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FCopyCubemapToCubeFacePS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3356,13 +3565,6 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_copy_surfel_buffer_cs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FCopyToCubeFaceVS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4026,6 +4228,13 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_ambient_occlusion_ps_0_1_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionPS<1,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4143,13 +4352,6 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_ambient_occlusion_setup_ps_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionSetupPS<0,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4813,6 +5015,13 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_downsample_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessEyeAdaptationPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4930,13 +5139,6 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_lpv_indirect_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5600,6 +5802,13 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_10(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<11>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5717,13 +5926,6 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_19(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6387,6 +6589,13 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapVS_ES2>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6504,13 +6713,6 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_reflection_apply_ps_0_0_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<0,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7174,6 +7376,13 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_deferred_light_overlap_ps_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<0,0,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7291,13 +7500,6 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_deferred_light_ps_1_0_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7961,6 +8163,13 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_15_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<15,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8078,13 +8287,6 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_18_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<18,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8748,6 +8950,13 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_4_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<4,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8865,13 +9074,6 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_7_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<7,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9535,6 +9737,13 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_irradiance_cache_splat_vs_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TIrradianceCacheSplatVS<0,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9652,13 +9861,6 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_one_color_vs_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -10352,6 +10554,13 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             f.put(["this.PrimitiveMaterialRefs#max"], "${this.primitive_material_refs_room}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterial::CheckMaterialUsage" => {
             let this = UMaterial { material_domain: f.number(["this.MaterialDomain"]).to_u8(), b_used_as_special_engine_material: f.bool(["this.bUsedAsSpecialEngineMaterial"]), b_used_with_skeletal_mesh: f.bool(["this.bUsedWithSkeletalMesh"]), b_used_with_landscape: f.bool(["this.bUsedWithLandscape"]), b_used_with_particle_sprites: f.bool(["this.bUsedWithParticleSprites"]), b_used_with_beam_trails: f.bool(["this.bUsedWithBeamTrails"]), b_used_with_mesh_particles: f.bool(["this.bUsedWithMeshParticles"]), b_used_with_static_lighting: f.bool(["this.bUsedWithStaticLighting"]), b_used_with_morph_targets: f.bool(["this.bUsedWithMorphTargets"]), b_used_with_spline_meshes: f.bool(["this.bUsedWithSplineMeshes"]), b_used_with_instanced_static_meshes: f.bool(["this.bUsedWithInstancedStaticMeshes"]), b_used_with_ground_clutter: f.bool(["this.bUsedWithGroundClutter"]), b_used_with_clothing: f.bool(["this.bUsedWithClothing"]), b_used_with_ui: f.bool(["this.bUsedWithUI"]), usage_flag_warnings: f.number(["this.UsageFlagWarnings"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -10470,13 +10679,6 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterial.find_expression_by_guid_u_material_expression_vector_parameter(this, arg0, this_expressions_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterial::FixupTerrainLayerWeightNodes" => {
             let this = UMaterial {  }
             UMaterial.fixup_terrain_layer_weight_nodes(this)
@@ -11123,6 +11325,13 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], "${arg0}")
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialInstance::GetCastShadowAsMasked" => {
             let this = UMaterialInstance { lightmass_settings_b_cast_shadow_as_masked: f.bool(["this.LightmassSettings.bCastShadowAsMasked"]), lightmass_settings_b_override_cast_shadow_as_masked: f.bool(["this.LightmassSettings.bOverrideCastShadowAsMasked"]), parent: f.thing(["this.Parent"]) }
             let this_parent = UMaterialInterface { lightmass_settings_b_cast_shadow_as_masked: f.bool(["this.Parent.LightmassSettings.bCastShadowAsMasked"]) }
@@ -11196,13 +11405,6 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], f.heard.f32(arg0))
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialInstance::GetRenderProxy" => {
             let this = UMaterialInstance { resources_0: f.thing(["this.Resources.0"]), resources_2: f.thing(["this.Resources.2"]) }
             let arg0 = f.bool(["arg0"])
@@ -11681,6 +11883,13 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_child_component(this, arg0)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "USceneComponent::GetCollisionResponseToChannels" => {
             let this = USceneComponent {  }
             let given = USceneComponent.get_collision_response_to_channels(this)
@@ -11751,13 +11960,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_right_vector(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "USceneComponent::GetSocketLocation" => {
             let this = USceneComponent { component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]) }
             let arg0 = f.name(["arg0"])
@@ -12313,6 +12515,68 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = USkeletalMeshComponent.is_playing_root_motion(this, this_anim_script_instance)
             f.give(if given { "T" } else { "F" })
         }
+        "USkeletalMeshComponent::RemoveBasedPawns" => {
+            let row1: Vec<TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.BasedPawns") {
+                row1.push(TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.BasedPawns.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.BasedPawns.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let row2: Vec<TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.TrueBasedPawns") {
+                row2.push(TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.TrueBasedPawns.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.TrueBasedPawns.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this = USkeletalMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), based_pawns: row1, based_pawns_data: f.thing(["this.BasedPawns#data"]), based_pawns_count: f.number(["this.BasedPawns#num"]).to_i32(), based_pawns_room: f.number(["this.BasedPawns#max"]).to_i32(), true_based_pawns: row2, true_based_pawns_data: f.thing(["this.TrueBasedPawns#data"]), true_based_pawns_count: f.number(["this.TrueBasedPawns#num"]).to_i32(), true_based_pawns_room: f.number(["this.TrueBasedPawns#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_a_pawn: Map<u64, APawn> = Map.new()
+            for who in f.holders() {
+                let row3: Vec<u64> = []
+                for i in 0..f.count("$who.OwnedComponents") {
+                    row3.push(f.thing(["$who.OwnedComponents.$i"]))
+                }
+                every_a_pawn.insert(f.holder(who), APawn { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), owned_components_: row3, owned_components_count: f.number(["$who.OwnedComponents#num"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_actor_component: Map<u64, UActorComponent> = Map.new()
+            for who in f.holders() {
+                every_u_actor_component.insert(f.holder(who), UActorComponent { class: f.thing(["$who.Class"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_pawn_movement_component: Map<u64, UPawnMovementComponent> = Map.new()
+            for who in f.holders() {
+                every_u_pawn_movement_component.insert(f.holder(who), UPawnMovementComponent { primary_component_tick_b_registered: f.bool(["$who.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["$who.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["$who.PrimaryComponentTick.TickTaskLevel"]) })
+            }
+            let every_u_skeletal_mesh_component: Map<u64, USkeletalMeshComponent> = Map.new()
+            for who in f.holders() {
+                every_u_skeletal_mesh_component.insert(f.holder(who), USkeletalMeshComponent { primary_component_tick_b_registered: f.bool(["$who.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["$who.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["$who.PrimaryComponentTick.TickTaskLevel"]) })
+            }
+            let program = ArkProgram {}
+            USkeletalMeshComponent.remove_based_pawns(mut this, arg0, every_a_pawn, every_fu_object_item, every_u_actor_component, every_u_object, every_u_pawn_movement_component, every_u_skeletal_mesh_component, program, mut f.heard)
+            for i in 0..this.based_pawns.len() {
+                f.put(["this.BasedPawns.$i.ObjectIndex"], "${this.based_pawns[i].object_index}")
+            }
+            for i in 0..this.based_pawns.len() {
+                f.put(["this.BasedPawns.$i.ObjectSerialNumber"], "${this.based_pawns[i].object_serial_number}")
+            }
+            for i in 0..this.true_based_pawns.len() {
+                f.put(["this.TrueBasedPawns.$i.ObjectIndex"], "${this.true_based_pawns[i].object_index}")
+            }
+            for i in 0..this.true_based_pawns.len() {
+                f.put(["this.TrueBasedPawns.$i.ObjectSerialNumber"], "${this.true_based_pawns[i].object_serial_number}")
+            }
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.BasedPawns#data"], f.heard.thing(this.based_pawns_data))
+            f.put(["this.BasedPawns#num"], "${this.based_pawns_count}")
+            f.put(["this.BasedPawns#max"], "${this.based_pawns_room}")
+            f.put(["this.TrueBasedPawns#data"], f.heard.thing(this.true_based_pawns_data))
+            f.put(["this.TrueBasedPawns#num"], "${this.true_based_pawns_count}")
+            f.put(["this.TrueBasedPawns#max"], "${this.true_based_pawns_room}")
+            f.give("-")
+        }
         "USkeletalMeshComponent::SetAllBodiesPhysicsBlendWeight" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Bodies") {
@@ -12624,6 +12888,13 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("${f.heard.name(given)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
+    match function {
         "USkinnedMeshComponent::FindMorphTarget" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let arg0 = f.name(["arg0"])
@@ -12833,13 +13104,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = USkinnedMeshComponent.get_parent_bone(this, arg0, this_skeletal_mesh, mut f.heard)
             f.give("${f.heard.name(given)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
-    match function {
         "USkinnedMeshComponent::GetPhysicsAsset" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]) }
             let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }

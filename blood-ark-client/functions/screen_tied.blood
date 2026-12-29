@@ -2043,6 +2043,60 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UInventoryArkCreaturesPanel.get_parent_primal_ui(this)
             f.give(f.heard.thing(given))
         }
+        "UInventoryArkCreaturesPanel::GetSelectedDownloadSlotKey" => {
+            let row1: Vec<TSetElement_TPair_FDinoKey_UDinoListButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FDinoKey_UDinoListButtonWidget { value_key_dino_id1: f.number(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Key.DinoID1"]).to_u32(), value_key_dino_id2: f.number(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Key.DinoID2"]).to_u32(), value_value: f.thing(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = UInventoryArkCreaturesPanel { local_entry_widgets_pairs_elements_data: row1, local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data_: row2, local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), local_entry_widgets_pairs_elements_allocation_flags_num_bits: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let program = ArkProgram {}
+            let this_local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let this_local_entry_widgets_pairs_elements_data_each_value_value_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                this_local_entry_widgets_pairs_elements_data_each_value_value_at.push(UDinoListButtonWidget { button: f.thing(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button"]) })
+            }
+            let this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.IsToggledOn"]) })
+            }
+            let this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UInventoryArkCreaturesPanel.get_selected_download_slot_key(this, program, this_local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data, this_local_entry_widgets_pairs_elements_data_each_value_value_at, this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at, this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at, mut f.heard)
+            f.give("(DinoKey DinoID1=${given.dino_id1},DinoID2=${given.dino_id2})")
+        }
+        "UInventoryArkCreaturesPanel::GetSelectedUploadSlotKey" => {
+            let row1: Vec<TSetElement_TPair_FDinoKey_UDinoListButtonWidget> = []
+            for i in 0..f.count("this.UploadedEntryWidgets.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FDinoKey_UDinoListButtonWidget { value_key_dino_id1: f.number(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Key.DinoID1"]).to_u32(), value_key_dino_id2: f.number(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Key.DinoID2"]).to_u32(), value_value: f.thing(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Value"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = UInventoryArkCreaturesPanel { uploaded_entry_widgets_pairs_elements_data: row1, uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data_: row2, uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), uploaded_entry_widgets_pairs_elements_allocation_flags_num_bits: f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let program = ArkProgram {}
+            let this_uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.UploadedEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.UploadedEntryWidgets.Pairs.Elements.Data") {
+                this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at.push(UDinoListButtonWidget { button: f.thing(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button"]) })
+            }
+            let this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.UploadedEntryWidgets.Pairs.Elements.Data") {
+                this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.IsToggledOn"]) })
+            }
+            let this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.UploadedEntryWidgets.Pairs.Elements.Data") {
+                this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.UploadedEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UInventoryArkCreaturesPanel.get_selected_upload_slot_key(this, program, this_uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data, this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at, this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at_button_at, this_uploaded_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at, mut f.heard)
+            f.give("(DinoKey DinoID1=${given.dino_id1},DinoID2=${given.dino_id2})")
+        }
         "UInventoryPanelWidget::GetArkCreaturesPanel" => {
             let this = UInventoryPanelWidget { ark_creatures_panel: f.thing(["this.ArkCreaturesPanel"]) }
             let given = UInventoryPanelWidget.get_ark_creatures_panel(this)
@@ -2534,6 +2588,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UMissionListEntryWidget::GetButton" => {
             let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let given = UMissionListEntryWidget.get_button(this)
@@ -2544,13 +2605,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMissionListEntryWidget.get_distance_to_dispatcher(this)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UMissionListEntryWidget::IsSelected" => {
             let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let this_button = UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
@@ -3337,7 +3391,7 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             USpawnMapWidget.set_bed_name_filter(mut this, arg0, mut f.heard)
             f.grow_list("this.BedNameFilter", this.bed_name_filter.len())
             for i in 0..this.bed_name_filter.len() {
@@ -3353,6 +3407,13 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UStatWidget.get_upgrade_button(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UStatWidget::SetPulsatingMode" => {
             let this = UStatWidget { pulsating_switcher: f.thing(["this.PulsatingSwitcher"]) }
             let arg0 = f.bool(["arg0"])
@@ -3379,13 +3440,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UStatsPanelWidget.get_inventory_comp(this, every_fu_object_item, every_u_primal_inventory_component, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UStatsPanelWidget::SetInventoryComp" => {
             let this = UStatsPanelWidget { inventory_comp_object_index: f.number(["this.InventoryComp.ObjectIndex"]).to_i32(), inventory_comp_object_serial_number: f.number(["this.InventoryComp.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -4506,6 +4560,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${arg0_at_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_HostSession::EngramDoubleClicked" => {
             let this = UUI_HostSession {  }
             let arg0 = f.thing(["arg0"])
@@ -4536,13 +4597,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_HostSession.get_selected_active_mod_button_index(this, this_active_mod_entry_widgets_each_at, this_active_mod_entry_widgets_each_at_button_at, this_active_mod_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_HostSession::GetSelectedModButtonIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ModEntryWidgets") {
@@ -5765,6 +5819,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_MissionList.get_mission_requirement_entry_by_tag(this, arg0, this_mission_requirement_entries_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_MissionList::GetSelectedMissionIndex" => {
             let row1: Vec<UUI_MissionList_FMissionWidgetInfo> = []
             for i in 0..f.count("this.MissionList") {
@@ -5786,13 +5847,35 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.ParentHubUI.SelectedBiomeFilterMask"], "${this_parent_hub_ui.selected_biome_filter_mask}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
+        "UUI_PaintingsList::UpdatePreview" => {
+            let this = UUI_PaintingsList { preview: f.thing(["this.Preview"]) }
+            let row1: Vec<TSetElement_TPair_int_FSaveLoadDyePaintingItem> = []
+            for i in 0..f.count("arg0.Pairs.Elements.Data") {
+                let row2: Vec<i32> = []
+                for i2 in 0..f.count("arg0.Pairs.Elements.Data.$i.Value.Value.ColorPixels") {
+                    row2.push(f.number(["arg0.Pairs.Elements.Data.$i.Value.Value.ColorPixels.$i2"]).to_i32())
+                }
+                row1.push(TSetElement_TPair_int_FSaveLoadDyePaintingItem { value_key: f.number(["arg0.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_color_pixels: row2, value_value_color_pixels_count: f.number(["arg0.Pairs.Elements.Data.$i.Value.Value.ColorPixels#num"]).to_i32() })
+            }
+            let row3: Vec<u32> = []
+            for i in 0..f.count("arg0.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row3.push(f.number(["arg0.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let arg0 = TMap_int_FSaveLoadDyePaintingItem_FDefaultSetAllocator_TDefaultMapKeyFuncs_int_FSaveLoadDyePaintingItem_0 { pairs_elements_data: row1, pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["arg0.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), pairs_elements_allocation_flags_secondary_data_data_: row3, pairs_elements_allocation_flags_secondary_data_data: f.thing(["arg0.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), pairs_elements_allocation_flags_num_bits: f.number(["arg0.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let arg0_pairs_elements_allocation_flags_secondary_data_data = f.number(["arg0.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let row4: Vec<u8> = []
+            for i in 0..f.count("this.Preview.ColorBuffer") {
+                row4.push(f.number(["this.Preview.ColorBuffer.$i"]).to_u8())
+            }
+            let this_preview = UPaintingTexture { size_x: f.number(["this.Preview.SizeX"]).to_i32(), size_y: f.number(["this.Preview.SizeY"]).to_i32(), b_is_dirty: f.bool(["this.Preview.bIsDirty"]), b_needs_saving: f.bool(["this.Preview.bNeedsSaving"]), color_buffer_: row4 }
+            UUI_PaintingsList.update_preview(this, arg0, arg0_pairs_elements_allocation_flags_secondary_data_data, mut this_preview, mut f.heard)
+            for i in 0..this_preview.color_buffer_.len() {
+                f.put(["this.Preview.ColorBuffer.$i"], "${this_preview.color_buffer_[i]}")
+            }
+            f.put(["this.Preview.bIsDirty"], if this_preview.b_is_dirty { "T" } else { "F" })
+            f.put(["this.Preview.bNeedsSaving"], if this_preview.b_needs_saving { "T" } else { "F" })
+            f.give("-")
+        }
         "UUI_PreviewWidget::CanBePainted" => {
             let this = UUI_PreviewWidget { b_auto_rotate_widget: f.bool(["this.bAutoRotateWidget"]), b_can_be_painted: f.bool(["this.bCanBePainted"]), orbit_rotation_pitch: f.f32(["this.OrbitRotation.Pitch"]), orbit_rotation_yaw: f.f32(["this.OrbitRotation.Yaw"]), orbit_rotation_roll: f.f32(["this.OrbitRotation.Roll"]) }
             UUI_PreviewWidget.can_be_painted(mut this)
@@ -6020,7 +6103,7 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             UUI_SpawnPoint.set_display_string(mut this, arg0, mut f.heard)
             f.grow_list("this.CustomToolTipString", this.custom_tool_tip_string.len())
             for i in 0..this.custom_tool_tip_string.len() {

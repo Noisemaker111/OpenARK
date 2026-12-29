@@ -443,7 +443,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
     if this.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 19))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
@@ -451,7 +451,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
         if this.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 19))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")
@@ -3149,7 +3149,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                             let v50 = if v24 { v48 } else { (if v27 { v48 } else { (if v32 { v48 } else { (if v33 { (if v34 { v48 } else { (if ((v28 & 0x4000u32) != 0u32) { v48 } else { (v49 == 0u64) }) }) } else { v48 }) }) }) }
                             let v51 = (every_a_game_mode.lookup(v47) ?? AGameMode {}).match_state
                             let v52 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-                            let v53 = ((if v24 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v25 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x800001c1u64.to_u32()) || ((if v24 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v25 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x800001c1u64 >> 32u64).to_u32())
+                            let v53 = ((if v24 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v25 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x800001d1u64.to_u32()) || ((if v24 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v25 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x800001d1u64 >> 32u64).to_u32())
                             let v54 = if v24 { x4 } else { (if v27 { x4 } else { (if v32 { x4 } else { (if v33 { (if v34 { x4 } else { (if ((v28 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
                             let v55 = this.percent_missing_for_tx_standby < (v54.to_i32().to_f32() / v5)
                             let v56 = if v24 { v36 } else { (if v27 { v36 } else { (if v32 { v36 } else { (if v33 { (if v34 { v36 } else { (if ((v28 & 0x4000u32) != 0u32) { v36 } else { v38 }) }) } else { v36 }) }) }) }
@@ -3159,7 +3159,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                                         if !v46 {
                                             if !v50 {
                                                 heard.call(">AGameMode::IsMatchInProgress(${heard.thing((if v24 { v47 } else { (if v27 { v47 } else { (if v32 { v47 } else { (if v33 { (if v34 { v47 } else { (if ((v28 & 0x4000u32) != 0u32) { v47 } else { v49 }) }) } else { v47 }) }) }) }))})")
-                                                if ((if v24 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v25 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x800001c1u64.to_u32()) && ((if v24 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v25 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x800001c1u64 >> 32u64).to_u32()) {
+                                                if ((if v24 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v25 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x800001d1u64.to_u32()) && ((if v24 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v25 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x800001d1u64 >> 32u64).to_u32()) {
                                                     if v55 {
                                                         heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v56)},${"${1u32}"})")
                                                     }
@@ -3208,7 +3208,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
     let v83 = if v57 { v81 } else { (if v60 { v81 } else { (if v65 { v81 } else { (if v66 { (if v67 { v81 } else { (if ((v61 & 0x4000u32) != 0u32) { v81 } else { (v82 == 0u64) }) }) } else { v81 }) }) }) }
     let v84 = (every_a_game_mode.lookup(v80) ?? AGameMode {}).match_state
     let v85 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-    let v86 = ((if v57 { v84.to_u32() } else { (if v60 { v84.to_u32() } else { (if v65 { v84.to_u32() } else { (if v66 { (if v67 { v84.to_u32() } else { (if ((v61 & 0x4000u32) != 0u32) { v84.to_u32() } else { (if v58 { v85.to_u32() } else { v84.to_u32() }) }) }) } else { v84.to_u32() }) }) }) }) != 0x800001c1u64.to_u32()) || ((if v57 { (v84 >> 32u64).to_u32() } else { (if v60 { (v84 >> 32u64).to_u32() } else { (if v65 { (v84 >> 32u64).to_u32() } else { (if v66 { (if v67 { (v84 >> 32u64).to_u32() } else { (if ((v61 & 0x4000u32) != 0u32) { (v84 >> 32u64).to_u32() } else { (if v58 { (v85 >> 32u64).to_u32() } else { (v84 >> 32u64).to_u32() }) }) }) } else { (v84 >> 32u64).to_u32() }) }) }) }) != (0x800001c1u64 >> 32u64).to_u32())
+    let v86 = ((if v57 { v84.to_u32() } else { (if v60 { v84.to_u32() } else { (if v65 { v84.to_u32() } else { (if v66 { (if v67 { v84.to_u32() } else { (if ((v61 & 0x4000u32) != 0u32) { v84.to_u32() } else { (if v58 { v85.to_u32() } else { v84.to_u32() }) }) }) } else { v84.to_u32() }) }) }) }) != 0x800001d1u64.to_u32()) || ((if v57 { (v84 >> 32u64).to_u32() } else { (if v60 { (v84 >> 32u64).to_u32() } else { (if v65 { (v84 >> 32u64).to_u32() } else { (if v66 { (if v67 { (v84 >> 32u64).to_u32() } else { (if ((v61 & 0x4000u32) != 0u32) { (v84 >> 32u64).to_u32() } else { (if v58 { (v85 >> 32u64).to_u32() } else { (v84 >> 32u64).to_u32() }) }) }) } else { (v84 >> 32u64).to_u32() }) }) }) }) != (0x800001d1u64 >> 32u64).to_u32())
     let v87 = if v57 { x4 } else { (if v60 { x4 } else { (if v65 { x4 } else { (if v66 { (if v67 { x4 } else { (if ((v61 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
     let v88 = this.percent_missing_for_tx_standby < (v87.to_i32().to_f32() / v5)
     let v89 = if this.b_has_standby_cheat_triggered { this.b_has_standby_cheat_triggered } else { (if v3 { (if v4 { this.b_has_standby_cheat_triggered } else { (if v68 { this.b_has_standby_cheat_triggered } else { (if v72 { this.b_has_standby_cheat_triggered } else { (v77 || (v79 || (if v83 { this.b_has_standby_cheat_triggered } else { (if v86 { this.b_has_standby_cheat_triggered } else { (v88 || this.b_has_standby_cheat_triggered) }) }))) }) }) }) } else { this.b_has_standby_cheat_triggered }) }
@@ -3238,6 +3238,255 @@ pub fn UPackageMap.write_object(this: UPackageMap, arg0: FArchive, arg1: u64, ar
         heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg3.data)})")
     }
     false
+}
+
+/// @derived ShooterGame.exe UPackageMapClient::GetNetGUIDStats
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i32, mut arg1: i32, mut arg2: i32, this_net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data: u32, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let x5: u32 = 0
+    let x6: u32 = 0
+    let x7: u8 = 0
+    let x8: u8 = 0
+    let x9: u8 = 0
+    let x10: u8 = 0
+    let x11: u8 = 0
+    let x12: u8 = 0
+    let x13: u8 = 0
+    let x14: u8 = 0
+    let x15: u32 = 0
+    let x16: u32 = 0
+    let x17: u8 = 0
+    let x18: u8 = 0
+    let x19: u8 = 0
+    let x20: u8 = 0
+    let x21: u32 = 0
+    let way2: u8 = 0
+    let v1 = this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits == 0i32
+    let v2 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data == 0u64
+    let v3 = if v2 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { this_net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data.to_u8() }
+    let v4 = if v2 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (this_net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data >> 8u32).to_u8() }
+    let v5 = if v2 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (this_net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data >> 16u32).to_u8() }
+    let v6 = if v2 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (this_net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data >> 24u32).to_u8() }
+    let v7 = (((v3 == 0u8) && (v4 == 0u8)) && (v5 == 0u8)) && (v6 == 0u8)
+    let v8 = 0xffffffffu32 ^ (v3.to_u32() | (v4.to_u32() << 8u32) | (v5.to_u32() << 16u32) | (v6.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let v9 = v3 & v8.to_u8()
+    let v10 = v4 & (v8 >> 8u32).to_u8()
+    let v11 = v5 & (v8 >> 16u32).to_u8()
+    let v12 = v6 & (v8 >> 24u32).to_u8()
+    let v13 = (((v9 == 0u8) && (v10 == 0u8)) && (v11 == 0u8)) && (v12 == 0u8)
+    let v14 = 31u32.wrapping_sub(ark_bsr((v9.to_u32() | (v10.to_u32() << 8u32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 24u32)).to_u64()).to_u32())
+    let v15 = this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits.to_u32().wrapping_add(0xffffffffu32)
+    let v16 = (((this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 == 0u8) && (this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 == 0u8)) && (this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2 == 0u8)) && (this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3 == 0u8)
+    let v17 = (((this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 == 0u8) && (this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 == 0u8)) && (this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_2 == 0u8)) && (this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_3 == 0u8)
+    if this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits != 0i32 {
+        if v7 {
+            round1 = 0u64
+            x1 = 0u32
+            loop {
+                let v18 = x1.wrapping_add(32u32)
+                let v19 = round1.to_u32().wrapping_add(1u32)
+                let v20 = v19.to_i32().to_i64().to_u64() == 0u64
+                let v21 = v19.to_i32().to_i64().to_u64() == 1u64
+                let v22 = v19.to_i32().to_i64().to_u64() == 2u64
+                let v23 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                let v24 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v19.to_i32().to_i64().to_u64()) ?? 0u32
+                let v25 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                let v26 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                let v27 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                let v28 = ((((if ((v15 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32().wrapping_add(v15) >> 5u32) << 5u32).to_i32() >> 5i32) < v19.to_i32()
+                way1 = if v28 { 1u8 } else if !v28 && !(if v2 { (if v20 { v16 } else { (if v21 { v17 } else { ((((v23 == 0u8) && (v25 == 0u8)) && (v26 == 0u8)) && (v27 == 0u8)) }) }) } else { ((((v24.to_u8() == 0u8) && ((v24 >> 8u32).to_u8() == 0u8)) && ((v24 >> 16u32).to_u8() == 0u8)) && ((v24 >> 24u32).to_u8() == 0u8)) }) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                let next_round1 = round1.wrapping_add(1u64)
+                let next_x1 = v18
+                round1 = next_round1
+                x1 = next_x1
+            }
+        }
+    }
+    let v29 = way1 == 1u8
+    let v30 = x1.wrapping_add(32u32)
+    let v31 = round1.to_u32().wrapping_add(1u32)
+    let v32 = v31.to_i32().to_i64().to_u64() == 0u64
+    let v33 = v31.to_i32().to_i64().to_u64() == 1u64
+    let v34 = v31.to_i32().to_i64().to_u64() == 2u64
+    let v35 = if v34 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
+    let v36 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v31.to_i32().to_i64().to_u64()) ?? 0u32
+    let v37 = if v2 { (if v32 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v33 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v35 }) }) } else { v36.to_u8() }
+    let v38 = if v34 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
+    let v39 = if v2 { (if v32 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v33 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v38 }) }) } else { (v36 >> 8u32).to_u8() }
+    let v40 = if v34 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
+    let v41 = if v2 { (if v32 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v33 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_2 } else { v40 }) }) } else { (v36 >> 16u32).to_u8() }
+    let v42 = if v34 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
+    let v43 = if v2 { (if v32 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v33 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_3 } else { v42 }) }) } else { (v36 >> 24u32).to_u8() }
+    let v44 = 0xffffffffu32 ^ (v37.to_u32() | (v39.to_u32() << 8u32) | (v41.to_u32() << 16u32) | (v43.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let v45 = v37 & v44.to_u8()
+    let v46 = v39 & (v44 >> 8u32).to_u8()
+    let v47 = v41 & (v44 >> 16u32).to_u8()
+    let v48 = v43 & (v44 >> 24u32).to_u8()
+    let v49 = (((v45 == 0u8) && (v46 == 0u8)) && (v47 == 0u8)) && (v48 == 0u8)
+    let v50 = 31u32.wrapping_sub(ark_bsr((v45.to_u32() | (v46.to_u32() << 8u32) | (v47.to_u32() << 16u32) | (v48.to_u32() << 24u32)).to_u64()).to_u32())
+    let v51 = if v1 { 0u32 } else { (if v7 { (if v29 { this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits.to_u32() } else { v30.wrapping_sub(((if v49 { 0u8 } else { (v50.to_u8() & 0x1fu8) }).to_u32() | ((if (v49 || ((v50 & 0x20u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if v49 { 0u32 } else { (v50 >> 6u32) }) << 6u32))).wrapping_add(31u32) }) } else { 0u32.wrapping_sub(((if v13 { 0u8 } else { (v14.to_u8() & 0x1fu8) }).to_u32() | ((if (v13 || ((v14 & 0x20u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if v13 { 0u32 } else { (v14 >> 6u32) }) << 6u32))).wrapping_add(31u32) }) }
+    let v52 = v51.to_i32() < this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits
+    if v52 {
+        x2 = v51
+        x3 = 0u32
+        x4 = 0u32
+        x5 = 0u32
+        x6 = if v1 { 0u32 } else { (if v7 { v31 } else { 0u32 }) }
+        x7 = if v1 { 1u8 } else { (if v7 { (if v29 { 1u8 } else { v45 }) } else { v9 }) }
+        x8 = if v1 { 0u8 } else { (if v7 { (if v29 { 0u8 } else { v46 }) } else { v10 }) }
+        x9 = if v1 { 0u8 } else { (if v7 { (if v29 { 0u8 } else { v47 }) } else { v11 }) }
+        x10 = if v1 { 0u8 } else { (if v7 { (if v29 { 0u8 } else { v48 }) } else { v12 }) }
+        x11 = 255u8
+        x12 = 255u8
+        x13 = 255u8
+        x14 = 255u8
+        x15 = if v1 { 0u32 } else { (if v7 { v30 } else { 0u32 }) }
+        loop {
+            let v53 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+            let v54 = v53.to_u32() == 0xfffffffeu32
+            let v55 = v53.to_u32() == 0xffffffffu32
+            let v56 = if v54 { x5 } else { (if v55 { x5 } else { x5.wrapping_add(1u32) }) }
+            let v57 = if v54 { x3.wrapping_add(1u32) } else { x3 }
+            let v58 = if v54 { x4 } else { (if v55 { x4.wrapping_add(1u32) } else { x4 }) }
+            let v59 = x11 & (255u8 ^ x7)
+            let v60 = x6.to_i32().to_i64().to_u64() == 0u64
+            let v61 = x6.to_i32().to_i64().to_u64() == 1u64
+            let v62 = x6.to_i32().to_i64().to_u64() == 2u64
+            let v63 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(x6.to_i32().to_i64().to_u64()) ?? 0u32
+            let v64 = v59 & (if v2 { (if v60 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v61 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { (if v62 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }) }) }) } else { v63.to_u8() })
+            let v65 = x12 & (255u8 ^ x8)
+            let v66 = v65 & (if v2 { (if v60 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v61 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { (if v62 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }) }) }) } else { (v63 >> 8u32).to_u8() })
+            let v67 = x13 & (255u8 ^ x9)
+            let v68 = v67 & (if v2 { (if v60 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v61 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_2 } else { (if v62 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }) }) }) } else { (v63 >> 16u32).to_u8() })
+            let v69 = x14 & (255u8 ^ x10)
+            let v70 = v69 & (if v2 { (if v60 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v61 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_3 } else { (if v62 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }) }) }) } else { (v63 >> 24u32).to_u8() })
+            let v71 = (((v64 == 0u8) && (v66 == 0u8)) && (v68 == 0u8)) && (v70 == 0u8)
+            let v72 = 0xffffffffu32 ^ (v64.to_u32() | (v66.to_u32() << 8u32) | (v68.to_u32() << 16u32) | (v70.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+            let v73 = v64 & v72.to_u8()
+            let v74 = v66 & (v72 >> 8u32).to_u8()
+            let v75 = v68 & (v72 >> 16u32).to_u8()
+            let v76 = v70 & (v72 >> 24u32).to_u8()
+            heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::FindFirstSetBit(${"@stack65680;"})")
+            if v71 {
+                x16 = x6
+                x17 = v59
+                x18 = v65
+                x19 = v67
+                x20 = v69
+                x21 = x15
+                loop {
+                    let v77 = x16.wrapping_add(1u32)
+                    let v78 = v77.to_i32().to_i64().to_u64() == 0u64
+                    let v79 = v77.to_i32().to_i64().to_u64() == 1u64
+                    let v80 = v77.to_i32().to_i64().to_u64() == 2u64
+                    let v81 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                    let v82 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v77.to_i32().to_i64().to_u64()) ?? 0u32
+                    let v83 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                    let v84 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                    let v85 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                    let v86 = x21.wrapping_add(32u32)
+                    let v87 = (((v15.wrapping_add((if ((v15 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32) < v77.to_i32()
+                    way2 = if v87 { 1u8 } else if !v87 && !(if v2 { (if v78 { v16 } else { (if v79 { v17 } else { ((((v81 == 0u8) && (v83 == 0u8)) && (v84 == 0u8)) && (v85 == 0u8)) }) }) } else { ((((v82.to_u8() == 0u8) && ((v82 >> 8u32).to_u8() == 0u8)) && ((v82 >> 16u32).to_u8() == 0u8)) && ((v82 >> 24u32).to_u8() == 0u8)) }) { 2u8 } else { 0u8 }
+                    if way2 != 0u8 { break }
+                    let next_x16 = v77
+                    let next_x17 = 255u8
+                    let next_x18 = 255u8
+                    let next_x19 = 255u8
+                    let next_x20 = 255u8
+                    let next_x21 = v86
+                    x16 = next_x16
+                    x17 = next_x17
+                    x18 = next_x18
+                    x19 = next_x19
+                    x20 = next_x20
+                    x21 = next_x21
+                }
+            }
+            let v88 = way2 == 1u8
+            let v89 = x16.wrapping_add(1u32)
+            let v90 = v89.to_i32().to_i64().to_u64() == 0u64
+            let v91 = v89.to_i32().to_i64().to_u64() == 1u64
+            let v92 = v89.to_i32().to_i64().to_u64() == 2u64
+            let v93 = if v92 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
+            let v94 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v89.to_i32().to_i64().to_u64()) ?? 0u32
+            let v95 = if v2 { (if v90 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v91 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v93 }) }) } else { v94.to_u8() }
+            let v96 = if v92 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
+            let v97 = if v2 { (if v90 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v91 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v96 }) }) } else { (v94 >> 8u32).to_u8() }
+            let v98 = if v92 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
+            let v99 = if v2 { (if v90 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v91 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_2 } else { v98 }) }) } else { (v94 >> 16u32).to_u8() }
+            let v100 = if v92 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
+            let v101 = if v2 { (if v90 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v91 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_3 } else { v100 }) }) } else { (v94 >> 24u32).to_u8() }
+            let v102 = 0xffffffffu32 ^ (v95.to_u32() | (v97.to_u32() << 8u32) | (v99.to_u32() << 16u32) | (v101.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+            let v103 = v95 & v102.to_u8()
+            let v104 = v97 & (v102 >> 8u32).to_u8()
+            let v105 = v99 & (v102 >> 16u32).to_u8()
+            let v106 = v101 & (v102 >> 24u32).to_u8()
+            let v107 = x21.wrapping_add(32u32)
+            let v108 = if v71 { (if v88 { this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits.to_u32() } else { (if ((((v103 == 0u8) && (v104 == 0u8)) && (v105 == 0u8)) && (v106 == 0u8)) { x21.wrapping_add(31u32) } else { v107.wrapping_sub(31u32.wrapping_sub(ark_bsr((v103.to_u32() | (v104.to_u32() << 8u32) | (v105.to_u32() << 16u32) | (v106.to_u32() << 24u32)).to_u64()).to_u32())).wrapping_add(31u32) }) }) } else { (if ((((v73 == 0u8) && (v74 == 0u8)) && (v75 == 0u8)) && (v76 == 0u8)) { x15.wrapping_add(0xffffffffu32) } else { x15.wrapping_sub(31u32.wrapping_sub(ark_bsr((v73.to_u32() | (v74.to_u32() << 8u32) | (v75.to_u32() << 16u32) | (v76.to_u32() << 24u32)).to_u64()).to_u32())).wrapping_add(31u32) }) }
+            if !(v108.to_i32() < this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits) { break }
+            let next_x2 = v108
+            let next_x3 = v57
+            let next_x4 = v58
+            let next_x5 = v56
+            let next_x6 = if v71 { v89 } else { x6 }
+            let next_x7 = if v71 { (if v88 { x7 } else { v103 }) } else { v73 }
+            let next_x8 = if v71 { (if v88 { x8 } else { v104 }) } else { v74 }
+            let next_x9 = if v71 { (if v88 { x9 } else { v105 }) } else { v75 }
+            let next_x10 = if v71 { (if v88 { x10 } else { v106 }) } else { v76 }
+            let next_x11 = if v71 { (if v88 { x17 } else { 255u8 }) } else { v59 }
+            let next_x12 = if v71 { (if v88 { x18 } else { 255u8 }) } else { v65 }
+            let next_x13 = if v71 { (if v88 { x19 } else { 255u8 }) } else { v67 }
+            let next_x14 = if v71 { (if v88 { x20 } else { 255u8 }) } else { v69 }
+            let next_x15 = if v71 { v107 } else { x15 }
+            x2 = next_x2
+            x3 = next_x3
+            x4 = next_x4
+            x5 = next_x5
+            x6 = next_x6
+            x7 = next_x7
+            x8 = next_x8
+            x9 = next_x9
+            x10 = next_x10
+            x11 = next_x11
+            x12 = next_x12
+            x13 = next_x13
+            x14 = next_x14
+            x15 = next_x15
+        }
+    }
+    let v109 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+    let v110 = v109.to_u32() == 0xfffffffeu32
+    let v111 = v109.to_u32() == 0xffffffffu32
+    let v112 = if v110 { x5 } else { (if v111 { x5 } else { x5.wrapping_add(1u32) }) }
+    let v113 = if v110 { x3.wrapping_add(1u32) } else { x3 }
+    let v114 = if v110 { x4 } else { (if v111 { x4.wrapping_add(1u32) } else { x4 }) }
+    if v52 {
+        if v110 {
+            arg0 = x4.to_i32()
+            arg1 = x3.to_i32().wrapping_add(1i32)
+            arg2 = x5.to_i32()
+        } else {
+            arg1 = x3.to_i32()
+            if v111 {
+                arg0 = x4.to_i32().wrapping_add(1i32)
+                arg2 = x5.to_i32()
+            } else {
+                arg0 = x4.to_i32()
+                arg2 = x5.to_i32().wrapping_add(1i32)
+            }
+        }
+    } else {
+        arg0 = 0i32
+        arg1 = 0i32
+        arg2 = 0i32
+    }
 }
 
 /// @derived ShooterGame.exe UPackageMapClient::InternalLoadObject
@@ -3271,11 +3520,11 @@ pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClie
                         let v5 = x1 == 0u64
                         let v6 = heard.is_a((every_u_object.lookup(x1) ?? UObject {}).class, "ULevel")
                         let v7 = v5 || (!v6 || v5)
-                        let v8 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                        let v8 = (every_u_level.lookup(x1) ?? ULevel {}).outer
                         heard.call(">Cast<ULevel%3e(${heard.thing(x1)})")
                         if x1 != 0u64 {
                             heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 74))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 76))})")
                         }
                         way1 = if !v7 { 1u8 } else if v7 && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
@@ -3293,6 +3542,791 @@ pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClie
     let v11 = x1 == 0u64
     let v12 = heard.is_a((every_u_object.lookup(x1) ?? UObject {}).class, "ULevel")
     (v1 || (v2 || (v3 || (v4 || ((way1 != 1u8) || (((if v11 { 0u64 } else { (if v12 { x1 } else { 0u64 }) }) == this_connection_driver_world.persistent_level) || (every_u_level.lookup(x1) ?? ULevel {}).b_is_visible))))))
+}
+
+/// @derived ShooterGame.exe UPackageMapClient::PrintExportBatch
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UPackageMapClient.print_export_batch(this: UPackageMapClient, this_current_export_net_gui_ds_elements_allocation_flags_secondary_data_data: u32, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let x3: u8 = 0
+    let x4: u8 = 0
+    let x5: u8 = 0
+    let x6: u8 = 0
+    let x7: u8 = 0
+    let x8: u8 = 0
+    let x9: u8 = 0
+    let x10: u8 = 0
+    let x11: u32 = 0
+    let x12: u32 = 0
+    let x13: u8 = 0
+    let x14: u8 = 0
+    let x15: u8 = 0
+    let x16: u8 = 0
+    let x17: u32 = 0
+    let way2: u8 = 0
+    let round2: u64 = 0
+    let x18: u32 = 0
+    let way3: u8 = 0
+    let x19: u32 = 0
+    let x20: u8 = 0
+    let x21: u8 = 0
+    let x22: u8 = 0
+    let x23: u8 = 0
+    let x24: u8 = 0
+    let x25: u8 = 0
+    let x26: u8 = 0
+    let x27: u8 = 0
+    let x28: u32 = 0
+    let x29: u32 = 0
+    let x30: u8 = 0
+    let x31: u8 = 0
+    let x32: u8 = 0
+    let x33: u8 = 0
+    let x34: u32 = 0
+    let way4: u8 = 0
+    let v1 = 0i32 < this.export_net_guid_count
+    let v2 = this.current_export_bunch == 0u64
+    let v3 = this.current_export_net_gui_ds_elements_allocation_flags_num_bits == 0i32
+    let v4 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data == 0u64
+    let v5 = if v4 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { this_current_export_net_gui_ds_elements_allocation_flags_secondary_data_data.to_u8() }
+    let v6 = if v4 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (this_current_export_net_gui_ds_elements_allocation_flags_secondary_data_data >> 8u32).to_u8() }
+    let v7 = if v4 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (this_current_export_net_gui_ds_elements_allocation_flags_secondary_data_data >> 16u32).to_u8() }
+    let v8 = if v4 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (this_current_export_net_gui_ds_elements_allocation_flags_secondary_data_data >> 24u32).to_u8() }
+    let v9 = (((v5 == 0u8) && (v6 == 0u8)) && (v7 == 0u8)) && (v8 == 0u8)
+    let v10 = 0xffffffffu32 ^ (v5.to_u32() | (v6.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v8.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let v11 = v5 & v10.to_u8()
+    let v12 = v6 & (v10 >> 8u32).to_u8()
+    let v13 = v7 & (v10 >> 16u32).to_u8()
+    let v14 = v8 & (v10 >> 24u32).to_u8()
+    let v15 = (((v11 == 0u8) && (v12 == 0u8)) && (v13 == 0u8)) && (v14 == 0u8)
+    let v16 = 31u32.wrapping_sub(ark_bsr((v11.to_u32() | (v12.to_u32() << 8u32) | (v13.to_u32() << 16u32) | (v14.to_u32() << 24u32)).to_u64()).to_u32())
+    let v17 = 0u32.wrapping_sub(((if v15 { 0u8 } else { (v16.to_u8() & 0x1fu8) }).to_u32() | ((if (v15 || ((v16 & 0x20u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if v15 { 0u32 } else { (v16 >> 6u32) }) << 6u32))).wrapping_add(31u32)
+    let v18 = this.current_export_net_gui_ds_elements_allocation_flags_num_bits.to_u32().wrapping_add(0xffffffffu32)
+    let v19 = (((this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 == 0u8) && (this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 == 0u8)) && (this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 == 0u8)) && (this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 == 0u8)
+    let v20 = (((this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 == 0u8) && (this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 == 0u8)) && (this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 == 0u8)) && (this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 == 0u8)
+    if v1 {
+        if this.current_export_net_gui_ds_elements_allocation_flags_num_bits != 0i32 {
+            if v9 {
+                round1 = 0u64
+                x1 = 0u32
+                loop {
+                    let v21 = x1.wrapping_add(32u32)
+                    let v22 = round1.to_u32().wrapping_add(1u32)
+                    let v23 = v22.to_i32().to_i64().to_u64() == 0u64
+                    let v24 = v22.to_i32().to_i64().to_u64() == 1u64
+                    let v25 = v22.to_i32().to_i64().to_u64() == 2u64
+                    let v26 = if v25 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                    let v27 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v22.to_i32().to_i64().to_u64()) ?? 0u32
+                    let v28 = if v25 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                    let v29 = if v25 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                    let v30 = if v25 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                    let v31 = (((v18.wrapping_add((if ((v18 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32) < v22.to_i32()
+                    way1 = if v31 { 1u8 } else if !v31 && !(if v4 { (if v23 { v19 } else { (if v24 { v20 } else { ((((v26 == 0u8) && (v28 == 0u8)) && (v29 == 0u8)) && (v30 == 0u8)) }) }) } else { ((((v27.to_u8() == 0u8) && ((v27 >> 8u32).to_u8() == 0u8)) && ((v27 >> 16u32).to_u8() == 0u8)) && ((v27 >> 24u32).to_u8() == 0u8)) }) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x1 = v21
+                    round1 = next_round1
+                    x1 = next_x1
+                }
+            }
+        }
+        let v32 = way1 == 1u8
+        let v33 = x1.wrapping_add(32u32)
+        let v34 = round1.to_u32().wrapping_add(1u32)
+        let v35 = v34.to_i32().to_i64().to_u64() == 0u64
+        let v36 = v34.to_i32().to_i64().to_u64() == 1u64
+        let v37 = v34.to_i32().to_i64().to_u64() == 2u64
+        let v38 = if v37 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+        let v39 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v34.to_i32().to_i64().to_u64()) ?? 0u32
+        let v40 = if v4 { (if v35 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v36 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v38 }) }) } else { v39.to_u8() }
+        let v41 = if v37 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+        let v42 = if v4 { (if v35 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v36 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v41 }) }) } else { (v39 >> 8u32).to_u8() }
+        let v43 = if v37 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+        let v44 = if v4 { (if v35 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v36 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 } else { v43 }) }) } else { (v39 >> 16u32).to_u8() }
+        let v45 = if v37 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+        let v46 = if v4 { (if v35 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v36 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 } else { v45 }) }) } else { (v39 >> 24u32).to_u8() }
+        let v47 = 0xffffffffu32 ^ (v40.to_u32() | (v42.to_u32() << 8u32) | (v44.to_u32() << 16u32) | (v46.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+        let v48 = v40 & v47.to_u8()
+        let v49 = v42 & (v47 >> 8u32).to_u8()
+        let v50 = v44 & (v47 >> 16u32).to_u8()
+        let v51 = v46 & (v47 >> 24u32).to_u8()
+        let v52 = (((v48 == 0u8) && (v49 == 0u8)) && (v50 == 0u8)) && (v51 == 0u8)
+        let v53 = 31u32.wrapping_sub(ark_bsr((v48.to_u32() | (v49.to_u32() << 8u32) | (v50.to_u32() << 16u32) | (v51.to_u32() << 24u32)).to_u64()).to_u32())
+        if (if v3 { 0i32 } else { (if v9 { (if v32 { this.current_export_net_gui_ds_elements_allocation_flags_num_bits } else { v33.to_i32().wrapping_sub(((if v52 { 0u8 } else { (v53.to_u8() & 0x1fu8) }).to_u32() | ((if (v52 || ((v53 & 0x20u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if v52 { 0u32 } else { (v53 >> 6u32) }) << 6u32)).to_i32()).wrapping_add(31i32) }) } else { v17.to_i32() }) }) < this.current_export_net_gui_ds_elements_allocation_flags_num_bits {
+            x2 = if v3 { 0u32 } else { (if v9 { v34 } else { 0u32 }) }
+            x3 = if v3 { 1u8 } else { (if v9 { (if v32 { 1u8 } else { v48 }) } else { v11 }) }
+            x4 = if v3 { 0u8 } else { (if v9 { (if v32 { 0u8 } else { v49 }) } else { v12 }) }
+            x5 = if v3 { 0u8 } else { (if v9 { (if v32 { 0u8 } else { v50 }) } else { v13 }) }
+            x6 = if v3 { 0u8 } else { (if v9 { (if v32 { 0u8 } else { v51 }) } else { v14 }) }
+            x7 = 255u8
+            x8 = 255u8
+            x9 = 255u8
+            x10 = 255u8
+            x11 = if v3 { 0u32 } else { (if v9 { v33 } else { 0u32 }) }
+            loop {
+                let v54 = x7 & (255u8 ^ x3)
+                let v55 = x2.to_i32().to_i64().to_u64() == 0u64
+                let v56 = x2.to_i32().to_i64().to_u64() == 1u64
+                let v57 = x2.to_i32().to_i64().to_u64() == 2u64
+                let v58 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u32
+                let v59 = v54 & (if v4 { (if v55 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v56 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 } else { (if v57 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }) }) }) } else { v58.to_u8() })
+                let v60 = x8 & (255u8 ^ x4)
+                let v61 = v60 & (if v4 { (if v55 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v56 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 } else { (if v57 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }) }) }) } else { (v58 >> 8u32).to_u8() })
+                let v62 = x9 & (255u8 ^ x5)
+                let v63 = v62 & (if v4 { (if v55 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v56 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 } else { (if v57 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }) }) }) } else { (v58 >> 16u32).to_u8() })
+                let v64 = x10 & (255u8 ^ x6)
+                let v65 = v64 & (if v4 { (if v55 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v56 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 } else { (if v57 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }) }) }) } else { (v58 >> 24u32).to_u8() })
+                let v66 = (((v59 == 0u8) && (v61 == 0u8)) && (v63 == 0u8)) && (v65 == 0u8)
+                let v67 = 0xffffffffu32 ^ (v59.to_u32() | (v61.to_u32() << 8u32) | (v63.to_u32() << 16u32) | (v65.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+                let v68 = v59 & v67.to_u8()
+                let v69 = v61 & (v67 >> 8u32).to_u8()
+                let v70 = v63 & (v67 >> 16u32).to_u8()
+                let v71 = v65 & (v67 >> 24u32).to_u8()
+                heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::FindFirstSetBit(${"@stack65632;"})")
+                if v66 {
+                    x12 = x2
+                    x13 = v54
+                    x14 = v60
+                    x15 = v62
+                    x16 = v64
+                    x17 = x11
+                    loop {
+                        let v72 = x12.wrapping_add(1u32)
+                        let v73 = v72.to_i32().to_i64().to_u64() == 0u64
+                        let v74 = v72.to_i32().to_i64().to_u64() == 1u64
+                        let v75 = v72.to_i32().to_i64().to_u64() == 2u64
+                        let v76 = if v75 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                        let v77 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v72.to_i32().to_i64().to_u64()) ?? 0u32
+                        let v78 = if v75 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                        let v79 = if v75 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                        let v80 = if v75 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                        let v81 = x17.wrapping_add(32u32)
+                        let v82 = (((v18.wrapping_add((if ((v18 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32) < v72.to_i32()
+                        way2 = if v82 { 1u8 } else if !v82 && !(if v4 { (if v73 { v19 } else { (if v74 { v20 } else { ((((v76 == 0u8) && (v78 == 0u8)) && (v79 == 0u8)) && (v80 == 0u8)) }) }) } else { ((((v77.to_u8() == 0u8) && ((v77 >> 8u32).to_u8() == 0u8)) && ((v77 >> 16u32).to_u8() == 0u8)) && ((v77 >> 24u32).to_u8() == 0u8)) }) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        let next_x12 = v72
+                        let next_x13 = 255u8
+                        let next_x14 = 255u8
+                        let next_x15 = 255u8
+                        let next_x16 = 255u8
+                        let next_x17 = v81
+                        x12 = next_x12
+                        x13 = next_x13
+                        x14 = next_x14
+                        x15 = next_x15
+                        x16 = next_x16
+                        x17 = next_x17
+                    }
+                }
+                let v83 = way2 == 1u8
+                let v84 = x12.wrapping_add(1u32)
+                let v85 = v84.to_i32().to_i64().to_u64() == 0u64
+                let v86 = v84.to_i32().to_i64().to_u64() == 1u64
+                let v87 = v84.to_i32().to_i64().to_u64() == 2u64
+                let v88 = if v87 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                let v89 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v84.to_i32().to_i64().to_u64()) ?? 0u32
+                let v90 = if v4 { (if v85 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v86 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v88 }) }) } else { v89.to_u8() }
+                let v91 = if v87 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                let v92 = if v4 { (if v85 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v86 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v91 }) }) } else { (v89 >> 8u32).to_u8() }
+                let v93 = if v87 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                let v94 = if v4 { (if v85 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v86 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 } else { v93 }) }) } else { (v89 >> 16u32).to_u8() }
+                let v95 = if v87 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                let v96 = if v4 { (if v85 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v86 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 } else { v95 }) }) } else { (v89 >> 24u32).to_u8() }
+                let v97 = 0xffffffffu32 ^ (v90.to_u32() | (v92.to_u32() << 8u32) | (v94.to_u32() << 16u32) | (v96.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+                let v98 = v90 & v97.to_u8()
+                let v99 = v92 & (v97 >> 8u32).to_u8()
+                let v100 = v94 & (v97 >> 16u32).to_u8()
+                let v101 = v96 & (v97 >> 24u32).to_u8()
+                let v102 = x17.wrapping_add(32u32)
+                if !((if v66 { (if v83 { this.current_export_net_gui_ds_elements_allocation_flags_num_bits } else { (if ((((v98 == 0u8) && (v99 == 0u8)) && (v100 == 0u8)) && (v101 == 0u8)) { x17.to_i32().wrapping_add(31i32) } else { v102.to_i32().wrapping_sub(31i32.wrapping_sub(ark_bsr((v98.to_u32() | (v99.to_u32() << 8u32) | (v100.to_u32() << 16u32) | (v101.to_u32() << 24u32)).to_u64()).to_u32().to_i32())).wrapping_add(31i32) }) }) } else { (if ((((v68 == 0u8) && (v69 == 0u8)) && (v70 == 0u8)) && (v71 == 0u8)) { x11.to_i32().wrapping_add((-1i32)) } else { x11.to_i32().wrapping_sub(31i32.wrapping_sub(ark_bsr((v68.to_u32() | (v69.to_u32() << 8u32) | (v70.to_u32() << 16u32) | (v71.to_u32() << 24u32)).to_u64()).to_u32().to_i32())).wrapping_add(31i32) }) }) < this.current_export_net_gui_ds_elements_allocation_flags_num_bits) { break }
+                let next_x2 = if v66 { v84 } else { x2 }
+                let next_x3 = if v66 { (if v83 { x3 } else { v98 }) } else { v68 }
+                let next_x4 = if v66 { (if v83 { x4 } else { v99 }) } else { v69 }
+                let next_x5 = if v66 { (if v83 { x5 } else { v100 }) } else { v70 }
+                let next_x6 = if v66 { (if v83 { x6 } else { v101 }) } else { v71 }
+                let next_x7 = if v66 { (if v83 { x13 } else { 255u8 }) } else { v54 }
+                let next_x8 = if v66 { (if v83 { x14 } else { 255u8 }) } else { v60 }
+                let next_x9 = if v66 { (if v83 { x15 } else { 255u8 }) } else { v62 }
+                let next_x10 = if v66 { (if v83 { x16 } else { 255u8 }) } else { v64 }
+                let next_x11 = if v66 { v102 } else { x11 }
+                x2 = next_x2
+                x3 = next_x3
+                x4 = next_x4
+                x5 = next_x5
+                x6 = next_x6
+                x7 = next_x7
+                x8 = next_x8
+                x9 = next_x9
+                x10 = next_x10
+                x11 = next_x11
+            }
+        }
+    } else {
+        if this.current_export_bunch != 0u64 {
+            if this.current_export_net_gui_ds_elements_allocation_flags_num_bits != 0i32 {
+                if v9 {
+                    round2 = 0u64
+                    x18 = 0u32
+                    loop {
+                        let v103 = x18.wrapping_add(32u32)
+                        let v104 = round2.to_u32().wrapping_add(1u32)
+                        let v105 = v104.to_i32().to_i64().to_u64() == 0u64
+                        let v106 = v104.to_i32().to_i64().to_u64() == 1u64
+                        let v107 = v104.to_i32().to_i64().to_u64() == 2u64
+                        let v108 = if v107 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                        let v109 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v104.to_i32().to_i64().to_u64()) ?? 0u32
+                        let v110 = if v107 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                        let v111 = if v107 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                        let v112 = if v107 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                        let v113 = (((v18.wrapping_add((if ((v18 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32) < v104.to_i32()
+                        way3 = if v113 { 1u8 } else if !v113 && !(if v4 { (if v105 { v19 } else { (if v106 { v20 } else { ((((v108 == 0u8) && (v110 == 0u8)) && (v111 == 0u8)) && (v112 == 0u8)) }) }) } else { ((((v109.to_u8() == 0u8) && ((v109 >> 8u32).to_u8() == 0u8)) && ((v109 >> 16u32).to_u8() == 0u8)) && ((v109 >> 24u32).to_u8() == 0u8)) }) { 2u8 } else { 0u8 }
+                        if way3 != 0u8 { break }
+                        let next_round2 = round2.wrapping_add(1u64)
+                        let next_x18 = v103
+                        round2 = next_round2
+                        x18 = next_x18
+                    }
+                }
+            }
+            let v114 = way3 == 1u8
+            let v115 = x18.wrapping_add(32u32)
+            let v116 = round2.to_u32().wrapping_add(1u32)
+            let v117 = v116.to_i32().to_i64().to_u64() == 0u64
+            let v118 = v116.to_i32().to_i64().to_u64() == 1u64
+            let v119 = v116.to_i32().to_i64().to_u64() == 2u64
+            let v120 = if v119 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+            let v121 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v116.to_i32().to_i64().to_u64()) ?? 0u32
+            let v122 = if v4 { (if v117 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v118 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v120 }) }) } else { v121.to_u8() }
+            let v123 = if v119 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+            let v124 = if v4 { (if v117 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v118 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v123 }) }) } else { (v121 >> 8u32).to_u8() }
+            let v125 = if v119 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+            let v126 = if v4 { (if v117 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v118 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 } else { v125 }) }) } else { (v121 >> 16u32).to_u8() }
+            let v127 = if v119 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+            let v128 = if v4 { (if v117 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v118 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 } else { v127 }) }) } else { (v121 >> 24u32).to_u8() }
+            let v129 = 0xffffffffu32 ^ (v122.to_u32() | (v124.to_u32() << 8u32) | (v126.to_u32() << 16u32) | (v128.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+            let v130 = v122 & v129.to_u8()
+            let v131 = v124 & (v129 >> 8u32).to_u8()
+            let v132 = v126 & (v129 >> 16u32).to_u8()
+            let v133 = v128 & (v129 >> 24u32).to_u8()
+            let v134 = (((v130 == 0u8) && (v131 == 0u8)) && (v132 == 0u8)) && (v133 == 0u8)
+            let v135 = 31u32.wrapping_sub(ark_bsr((v130.to_u32() | (v131.to_u32() << 8u32) | (v132.to_u32() << 16u32) | (v133.to_u32() << 24u32)).to_u64()).to_u32())
+            if (if v3 { 0i32 } else { (if v9 { (if v114 { this.current_export_net_gui_ds_elements_allocation_flags_num_bits } else { v115.to_i32().wrapping_sub(((if v134 { 0u8 } else { (v135.to_u8() & 0x1fu8) }).to_u32() | ((if (v134 || ((v135 & 0x20u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if v134 { 0u32 } else { (v135 >> 6u32) }) << 6u32)).to_i32()).wrapping_add(31i32) }) } else { v17.to_i32() }) }) < this.current_export_net_gui_ds_elements_allocation_flags_num_bits {
+                x19 = if v3 { 0u32 } else { (if v9 { v116 } else { 0u32 }) }
+                x20 = if v3 { 1u8 } else { (if v9 { (if v114 { 1u8 } else { v130 }) } else { v11 }) }
+                x21 = if v3 { 0u8 } else { (if v9 { (if v114 { 0u8 } else { v131 }) } else { v12 }) }
+                x22 = if v3 { 0u8 } else { (if v9 { (if v114 { 0u8 } else { v132 }) } else { v13 }) }
+                x23 = if v3 { 0u8 } else { (if v9 { (if v114 { 0u8 } else { v133 }) } else { v14 }) }
+                x24 = 255u8
+                x25 = 255u8
+                x26 = 255u8
+                x27 = 255u8
+                x28 = if v3 { 0u32 } else { (if v9 { v115 } else { 0u32 }) }
+                loop {
+                    let v136 = x24 & (255u8 ^ x20)
+                    let v137 = x19.to_i32().to_i64().to_u64() == 0u64
+                    let v138 = x19.to_i32().to_i64().to_u64() == 1u64
+                    let v139 = x19.to_i32().to_i64().to_u64() == 2u64
+                    let v140 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(x19.to_i32().to_i64().to_u64()) ?? 0u32
+                    let v141 = v136 & (if v4 { (if v137 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v138 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 } else { (if v139 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }) }) }) } else { v140.to_u8() })
+                    let v142 = x25 & (255u8 ^ x21)
+                    let v143 = v142 & (if v4 { (if v137 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v138 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 } else { (if v139 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }) }) }) } else { (v140 >> 8u32).to_u8() })
+                    let v144 = x26 & (255u8 ^ x22)
+                    let v145 = v144 & (if v4 { (if v137 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v138 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 } else { (if v139 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }) }) }) } else { (v140 >> 16u32).to_u8() })
+                    let v146 = x27 & (255u8 ^ x23)
+                    let v147 = v146 & (if v4 { (if v137 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v138 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 } else { (if v139 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }) }) }) } else { (v140 >> 24u32).to_u8() })
+                    let v148 = (((v141 == 0u8) && (v143 == 0u8)) && (v145 == 0u8)) && (v147 == 0u8)
+                    let v149 = 0xffffffffu32 ^ (v141.to_u32() | (v143.to_u32() << 8u32) | (v145.to_u32() << 16u32) | (v147.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+                    let v150 = v141 & v149.to_u8()
+                    let v151 = v143 & (v149 >> 8u32).to_u8()
+                    let v152 = v145 & (v149 >> 16u32).to_u8()
+                    let v153 = v147 & (v149 >> 24u32).to_u8()
+                    heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::FindFirstSetBit(${"@stack65632;"})")
+                    if v148 {
+                        x29 = x19
+                        x30 = v136
+                        x31 = v142
+                        x32 = v144
+                        x33 = v146
+                        x34 = x28
+                        loop {
+                            let v154 = x29.wrapping_add(1u32)
+                            let v155 = v154.to_i32().to_i64().to_u64() == 0u64
+                            let v156 = v154.to_i32().to_i64().to_u64() == 1u64
+                            let v157 = v154.to_i32().to_i64().to_u64() == 2u64
+                            let v158 = if v157 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                            let v159 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v154.to_i32().to_i64().to_u64()) ?? 0u32
+                            let v160 = if v157 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                            let v161 = if v157 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                            let v162 = if v157 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                            let v163 = x34.wrapping_add(32u32)
+                            let v164 = (((v18.wrapping_add((if ((v18 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32) < v154.to_i32()
+                            way4 = if v164 { 1u8 } else if !v164 && !(if v4 { (if v155 { v19 } else { (if v156 { v20 } else { ((((v158 == 0u8) && (v160 == 0u8)) && (v161 == 0u8)) && (v162 == 0u8)) }) }) } else { ((((v159.to_u8() == 0u8) && ((v159 >> 8u32).to_u8() == 0u8)) && ((v159 >> 16u32).to_u8() == 0u8)) && ((v159 >> 24u32).to_u8() == 0u8)) }) { 2u8 } else { 0u8 }
+                            if way4 != 0u8 { break }
+                            let next_x29 = v154
+                            let next_x30 = 255u8
+                            let next_x31 = 255u8
+                            let next_x32 = 255u8
+                            let next_x33 = 255u8
+                            let next_x34 = v163
+                            x29 = next_x29
+                            x30 = next_x30
+                            x31 = next_x31
+                            x32 = next_x32
+                            x33 = next_x33
+                            x34 = next_x34
+                        }
+                    }
+                    let v165 = way4 == 1u8
+                    let v166 = x29.wrapping_add(1u32)
+                    let v167 = v166.to_i32().to_i64().to_u64() == 0u64
+                    let v168 = v166.to_i32().to_i64().to_u64() == 1u64
+                    let v169 = v166.to_i32().to_i64().to_u64() == 2u64
+                    let v170 = if v169 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0 }
+                    let v171 = this.current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_.get_cloned(v166.to_i32().to_i64().to_u64()) ?? 0u32
+                    let v172 = if v4 { (if v167 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v168 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v170 }) }) } else { v171.to_u8() }
+                    let v173 = if v169 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1 }
+                    let v174 = if v4 { (if v167 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v168 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v173 }) }) } else { (v171 >> 8u32).to_u8() }
+                    let v175 = if v169 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2 }
+                    let v176 = if v4 { (if v167 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (if v168 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2 } else { v175 }) }) } else { (v171 >> 16u32).to_u8() }
+                    let v177 = if v169 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3 }
+                    let v178 = if v4 { (if v167 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (if v168 { this.current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3 } else { v177 }) }) } else { (v171 >> 24u32).to_u8() }
+                    let v179 = 0xffffffffu32 ^ (v172.to_u32() | (v174.to_u32() << 8u32) | (v176.to_u32() << 16u32) | (v178.to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+                    let v180 = v172 & v179.to_u8()
+                    let v181 = v174 & (v179 >> 8u32).to_u8()
+                    let v182 = v176 & (v179 >> 16u32).to_u8()
+                    let v183 = v178 & (v179 >> 24u32).to_u8()
+                    let v184 = x34.wrapping_add(32u32)
+                    if !((if v148 { (if v165 { this.current_export_net_gui_ds_elements_allocation_flags_num_bits } else { (if ((((v180 == 0u8) && (v181 == 0u8)) && (v182 == 0u8)) && (v183 == 0u8)) { x34.to_i32().wrapping_add(31i32) } else { v184.to_i32().wrapping_sub(31i32.wrapping_sub(ark_bsr((v180.to_u32() | (v181.to_u32() << 8u32) | (v182.to_u32() << 16u32) | (v183.to_u32() << 24u32)).to_u64()).to_u32().to_i32())).wrapping_add(31i32) }) }) } else { (if ((((v150 == 0u8) && (v151 == 0u8)) && (v152 == 0u8)) && (v153 == 0u8)) { x28.to_i32().wrapping_add((-1i32)) } else { x28.to_i32().wrapping_sub(31i32.wrapping_sub(ark_bsr((v150.to_u32() | (v151.to_u32() << 8u32) | (v152.to_u32() << 16u32) | (v153.to_u32() << 24u32)).to_u64()).to_u32().to_i32())).wrapping_add(31i32) }) }) < this.current_export_net_gui_ds_elements_allocation_flags_num_bits) { break }
+                    let next_x19 = if v148 { v166 } else { x19 }
+                    let next_x20 = if v148 { (if v165 { x20 } else { v180 }) } else { v150 }
+                    let next_x21 = if v148 { (if v165 { x21 } else { v181 }) } else { v151 }
+                    let next_x22 = if v148 { (if v165 { x22 } else { v182 }) } else { v152 }
+                    let next_x23 = if v148 { (if v165 { x23 } else { v183 }) } else { v153 }
+                    let next_x24 = if v148 { (if v165 { x30 } else { 255u8 }) } else { v136 }
+                    let next_x25 = if v148 { (if v165 { x31 } else { 255u8 }) } else { v142 }
+                    let next_x26 = if v148 { (if v165 { x32 } else { 255u8 }) } else { v144 }
+                    let next_x27 = if v148 { (if v165 { x33 } else { 255u8 }) } else { v146 }
+                    let next_x28 = if v148 { v184 } else { x28 }
+                    x19 = next_x19
+                    x20 = next_x20
+                    x21 = next_x21
+                    x22 = next_x22
+                    x23 = next_x23
+                    x24 = next_x24
+                    x25 = next_x25
+                    x26 = next_x26
+                    x27 = next_x27
+                    x28 = next_x28
+                }
+            }
+        }
+    }
+    (v1 || (this.current_export_bunch != 0u64))
+}
+
+/// @derived ShooterGame.exe UPackageMapClient::ReceivedAck
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where the allocator is initialized.
+pub fn UPackageMapClient.received_ack(mut this: UPackageMapClient, arg0: i32, mut heard: Heard) {
+    let was_pending_ack_gui_ds_count = this.pending_ack_gui_ds_count
+    let x1: u32 = 0
+    let round1: u64 = 0
+    let pending_ack_gui_ds_num1: u32 = 0
+    let pending_ack_gui_ds_max1: u32 = 0
+    let pending_ack_gui_ds_data1: u64 = 0
+    let x2: u32 = 0
+    let way1: u8 = 0
+    let v1 = was_pending_ack_gui_ds_count.to_u32().wrapping_add(0xffffffffu32)
+    if !((v1 & 0x80000000u32) != 0u32) {
+        x1 = v1
+        round1 = 0u64
+        pending_ack_gui_ds_num1 = was_pending_ack_gui_ds_count.to_u32()
+        pending_ack_gui_ds_max1 = this.pending_ack_gui_ds_room.to_u32()
+        pending_ack_gui_ds_data1 = this.pending_ack_gui_ds_data
+        loop {
+            let v2 = pending_ack_gui_ds_num1.wrapping_add(0xffffffffu32)
+            let v3 = pending_ack_gui_ds_max1.wrapping_sub(v2)
+            let v4 = (v3.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+            let v5 = v2.to_i32().wrapping_add(((v2 & 0x7fffffffu32) << 1u32).to_i32()) < pending_ack_gui_ds_max1.to_i32().wrapping_add(pending_ack_gui_ds_max1.to_i32())
+            let v6 = 64i32 < v3.to_i32()
+            let v7 = pending_ack_gui_ds_num1 == 1u32
+            let v8 = if v7 { v2 } else { pending_ack_gui_ds_max1 }
+            let v9 = if v6 { v2 } else { v8 }
+            let v10 = if v4 { (if v5 { v9 } else { pending_ack_gui_ds_max1 }) } else { v9 }
+            let v11 = v10 == pending_ack_gui_ds_max1
+            let v12 = pending_ack_gui_ds_data1 == 0u64
+            let v13 = if v6 { v7 } else { (v8 == 0u32) }
+            let v14 = if v4 { (if v5 { v13 } else { (pending_ack_gui_ds_max1 == 0u32) }) } else { v13 }
+            let v15 = if (v10.to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.pending_ack_gui_ds_data }
+            let v16 = x1.wrapping_add(0xffffffffu32)
+            let v17 = (this.pending_ack_gui_ds.get_cloned(round1.wrapping_mul(0xffffffffffffffffu64).wrapping_add(v1.to_i32().to_i64().to_u64())) ?? FNetworkGUID {}).value
+            let v18 = pending_ack_gui_ds_num1.wrapping_sub(x1)
+            let v19 = x1.wrapping_add(1u32)
+            let v20 = v18.wrapping_add(0xffffffffu32)
+            let v21 = ((v2 & 0x80000000u32) != 0u32) || v7
+            x2 = if (this.net_guid_ack_status_pairs_hash_secondary_data_data == 0u64) { this.net_guid_ack_status_pairs_hash_inline_data_0.to_u32() } else { (this.net_guid_ack_status_pairs_hash_secondary_data_data_.get_cloned((this.net_guid_ack_status_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+            loop {
+                let v22 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value == v17
+                let v23 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).hash_next_id_index
+                way1 = if v22 { 1u8 } else if ((this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value != v17) && (v23.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x2 = v23.to_u32()
+            }
+            let v24 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+            let v25 = arg0 < v24
+            let v26 = if v25 { pending_ack_gui_ds_num1 } else { v2 }
+            let v27 = if v25 { pending_ack_gui_ds_max1 } else { (if v11 { pending_ack_gui_ds_max1 } else { v10 }) }
+            let v28 = if v25 { pending_ack_gui_ds_data1 } else { (if v11 { pending_ack_gui_ds_data1 } else { (if v12 { (if v14 { pending_ack_gui_ds_data1 } else { v15 }) } else { v15 }) }) }
+            if !v25 {
+                if x2.to_i32().to_i64().to_u64() < this.net_guid_ack_status_pairs_elements_data.len() { this.net_guid_ack_status_pairs_elements_data[x2.to_i32().to_i64().to_u64()].value_value = -1i32 }
+                heard.call(">TArray<FNetworkGUID%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt(${heard.thing(ark_place(1, 312))},${"${x1.to_i32()}"},${"~"},${(if (v17.to_u8() != 0u8) { "T" } else { "F" })})")
+                if v18 != 1u32 {
+                    heard.call(">MSVCR120%21memmove(${heard.thing(pending_ack_gui_ds_data1.wrapping_add((x1.to_i32().to_i64().to_u64() << 2u64)))},${heard.thing(pending_ack_gui_ds_data1.wrapping_add((v19.to_i32().to_i64().to_u64() << 2u64)))},${"${(v20.to_i32().to_i64().to_u64() << 2u64)}"})")
+                    let mm_dst_1 = x1.to_i32().to_i64().to_u64()
+                    let mm_src_1 = v19.to_i32().to_i64().to_u64()
+                    let mm_n_1 = v20.to_i32().to_i64().to_u64()
+                    if mm_dst_1 <= mm_src_1 {
+                        let mm_i_1 = 0u64
+                        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this.pending_ack_gui_ds.len() && mm_dst_1 + mm_i_1 < this.pending_ack_gui_ds.len() {
+                            this.pending_ack_gui_ds[mm_dst_1 + mm_i_1] = this.pending_ack_gui_ds[mm_src_1 + mm_i_1].clone()
+                            mm_i_1 += 1u64
+                        }
+                    } else {
+                        let mm_i_1 = mm_n_1
+                        while mm_i_1 > 0u64 {
+                            mm_i_1 -= 1u64
+                            if mm_src_1 + mm_i_1 < this.pending_ack_gui_ds.len() && mm_dst_1 + mm_i_1 < this.pending_ack_gui_ds.len() {
+                                this.pending_ack_gui_ds[mm_dst_1 + mm_i_1] = this.pending_ack_gui_ds[mm_src_1 + mm_i_1].clone()
+                            }
+                        }
+                    }
+                }
+                if !v4 {
+                    if v6 {
+                        if !v21 {
+                            heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    } else {
+                        if v7 {
+                            if !v21 {
+                                heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                            }
+                        }
+                    }
+                } else {
+                    if v5 {
+                        if v6 {
+                            if !v21 {
+                                heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                            }
+                        } else {
+                            if v7 {
+                                if !v21 {
+                                    heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                                }
+                            }
+                        }
+                    }
+                }
+                if v10 != pending_ack_gui_ds_max1 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 312))},${"${v10.to_i32()}"},${"${v10.to_i32()}"},${"${4u64}"})")
+                    if pending_ack_gui_ds_data1 != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(pending_ack_gui_ds_data1)},${"${(v10.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                    } else {
+                        if !v14 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(pending_ack_gui_ds_data1)},${"${(v10.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    }
+                }
+            }
+            if (v16 & 0x80000000u32) != 0u32 { break }
+            let next_x1 = v16
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_pending_ack_gui_ds_num1 = v26
+            let next_pending_ack_gui_ds_max1 = v27
+            let next_pending_ack_gui_ds_data1 = v28
+            x1 = next_x1
+            round1 = next_round1
+            pending_ack_gui_ds_num1 = next_pending_ack_gui_ds_num1
+            pending_ack_gui_ds_max1 = next_pending_ack_gui_ds_max1
+            pending_ack_gui_ds_data1 = next_pending_ack_gui_ds_data1
+        }
+    }
+    let v29 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+    let v30 = arg0 < v29
+    let v31 = pending_ack_gui_ds_num1.wrapping_add(0xffffffffu32)
+    let v32 = if v30 { pending_ack_gui_ds_num1 } else { v31 }
+    let v33 = pending_ack_gui_ds_max1.wrapping_sub(v31)
+    let v34 = (v33.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+    let v35 = v31.to_i32().wrapping_add(((v31 & 0x7fffffffu32) << 1u32).to_i32()) < pending_ack_gui_ds_max1.to_i32().wrapping_add(pending_ack_gui_ds_max1.to_i32())
+    let v36 = 64i32 < v33.to_i32()
+    let v37 = pending_ack_gui_ds_num1 == 1u32
+    let v38 = if v37 { v31 } else { pending_ack_gui_ds_max1 }
+    let v39 = if v36 { v31 } else { v38 }
+    let v40 = if v34 { (if v35 { v39 } else { pending_ack_gui_ds_max1 }) } else { v39 }
+    let v41 = v40 == pending_ack_gui_ds_max1
+    let v42 = if v30 { pending_ack_gui_ds_max1 } else { (if v41 { pending_ack_gui_ds_max1 } else { v40 }) }
+    let v43 = pending_ack_gui_ds_data1 == 0u64
+    let v44 = if v36 { v37 } else { (v38 == 0u32) }
+    let v45 = if v34 { (if v35 { v44 } else { (pending_ack_gui_ds_max1 == 0u32) }) } else { v44 }
+    let v46 = if (v40.to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.pending_ack_gui_ds_data }
+    let v47 = if v30 { pending_ack_gui_ds_data1 } else { (if v41 { pending_ack_gui_ds_data1 } else { (if v43 { (if v45 { pending_ack_gui_ds_data1 } else { v46 }) } else { v46 }) }) }
+    if !((v1 & 0x80000000u32) != 0u32) {
+        if v30 {
+            this.pending_ack_gui_ds_data = pending_ack_gui_ds_data1
+            this.pending_ack_gui_ds_count = pending_ack_gui_ds_num1.to_i32()
+            this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+        } else {
+            this.pending_ack_gui_ds_count = v31.to_i32()
+            if v41 {
+                this.pending_ack_gui_ds_data = pending_ack_gui_ds_data1
+                this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+            } else {
+                if v43 {
+                    if v45 {
+                        this.pending_ack_gui_ds_data = pending_ack_gui_ds_data1
+                    } else {
+                        if v40.to_i32().to_i64().to_u64() == 0u64 {
+                            this.pending_ack_gui_ds_data = 0u64
+                        }
+                    }
+                } else {
+                    if v40.to_i32().to_i64().to_u64() == 0u64 {
+                        this.pending_ack_gui_ds_data = 0u64
+                    }
+                }
+                if v34 {
+                    if v35 {
+                        if v36 {
+                            this.pending_ack_gui_ds_room = v31.to_i32()
+                        } else {
+                            if v37 {
+                                this.pending_ack_gui_ds_room = v31.to_i32()
+                            } else {
+                                this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+                            }
+                        }
+                    } else {
+                        this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+                    }
+                } else {
+                    if v36 {
+                        this.pending_ack_gui_ds_room = v31.to_i32()
+                    } else {
+                        if v37 {
+                            this.pending_ack_gui_ds_room = v31.to_i32()
+                        } else {
+                            this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UPackageMapClient::ReceivedNak
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where the allocator is initialized.
+pub fn UPackageMapClient.received_nak(mut this: UPackageMapClient, arg0: i32, mut heard: Heard) {
+    let was_pending_ack_gui_ds_count = this.pending_ack_gui_ds_count
+    let x1: u32 = 0
+    let round1: u64 = 0
+    let pending_ack_gui_ds_num1: u32 = 0
+    let pending_ack_gui_ds_max1: u32 = 0
+    let pending_ack_gui_ds_data1: u64 = 0
+    let x2: u32 = 0
+    let way1: u8 = 0
+    let v1 = was_pending_ack_gui_ds_count.to_u32().wrapping_add(0xffffffffu32)
+    if !((v1 & 0x80000000u32) != 0u32) {
+        x1 = v1
+        round1 = 0u64
+        pending_ack_gui_ds_num1 = was_pending_ack_gui_ds_count.to_u32()
+        pending_ack_gui_ds_max1 = this.pending_ack_gui_ds_room.to_u32()
+        pending_ack_gui_ds_data1 = this.pending_ack_gui_ds_data
+        loop {
+            let v2 = pending_ack_gui_ds_num1.wrapping_add(0xffffffffu32)
+            let v3 = pending_ack_gui_ds_max1.wrapping_sub(v2)
+            let v4 = (v3.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+            let v5 = v2.to_i32().wrapping_add(((v2 & 0x7fffffffu32) << 1u32).to_i32()) < pending_ack_gui_ds_max1.to_i32().wrapping_add(pending_ack_gui_ds_max1.to_i32())
+            let v6 = 64i32 < v3.to_i32()
+            let v7 = pending_ack_gui_ds_num1 == 1u32
+            let v8 = if v7 { v2 } else { pending_ack_gui_ds_max1 }
+            let v9 = if v6 { v2 } else { v8 }
+            let v10 = if v4 { (if v5 { v9 } else { pending_ack_gui_ds_max1 }) } else { v9 }
+            let v11 = v10 == pending_ack_gui_ds_max1
+            let v12 = pending_ack_gui_ds_data1 == 0u64
+            let v13 = if v6 { v7 } else { (v8 == 0u32) }
+            let v14 = if v4 { (if v5 { v13 } else { (pending_ack_gui_ds_max1 == 0u32) }) } else { v13 }
+            let v15 = if (v10.to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.pending_ack_gui_ds_data }
+            let v16 = x1.wrapping_add(0xffffffffu32)
+            let v17 = (this.pending_ack_gui_ds.get_cloned(round1.wrapping_mul(0xffffffffffffffffu64).wrapping_add(v1.to_i32().to_i64().to_u64())) ?? FNetworkGUID {}).value
+            let v18 = pending_ack_gui_ds_num1.wrapping_sub(x1)
+            let v19 = x1.wrapping_add(1u32)
+            let v20 = v18.wrapping_add(0xffffffffu32)
+            let v21 = ((v2 & 0x80000000u32) != 0u32) || v7
+            x2 = if (this.net_guid_ack_status_pairs_hash_secondary_data_data == 0u64) { this.net_guid_ack_status_pairs_hash_inline_data_0.to_u32() } else { (this.net_guid_ack_status_pairs_hash_secondary_data_data_.get_cloned((this.net_guid_ack_status_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+            loop {
+                let v22 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value == v17
+                let v23 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).hash_next_id_index
+                way1 = if v22 { 1u8 } else if ((this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value != v17) && (v23.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x2 = v23.to_u32()
+            }
+            let v24 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+            let v25 = v24 == arg0
+            let v26 = if v25 { v2 } else { pending_ack_gui_ds_num1 }
+            let v27 = if v25 { (if v11 { pending_ack_gui_ds_max1 } else { v10 }) } else { pending_ack_gui_ds_max1 }
+            let v28 = if v25 { (if v11 { pending_ack_gui_ds_data1 } else { (if v12 { (if v14 { pending_ack_gui_ds_data1 } else { v15 }) } else { v15 }) }) } else { pending_ack_gui_ds_data1 }
+            if v25 {
+                if x2.to_i32().to_i64().to_u64() < this.net_guid_ack_status_pairs_elements_data.len() { this.net_guid_ack_status_pairs_elements_data[x2.to_i32().to_i64().to_u64()].value_value = -2i32 }
+                heard.call(">TArray<FNetworkGUID%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt(${heard.thing(ark_place(1, 312))},${"${x1.to_i32()}"},${"~"},${(if (v17.to_u8() != 0u8) { "T" } else { "F" })})")
+                if v18 != 1u32 {
+                    heard.call(">MSVCR120%21memmove(${heard.thing(pending_ack_gui_ds_data1.wrapping_add((x1.to_i32().to_i64().to_u64() << 2u64)))},${heard.thing(pending_ack_gui_ds_data1.wrapping_add((v19.to_i32().to_i64().to_u64() << 2u64)))},${"${(v20.to_i32().to_i64().to_u64() << 2u64)}"})")
+                    let mm_dst_1 = x1.to_i32().to_i64().to_u64()
+                    let mm_src_1 = v19.to_i32().to_i64().to_u64()
+                    let mm_n_1 = v20.to_i32().to_i64().to_u64()
+                    if mm_dst_1 <= mm_src_1 {
+                        let mm_i_1 = 0u64
+                        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this.pending_ack_gui_ds.len() && mm_dst_1 + mm_i_1 < this.pending_ack_gui_ds.len() {
+                            this.pending_ack_gui_ds[mm_dst_1 + mm_i_1] = this.pending_ack_gui_ds[mm_src_1 + mm_i_1].clone()
+                            mm_i_1 += 1u64
+                        }
+                    } else {
+                        let mm_i_1 = mm_n_1
+                        while mm_i_1 > 0u64 {
+                            mm_i_1 -= 1u64
+                            if mm_src_1 + mm_i_1 < this.pending_ack_gui_ds.len() && mm_dst_1 + mm_i_1 < this.pending_ack_gui_ds.len() {
+                                this.pending_ack_gui_ds[mm_dst_1 + mm_i_1] = this.pending_ack_gui_ds[mm_src_1 + mm_i_1].clone()
+                            }
+                        }
+                    }
+                }
+                if !v4 {
+                    if v6 {
+                        if !v21 {
+                            heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    } else {
+                        if v7 {
+                            if !v21 {
+                                heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                            }
+                        }
+                    }
+                } else {
+                    if v5 {
+                        if v6 {
+                            if !v21 {
+                                heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                            }
+                        } else {
+                            if v7 {
+                                if !v21 {
+                                    heard.call(">FMalloc::QuantizeSize(${"@GMalloc;"},${"${(v2.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                                }
+                            }
+                        }
+                    }
+                }
+                if v10 != pending_ack_gui_ds_max1 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 312))},${"${v10.to_i32()}"},${"${v10.to_i32()}"},${"${4u64}"})")
+                    if pending_ack_gui_ds_data1 != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(pending_ack_gui_ds_data1)},${"${(v10.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                    } else {
+                        if !v14 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(pending_ack_gui_ds_data1)},${"${(v10.to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    }
+                }
+            }
+            if (v16 & 0x80000000u32) != 0u32 { break }
+            let next_x1 = v16
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_pending_ack_gui_ds_num1 = v26
+            let next_pending_ack_gui_ds_max1 = v27
+            let next_pending_ack_gui_ds_data1 = v28
+            x1 = next_x1
+            round1 = next_round1
+            pending_ack_gui_ds_num1 = next_pending_ack_gui_ds_num1
+            pending_ack_gui_ds_max1 = next_pending_ack_gui_ds_max1
+            pending_ack_gui_ds_data1 = next_pending_ack_gui_ds_data1
+        }
+    }
+    let v29 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+    let v30 = v29 == arg0
+    let v31 = pending_ack_gui_ds_num1.wrapping_add(0xffffffffu32)
+    let v32 = if v30 { v31 } else { pending_ack_gui_ds_num1 }
+    let v33 = pending_ack_gui_ds_max1.wrapping_sub(v31)
+    let v34 = (v33.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+    let v35 = v31.to_i32().wrapping_add(((v31 & 0x7fffffffu32) << 1u32).to_i32()) < pending_ack_gui_ds_max1.to_i32().wrapping_add(pending_ack_gui_ds_max1.to_i32())
+    let v36 = 64i32 < v33.to_i32()
+    let v37 = pending_ack_gui_ds_num1 == 1u32
+    let v38 = if v37 { v31 } else { pending_ack_gui_ds_max1 }
+    let v39 = if v36 { v31 } else { v38 }
+    let v40 = if v34 { (if v35 { v39 } else { pending_ack_gui_ds_max1 }) } else { v39 }
+    let v41 = v40 == pending_ack_gui_ds_max1
+    let v42 = if v30 { (if v41 { pending_ack_gui_ds_max1 } else { v40 }) } else { pending_ack_gui_ds_max1 }
+    let v43 = pending_ack_gui_ds_data1 == 0u64
+    let v44 = if v36 { v37 } else { (v38 == 0u32) }
+    let v45 = if v34 { (if v35 { v44 } else { (pending_ack_gui_ds_max1 == 0u32) }) } else { v44 }
+    let v46 = if (v40.to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.pending_ack_gui_ds_data }
+    let v47 = if v30 { (if v41 { pending_ack_gui_ds_data1 } else { (if v43 { (if v45 { pending_ack_gui_ds_data1 } else { v46 }) } else { v46 }) }) } else { pending_ack_gui_ds_data1 }
+    if !((v1 & 0x80000000u32) != 0u32) {
+        if v30 {
+            this.pending_ack_gui_ds_count = v31.to_i32()
+            if v41 {
+                this.pending_ack_gui_ds_data = pending_ack_gui_ds_data1
+                this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+            } else {
+                if v43 {
+                    if v45 {
+                        this.pending_ack_gui_ds_data = pending_ack_gui_ds_data1
+                    } else {
+                        if v40.to_i32().to_i64().to_u64() == 0u64 {
+                            this.pending_ack_gui_ds_data = 0u64
+                        }
+                    }
+                } else {
+                    if v40.to_i32().to_i64().to_u64() == 0u64 {
+                        this.pending_ack_gui_ds_data = 0u64
+                    }
+                }
+                if v34 {
+                    if v35 {
+                        if v36 {
+                            this.pending_ack_gui_ds_room = v31.to_i32()
+                        } else {
+                            if v37 {
+                                this.pending_ack_gui_ds_room = v31.to_i32()
+                            } else {
+                                this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+                            }
+                        }
+                    } else {
+                        this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+                    }
+                } else {
+                    if v36 {
+                        this.pending_ack_gui_ds_room = v31.to_i32()
+                    } else {
+                        if v37 {
+                            this.pending_ack_gui_ds_room = v31.to_i32()
+                        } else {
+                            this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+                        }
+                    }
+                }
+            }
+        } else {
+            this.pending_ack_gui_ds_data = pending_ack_gui_ds_data1
+            this.pending_ack_gui_ds_count = pending_ack_gui_ds_num1.to_i32()
+            this.pending_ack_gui_ds_room = pending_ack_gui_ds_max1.to_i32()
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize
@@ -3317,7 +4351,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
     if arg3_at.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 19))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
@@ -3325,7 +4359,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
         if arg3_at.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 19))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")

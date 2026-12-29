@@ -9,8 +9,8 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 11))},${heard.name(0x8000008eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000098u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000098u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -33,8 +33,8 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000008fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000099u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000099u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -14242,6 +14242,77 @@ pub fn FRawCurveTracks.update_last_observed_names(mut this: FRawCurveTracks, arg
     }
 }
 
+/// @derived ShooterGame.exe FRawStaticIndexBuffer16or32<unsigned_int>::Empty
+/// Holds where the allocator is initialized.
+pub fn FRawStaticIndexBuffer16or32_unsigned_int.empty(mut this: FRawStaticIndexBuffer16or32_unsigned_int, arg0: i32, mut heard: Heard) {
+    let was_indices_array_max = this.indices_array_max
+    let v1 = was_indices_array_max == arg0
+    let v2 = this.indices_allocator_instance_data == 0u64
+    let v3 = arg0 == 0i32
+    let v4 = if (arg0.to_i64().to_u64() == 0u64) { 0u64 } else { this.indices_allocator_instance_data }
+    heard.call(">TArray<unsigned int%2cTAlignedHeapAllocator<0%3e %3e::Empty(${heard.thing(ark_place(1, 64))},${"${arg0}"})")
+    if was_indices_array_max != arg0 {
+        if this.indices_allocator_instance_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.indices_allocator_instance_data)},${"${(arg0.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+        } else {
+            if arg0 != 0i32 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.indices_allocator_instance_data)},${"${(arg0.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            }
+        }
+    }
+    this.indices_array_num = 0i32
+    if was_indices_array_max != arg0 {
+        this.indices_array_max = arg0
+        if v2 {
+            if arg0 != 0i32 {
+                if arg0.to_i64().to_u64() == 0u64 {
+                    this.indices_allocator_instance_data = 0u64
+                }
+            }
+        } else {
+            if arg0.to_i64().to_u64() == 0u64 {
+                this.indices_allocator_instance_data = 0u64
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe FRawStaticIndexBuffer16or32<unsigned_short>::Empty
+/// Holds where the allocator is initialized.
+pub fn FRawStaticIndexBuffer16or32_unsigned_short.empty(mut this: FRawStaticIndexBuffer16or32_unsigned_short, arg0: i32, mut heard: Heard) {
+    let was_indices_array_max = this.indices_array_max
+    let v1 = was_indices_array_max == arg0
+    let v2 = this.indices_allocator_instance_data == 0u64
+    let v3 = arg0 == 0i32
+    let v4 = arg0.to_i64().to_u64().wrapping_add(arg0.to_i64().to_u64())
+    let v5 = if (v4 == 0u64) { 0u64 } else { this.indices_allocator_instance_data }
+    heard.call(">TArray<unsigned short%2cTAlignedHeapAllocator<0%3e %3e::Empty(${heard.thing(ark_place(1, 64))},${"${arg0}"})")
+    if was_indices_array_max != arg0 {
+        if this.indices_allocator_instance_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.indices_allocator_instance_data)},${"${v4}"},${"${0u32}"})")
+        } else {
+            if arg0 != 0i32 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.indices_allocator_instance_data)},${"${v4}"},${"${0u32}"})")
+            }
+        }
+    }
+    this.indices_array_num = 0i32
+    if was_indices_array_max != arg0 {
+        this.indices_array_max = arg0
+        if v2 {
+            if arg0 != 0i32 {
+                if v4 == 0u64 {
+                    this.indices_allocator_instance_data = 0u64
+                }
+            }
+        } else {
+            if v4 == 0u64 {
+                this.indices_allocator_instance_data = 0u64
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FRayTracedShadowHeightfieldsPS::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRayTracedShadowHeightfieldsPS.serialize(mut this: FRayTracedShadowHeightfieldsPS, arg0: FArchive, mut heard: Heard) -> bool {
@@ -19566,6 +19637,114 @@ pub fn FVoicePacket.serialize(this: FVoicePacket, arg0: FArchive, mut heard: Hea
 /// @derived ShooterGame.exe FWindowsApplication::IsMouseAttached
 pub fn FWindowsApplication.is_mouse_attached(this: FWindowsApplication) -> bool {
     this.b_is_mouse_attached
+}
+
+/// @derived ShooterGame.exe TArrayPrivateFriend::Serialize<unsigned_char,TAlignedHeapAllocator<0>_>
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn TArrayPrivateFriend.serialize_unsigned_char_t_aligned_heap_allocator_0(arg0: FArchive, mut arg1: TArray_unsigned_char_TAlignedHeapAllocator_0, mut heard: Heard) -> u64 {
+    let was_count = arg1.count
+    let v1 = arg0.ar_ue4_ver < 405i32
+    let v2 = if arg0.ar_force_byte_swapping { (was_count.to_u32() >> 24u32).to_u8() } else { was_count.to_u32().to_u8() }
+    let v3 = if v1 { 0u8 } else { v2 }
+    let v4 = if arg0.ar_force_byte_swapping { (was_count.to_u32() >> 16u32).to_u8() } else { (was_count.to_u32() >> 8u32).to_u8() }
+    let v5 = if v1 { 0u8 } else { v4 }
+    let v6 = if arg0.ar_force_byte_swapping { (was_count.to_u32() >> 8u32).to_u8() } else { (was_count.to_u32() >> 16u32).to_u8() }
+    let v7 = if v1 { 0u8 } else { v6 }
+    let v8 = if arg0.ar_force_byte_swapping { was_count.to_u32().to_u8() } else { (was_count.to_u32() >> 24u32).to_u8() }
+    let v9 = if v1 { 0u8 } else { v8 }
+    let v10 = arg1.data == 0u64
+    let v11 = (((v1 || (v2 == 0u8)) && (v1 || (v4 == 0u8))) && (v1 || (v6 == 0u8))) && (v1 || (v8 == 0u8))
+    let v12 = if ((v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { arg1.data }
+    let v13 = if arg0.ar_is_loading { (if v10 { (if v11 { arg1.data } else { v12 }) } else { v12 }) } else { arg1.data }
+    heard.call(">FArchive::CountBytes(${heard.thing(ark_place(16, 0))},${"${was_count.to_i64().to_u64()}"},${"${arg1.room.to_i64().to_u64()}"})")
+    if !v1 {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 8))},${"${4i64}"})")
+    } else {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${4i64}"})")
+    }
+    if arg0.ar_is_loading {
+        heard.call(">TAlignedHeapAllocator<0%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(17, 0))},${"~"},${"${(v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32()}"},${"${1u64}"})")
+        if arg1.data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg1.data)},${"${(v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+        } else {
+            if !v11 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg1.data)},${"${(v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+            }
+        }
+    }
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(v13)},${"${(v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32().to_i64()}"})")
+    arg1.count = (v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32()
+    arg1.room = ((if arg0.ar_is_loading { v3 } else { arg1.room.to_u32().to_u8() }).to_u32() | ((if arg0.ar_is_loading { v5 } else { (arg1.room.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_is_loading { v7 } else { (arg1.room.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_is_loading { v9 } else { (arg1.room.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32()
+    if arg0.ar_is_loading {
+        if v10 {
+            if !v11 {
+                if (v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32().to_i64().to_u64() == 0u64 {
+                    arg1.data = 0u64
+                }
+            }
+        } else {
+            if (v3.to_u32() | (v5.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v9.to_u32() << 24u32)).to_i32().to_i64().to_u64() == 0u64 {
+                arg1.data = 0u64
+            }
+        }
+    }
+    ark_place(16, 0)
+}
+
+/// @derived ShooterGame.exe TArrayPrivateFriend::Serialize<unsigned_char,TSizedDefaultAllocator<64>_>
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn TArrayPrivateFriend.serialize_unsigned_char_t_sized_default_allocator_64(arg0: FArchive, mut arg1: TArray_unsigned_char_TSizedDefaultAllocator_64, mut heard: Heard) -> u64 {
+    let was_array_num = arg1.array_num
+    let v1 = arg0.ar_ue4_ver < 405i32
+    let v2 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 56u64).to_u8() } else { was_array_num.to_u64().to_u8() }
+    let v3 = if v1 { 0u8 } else { v2 }
+    let v4 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 48u64).to_u8() } else { (was_array_num.to_u64() >> 8u64).to_u8() }
+    let v5 = if v1 { 0u8 } else { v4 }
+    let v6 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 40u64).to_u8() } else { (was_array_num.to_u64() >> 16u64).to_u8() }
+    let v7 = if v1 { 0u8 } else { v6 }
+    let v8 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 32u64).to_u8() } else { (was_array_num.to_u64() >> 24u64).to_u8() }
+    let v9 = if v1 { 0u8 } else { v8 }
+    let v10 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 24u64).to_u8() } else { (was_array_num.to_u64() >> 32u64).to_u8() }
+    let v11 = if v1 { 0u8 } else { v10 }
+    let v12 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 16u64).to_u8() } else { (was_array_num.to_u64() >> 40u64).to_u8() }
+    let v13 = if v1 { 0u8 } else { v12 }
+    let v14 = if arg0.ar_force_byte_swapping { (was_array_num.to_u64() >> 8u64).to_u8() } else { (was_array_num.to_u64() >> 48u64).to_u8() }
+    let v15 = if v1 { 0u8 } else { v14 }
+    let v16 = if arg0.ar_force_byte_swapping { was_array_num.to_u64().to_u8() } else { (was_array_num.to_u64() >> 56u64).to_u8() }
+    let v17 = if v1 { 0u8 } else { v16 }
+    let v18 = arg1.allocator_instance_data == 0u64
+    let v19 = (((((((v1 || (v2 == 0u8)) && (v1 || (v4 == 0u8))) && (v1 || (v6 == 0u8))) && (v1 || (v8 == 0u8))) && (v1 || (v10 == 0u8))) && (v1 || (v12 == 0u8))) && (v1 || (v14 == 0u8))) && (v1 || (v16 == 0u8))
+    let v20 = if arg0.ar_is_loading { (if v18 { arg1.allocator_instance_data } else { (if v19 { 0u64 } else { arg1.allocator_instance_data }) }) } else { arg1.allocator_instance_data }
+    heard.call(">FArchive::CountBytes(${heard.thing(ark_place(16, 0))},${"${was_array_num.to_u64()}"},${"${arg1.array_max.to_u64()}"})")
+    if !v1 {
+        heard.call(">folded%5boperator<</+2%5d(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 8))})")
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 8))},${"${8i64}"})")
+    } else {
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${4i64}"})")
+    }
+    if arg0.ar_is_loading {
+        heard.call(">TSizedHeapAllocator<64%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(17, 0))},${"~"},${"${(v3.to_u64() | (v5.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v9.to_u64() << 24u64) | (v11.to_u64() << 32u64) | (v13.to_u64() << 40u64) | (v15.to_u64() << 48u64) | (v17.to_u64() << 56u64)).to_i64()}"},${"~"})")
+        if arg1.allocator_instance_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg1.allocator_instance_data)},${"${(v3.to_u64() | (v5.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v9.to_u64() << 24u64) | (v11.to_u64() << 32u64) | (v13.to_u64() << 40u64) | (v15.to_u64() << 48u64) | (v17.to_u64() << 56u64))}"},${"${0u32}"})")
+        } else {
+            if !v19 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg1.allocator_instance_data)},${"${(v3.to_u64() | (v5.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v9.to_u64() << 24u64) | (v11.to_u64() << 32u64) | (v13.to_u64() << 40u64) | (v15.to_u64() << 48u64) | (v17.to_u64() << 56u64))}"},${"${0u32}"})")
+            }
+        }
+    }
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(v20)},${"${(v3.to_u64() | (v5.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v9.to_u64() << 24u64) | (v11.to_u64() << 32u64) | (v13.to_u64() << 40u64) | (v15.to_u64() << 48u64) | (v17.to_u64() << 56u64)).to_i64()}"})")
+    arg1.array_num = (v3.to_u64() | (v5.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v9.to_u64() << 24u64) | (v11.to_u64() << 32u64) | (v13.to_u64() << 40u64) | (v15.to_u64() << 48u64) | (v17.to_u64() << 56u64)).to_i64()
+    arg1.array_max = ((if arg0.ar_is_loading { v3 } else { arg1.array_max.to_u64().to_u8() }).to_u64() | ((if arg0.ar_is_loading { v5 } else { (arg1.array_max.to_u64() >> 8u64).to_u8() }).to_u64() << 8u64) | ((if arg0.ar_is_loading { v7 } else { (arg1.array_max.to_u64() >> 16u64).to_u8() }).to_u64() << 16u64) | ((if arg0.ar_is_loading { v9 } else { (arg1.array_max.to_u64() >> 24u64).to_u8() }).to_u64() << 24u64) | ((if arg0.ar_is_loading { v11 } else { (arg1.array_max.to_u64() >> 32u64).to_u8() }).to_u64() << 32u64) | ((if arg0.ar_is_loading { v13 } else { (arg1.array_max.to_u64() >> 40u64).to_u8() }).to_u64() << 40u64) | ((if arg0.ar_is_loading { v15 } else { (arg1.array_max.to_u64() >> 48u64).to_u8() }).to_u64() << 48u64) | ((if arg0.ar_is_loading { v17 } else { (arg1.array_max.to_u64() >> 56u64).to_u8() }).to_u64() << 56u64)).to_i64()
+    if arg0.ar_is_loading {
+        if arg1.allocator_instance_data != 0u64 {
+            if v19 {
+                arg1.allocator_instance_data = 0u64
+            }
+        }
+    }
+    ark_place(16, 0)
 }
 
 /// @derived ShooterGame.exe TDownsampleLightShaftsPixelShader<1,1>::Serialize

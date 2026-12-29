@@ -21,6 +21,7 @@ pub struct Heard {
     pub said: Vec<str> = []
     names: Vec<str> = []
     things: Vec<str> = []
+    texts: Map<str, str> = Map.new()
 }
 
 pub fn Heard.call(mut h: Heard, what: str) {
@@ -88,6 +89,16 @@ priv fn hex(bits: u64, count: u64) -> str {
 
 pub fn Heard.f32(_h: Heard, v: f32) -> str { "f${hex(std.f32.to_bits(v).to_u64(), 8u64)}" }
 pub fn Heard.f64(_h: Heard, v: f64) -> str { "d${hex(std.f64.to_bits(v), 16u64)}" }
+
+pub fn Heard.text(h: Heard, v: u64) -> str {
+    if v == 0u64 { return "s;" }
+    let label = h.thing(v)
+    if label.starts_with("@what ") && label.ends_with(" holds;") {
+        let key = label[6u64..label.len() - 7u64].clone()
+        return h.texts.lookup(key) ?? "s;"
+    }
+    "s;"
+}
 
 struct Frame {
     heard: Heard
@@ -157,7 +168,10 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
     }
     let value = text[i..end].clone()
     // A text counts the nothing it ends in. A character the frame spells `%2c` is one.
-    if c == 's' && end - i > 2u64 { f.held(path, end - i - 1u64 - 2u64 * (value.split("%").len() - 1u64)) }
+    if c == 's' {
+        f.heard.texts.insert(path.clone(), value.clone())
+        if end - i > 2u64 { f.held(path, end - i - 1u64 - 2u64 * (value.split("%").len() - 1u64)) }
+    }
     pieces.push(Piece { path: path.clone(), text: value.clone() })
     f.values.insert(path.clone(), move value)
     end

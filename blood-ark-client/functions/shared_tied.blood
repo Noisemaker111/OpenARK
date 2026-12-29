@@ -289,6 +289,13 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.is_pending_kill_pending(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AActor::SetTickFunctionEnabled" => {
+            let this = AActor { primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), primary_actor_tick_tick_task_level: f.thing(["this.PrimaryActorTick.TickTaskLevel"]) }
+            let arg0 = f.bool(["arg0"])
+            AActor.set_tick_function_enabled(mut this, arg0, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.give("-")
+        }
         "ABaseBoxTrigger::IsCharacterTouchingTrigger" => {
             let this = ABaseBoxTrigger { trigger_box_object: f.thing(["this.TriggerBox.Object"]) }
             let arg0 = f.thing(["arg0"])
@@ -479,6 +486,41 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             AMissionType.bp_on_mission_trigger_end_overlap(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AMissionType::BPOverrideMissionIndicatorString" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FMissionWorldIndicator { description_tag_string: f.name(["arg1.DescriptionTagString"]), icon: f.thing(["arg1.Icon"]), item_type_class: f.thing(["arg1.ItemType.Class"]), world_position_x: f.f32(["arg1.WorldPosition.X"]), world_position_y: f.f32(["arg1.WorldPosition.Y"]), world_position_z: f.f32(["arg1.WorldPosition.Z"]), target_actor: f.thing(["arg1.TargetActor"]), priority: f.number(["arg1.Priority"]).to_i32(), custom_data_class: f.thing(["arg1.CustomData.Class"]), b_use_target_actor_name: f.bool(["arg1.bUseTargetActorName"]), b_use_target_actor_icon: f.bool(["arg1.bUseTargetActorIcon"]), b_use_item_name: f.bool(["arg1.bUseItemName"]), b_use_item_icon: f.bool(["arg1.bUseItemIcon"]), b_only_visible_off_screen: f.bool(["arg1.bOnlyVisibleOffScreen"]), b_only_visible_on_screen: f.bool(["arg1.bOnlyVisibleOnScreen"]), b_always_visible: f.bool(["arg1.bAlwaysVisible"]), b_companion_indicator: f.bool(["arg1.bCompanionIndicator"]), b_show_distance: f.bool(["arg1.bShowDistance"]), indicator_color_r: f.f32(["arg1.IndicatorColor.R"]), indicator_color_g: f.f32(["arg1.IndicatorColor.G"]), indicator_color_b: f.f32(["arg1.IndicatorColor.B"]), indicator_color_a: f.f32(["arg1.IndicatorColor.A"]), icon_color_r: f.f32(["arg1.IconColor.R"]), icon_color_g: f.f32(["arg1.IconColor.G"]), icon_color_b: f.f32(["arg1.IconColor.B"]), icon_color_a: f.f32(["arg1.IconColor.A"]), b_use_pulse_animation: f.bool(["arg1.bUsePulseAnimation"]), b_show_progress: f.bool(["arg1.bShowProgress"]), progress_value: f.f32(["arg1.ProgressValue"]), progress_label_text_data: f.thing(["arg1.ProgressLabelText#data"]), progress_label_text_count: f.number(["arg1.ProgressLabelText#num"]).to_i32(), progress_bar_color_r: f.f32(["arg1.ProgressBarColor.R"]), progress_bar_color_g: f.f32(["arg1.ProgressBarColor.G"]), progress_bar_color_b: f.f32(["arg1.ProgressBarColor.B"]), progress_bar_color_a: f.f32(["arg1.ProgressBarColor.A"]), progress_label_color_r: f.f32(["arg1.ProgressLabelColor.R"]), progress_label_color_g: f.f32(["arg1.ProgressLabelColor.G"]), progress_label_color_b: f.f32(["arg1.ProgressLabelColor.B"]), progress_label_color_a: f.f32(["arg1.ProgressLabelColor.A"]), b_show_progress_label_when_off_screen: f.bool(["arg1.bShowProgressLabelWhenOffScreen"]) }
+            let arg2 = FString { data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionType.bp_override_mission_indicator_string(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("s;")
+        }
+        "AMissionType::BPStaticIsPlayerEligibleForMission" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg3") {
+                row1.push(f.number(["arg3.$i"]).to_u16())
+            }
+            let arg3 = FString { items: row1, data: f.thing(["arg3#data"]), count: f.number(["arg3#num"]).to_i32(), room: f.number(["arg3#max"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionType.bp_static_is_player_eligible_for_mission(this, arg0, arg1, arg2, mut arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("arg3", arg3.items.len())
+            for i in 0..arg3.items.len() {
+                f.put(["arg3.$i"], "${arg3.items[i]}")
+            }
+            f.put(["arg3#data"], f.heard.thing(arg3.data))
+            f.put(["arg3#max"], "${arg3.room}")
+            f.give(if given { "T" } else { "F" })
+        }
         "AMissionType::GetAllPlayerCharactersInvolvedInMission" => {
             let this = AMissionType { players_on_mission_count: f.number(["this.PlayersOnMission#num"]).to_i32() }
             let row1: Vec<u64> = []
@@ -619,6 +661,83 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APawn.get_control_rotation(this, this_controller, mut f.heard)
             f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "APawn::GetTetheredDestination" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let this = APawn { owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), tether_actor_object_index: f.number(["this.TetherActor.ObjectIndex"]).to_i32(), tether_actor_object_serial_number: f.number(["this.TetherActor.ObjectSerialNumber"]).to_i32(), tether_radius: f.f32(["this.TetherRadius"]), tether_height: f.f32(["this.TetherHeight"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), root_component: f.thing(["$who.RootComponent"]), default_actor_location_x: f.f32(["$who.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["$who.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["$who.DefaultActorLocation.Z"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { component_to_world_translation_x: f.f32(["$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["$who.ComponentToWorld.Translation.Z"]) })
+            }
+            let program = ArkProgram {}
+            let this_owned_components_each_at: Vec<UPawnMovementComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UPawnMovementComponent { class: f.thing(["this.OwnedComponents.$i*.Class"]) })
+            }
+            let given = APawn.get_tethered_destination(this, arg0, arg1, every_a_actor, every_fu_object_item, every_u_scene_component, program, this_owned_components_each_at, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "APawn::GetTetheredVelocity" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let this = APawn { owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), tether_actor_object_index: f.number(["this.TetherActor.ObjectIndex"]).to_i32(), tether_actor_object_serial_number: f.number(["this.TetherActor.ObjectSerialNumber"]).to_i32(), tether_radius: f.f32(["this.TetherRadius"]), tether_height: f.f32(["this.TetherHeight"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), root_component: f.thing(["$who.RootComponent"]), default_actor_location_x: f.f32(["$who.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["$who.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["$who.DefaultActorLocation.Z"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { component_to_world_translation_x: f.f32(["$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["$who.ComponentToWorld.Translation.Z"]) })
+            }
+            let program = ArkProgram {}
+            let this_owned_components_each_at: Vec<UPawnMovementComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UPawnMovementComponent { class: f.thing(["this.OwnedComponents.$i*.Class"]) })
+            }
+            let this_owned_components_each_at_updated_component_at: Vec<UPrimitiveComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at_updated_component_at.push(UPrimitiveComponent { component_to_world_translation_x: f.f32(["this.OwnedComponents.$i*.UpdatedComponent*.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.OwnedComponents.$i*.UpdatedComponent*.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.OwnedComponents.$i*.UpdatedComponent*.ComponentToWorld.Translation.Z"]) })
+            }
+            let given = APawn.get_tethered_velocity(this, arg0, arg1, every_a_actor, every_fu_object_item, every_u_scene_component, program, this_owned_components_each_at, this_owned_components_each_at_updated_component_at, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "APawn::InterceptInputEvent" => {
+            let this = APawn { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APawn.intercept_input_event(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "APlayerController::GetCurrentMultiUseWheelCategory" => {
             let this = APlayerController {  }
             let given = APlayerController.get_current_multi_use_wheel_category(this)
@@ -640,13 +759,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APlayerController.get_mouse_position(this, arg0, arg1, arg2, program, this_player, this_player_viewport_client, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APlayerController::GetPawnOrSpectator" => {
             let this = APlayerController { pawn: f.thing(["this.Pawn"]), spectator_pawn: f.thing(["this.SpectatorPawn"]) }
             let given = APlayerController.get_pawn_or_spectator(this)
@@ -667,27 +779,28 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let arg0_at = f.number(["arg0*"]).to_i32()
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_player = UChildConnection { class: f.thing(["this.Player.Class"]), children_count: f.number(["this.Player.Children#num"]).to_i32(), parent: f.thing(["this.Player.Parent"]) }
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.Player.Parent.Children") {
-                row1.push(f.thing(["this.Player.Parent.Children.$i"]))
+            let this_player = ULocalPlayer { class: f.thing(["this.Player.Class"]), outer: f.thing(["this.Player.Outer"]) }
+            let this_player_outer = UEngine { world_list_array_count: f.number(["this.Player.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player.Outer.WorldList.Array") {
+                this_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
             }
-            let this_player_parent = UNetConnection { children: row1, children_data: f.thing(["this.Player.Parent.Children#data"]), children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
-            let this_player_u_local_player = ULocalPlayer { outer: f.thing(["this.Player~ULocalPlayer.Outer"]) }
-            let this_player_u_local_player_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array#num"]).to_i32() }
-            let this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
-                this_player_u_local_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
-            }
-            let this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
-                let row2: Vec<u64> = []
-                for i2 in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers") {
-                    row2.push(f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers.$i2"]))
+            let this_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player.Outer.WorldList.Array") {
+                let row1: Vec<u64> = []
+                for i2 in 0..f.count("this.Player.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers") {
+                    row1.push(f.thing(["this.Player.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers.$i2"]))
                 }
-                this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players: row2, local_players_data: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#data"]), local_players_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+                this_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players: row1, local_players_data: f.thing(["this.Player.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#data"]), local_players_count: f.number(["this.Player.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
             }
-            let given = APlayerController.is_splitscreen_player(this, arg0, mut arg0_at, program, this_outer, this_player, this_player_parent, this_player_u_local_player, this_player_u_local_player_outer, this_player_u_local_player_outer_world_list_array_each_at, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
+            let this_player_u_child_connection = UChildConnection { parent: f.thing(["this.Player~UChildConnection.Parent"]) }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Player~UChildConnection.Parent.Children") {
+                row2.push(f.thing(["this.Player~UChildConnection.Parent.Children.$i"]))
+            }
+            let this_player_u_child_connection_parent = UNetConnection { children: row2, children_data: f.thing(["this.Player~UChildConnection.Parent.Children#data"]), children_count: f.number(["this.Player~UChildConnection.Parent.Children#num"]).to_i32() }
+            let this_player_u_net_connection = UNetConnection { class: f.thing(["this.Player~UNetConnection.Class"]), children_count: f.number(["this.Player~UNetConnection.Children#num"]).to_i32() }
+            let given = APlayerController.is_splitscreen_player(this, arg0, mut arg0_at, program, this_outer, this_player, this_player_outer, this_player_outer_world_list_array_each_at, this_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_child_connection, this_player_u_child_connection_parent, this_player_u_net_connection, mut f.heard)
             f.put(["arg0*"], "${arg0_at}")
             f.give(if given { "T" } else { "F" })
         }
@@ -1256,6 +1369,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.has_buff_with_custom_tags(this, arg0, this_buffs_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::IsAttachedToSomething" => {
             let this = APrimalCharacter { b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_mounted: f.bool(["this.bIsMounted"]), b_is_attached_other_character: f.bool(["this.bIsAttachedOtherCharacter"]) }
             let given = APrimalCharacter.is_attached_to_something(this, mut f.heard)
@@ -1346,13 +1466,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.is_montage_playing(this, arg0, arg1, arg0_at, this_mesh_object, this_mesh_object_anim_script_instance, this_mesh_object_anim_script_instance_active_montages_map_pairs_elements_data_each_value_value_at, this_mesh_object_anim_script_instance_active_montages_map_pairs_elements_data_each_value_value_at_montage_at, this_mesh_object_anim_script_instance_montage_instances_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::IsOwningClient" => {
             let this = APrimalCharacter { controller: f.thing(["this.Controller"]) }
             let given = APrimalCharacter.is_owning_client(this, mut f.heard)
@@ -1827,6 +1940,50 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_dino_prepare_for_ark_uploading(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg2") {
+                row1.push(f.number(["arg2.$i"]).to_u16())
+            }
+            let arg2 = FString { items_: row1, data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32(), room: f.number(["arg2#max"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalDinoCharacter.bp_dino_tooltip_custom_taming_progress_bar(this, arg0, arg1, mut arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("arg2", arg2.items_.len())
+            for i in 0..arg2.items_.len() {
+                f.put(["arg2.$i"], "${arg2.items_[i]}")
+            }
+            f.put(["arg2#data"], f.heard.thing(arg2.data))
+            f.put(["arg2#max"], "${arg2.room}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg2") {
+                row1.push(f.number(["arg2.$i"]).to_u16())
+            }
+            let arg2 = FString { items_: row1, data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32(), room: f.number(["arg2#max"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalDinoCharacter.bp_dino_tooltip_custom_torpidity_progress_bar(this, arg0, arg1, mut arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("arg2", arg2.items_.len())
+            for i in 0..arg2.items_.len() {
+                f.put(["arg2.$i"], "${arg2.items_[i]}")
+            }
+            f.put(["arg2#data"], f.heard.thing(arg2.data))
+            f.put(["arg2#max"], "${arg2.room}")
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalDinoCharacter::BPFedWakingTameEvent" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1995,6 +2152,17 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_on_start_landing_notify(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalDinoCharacter::BP_OverrideDinoName" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalDinoCharacter.bp_override_dino_name(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("s;")
+        }
         "APrimalDinoCharacter::BlueprintExtraBabyScaling" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2051,6 +2219,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.get_first_affinity_food_item_class(this, this_my_dino_settings_cdo, mut f.heard)
             f.give("(TSubclassOf<UPrimalItem> Class=${f.heard.thing(given.class)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::GetFoodItemEffectivenessMultipliersIndex" => {
             let this = APrimalDinoCharacter { my_dino_settings_cdo: f.thing(["this.MyDinoSettingsCDO"]) }
             let arg0 = f.thing(["arg0"])
@@ -2158,13 +2333,76 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.is_taming(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
+        "APrimalDinoCharacter::NetUpdateDinoNameStrings" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.TamerString") {
+                row1.push(f.number(["this.TamerString.$i"]).to_u16())
+            }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("this.TamedName") {
+                row2.push(f.number(["this.TamedName.$i"]).to_u16())
+            }
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), tamer_string: row1, tamer_string_data: f.thing(["this.TamerString#data"]), tamer_string_count: f.number(["this.TamerString#num"]).to_i32(), tamer_string_room: f.number(["this.TamerString#max"]).to_i32(), tamed_name: row2, tamed_name_data: f.thing(["this.TamedName#data"]), tamed_name_count: f.number(["this.TamedName#num"]).to_i32(), tamed_name_room: f.number(["this.TamedName#max"]).to_i32() }
+            let row3: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row3.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items__: row3, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let row4: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row4.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items___: row4, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.net_update_dino_name_strings(mut this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("this.TamerString", this.tamer_string.len())
+            for i in 0..this.tamer_string.len() {
+                f.put(["this.TamerString.$i"], "${this.tamer_string[i]}")
+            }
+            f.grow_list("this.TamedName", this.tamed_name.len())
+            for i in 0..this.tamed_name.len() {
+                f.put(["this.TamedName.$i"], "${this.tamed_name[i]}")
+            }
+            f.put(["this.TamerString#data"], f.heard.thing(this.tamer_string_data))
+            f.put(["this.TamerString#num"], "${this.tamer_string_count}")
+            f.put(["this.TamerString#max"], "${this.tamer_string_room}")
+            f.put(["this.TamedName#data"], f.heard.thing(this.tamed_name_data))
+            f.put(["this.TamedName#num"], "${this.tamed_name_count}")
+            f.put(["this.TamedName#max"], "${this.tamed_name_room}")
+            f.give("-")
+        }
+        "APrimalDinoCharacter::NetUpdateDinoOwnerData" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.OwningPlayerName") {
+                row1.push(f.number(["this.OwningPlayerName.$i"]).to_u16())
+            }
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), owning_player_id: f.number(["this.OwningPlayerID"]).to_i32(), owning_player_name: row1, owning_player_name_data: f.thing(["this.OwningPlayerName#data"]), owning_player_name_count: f.number(["this.OwningPlayerName#num"]).to_i32(), owning_player_name_room: f.number(["this.OwningPlayerName#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.number(["arg1"]).to_i32()
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.net_update_dino_owner_data(mut this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("this.OwningPlayerName", this.owning_player_name.len())
+            for i in 0..this.owning_player_name.len() {
+                f.put(["this.OwningPlayerName.$i"], "${this.owning_player_name[i]}")
+            }
+            f.put(["this.OwningPlayerID"], "${this.owning_player_id}")
+            f.put(["this.OwningPlayerName#data"], f.heard.thing(this.owning_player_name_data))
+            f.put(["this.OwningPlayerName#num"], "${this.owning_player_name_count}")
+            f.put(["this.OwningPlayerName#max"], "${this.owning_player_name_room}")
+            f.give("-")
+        }
         "APrimalDinoCharacter::NotifyClientsEmbryoTerminated" => {
             let row1: Vec<FDinoAncestorsEntry> = []
             for i in 0..f.count("this.NextBabyDinoAncestors") {
@@ -2256,6 +2494,34 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
         "APrimalDinoCharacter::UpdateAttackTargets" => {
             let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
             APrimalDinoCharacter.update_attack_targets(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::UpdateImprintingDetails" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ImprinterName") {
+                row1.push(f.number(["this.ImprinterName.$i"]).to_u16())
+            }
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), imprinter_name: row1, imprinter_name_data: f.thing(["this.ImprinterName#data"]), imprinter_name_count: f.number(["this.ImprinterName#num"]).to_i32(), imprinter_name_room: f.number(["this.ImprinterName#max"]).to_i32(), imprinter_player_data_id: f.number(["this.ImprinterPlayerDataID"]) }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.number(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.update_imprinting_details(mut this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("this.ImprinterName", this.imprinter_name.len())
+            for i in 0..this.imprinter_name.len() {
+                f.put(["this.ImprinterName.$i"], "${this.imprinter_name[i]}")
+            }
+            f.put(["this.ImprinterName#data"], f.heard.thing(this.imprinter_name_data))
+            f.put(["this.ImprinterName#num"], "${this.imprinter_name_count}")
+            f.put(["this.ImprinterName#max"], "${this.imprinter_name_room}")
+            f.put(["this.ImprinterPlayerDataID"], "${this.imprinter_player_data_id}")
             f.give("-")
         }
         "APrimalDinoCharacter::UpdateImprintingQuality" => {
@@ -2706,6 +2972,32 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer.is_valid_for_dino_feeding_container(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalStructureItemContainer::NetUpdateBoxName" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.BoxName") {
+                row1.push(f.number(["this.BoxName.$i"]).to_u16())
+            }
+            let this = APrimalStructureItemContainer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), box_name: row1, box_name_data: f.thing(["this.BoxName#data"]), box_name_count: f.number(["this.BoxName#num"]).to_i32(), box_name_room: f.number(["this.BoxName#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructureItemContainer.net_update_box_name(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
+            f.grow_list("this.BoxName", this.box_name.len())
+            for i in 0..this.box_name.len() {
+                f.put(["this.BoxName.$i"], "${this.box_name[i]}")
+            }
+            f.put(["this.BoxName#data"], f.heard.thing(this.box_name_data))
+            f.put(["this.BoxName#num"], "${this.box_name_count}")
+            f.put(["this.BoxName#max"], "${this.box_name_room}")
+            f.give("-")
+        }
         "APrimalStructureItemContainer::OnContainerRenamed" => {
             let this = APrimalStructureItemContainer { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2812,6 +3104,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurretBallista.can_reload(this, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_primal_inventory_component, every_u_primal_item, program, this_my_inventory_component, this_my_inventory_component_inventory_items_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureTurretBallista::GetAmmoAmount" => {
             let this = APrimalStructureTurretBallista { my_inventory_component: f.thing(["this.MyInventoryComponent"]), seated_character_object_index: f.number(["this.SeatedCharacter.ObjectIndex"]).to_i32(), seated_character_object_serial_number: f.number(["this.SeatedCharacter.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -3010,13 +3309,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             AShooterCharacter.bp_set_first_person_master_pose_component(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterCharacter::CanEquipWeapons" => {
             let this = AShooterCharacter { b_prevent_all_weapons: f.bool(["this.bPreventAllWeapons"]) }
             let given = AShooterCharacter.can_equip_weapons(this)
@@ -3552,11 +3844,10 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_i32()
-            let arg0_at = UActorComponent { class: f.thing(["arg0*.Class"]) }
-            let arg0_at_a_actor = AActor { object_flags: f.number(["arg0*~AActor.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["arg0*~AActor.bBlueprintMultiUseEntries"]) }
-            let arg0_at_a_actor_outer = ULevel { object_flags: f.number(["arg0*~AActor.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*~AActor.Outer.OwningWorld"]) }
-            let arg0_at_a_actor_outer_owning_world = UWorld { persistent_level: f.thing(["arg0*~AActor.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["arg0*~AActor.Outer.OwningWorld.bActorsInitialized"]) }
-            let arg0_at_a_actor_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["arg0*~AActor.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let arg0_at = AActor { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32(), class: f.thing(["arg0*.Class"]), b_blueprint_multi_use_entries: f.bool(["arg0*.bBlueprintMultiUseEntries"]) }
+            let arg0_at_outer = ULevel { object_flags: f.number(["arg0*.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*.Outer.OwningWorld"]) }
+            let arg0_at_outer_owning_world = UWorld { persistent_level: f.thing(["arg0*.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["arg0*.Outer.OwningWorld.bActorsInitialized"]) }
+            let arg0_at_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["arg0*.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let program = ArkProgram {}
             let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
             let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
@@ -3565,7 +3856,7 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
-            AShooterPlayerController.client_do_multi_use(this, arg0, arg1, arg0_at, arg0_at_a_actor, arg0_at_a_actor_outer, arg0_at_a_actor_outer_owning_world, arg0_at_a_actor_outer_owning_world_persistent_level, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            AShooterPlayerController.client_do_multi_use(this, arg0, arg1, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, arg0_at_outer_owning_world_persistent_level, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ConditonalEndGamepadModiferState" => {
@@ -3594,10 +3885,17 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_u32()
             let arg0_at = AShooterPlayerController { player_state: f.thing(["arg0*.PlayerState"]) }
-            let arg0_at_player_state = APlayerState { internal_index: f.number(["arg0*.PlayerState.InternalIndex"]).to_i32() }
+            let arg0_at_player_state = AShooterPlayerState { internal_index: f.number(["arg0*.PlayerState.InternalIndex"]).to_i32() }
             let given = AShooterPlayerController.does_player_own_ping(arg0, arg1, arg0_at, arg0_at_player_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::EndArkGamepadLeftShoulder" => {
             let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), b_gamepad_hotbar_modifier_pressed: f.bool(["this.bGamepadHotbarModifierPressed"]), modifed_button_count: f.number(["this.ModifedButtonCount"]).to_i32(), b_zooming_out: f.bool(["this.bZoomingOut"]) }
             let program = ArkProgram {}
@@ -3770,13 +4068,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.has_radio(this, every_a_shooter_character, every_fu_object_item, every_u_primal_inventory_component, every_u_primal_item, every_u_primal_item_radio, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::InitPing" => {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), ping_icon_default: f.thing(["this.PingIcon_Default"]) }
             let arg0 = FPingData { ping_id: f.number(["arg0.PingID"]).to_u8(), pinged_location_x: f.f32(["arg0.PingedLocation.X"]), pinged_location_y: f.f32(["arg0.PingedLocation.Y"]), pinged_location_z: f.f32(["arg0.PingedLocation.Z"]), pinged_component: f.thing(["arg0.PingedComponent"]), ping_icon: f.thing(["arg0.PingIcon"]), created_by_player_id: f.number(["arg0.CreatedByPlayerID"]).to_u32(), created_by_player_char: f.thing(["arg0.CreatedByPlayerChar"]), responded_player_chars_data: f.thing(["arg0.RespondedPlayerChars#data"]), responded_player_chars_count: f.number(["arg0.RespondedPlayerChars#num"]).to_i32(), responded_player_chars_room: f.number(["arg0.RespondedPlayerChars#max"]).to_i32(), ping_creation_time: f.f64(["arg0.PingCreationTime"]), b_has_been_viewed: f.bool(["arg0.bHasBeenViewed"]), b_is_dying: f.bool(["arg0.bIsDying"]), b_is_dead: f.bool(["arg0.bIsDead"]) }
@@ -3948,7 +4239,7 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let arg2 = f.name(["arg2"])
             AShooterPlayerController.set_mission_waypoint_info(mut this, arg0, arg1, arg2, mut f.heard)
@@ -4284,6 +4575,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             FAsyncTask_FAsyncUncompress.check_idle(this)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "FAsyncTask<FCreateTextureTask>::CheckIdle" => {
             let this = FAsyncTask_FCreateTextureTask {  }
             FAsyncTask_FCreateTextureTask.check_idle(this)
@@ -4412,13 +4710,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], "${arg0}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "FBodyInstance::GetCollisionEnabled" => {
             let this = FBodyInstance { collision_enabled: f.number(["this.CollisionEnabled"]).to_u8(), owner_component_object_index: f.number(["this.OwnerComponent.ObjectIndex"]).to_i32(), owner_component_object_serial_number: f.number(["this.OwnerComponent.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -5156,6 +5447,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.TotalDuration"], f.heard.f32(this.total_duration))
             f.give("(CurveHandle OwnerSequence=${f.heard.thing(given.owner_sequence)},CurveIndex=${given.curve_index})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "FCustomCanvasWidgetElement::SetScissorRect" => {
             let this = FCustomCanvasWidgetElement { scissor_rect_min_x: f.number(["this.ScissorRect.Min.X"]).to_i32(), scissor_rect_min_y: f.number(["this.ScissorRect.Min.Y"]).to_i32(), scissor_rect_max_x: f.number(["this.ScissorRect.Max.X"]).to_i32(), scissor_rect_max_y: f.number(["this.ScissorRect.Max.Y"]).to_i32() }
             let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
@@ -5233,13 +5531,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = FFileManagerGeneric.send_message_to_server(this, arg0, arg1, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "FFileManagerGeneric::SetSandboxEnabled" => {
             let this = FFileManagerGeneric {  }
             let arg0 = f.bool(["arg0"])
@@ -5625,6 +5916,16 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = FKSphylElem.calc_aabb(this, arg0, arg1)
             f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
         }
+        "FKeyHandleMap::CreateIterator" => {
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row1.push(f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = FKeyHandleMap { key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data_: row1, key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), key_handles_to_indices_pairs_elements_allocation_flags_num_bits: f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let this_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let given = FKeyHandleMap.create_iterator(this, this_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data)
+            f.give("(TMapBase<FKeyHandle,int,0,FDefaultSetAllocator,TDefaultMapKeyFuncs<FKeyHandle,int,0>>::TIterator PairIt=(TSet<TPair<FKeyHandle,int>,TDefaultMapKeyFuncs<FKeyHandle,int,0>,FDefaultSetAllocator>::TIterator ElementIt=(TSparseArray<TSetElement<TPair<FKeyHandle,int> >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TIterator Array=${f.heard.thing(given.pair_it_element_it_array)},BitArrayIt=(TConstSetBitIterator<FDefaultBitArrayAllocator> DWORDIndex=${given.pair_it_element_it_bit_array_it_dword_index},Mask=${given.pair_it_element_it_bit_array_it_mask},Array=${f.heard.thing(given.pair_it_element_it_bit_array_it_array)},UnvisitedBitMask=${given.pair_it_element_it_bit_array_it_unvisited_bit_mask},CurrentBitIndex=${given.pair_it_element_it_bit_array_it_current_bit_index},BaseBitIndex=${given.pair_it_element_it_bit_array_it_base_bit_index})),Set=${f.heard.thing(given.pair_it_set)}),Map=${f.heard.thing(given.map)},bElementsHaveBeenRemoved=${if given.b_elements_have_been_removed { "T" } else { "F" }},bRequiresRehashOnRemoval=${if given.b_requires_rehash_on_removal { "T" } else { "F" }})")
+        }
         "FLevelUtils::FindStreamingLevel" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = ULevel { owning_world: f.thing(["arg0*.OwningWorld"]) }
@@ -5664,6 +5965,13 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = FLocalVertexFactory.get_type(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "FLockFreeVoidPointerListBase::FLink::Unlock" => {
             let this = FLockFreeVoidPointerListBase_FLink { next: f.thing(["this.Next"]), lock_count_counter: f.number(["this.LockCount.Counter"]).to_i32(), marked_for_death_counter: f.number(["this.MarkedForDeath.Counter"]).to_i32() }
             let arg0 = f.bool(["arg0"])
@@ -5821,13 +6129,6 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = FMath.v_interp_to(arg0, arg1, arg2, arg3)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "FMath::Vector2DInterpTo" => {
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
             let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
@@ -6000,6 +6301,23 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["this.InvocationList#max"], "${this.invocation_list_room}")
             f.give("(DelegateHandle ID=${given.id})")
         }
+        "FMulticastDelegateBase<FWeakObjectPtr>::CompactInvocationList" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.InvocationList") {
+                row1.push(f.thing(["this.InvocationList.$i"]))
+            }
+            let this = FMulticastDelegateBase_FWeakObjectPtr { compaction_threshold: f.number(["this.CompactionThreshold"]).to_i32(), invocation_list: row1, invocation_list_data: f.thing(["this.InvocationList#data"]), invocation_list_count: f.number(["this.InvocationList#num"]).to_i32(), invocation_list_room: f.number(["this.InvocationList#max"]).to_i32(), invocation_list_lock_count: f.number(["this.InvocationListLockCount"]).to_i32() }
+            FMulticastDelegateBase_FWeakObjectPtr.compact_invocation_list(mut this, mut f.heard)
+            f.grow_list("this.InvocationList", this.invocation_list.len())
+            for i in 0..this.invocation_list.len() {
+                f.put(["this.InvocationList.$i"], f.heard.thing(this.invocation_list[i]))
+            }
+            f.put(["this.CompactionThreshold"], "${this.compaction_threshold}")
+            f.put(["this.InvocationList#data"], f.heard.thing(this.invocation_list_data))
+            f.put(["this.InvocationList#num"], "${this.invocation_list_count}")
+            f.put(["this.InvocationList#max"], "${this.invocation_list_room}")
+            f.give("-")
+        }
         "FMulticastDelegateBase<FWeakObjectPtr>::GetInvocationList" => {
             let this = FMulticastDelegateBase_FWeakObjectPtr {  }
             let given = FMulticastDelegateBase_FWeakObjectPtr.get_invocation_list(this)
@@ -6009,6 +6327,24 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             let this = FMulticastDelegateBase_FWeakObjectPtr { invocation_list_lock_count: f.number(["this.InvocationListLockCount"]).to_i32() }
             FMulticastDelegateBase_FWeakObjectPtr.lock_invocation_list(mut this)
             f.put(["this.InvocationListLockCount"], "${this.invocation_list_lock_count}")
+            f.give("-")
+        }
+        "FMulticastDelegateBase<FWeakObjectPtr>::RemoveAll" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.InvocationList") {
+                row1.push(f.thing(["this.InvocationList.$i"]))
+            }
+            let this = FMulticastDelegateBase_FWeakObjectPtr { compaction_threshold: f.number(["this.CompactionThreshold"]).to_i32(), invocation_list: row1, invocation_list_data: f.thing(["this.InvocationList#data"]), invocation_list_count: f.number(["this.InvocationList#num"]).to_i32(), invocation_list_room: f.number(["this.InvocationList#max"]).to_i32(), invocation_list_lock_count: f.number(["this.InvocationListLockCount"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            FMulticastDelegateBase_FWeakObjectPtr.remove_all(mut this, arg0, mut f.heard)
+            f.grow_list("this.InvocationList", this.invocation_list.len())
+            for i in 0..this.invocation_list.len() {
+                f.put(["this.InvocationList.$i"], f.heard.thing(this.invocation_list[i]))
+            }
+            f.put(["this.CompactionThreshold"], "${this.compaction_threshold}")
+            f.put(["this.InvocationList#data"], f.heard.thing(this.invocation_list_data))
+            f.put(["this.InvocationList#num"], "${this.invocation_list_count}")
+            f.put(["this.InvocationList#max"], "${this.invocation_list_room}")
             f.give("-")
         }
         "FMulticastDelegateBase<FWeakObjectPtr>::UnlockInvocationList" => {
@@ -6290,6 +6626,13 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             let given = FPointDamageEvent.is_of_type(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "FPointerEvent::GetScreenSpacePosition" => {
             let this = FPointerEvent {  }
             let given = FPointerEvent.get_screen_space_position(this)
@@ -6404,7 +6747,7 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
                 row3.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
             let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row3, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), authority_game_mode: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let program_g_engine_game_viewport_world_authority_game_mode = AShooterGameMode { class: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode.Class"]), b_enable_world_buff_scaling: f.bool(["program.GEngine.GameViewport.World.AuthorityGameMode.bEnableWorldBuffScaling"]), world_buff_scaling_efficacy: f.f32(["program.GEngine.GameViewport.World.AuthorityGameMode.WorldBuffScalingEfficacy"]) }
             let program_g_engine_game_viewport_world_net_driver = UNetDriver { server_connection: f.thing(["program.GEngine.GameViewport.World.NetDriver.ServerConnection"]) }
@@ -6459,13 +6802,6 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             let given = FQuat.slerp(arg0, arg1, arg2, mut f.heard)
             f.give("(Quat X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "FRHITexture2D::GetSizeX" => {
             let this = FRHITexture2D { size_x: f.number(["this.SizeX"]).to_u32() }
             let given = FRHITexture2D.get_size_x(this)
@@ -6776,12 +7112,12 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items_: row1, count: f.number(["this#num"]).to_i32() }
+            let this = FString { items____: row1, count: f.number(["this#num"]).to_i32() }
             let row2: Vec<u16> = []
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row2, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_u32()
             let given = FString.ends_with_2(this, arg0, arg1, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -6791,7 +7127,7 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items_: row1, count: f.number(["this#num"]).to_i32() }
+            let this = FString { items____: row1, count: f.number(["this#num"]).to_i32() }
             let given = FString.is_numeric(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -6800,17 +7136,17 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items_: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
+            let this = FString { items____: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
             let row2: Vec<u16> = []
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row2, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_u32()
             let given = FString.remove_from_end(mut this, arg0, arg1, mut f.heard)
-            f.grow_list("this", this.items_.len())
-            for i in 0..this.items_.len() {
-                f.put(["this.$i"], "${this.items_[i]}")
+            f.grow_list("this", this.items____.len())
+            for i in 0..this.items____.len() {
+                f.put(["this.$i"], "${this.items____[i]}")
             }
             f.put(["this#data"], f.heard.thing(this.data))
             f.put(["this#num"], "${this.count}")
@@ -6822,7 +7158,7 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items_: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
+            let this = FString { items____: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
             FString.trim_to_null_terminator(mut this, mut f.heard)
             f.put(["this#data"], f.heard.thing(this.data))
             f.put(["this#num"], "${this.count}")
@@ -6839,6 +7175,13 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             let given = FStringAssetReference.is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "FStringAssetReference::Reset" => {
             let this = FStringAssetReference { asset_long_pathname_data: f.thing(["this.AssetLongPathname#data"]), asset_long_pathname_count: f.number(["this.AssetLongPathname#num"]).to_i32(), asset_long_pathname_room: f.number(["this.AssetLongPathname#max"]).to_i32() }
             FStringAssetReference.reset(mut this, mut f.heard)
@@ -6943,6 +7286,19 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             let given = FTickFunction.is_tick_function_registered(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FTickFunction::SetTickFunctionEnable" => {
+            let this = FTickFunction { b_registered: f.bool(["this.bRegistered"]), b_tick_enabled: f.bool(["this.bTickEnabled"]), tick_task_level: f.thing(["this.TickTaskLevel"]) }
+            let arg0 = f.bool(["arg0"])
+            FTickFunction.set_tick_function_enable(mut this, arg0, mut f.heard)
+            f.put(["this.bTickEnabled"], if this.b_tick_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "FTickFunction::UnRegisterTickFunction" => {
+            let this = FTickFunction { b_registered: f.bool(["this.bRegistered"]), tick_task_level: f.thing(["this.TickTaskLevel"]) }
+            FTickFunction.un_register_tick_function(mut this, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.give("-")
+        }
         "FTimeline::GetLastKeyframeTime" => {
             let row1: Vec<FTimelineEventEntry> = []
             for i in 0..f.count("this.Events") {
@@ -7046,13 +7402,6 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             let given = FTransform2D.concatenate(this, arg0)
             f.give("(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.m_m_0)},${f.heard.f32(given.m_m_1)},${f.heard.f32(given.m_m_2)},${f.heard.f32(given.m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.trans_x)},Y=${f.heard.f32(given.trans_y)}))")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "FTransform2D::GetTranslation" => {
             let this = FTransform2D {  }
             let given = FTransform2D.get_translation(this)
@@ -7376,6 +7725,13 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             f.put(["this.ForegroundColor.Value.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_foreground_color_value_linked_specified_color_shared_reference_count_reference_controller.shared_reference_count}")
             f.give("(SlateColor SpecifiedColor=(LinearColor R=${f.heard.f32(given.specified_color_r)},G=${f.heard.f32(given.specified_color_g)},B=${f.heard.f32(given.specified_color_b)},A=${f.heard.f32(given.specified_color_a)}),ColorUseRule=${given.color_use_rule},LinkedSpecifiedColor=${f.heard.thing(given.linked_specified_color_object)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "SCustomButtonWidget::GetToggledState" => {
             let this = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.bIsToggledOn"]) }
             let given = SCustomButtonWidget.get_toggled_state(this)
@@ -7524,13 +7880,6 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             f.put(["this._DecoratorStyleSet"], f.heard.thing(this.decorator_style_set))
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "SScrollBar::GetThumbOpacity" => {
             let this = SScrollBar { b_is_hovered: f.bool(["this.bIsHovered"]), b_dragging_thumb: f.bool(["this.bDraggingThumb"]) }
             let given = SScrollBar.get_thumb_opacity(this, mut f.heard)
@@ -7911,6 +8260,13 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             f.put(["this.Inner"], f.heard.thing(this.inner))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "UArrayProperty::GetCPPType" => {
             let this = UArrayProperty {  }
             let arg0 = f.thing(["arg0"])
@@ -8077,13 +8433,6 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             let given = UEngine.get_first_game_player_1(this, arg0, program, program_g_engine, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_owning_game_instance_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "UEngine::GetFirstGamePlayer#2" => {
             let this = UEngine {  }
             let arg0 = f.thing(["arg0"])
@@ -8425,6 +8774,25 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UMissionMetaTagInfo.get_meta_tag_type_from_id(this, arg0)
             f.give("${given}")
         }
+        "UMissionPrerequisite::IsSatisfied" => {
+            let this = UMissionPrerequisite { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg3") {
+                row1.push(f.number(["arg3.$i"]).to_u16())
+            }
+            let arg3 = FString { items: row1, data: f.thing(["arg3#data"]), count: f.number(["arg3#num"]).to_i32(), room: f.number(["arg3#max"]).to_i32() }
+            let given = UMissionPrerequisite.is_satisfied(this, arg0, arg1, arg2, mut arg3, mut f.heard)
+            f.grow_list("arg3", arg3.items.len())
+            for i in 0..arg3.items.len() {
+                f.put(["arg3.$i"], "${arg3.items[i]}")
+            }
+            f.put(["arg3#data"], f.heard.thing(arg3.data))
+            f.put(["arg3#max"], "${arg3.room}")
+            f.give(if given { "T" } else { "F" })
+        }
         "UMovementComponent::TwoWallAdjust" => {
             let this = UMovementComponent {  }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -8538,6 +8906,13 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "UObject::IsAsset" => {
             let this = UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]) }
             let program = ArkProgram {}
@@ -8694,13 +9069,6 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             f.put(["this.ColorBuffer#max"], "${this.color_buffer_room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "UPanelWidget::GetChildIndex" => {
             let this = UPanelWidget { slots_count: f.number(["this.Slots#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -8749,7 +9117,7 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
             let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { engram_blueprint_entries_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.EngramBlueprintEntries#num"]).to_i32() }
             let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { engram_blueprint_entries_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.EngramBlueprintEntries#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let row2: Vec<FEngramEntryOverride> = []
             for i in 0..f.count("program.GEngine.GameViewport.World.GameState.OverrideEngramEntries") {
@@ -8791,7 +9159,7 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
             let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { engram_blueprint_entries_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.EngramBlueprintEntries#num"]).to_i32() }
             let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { engram_blueprint_entries_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.EngramBlueprintEntries#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), authority_game_mode: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let row2: Vec<FEngramEntryOverride> = []
             for i in 0..f.count("program.GEngine.GameViewport.World.AuthorityGameMode.OverrideEngramEntries") {
@@ -8846,7 +9214,7 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
             let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { engram_blueprint_entries_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.EngramBlueprintEntries#num"]).to_i32() }
             let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { engram_blueprint_entries_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.EngramBlueprintEntries#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let row2: Vec<FEngramEntryOverride> = []
             for i in 0..f.count("program.GEngine.GameViewport.World.GameState.OverrideEngramEntries") {
@@ -8969,7 +9337,7 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
                 row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
             let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let row2: Vec<FLevelExperienceRamp> = []
             for i in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides") {
@@ -9018,7 +9386,7 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
                 row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
             let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), authority_game_mode: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let program_g_engine_game_viewport_world_authority_game_mode = AShooterGameMode { class: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode.Class"]), override_player_level_engram_points_count: f.number(["program.GEngine.GameViewport.World.AuthorityGameMode.OverridePlayerLevelEngramPoints#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.GameViewport.World.AuthorityGameMode.bUseSingleplayerSettings"]) }
             let program_g_engine_game_viewport_world_net_driver = UNetDriver { server_connection: f.thing(["program.GEngine.GameViewport.World.NetDriver.ServerConnection"]) }
@@ -9326,7 +9694,7 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
                 row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
             let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), authority_game_mode: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let row2: Vec<TSetElement_TPair_unsigned_int64_UPrimalPlayerData> = []
             for i in 0..f.count("program.GEngine.GameViewport.World.AuthorityGameMode.IDtoPlayerDatas.Pairs.Elements.Data") {
@@ -9505,6 +9873,13 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UPrimitiveComponent.get_override_walkable_z(this, arg0)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UProperty::GetID" => {
             let this = UProperty {  }
             let this_class = UClass { name: f.name(["this.Class.Name"]) }
@@ -9719,13 +10094,6 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UShooterGameInstance.get_initial_state(this)
             f.give("${f.heard.name(given)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UShooterGameInstance::GetIsOnline" => {
             let this = UShooterGameInstance { b_is_online: f.bool(["this.bIsOnline"]) }
             let given = UShooterGameInstance.get_is_online(this)
@@ -9767,7 +10135,7 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
                 row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
             let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let program_g_engine_game_viewport_world_net_driver = UNetDriver { server_connection: f.thing(["program.GEngine.GameViewport.World.NetDriver.ServerConnection"]) }
             let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
@@ -10084,7 +10452,7 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
                 row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
             let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
-            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let program_g_engine_game_viewport_world_net_driver = UNetDriver { server_connection: f.thing(["program.GEngine.GameViewport.World.NetDriver.ServerConnection"]) }
             let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
@@ -10113,9 +10481,10 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
             let arg0_at = AShooterPlayerController { class: f.thing(["arg0*.Class"]), pawn: f.thing(["arg0*.Pawn"]) }
-            let arg0_at_pawn = APrimalDinoCharacter { class: f.thing(["arg0*.Pawn.Class"]), rider_object_index: f.number(["arg0*.Pawn.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["arg0*.Pawn.Rider.ObjectSerialNumber"]).to_i32() }
+            let arg0_at_pawn = AShooterCharacter { class: f.thing(["arg0*.Pawn.Class"]) }
+            let arg0_at_pawn_a_primal_dino_character = APrimalDinoCharacter { rider_object_index: f.number(["arg0*.Pawn~APrimalDinoCharacter.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["arg0*.Pawn~APrimalDinoCharacter.Rider.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
-            let given = UVictoryCore.get_shooter_character_from_controller(arg0, every_a_shooter_character, every_fu_object_item, arg0_at, arg0_at_pawn, program, mut f.heard)
+            let given = UVictoryCore.get_shooter_character_from_controller(arg0, every_a_shooter_character, every_fu_object_item, arg0_at, arg0_at_pawn, arg0_at_pawn_a_primal_dino_character, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UVictoryCore::GetShooterCharacterFromPawn" => {
@@ -10128,9 +10497,10 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let arg0_at = APrimalDinoCharacter { class: f.thing(["arg0*.Class"]), rider_object_index: f.number(["arg0*.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["arg0*.Rider.ObjectSerialNumber"]).to_i32() }
+            let arg0_at = AShooterCharacter { class: f.thing(["arg0*.Class"]) }
+            let arg0_at_a_primal_dino_character = APrimalDinoCharacter { rider_object_index: f.number(["arg0*~APrimalDinoCharacter.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["arg0*~APrimalDinoCharacter.Rider.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
-            let given = UVictoryCore.get_shooter_character_from_pawn(arg0, every_a_shooter_character, every_fu_object_item, arg0_at, program, mut f.heard)
+            let given = UVictoryCore.get_shooter_character_from_pawn(arg0, every_a_shooter_character, every_fu_object_item, arg0_at, arg0_at_a_primal_dino_character, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UVictoryCore::IsBrainControllingDinoAttached" => {
@@ -10304,6 +10674,13 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_auth_game_mode(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::GetAuthGameMode<AGameMode>" => {
             let this = UWorld { authority_game_mode: f.thing(["this.AuthorityGameMode"]) }
             let this_authority_game_mode = AGameMode { class: f.thing(["this.AuthorityGameMode.Class"]) }
@@ -10514,13 +10891,6 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             let given = UWorld.time_since(this, arg0)
             f.give(f.heard.f64(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorldComposition::FindTileByShortHandName" => {
             let row1: Vec<FWorldCompositionTile> = []
             for i in 0..f.count("this.Tiles") {

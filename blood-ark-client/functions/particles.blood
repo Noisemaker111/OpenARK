@@ -9227,7 +9227,7 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bUParticleSystemComponent::StaticClass/+3%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 52))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 54))})")
     }
     if !v3 {
         heard.call(">UParticleSystemComponent::GetFloatParameter(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.name(this.parameter_name)},${heard.thing(ark_place(18, 0))})")
@@ -10624,7 +10624,7 @@ pub fn UParticleModuleTrailSource.auto_populate_instance_properties(this: UParti
     let v60 = arg0.wrapping_add(1712u64)
     if v1 {
         if !v2 {
-            heard.call(">TArray<FParticleSysParam%2cTSizedDefaultAllocator<32%3e %3e::AddZeroed(${heard.thing(v60)},${"${arg0.to_u32().to_i32()}"})")
+            heard.call(">TArray<FParticleSysParam%2cTSizedDefaultAllocator<32%3e %3e::AddZeroed(${heard.thing(v60)},${"~"})")
             if v4 {
                 heard.call(">DefaultCalculateSlack<int%3e(${"${v3.to_i32()}"},${"${was_instance_parameters_room}"},${"${64u64}"})")
                 heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v60)},${"${((if v5 { (if v7 { (v8.to_u8() & 0x7u8) } else { (was_instance_parameters_room.to_u32().to_u8() & 0x7u8) }) } else { (if v14 { (was_instance_parameters_room.to_u32().to_u8() & 0x7u8) } else { (if v15 { (if v16 { (if ((v8 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { (was_instance_parameters_room.to_u32().to_u8() & 0x7u8) }) } else { (if ((v8 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() }) }) }).to_u32() | ((if v5 { (if v7 { (v8 >> 3u32) } else { (was_instance_parameters_room.to_u32() >> 3u32) }) } else { (if v14 { (was_instance_parameters_room.to_u32() >> 3u32) } else { (if v15 { (if v16 { 0u32 } else { (was_instance_parameters_room.to_u32() >> 3u32) }) } else { 0u32 }) }) }) << 3u32)).to_i32()}"},${"${(v21 | ((if v26 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${64u64}"})")
@@ -12610,7 +12610,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                 let v31 = (every_u_level.lookup(v28) ?? ULevel {}).owning_world
                 let v32 = ((v26 & 0x10u32) != 0u32) || (v30 || (v31 == 0u64))
                 let v33 = (every_a_player_controller.lookup(v24) ?? APlayerController {}).net_driver_name
-                let v34 = v33.to_u32() == 0x80000032u32
+                let v34 = v33.to_u32() == 0x80000034u32
                 let v35 = if ((v26 & 0x10u32) != 0u32) { 0u64 } else { (if v30 { 0u64 } else { v31 }) }
                 let v36 = (v33 >> 32u64).to_u32() == 0u32
                 let v37 = (every_u_world.lookup(v31) ?? UWorld {}).net_driver
@@ -12624,7 +12624,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                     heard.call(">AActor::GetNetMode(${heard.thing(v27)})")
                     heard.call(">AActor::GetWorld(${heard.thing(v27)})")
                     if !v32 {
-                        if v33.to_u32() != 0x80000032u32 {
+                        if v33.to_u32() != 0x80000034u32 {
                             heard.call(">UEngine::FindNamedNetDriver(${heard.thing(program.g_engine)},${heard.thing(v35)},${heard.name(v33)})")
                             heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(program.g_engine)},${heard.thing(v35)})")
                             round2 = 0u64

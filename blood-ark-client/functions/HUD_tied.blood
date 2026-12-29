@@ -667,7 +667,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
-            let arg0 = FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             FHUDRichTextOverlayData.set_hud_rich_text_overlay_display_text(mut this, arg0, mut f.heard)
             f.grow_list("this.DisplayText", this.display_text.len())
             for i in 0..this.display_text.len() {
@@ -1136,7 +1136,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items__: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items___: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             UHUDCustomStatusWidget.set_hud_element_label(mut arg0, arg1, mut f.heard)
             f.grow_list("arg0.Label", arg0.label.len())
             for i in 0..arg0.label.len() {
@@ -1243,7 +1243,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items__: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items___: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             UHUDCustomStatusWidget.set_hud_element_title(mut arg0, arg1, mut f.heard)
             f.grow_list("arg0.Title", arg0.title.len())
             for i in 0..arg0.title.len() {
@@ -1397,7 +1397,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row1.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items__: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items___: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             let row2: Vec<u16> = []
             for i in 0..f.count("this.ExtraProgressBar.DisplayString") {
                 row2.push(f.number(["this.ExtraProgressBar.DisplayString.$i"]).to_u16())

@@ -575,11 +575,54 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimInstance.calculate_direction(this, arg0, arg1, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        "UAnimInstance::ClearSlotNodeWeights" => {
+            let row1: Vec<TSetElement_TPair_FName_float> = []
+            for i in 0..f.count("this.ActiveSlotWeights.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FName_float { value_value: f.f32(["this.ActiveSlotWeights.Pairs.Elements.Data.$i.Value.Value"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let this = UAnimInstance { active_slot_weights_pairs_elements_data: row1, active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_: row2, active_slot_weights_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), active_slot_weights_pairs_elements_allocation_flags_num_bits: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let this_active_slot_weights_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            UAnimInstance.clear_slot_node_weights(mut this, this_active_slot_weights_pairs_elements_allocation_flags_secondary_data_data, mut f.heard)
+            for i in 0..this.active_slot_weights_pairs_elements_data.len() {
+                f.put(["this.ActiveSlotWeights.Pairs.Elements.Data.$i.Value.Value"], f.heard.f32(this.active_slot_weights_pairs_elements_data[i].value_value))
+            }
+            f.give("-")
+        }
         "UAnimInstance::ConsumeExtractedRootMotion" => {
             let this = UAnimInstance { extracted_root_motion_b_has_root_motion: f.bool(["this.ExtractedRootMotion.bHasRootMotion"]), extracted_root_motion_root_motion_transform_rotation_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.X"]), extracted_root_motion_root_motion_transform_rotation_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.Y"]), extracted_root_motion_root_motion_transform_rotation_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.Z"]), extracted_root_motion_root_motion_transform_rotation_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.W"]), extracted_root_motion_root_motion_transform_translation_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.X"]), extracted_root_motion_root_motion_transform_translation_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.Y"]), extracted_root_motion_root_motion_transform_translation_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.Z"]), extracted_root_motion_root_motion_transform_translation_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.W"]), extracted_root_motion_root_motion_transform_scale3_d_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.X"]), extracted_root_motion_root_motion_transform_scale3_d_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.Y"]), extracted_root_motion_root_motion_transform_scale3_d_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.Z"]), extracted_root_motion_root_motion_transform_scale3_d_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.W"]) }
             let given = UAnimInstance.consume_extracted_root_motion(mut this)
             f.put(["this.ExtractedRootMotion.bHasRootMotion"], if this.extracted_root_motion_b_has_root_motion { "T" } else { "F" })
             f.give("(RootMotionMovementParams bHasRootMotion=${if given.b_has_root_motion { "T" } else { "F" }},RootMotionTransform=(Transform Rotation=(Quat X=${f.heard.f32(given.root_motion_transform_rotation_x)},Y=${f.heard.f32(given.root_motion_transform_rotation_y)},Z=${f.heard.f32(given.root_motion_transform_rotation_z)},W=${f.heard.f32(given.root_motion_transform_rotation_w)}),Translation=(Vector X=${f.heard.f32(given.root_motion_transform_translation_x)},Y=${f.heard.f32(given.root_motion_transform_translation_y)},Z=${f.heard.f32(given.root_motion_transform_translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.root_motion_transform_scale3_d_x)},Y=${f.heard.f32(given.root_motion_transform_scale3_d_y)},Z=${f.heard.f32(given.root_motion_transform_scale3_d_z)})))")
+        }
+        "UAnimInstance::GetActiveMontageInstance" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MontageInstances") {
+                row1.push(f.thing(["this.MontageInstances.$i"]))
+            }
+            let this = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
+            let this_montage_instances_each_at: Vec<FAnimMontageInstance> = []
+            for i in 0..f.count("this.MontageInstances") {
+                this_montage_instances_each_at.push(FAnimMontageInstance { montage: f.thing(["this.MontageInstances.$i*.Montage"]), desired_weight: f.f32(["this.MontageInstances.$i*.DesiredWeight"]) })
+            }
+            let given = UAnimInstance.get_active_montage_instance(this, this_montage_instances_each_at)
+            f.give(f.heard.thing(given))
+        }
+        "UAnimInstance::GetCurrentActiveMontage" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MontageInstances") {
+                row1.push(f.thing(["this.MontageInstances.$i"]))
+            }
+            let this = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
+            let this_montage_instances_each_at: Vec<FAnimMontageInstance> = []
+            for i in 0..f.count("this.MontageInstances") {
+                this_montage_instances_each_at.push(FAnimMontageInstance { montage: f.thing(["this.MontageInstances.$i*.Montage"]), desired_weight: f.f32(["this.MontageInstances.$i*.DesiredWeight"]) })
+            }
+            let given = UAnimInstance.get_current_active_montage(this, this_montage_instances_each_at)
+            f.give(f.heard.thing(given))
         }
         "UAnimInstance::GetSlotWeight" => {
             let row1: Vec<u64> = []
@@ -865,6 +908,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimMontage.is_valid_additive(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UAnimMontage::IsValidSectionIndex" => {
             let this = UAnimMontage { composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -893,13 +943,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimMontage.is_within_pos(this, arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UAnimNotify::Notify" => {
             let this = UAnimNotify {  }
             let arg0 = f.thing(["arg0"])

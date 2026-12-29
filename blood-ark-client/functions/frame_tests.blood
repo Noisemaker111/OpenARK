@@ -113,3 +113,12 @@ test "shortening a list via #num drops trailing elements and keeps the prefix" {
     f.put(["this.Items#num"], "2")
     assert !f.odd && f.parts[0].written() == ".Items=[7,9]"
 }
+
+test "a frame string's text is recovered from its #data handle" {
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let pieces: Vec<Piece> = []
+    let _ = f.read("sJump;", 0u64, "arg0", mut pieces)
+    let data = f.thing(["arg0#data"])
+    assert f.heard.text(data) == "sJump;"
+    assert f.heard.text(0u64) == "s;"
+}
