@@ -23,7 +23,7 @@ pub fn has_inventory_thunk(lower_name: str) -> bool {
         | "incrementitemquantity" | "getitemstatmodifier" | "getdurabilitypercentage"
         | "getspoilingtime" | "getclassweight" | "isblueprint" | "isengram"
         | "canstackwithitem" | "bpgetdescriptivename" | "removeitemfrominventory"
-        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo" => true
+        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo" | "getitemnetinfo" => true
         _ => false
     }
 }
@@ -652,6 +652,35 @@ pub fn call_inventory_thunk(
                 .None => 0.0f32
             }
             .Some(.Float(w))
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo (0x7a6c00)
+        "getitemnetinfo" => {
+            let .Some(id) = target else { return .Some(.Some(.Struct { type_name: "ItemNetInfo", fields: [] })) }
+            let arch: Value = match host.held(id, "ItemArchetype") {
+                .Class(.Some(c)) => .Class(.Some(c))
+                _ => .Class(host.memory.get_class_name(id))
+            }
+            let fields: Vec<StructFieldEntry> = [
+                StructFieldEntry { name: "ItemArchetype", val: move arch },
+                StructFieldEntry { name: "ItemID", val: host.held(id, "ItemID") },
+                StructFieldEntry { name: "ItemQuantity", val: .Int(host.held(id, "ItemQuantity").as_i32()) },
+                StructFieldEntry { name: "CustomItemID", val: .Int(host.held(id, "CustomItemID").as_i32()) },
+                StructFieldEntry { name: "SlotIndex", val: .Int(host.held(id, "SlotIndex").as_i32()) },
+                StructFieldEntry { name: "CreationTime", val: .Double(host.held(id, "CreationTime").as_f64()) },
+                StructFieldEntry { name: "CustomItemName", val: .Str(host.held(id, "CustomItemName").as_str_value()) },
+                StructFieldEntry { name: "CustomItemDescription", val: .Str(host.held(id, "CustomItemDescription").as_str_value()) },
+                StructFieldEntry { name: "bIsBlueprint", val: .Bool(host.held_flag(id, "bIsBlueprint")) },
+                StructFieldEntry { name: "bIsEngram", val: .Bool(host.held_flag(id, "bIsEngram")) },
+                StructFieldEntry { name: "bIsEquipped", val: .Bool(host.held_flag(id, "bIsEquipped")) },
+                StructFieldEntry { name: "ItemDurability", val: .Float(host.held_num(id, "ItemDurability")) },
+                StructFieldEntry { name: "ItemRating", val: .Float(host.held_num(id, "ItemRating")) },
+                StructFieldEntry { name: "ItemQualityIndex", val: .Byte(host.held(id, "ItemQualityIndex").as_u8()) },
+                StructFieldEntry { name: "WeaponClipAmmo", val: .Int(host.held(id, "WeaponClipAmmo").as_i32()) },
+                StructFieldEntry { name: "CrafterCharacterName", val: .Str(host.held(id, "CrafterCharacterName").as_str_value()) },
+                StructFieldEntry { name: "CrafterTribeName", val: .Str(host.held(id, "CrafterTribeName").as_str_value()) },
+                StructFieldEntry { name: "NextSpoilingTime", val: .Double(host.held(id, "NextSpoilingTime").as_f64()) },
+            ]
+            .Some(.Struct { type_name: "ItemNetInfo", fields: move fields })
         }
         "canfullycraft" | "bpcanuse" => .Some(.Bool(target.is_some()))
         "getcraftingresourcerequirement" => .Some(.Int(0i32))

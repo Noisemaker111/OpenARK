@@ -47,8 +47,8 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
     let first = arg_at(args, 0)
     let who = first.as_object()
     let answer: Option<Value> = match lower {
-        // @derived ShooterGameServer.pdb AMissionType::DeactivateMission, ChangeMissionState, MultiMissionStateChange_Implementation MissionState
-        // @runs AMissionType::BPOnMissionDeactivated AActor::ReceiveDestroyed
+        // @derived ShooterGameServer.pdb AMissionType::DeactivateMission, ChangeMissionState, OnMissionDeactivated, TryCompletePhase
+        // @runs AMissionType::BPOnMissionDeactivated AMissionType::OnMissionPhaseEnded AActor::ReceiveDestroyed
         "deactivatemission" => {
             let was = host.held(id, "MissionState").as_u8()
             if was == 3u8 { return .Some(.None) }
@@ -56,6 +56,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !host.lists_nobody || !held_many(host, id, "PlayersOnMission").is_empty() { host.end_mission(id); return .Some(.None) }
             if was == 0u8 { host.keep(id, "MissionState", .Byte(3u8)) }
             let _ = host.raise(id, "BPOnMissionDeactivated", [])
+            let _ = host.end_phase(id, true)
             host.keep(id, "MissionState", .Byte(3u8))
             let _ = host.raise(id, "ReceiveDestroyed", [])
             host.leave_world(id)
@@ -245,8 +246,8 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if args.len() > 2u64 { args[2] = .Vector(Vec3.zero()) }
             .None
         }
-        // @derived ShooterGameServer.pdb AActor::K2_DestroyActor, UWorld::DestroyActor, AActor::Destroyed bActorIsBeingDestroyed
-        // @runs AActor::ReceiveDestroyed
+        // @derived ShooterGameServer.pdb AActor::K2_DestroyActor, UWorld::DestroyActor, AActor::Destroyed, APrimalStructure::Destroyed (0x956950)
+        // @runs AActor::ReceiveDestroyed APrimalStructure::BPPlayDying
         "k2_destroyactor" => {
             if !host.lists_nobody || !host.is_a(id, "Actor") { return .None }
             if host.held_flag(id, "bActorIsBeingDestroyed") { return .Some(.None) }
@@ -254,6 +255,15 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if host.is_a(id, "PrimalBuff") { host.lose_buff(id); return .Some(.None) }
             if host.is_a(id, "PrimalDinoCharacter") { let _ = host.raise(id, "BPDidClearCarriedCharacter", [.Object(.None)]) }
             let _ = host.raise(id, "ReceiveDestroyed", [])
+            if host.is_a(id, "PrimalStructure") && host.held(id, "Role").as_u8() == 3u8 && !host.held_flag(id, "bIsDead") && !host.held_flag(id, "bSuppressDestroyedEvent") {
+                let ev: Value = .Struct { type_name: "DamageEvent", fields: [
+                    StructFieldEntry { name: "DamageTypeClass", val: .Class(.Some("DamageType")) },
+                    StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
+                    StructFieldEntry { name: "OriginalDamage", val: .Float(100000.0f32) },
+                    StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
+                ] }
+                let _ = host.raise(id, "BPPlayDying", [.Float(100000.0f32), move ev, .Object(.None), .Object(.None)])
+            }
             let _ = host.pending_kill.insert(id.id)
             .None
         }

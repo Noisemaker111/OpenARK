@@ -450,13 +450,14 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let dt = first.get_struct_field("DinoType")
             .Some(if dt is .Class(_) { dt } else { .Class(.None) })
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup (0x12b04d0)
+        // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup (0x12b04d0) FDinoSetup::RandomWeight
         "getrandomweighteddinosetup" => {
             let entries = match first { .Array(l) => l.clone(), _ => [] }
             if entries.is_empty() { return .Some(.Some(.Bool(false))) }
             let total = 0.0f32
             for i in 0..entries.len() {
-                let w = entries[i].get_struct_field("Weight").as_f32()
+                let rw = entries[i].get_struct_field("RandomWeight").as_f32()
+                let w = if rw > 0.0f32 { rw } else { entries[i].get_struct_field("Weight").as_f32() }
                 if w > 0.0f32 { total = total + w }
             }
             if total <= 0.0f32 { return .Some(.Some(.Bool(false))) }
@@ -464,7 +465,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let acc = 0.0f32
             let chosen = entries.len() - 1u64
             for i in 0..entries.len() {
-                let w = entries[i].get_struct_field("Weight").as_f32()
+                let rw = entries[i].get_struct_field("RandomWeight").as_f32()
+                let w = if rw > 0.0f32 { rw } else { entries[i].get_struct_field("Weight").as_f32() }
                 if w > 0.0f32 {
                     acc = acc + w
                     if pick <= acc { chosen = i; break }

@@ -36,7 +36,7 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "serversendexeccommandtoplayer" | "sendservernotification"
         // PrimalItem / PrimalInventoryComponent / PrimalStructure / PrimalGameData / Volume
         | "getitemcolorid" | "getstructuresinrange" | "updatenetweaponclipammo"
-        | "getmaxitemquantity" | "getattachedcomponentsnum" | "getitemdyecolors"
+        | "getmaxitemquantity" | "getitemdyecolors"
         | "staticgetitemnameandicon" | "localispermapexplorernoteunlocked"
         | "localisglobalexplorernoteunlocked" | "getphysicsvolumeatlocation"
         // AIController / BehaviorTree / PrimalDinoAIController / AnimInstance
@@ -509,7 +509,6 @@ priv fn call_ark_ext2_game_ai_ui(
             }
             .Some(.Int(q))
         }
-        "getattachedcomponentsnum" => .Some(.Int(0i32))
         "getitemdyecolors" => .Some(.Array([]))
         // @derived ShooterGameServer.pdb UPrimalItem::StaticGetItemNameAndIcon (0x7c3790)
         "staticgetitemnameandicon" => {

@@ -216,6 +216,15 @@ fn ArkNativeHost.add_part(mut host: ArkNativeHost, whose: ObjectId, class: str, 
     host.keep(part, "RelativeRotation", .Rotator(quat_to_rotator(at.rotation)))
     host.keep(part, "RelativeScale3D", .Vector(at.scale3d))
     host.set_actor_transform(part, stands)
+    // @derived ShooterGameServer.pdb UChildActorComponent::CreateChildActor (0x24eafd0) ChildActorClass, ChildActor
+    if host.is_a(part, "ChildActorComponent") {
+        let child_cls = class_arg_name(host.held(part, "ChildActorClass"))
+        if !child_cls.is_empty() && !eq_ignore_ascii_case(child_cls, "None") {
+            let child = host.spawn_actor_at(child_cls, stands.translation, .Some(whose))
+            host.set_actor_transform(child, stands)
+            host.keep(part, "ChildActor", .Object(.Some(child)))
+        }
+    }
     .Some(part)
 }
 
@@ -246,6 +255,14 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
         host.owners.insert(sc.id, whose)
         host.keep(whose, "SplineComponent", .Object(.Some(sc)))
     }
+    if host.is_a(whose, "AmbientSound") && host.held(whose, "AudioComponent").as_object().is_none() {
+        let ac = host.memory.spawn_object("AudioComponent of ${whose.id}", "AudioComponent")
+        host.owners.insert(ac.id, whose)
+        host.keep(whose, "AudioComponent", .Object(.Some(ac)))
+        if host.held(whose, "RootComponent").as_object().is_none() {
+            host.keep(whose, "RootComponent", .Object(.Some(ac)))
+        }
+    }
     if host.is_a(whose, "ShooterProjectile") {
         if host.held(whose, "MovementComp").as_object().is_none() {
             let mc = host.memory.spawn_object("MovementComp of ${whose.id}", "ProjectileMovementComponent")
@@ -256,6 +273,9 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
             let cc = host.memory.spawn_object("CollisionComp of ${whose.id}", "SphereComponent")
             host.owners.insert(cc.id, whose)
             host.keep(whose, "CollisionComp", .Object(.Some(cc)))
+            if host.held(whose, "RootComponent").as_object().is_none() {
+                host.keep(whose, "RootComponent", .Object(.Some(cc)))
+            }
         }
     }
     if host.memory.parts.is_empty() { return }

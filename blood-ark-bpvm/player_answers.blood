@@ -173,9 +173,9 @@ priv fn ArkNativeHost.item_answer(mut host: ArkNativeHost, id: ObjectId, lower: 
             }
             .Some(.Bool(dyed))
         }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetAttachedComponentsNum (0x7ccc30) ItemAttachmentInfos
         "getattachedcomponentsnum" => {
-            let own = host.own(id, "ItemAttachmentInfos") ?? return .None
-            .Some(.Int(if own is .Array(l) { l.len().to_i32() } else { -1i32 }))
+            .Some(.Int(match host.own(id, "ItemAttachmentInfos") { .Some(.Array(l)) => l.len().to_i32(), _ => -1i32 }))
         }
         "getcraftingresourcerequirement" => {
             if at < 0i32 { return .Some(.Some(.Int(-1i32))) }

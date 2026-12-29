@@ -18,7 +18,7 @@ fn has_body_answer(lower: str) -> bool {
         | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
         | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted"
         | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier"
-        | "reverseteleportcharacter" | "clearmountcharacter" | "setcameramode" | "preventactortargeting" => true
+        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" => true
         _ => false
     }
 }
@@ -489,10 +489,10 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let _ = host.try_native(mind, "Possess", [.Object(.Some(id))])
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::UpdateVisuals bDoItemVisuals, bHasItems, bPreviousHasItems
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::UpdateVisuals (0x9df530): GetNetMode() != NM_DedicatedServer (1)
         // @runs APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals
         "updatevisuals" => {
-            if host.held_flag(id, "bDoItemVisuals") && host.held_flag(id, "bPreviousHasItems") != host.held_flag(id, "bHasItems") {
+            if !host.is_server && host.held_flag(id, "bDoItemVisuals") && host.held_flag(id, "bPreviousHasItems") != host.held_flag(id, "bHasItems") {
                 host.keep(id, "bPreviousHasItems", .Bool(host.held_flag(id, "bHasItems")))
                 let _ = host.raise(id, "BPUpdateItemVisuals", [])
             }
@@ -592,8 +592,6 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let v = match host.held(id, "CurrentStatusValues[9]") { .Float(f) => f, _ => 0.0f32 }
             .Some(.Float(if v > 0.0f32 { 1.0f32 + v } else { 1.0f32 }))
         }
-        // @derived ShooterGameServer.pdb AMissionType::ReverseTeleportCharacter
-        "reverseteleportcharacter" => .Some(.Bool(first.as_object().is_some()))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearMountCharacter (0x6b37b0)
         "clearmountcharacter" => {
             let prev = host.held(id, "Rider").as_object()
