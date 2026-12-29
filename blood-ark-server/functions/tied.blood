@@ -2,7 +2,7 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_server_functions
 
-const TIED_NAMES: [str; 1311] = [
+const TIED_NAMES: [str; 1333] = [
     "AActor::ActorPlaySoundUnreliable_Implementation",
     "AActor::ActorPlaySound_Implementation",
     "AActor::AllowSaving",
@@ -558,6 +558,7 @@ const TIED_NAMES: [str; 1311] = [
     "APrimalRaft::PreventCharacterBasing",
     "APrimalRaft::PreventCharacterBasing@APrimalRaft_self0",
     "APrimalShip::GetCurrentSpeedForGear",
+    "APrimalShip::Multicast_ChangeLightColor_Implementation",
     "APrimalShip::Multicast_SpawnVFX",
     "APrimalShip::Multicast_SpawnVFX_Implementation",
     "APrimalShip::OnRep_CurrentGear",
@@ -809,22 +810,35 @@ const TIED_NAMES: [str; 1311] = [
     "AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation",
     "AShooterPlayerController::ClientAddFloatingDamageText",
     "AShooterPlayerController::ClientAddFloatingDamageText_Implementation",
+    "AShooterPlayerController::ClientAddFloatingText_Implementation",
     "AShooterPlayerController::ClientAddFolderToInventoryComponent",
     "AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation",
     "AShooterPlayerController::ClientDoMultiUse",
     "AShooterPlayerController::ClientDoMultiUse_Implementation",
     "AShooterPlayerController::ClientDrawUndermeshSphere",
     "AShooterPlayerController::ClientDrawUndermeshSphere_Implementation",
+    "AShooterPlayerController::ClientFailedRemoveSaddle",
+    "AShooterPlayerController::ClientFailedRemoveSaddle_Implementation",
     "AShooterPlayerController::ClientFinishedLoadArkItems",
     "AShooterPlayerController::ClientFinishedLoadArkItems_Implementation",
     "AShooterPlayerController::ClientGetMessageOfTheDay",
     "AShooterPlayerController::ClientGetMessageOfTheDay_Implementation",
     "AShooterPlayerController::ClientNotifyAdmin",
     "AShooterPlayerController::ClientNotifyAdmin_Implementation",
+    "AShooterPlayerController::ClientNotifyCantHarvest",
+    "AShooterPlayerController::ClientNotifyCantHarvest_Implementation",
+    "AShooterPlayerController::ClientNotifyCantHitHarvest",
+    "AShooterPlayerController::ClientNotifyCantHitHarvest_Implementation",
+    "AShooterPlayerController::ClientNotifyHitHarvest",
+    "AShooterPlayerController::ClientNotifyHitHarvest_Implementation",
     "AShooterPlayerController::ClientNotifyPaintFinished",
     "AShooterPlayerController::ClientNotifyPaintFinished_Implementation",
+    "AShooterPlayerController::ClientNotifyPlayerDeathReason",
+    "AShooterPlayerController::ClientNotifyPlayerDeathReason_Implementation",
     "AShooterPlayerController::ClientNotifyTorpidityIncrease",
     "AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation",
+    "AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes",
+    "AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes_Implementation",
     "AShooterPlayerController::ClientPlayLocalSound",
     "AShooterPlayerController::ClientPlayLocalSound_Implementation",
     "AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation",
@@ -834,6 +848,12 @@ const TIED_NAMES: [str; 1311] = [
     "AShooterPlayerController::ClientResetRespawningFlag",
     "AShooterPlayerController::ClientResetRespawningFlag_Implementation",
     "AShooterPlayerController::ClientSendFolderData_Implementation",
+    "AShooterPlayerController::ClientServerNotification",
+    "AShooterPlayerController::ClientServerNotificationSingle",
+    "AShooterPlayerController::ClientServerNotificationSingle_Implementation",
+    "AShooterPlayerController::ClientServerNotification_Implementation",
+    "AShooterPlayerController::ClientServerSOTFNotificationCustom",
+    "AShooterPlayerController::ClientServerSOTFNotificationCustom_Implementation",
     "AShooterPlayerController::ClientSetPersonalDinoTameCount",
     "AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation",
     "AShooterPlayerController::ClientStartReceivingTribeLog",
@@ -982,6 +1002,8 @@ const TIED_NAMES: [str; 1311] = [
     "AShooterWeapon_Activated::ClientHandleActivation_Implementation",
     "AShooterWeapon_Activated::ShouldDealDamage",
     "AShooterWeapon_Activated::ShouldDealDamage@AShooterWeapon_Activated_self0",
+    "AShooterWeapon_Climb::ClientNotifyNoClimbSurface",
+    "AShooterWeapon_Climb::ClientNotifyNoClimbSurface_Implementation",
     "AShooterWeapon_Climb::ServerRequestClimbMove_Implementation",
     "AShooterWeapon_Climb::ServerSetClimbingLeftArm_Implementation",
     "AShooterWeapon_FlameThrower::BeginShootFX",
@@ -1316,94 +1338,96 @@ const TIED_NAMES: [str; 1311] = [
     "UWheeledVehicleMovementComponent::ServerUpdateState_Validate",
 ]
 
-const TIED_GROUPS: [u64; 1311] = [
-    1u64, 1u64, 20u64, 8u64, 25u64, 25u64, 25u64, 16u64, 25u64, 16u64, 25u64, 16u64, 25u64, 16u64, 25u64, 25u64,
-    16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64,
-    25u64, 23u64, 16u64, 18u64, 13u64, 23u64, 25u64, 24u64, 16u64, 23u64, 24u64, 18u64, 8u64, 25u64, 21u64, 16u64,
-    22u64, 25u64, 11u64, 25u64, 21u64, 16u64, 23u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64,
-    1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 10u64, 20u64, 0u64, 8u64, 11u64, 25u64, 21u64, 16u64,
-    23u64, 19u64, 11u64, 21u64, 23u64, 16u64, 25u64, 19u64, 11u64, 23u64, 25u64, 21u64, 16u64, 19u64, 11u64, 23u64,
-    25u64, 21u64, 16u64, 19u64, 11u64, 23u64, 26u64, 21u64, 16u64, 19u64, 11u64, 6u64, 15u64, 25u64, 9u64, 15u64,
-    20u64, 20u64, 22u64, 1u64, 1u64, 25u64, 24u64, 0u64, 11u64, 1u64, 1u64, 13u64, 16u64, 20u64, 1u64, 1u64,
-    20u64, 15u64, 24u64, 8u64, 8u64, 24u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 16u64,
-    16u64, 8u64, 24u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64,
-    1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 24u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64,
-    6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 11u64, 13u64, 16u64, 24u64, 23u64, 25u64, 26u64, 15u64, 21u64, 18u64,
-    20u64, 8u64, 13u64, 18u64, 16u64, 9u64, 8u64, 19u64, 13u64, 18u64, 10u64, 13u64, 1u64, 1u64, 1u64, 1u64,
-    15u64, 8u64, 22u64, 8u64, 23u64, 11u64, 10u64, 22u64, 13u64, 13u64, 11u64, 10u64, 24u64, 13u64, 1u64, 1u64,
-    2u64, 2u64, 8u64, 22u64, 20u64, 18u64, 13u64, 13u64, 2u64, 2u64, 2u64, 2u64, 22u64, 13u64, 13u64, 25u64,
-    11u64, 26u64, 19u64, 13u64, 11u64, 21u64, 13u64, 26u64, 19u64, 25u64, 25u64, 13u64, 21u64, 9u64, 16u64, 9u64,
-    9u64, 21u64, 23u64, 9u64, 21u64, 21u64, 19u64, 17u64, 9u64, 15u64, 11u64, 8u64, 8u64, 26u64, 14u64, 21u64,
-    13u64, 19u64, 26u64, 11u64, 26u64, 13u64, 2u64, 2u64, 2u64, 2u64, 25u64, 19u64, 11u64, 2u64, 2u64, 15u64,
-    9u64, 10u64, 22u64, 10u64, 20u64, 19u64, 11u64, 16u64, 26u64, 9u64, 23u64, 21u64, 25u64, 19u64, 11u64, 13u64,
-    19u64, 16u64, 10u64, 20u64, 26u64, 11u64, 18u64, 13u64, 19u64, 16u64, 10u64, 10u64, 24u64, 20u64, 10u64, 8u64,
-    24u64, 25u64, 9u64, 8u64, 13u64, 13u64, 21u64, 17u64, 25u64, 17u64, 18u64, 18u64, 15u64, 18u64, 24u64, 20u64,
-    15u64, 19u64, 24u64, 16u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 11u64, 23u64, 24u64, 21u64, 19u64, 19u64,
-    9u64, 17u64, 14u64, 26u64, 23u64, 19u64, 21u64, 8u64, 11u64, 13u64, 26u64, 20u64, 13u64, 18u64, 9u64, 13u64,
-    23u64, 11u64, 18u64, 9u64, 25u64, 23u64, 15u64, 21u64, 0u64, 8u64, 11u64, 6u64, 6u64, 6u64, 6u64, 6u64,
-    6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 8u64, 20u64, 9u64, 8u64, 13u64, 24u64, 10u64,
-    26u64, 20u64, 15u64, 20u64, 15u64, 22u64, 19u64, 20u64, 18u64, 8u64, 13u64, 26u64, 0u64, 2u64, 2u64, 11u64,
-    25u64, 11u64, 20u64, 11u64, 9u64, 25u64, 22u64, 15u64, 13u64, 15u64, 16u64, 13u64, 25u64, 23u64, 24u64, 15u64,
-    8u64, 8u64, 10u64, 18u64, 17u64, 9u64, 16u64, 26u64, 11u64, 14u64, 9u64, 19u64, 12u64, 19u64, 25u64, 11u64,
-    25u64, 17u64, 23u64, 21u64, 26u64, 14u64, 9u64, 12u64, 18u64, 11u64, 2u64, 2u64, 18u64, 2u64, 2u64, 25u64,
-    2u64, 2u64, 10u64, 15u64, 16u64, 18u64, 22u64, 18u64, 18u64, 25u64, 26u64, 8u64, 18u64, 8u64, 22u64, 11u64,
-    22u64, 10u64, 13u64, 21u64, 0u64, 25u64, 24u64, 10u64, 15u64, 24u64, 25u64, 22u64, 15u64, 10u64, 18u64, 24u64,
-    20u64, 23u64, 13u64, 25u64, 2u64, 2u64, 11u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 8u64, 22u64, 2u64,
-    2u64, 8u64, 19u64, 22u64, 20u64, 18u64, 9u64, 10u64, 0u64, 8u64, 6u64, 6u64, 18u64, 20u64, 20u64, 15u64,
-    8u64, 9u64, 16u64, 19u64, 11u64, 11u64, 13u64, 10u64, 0u64, 2u64, 2u64, 2u64, 2u64, 15u64, 2u64, 2u64,
-    24u64, 24u64, 25u64, 16u64, 0u64, 24u64, 16u64, 11u64, 18u64, 19u64, 24u64, 2u64, 2u64, 22u64, 19u64, 19u64,
-    18u64, 18u64, 8u64, 18u64, 8u64, 18u64, 9u64, 23u64, 13u64, 11u64, 22u64, 16u64, 20u64, 24u64, 2u64, 2u64,
-    2u64, 8u64, 16u64, 19u64, 16u64, 19u64, 9u64, 25u64, 22u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64,
-    2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 25u64, 16u64, 9u64, 23u64, 13u64, 19u64, 9u64, 12u64, 16u64, 23u64,
-    11u64, 23u64, 17u64, 21u64, 19u64, 26u64, 14u64, 12u64, 9u64, 14u64, 21u64, 17u64, 19u64, 19u64, 26u64, 9u64,
-    23u64, 14u64, 12u64, 23u64, 17u64, 21u64, 9u64, 26u64, 14u64, 19u64, 9u64, 12u64, 23u64, 21u64, 19u64, 17u64,
-    26u64, 9u64, 12u64, 19u64, 13u64, 12u64, 23u64, 16u64, 12u64, 23u64, 16u64, 12u64, 8u64, 10u64, 3u64, 3u64,
-    24u64, 9u64, 13u64, 23u64, 22u64, 19u64, 13u64, 14u64, 23u64, 16u64, 16u64, 11u64, 18u64, 3u64, 3u64, 3u64,
-    16u64, 13u64, 21u64, 16u64, 12u64, 14u64, 9u64, 19u64, 26u64, 21u64, 17u64, 12u64, 18u64, 14u64, 9u64, 10u64,
-    15u64, 3u64, 3u64, 3u64, 3u64, 8u64, 13u64, 19u64, 26u64, 24u64, 21u64, 22u64, 17u64, 13u64, 12u64, 17u64,
-    12u64, 17u64, 3u64, 3u64, 20u64, 16u64, 20u64, 12u64, 25u64, 15u64, 13u64, 8u64, 25u64, 18u64, 18u64, 0u64,
-    15u64, 17u64, 22u64, 17u64, 8u64, 10u64, 19u64, 3u64, 3u64, 16u64, 0u64, 25u64, 10u64, 20u64, 3u64, 3u64,
-    15u64, 20u64, 22u64, 0u64, 11u64, 22u64, 18u64, 16u64, 22u64, 0u64, 13u64, 11u64, 10u64, 8u64, 24u64, 6u64,
-    24u64, 22u64, 0u64, 22u64, 22u64, 17u64, 0u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64,
-    3u64, 3u64, 3u64, 20u64, 10u64, 15u64, 20u64, 10u64, 24u64, 11u64, 20u64, 16u64, 10u64, 20u64, 20u64, 13u64,
-    19u64, 22u64, 22u64, 3u64, 3u64, 0u64, 22u64, 3u64, 3u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 3u64,
-    3u64, 0u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64,
-    3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 4u64, 4u64, 4u64,
-    4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 0u64, 0u64,
-    4u64, 4u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 4u64, 4u64,
-    4u64, 4u64, 10u64, 13u64, 6u64, 4u64, 4u64, 13u64, 20u64, 12u64, 17u64, 19u64, 26u64, 9u64, 21u64, 12u64,
-    14u64, 17u64, 21u64, 4u64, 16u64, 20u64, 20u64, 10u64, 21u64, 12u64, 21u64, 12u64, 14u64, 21u64, 9u64, 12u64,
-    19u64, 14u64, 21u64, 26u64, 10u64, 9u64, 12u64, 19u64, 12u64, 9u64, 0u64, 4u64, 4u64, 4u64, 4u64, 0u64,
-    18u64, 14u64, 21u64, 19u64, 26u64, 12u64, 9u64, 14u64, 21u64, 19u64, 17u64, 26u64, 25u64, 15u64, 9u64, 10u64,
-    10u64, 8u64, 22u64, 15u64, 12u64, 8u64, 14u64, 19u64, 21u64, 10u64, 17u64, 26u64, 9u64, 11u64, 12u64, 19u64,
-    6u64, 24u64, 26u64, 9u64, 21u64, 12u64, 23u64, 14u64, 17u64, 14u64, 19u64, 26u64, 21u64, 9u64, 21u64, 23u64,
-    17u64, 14u64, 12u64, 26u64, 9u64, 17u64, 19u64, 9u64, 26u64, 21u64, 12u64, 19u64, 8u64, 4u64, 4u64, 4u64,
-    4u64, 13u64, 23u64, 6u64, 6u64, 4u64, 4u64, 0u64, 15u64, 6u64, 8u64, 8u64, 12u64, 4u64, 4u64, 4u64,
-    4u64, 6u64, 11u64, 18u64, 0u64, 0u64, 4u64, 4u64, 0u64, 6u64, 6u64, 8u64, 4u64, 4u64, 6u64, 6u64,
-    10u64, 8u64, 10u64, 18u64, 0u64, 15u64, 11u64, 20u64, 10u64, 0u64, 16u64, 14u64, 20u64, 11u64, 8u64, 15u64,
-    0u64, 13u64, 10u64, 22u64, 15u64, 19u64, 22u64, 11u64, 18u64, 24u64, 24u64, 18u64, 18u64, 15u64, 11u64, 7u64,
-    7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 11u64, 25u64, 7u64, 7u64, 0u64, 11u64, 22u64, 24u64, 10u64,
-    15u64, 20u64, 18u64, 20u64, 18u64, 0u64, 20u64, 18u64, 24u64, 15u64, 10u64, 18u64, 8u64, 24u64, 25u64, 16u64,
-    20u64, 4u64, 4u64, 18u64, 24u64, 10u64, 25u64, 20u64, 15u64, 24u64, 15u64, 24u64, 24u64, 8u64, 7u64, 0u64,
-    19u64, 13u64, 11u64, 19u64, 21u64, 11u64, 24u64, 15u64, 22u64, 15u64, 15u64, 20u64, 20u64, 15u64, 20u64, 10u64,
-    20u64, 24u64, 4u64, 8u64, 18u64, 14u64, 26u64, 20u64, 19u64, 17u64, 10u64, 9u64, 21u64, 4u64, 10u64, 13u64,
-    22u64, 13u64, 15u64, 8u64, 24u64, 22u64, 21u64, 22u64, 8u64, 4u64, 4u64, 4u64, 4u64, 20u64, 10u64, 16u64,
-    8u64, 10u64, 25u64, 12u64, 18u64, 12u64, 18u64, 22u64, 9u64, 10u64, 24u64, 21u64, 24u64, 24u64, 15u64, 10u64,
-    21u64, 22u64, 13u64, 21u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 25u64, 20u64, 13u64, 8u64, 9u64, 11u64,
-    15u64, 24u64, 18u64, 18u64, 22u64, 15u64, 9u64, 22u64, 12u64, 22u64, 24u64, 24u64, 22u64, 20u64, 22u64, 13u64,
-    20u64, 10u64, 22u64, 15u64, 10u64, 20u64, 11u64, 10u64, 21u64, 24u64, 22u64, 13u64, 20u64, 19u64, 10u64, 15u64,
-    10u64, 8u64, 20u64, 11u64, 18u64, 20u64, 15u64, 15u64, 13u64, 4u64, 4u64, 7u64, 0u64, 18u64, 13u64, 13u64,
-    25u64, 10u64, 15u64, 16u64, 22u64, 24u64, 0u64, 15u64, 11u64, 16u64, 9u64, 18u64, 17u64, 19u64, 26u64, 15u64,
-    10u64, 24u64, 15u64, 24u64, 22u64, 16u64, 25u64, 22u64, 10u64, 0u64, 11u64, 10u64, 11u64, 20u64, 8u64, 24u64,
-    22u64, 19u64, 15u64, 8u64, 24u64, 10u64, 8u64, 18u64, 15u64, 24u64, 13u64, 18u64, 9u64, 8u64, 15u64, 18u64,
-    13u64, 22u64, 18u64, 15u64, 10u64, 16u64, 15u64, 8u64, 8u64, 10u64, 11u64, 18u64, 25u64, 13u64, 18u64, 20u64,
-    24u64, 15u64, 22u64, 10u64, 10u64, 16u64, 24u64, 15u64, 20u64, 8u64, 22u64, 24u64, 24u64, 11u64, 22u64, 20u64,
-    8u64, 20u64, 11u64, 18u64, 16u64, 11u64, 25u64, 5u64, 18u64, 25u64, 0u64, 15u64, 24u64, 7u64, 7u64,
+const TIED_GROUPS: [u64; 1333] = [
+    1u64, 3u64, 22u64, 9u64, 12u64, 12u64, 12u64, 20u64, 12u64, 20u64, 12u64, 20u64, 12u64, 20u64, 12u64, 12u64,
+    20u64, 12u64, 24u64, 20u64, 12u64, 24u64, 20u64, 12u64, 24u64, 20u64, 12u64, 24u64, 20u64, 12u64, 24u64, 20u64,
+    12u64, 25u64, 20u64, 19u64, 14u64, 25u64, 12u64, 26u64, 20u64, 25u64, 26u64, 11u64, 9u64, 12u64, 27u64, 20u64,
+    24u64, 12u64, 22u64, 12u64, 27u64, 20u64, 25u64, 4u64, 5u64, 5u64, 3u64, 1u64, 1u64, 1u64, 4u64, 4u64,
+    1u64, 5u64, 3u64, 5u64, 1u64, 5u64, 5u64, 4u64, 11u64, 22u64, 0u64, 9u64, 22u64, 27u64, 13u64, 20u64,
+    25u64, 17u64, 23u64, 13u64, 25u64, 20u64, 27u64, 17u64, 23u64, 25u64, 27u64, 13u64, 20u64, 17u64, 23u64, 25u64,
+    27u64, 13u64, 20u64, 17u64, 23u64, 25u64, 27u64, 13u64, 20u64, 17u64, 23u64, 7u64, 19u64, 12u64, 10u64, 16u64,
+    22u64, 22u64, 24u64, 3u64, 4u64, 27u64, 26u64, 0u64, 16u64, 1u64, 4u64, 14u64, 20u64, 22u64, 4u64, 5u64,
+    22u64, 16u64, 26u64, 9u64, 9u64, 26u64, 5u64, 3u64, 3u64, 1u64, 1u64, 4u64, 4u64, 5u64, 3u64, 20u64,
+    20u64, 9u64, 26u64, 3u64, 1u64, 1u64, 1u64, 1u64, 1u64, 4u64, 5u64, 1u64, 5u64, 1u64, 4u64, 4u64,
+    1u64, 1u64, 3u64, 5u64, 5u64, 1u64, 5u64, 26u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64,
+    7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 16u64, 14u64, 19u64, 26u64, 25u64, 27u64, 27u64, 19u64, 13u64, 12u64,
+    27u64, 9u64, 14u64, 16u64, 20u64, 10u64, 9u64, 17u64, 14u64, 19u64, 11u64, 14u64, 5u64, 3u64, 3u64, 4u64,
+    16u64, 9u64, 24u64, 9u64, 25u64, 16u64, 11u64, 24u64, 14u64, 14u64, 16u64, 11u64, 26u64, 14u64, 4u64, 1u64,
+    1u64, 5u64, 9u64, 24u64, 27u64, 19u64, 14u64, 14u64, 5u64, 3u64, 3u64, 4u64, 24u64, 14u64, 14u64, 27u64,
+    23u64, 27u64, 17u64, 14u64, 23u64, 13u64, 14u64, 27u64, 17u64, 12u64, 12u64, 14u64, 13u64, 10u64, 20u64, 10u64,
+    10u64, 13u64, 25u64, 10u64, 13u64, 13u64, 18u64, 21u64, 10u64, 19u64, 23u64, 9u64, 9u64, 27u64, 15u64, 13u64,
+    14u64, 17u64, 27u64, 23u64, 27u64, 14u64, 4u64, 1u64, 1u64, 3u64, 12u64, 17u64, 23u64, 3u64, 5u64, 16u64,
+    10u64, 11u64, 24u64, 11u64, 22u64, 17u64, 23u64, 20u64, 27u64, 10u64, 25u64, 13u64, 12u64, 17u64, 23u64, 14u64,
+    17u64, 20u64, 11u64, 22u64, 27u64, 23u64, 19u64, 14u64, 17u64, 20u64, 11u64, 11u64, 26u64, 22u64, 11u64, 9u64,
+    26u64, 12u64, 10u64, 9u64, 14u64, 14u64, 27u64, 21u64, 12u64, 21u64, 19u64, 11u64, 16u64, 17u64, 26u64, 22u64,
+    19u64, 17u64, 26u64, 20u64, 5u64, 5u64, 5u64, 5u64, 4u64, 5u64, 12u64, 25u64, 26u64, 13u64, 18u64, 17u64,
+    10u64, 21u64, 15u64, 27u64, 25u64, 18u64, 13u64, 9u64, 23u64, 14u64, 27u64, 22u64, 14u64, 19u64, 10u64, 14u64,
+    25u64, 23u64, 17u64, 10u64, 12u64, 25u64, 19u64, 13u64, 0u64, 9u64, 23u64, 7u64, 7u64, 7u64, 7u64, 7u64,
+    7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 9u64, 22u64, 10u64, 9u64, 14u64, 26u64, 11u64,
+    27u64, 22u64, 16u64, 22u64, 16u64, 24u64, 17u64, 27u64, 11u64, 9u64, 14u64, 27u64, 0u64, 1u64, 5u64, 12u64,
+    12u64, 12u64, 27u64, 22u64, 10u64, 12u64, 24u64, 19u64, 14u64, 16u64, 20u64, 14u64, 12u64, 25u64, 26u64, 16u64,
+    9u64, 9u64, 11u64, 17u64, 21u64, 10u64, 20u64, 27u64, 23u64, 15u64, 10u64, 17u64, 23u64, 18u64, 27u64, 16u64,
+    27u64, 21u64, 25u64, 13u64, 27u64, 15u64, 10u64, 23u64, 19u64, 16u64, 5u64, 3u64, 19u64, 3u64, 1u64, 12u64,
+    4u64, 1u64, 11u64, 16u64, 19u64, 19u64, 24u64, 19u64, 19u64, 12u64, 27u64, 9u64, 17u64, 9u64, 24u64, 22u64,
+    24u64, 11u64, 14u64, 13u64, 0u64, 12u64, 26u64, 11u64, 16u64, 26u64, 12u64, 24u64, 16u64, 11u64, 17u64, 26u64,
+    27u64, 25u64, 14u64, 27u64, 3u64, 1u64, 12u64, 1u64, 4u64, 3u64, 5u64, 4u64, 5u64, 9u64, 24u64, 5u64,
+    1u64, 9u64, 18u64, 24u64, 22u64, 17u64, 10u64, 11u64, 0u64, 9u64, 7u64, 7u64, 19u64, 22u64, 22u64, 19u64,
+    9u64, 10u64, 20u64, 17u64, 23u64, 12u64, 14u64, 11u64, 0u64, 1u64, 3u64, 4u64, 3u64, 16u64, 1u64, 5u64,
+    26u64, 26u64, 12u64, 19u64, 0u64, 26u64, 20u64, 12u64, 16u64, 18u64, 26u64, 5u64, 1u64, 1u64, 24u64, 17u64,
+    18u64, 17u64, 19u64, 9u64, 19u64, 9u64, 19u64, 10u64, 25u64, 14u64, 23u64, 24u64, 20u64, 22u64, 26u64, 1u64,
+    1u64, 1u64, 9u64, 20u64, 17u64, 20u64, 17u64, 10u64, 27u64, 24u64, 5u64, 5u64, 5u64, 5u64, 5u64, 1u64,
+    1u64, 5u64, 5u64, 5u64, 1u64, 1u64, 3u64, 27u64, 20u64, 10u64, 25u64, 14u64, 17u64, 10u64, 23u64, 20u64,
+    25u64, 16u64, 25u64, 21u64, 13u64, 18u64, 27u64, 15u64, 23u64, 10u64, 15u64, 13u64, 21u64, 17u64, 18u64, 27u64,
+    10u64, 25u64, 15u64, 23u64, 25u64, 21u64, 13u64, 10u64, 27u64, 15u64, 18u64, 10u64, 23u64, 25u64, 13u64, 18u64,
+    21u64, 27u64, 10u64, 23u64, 18u64, 14u64, 23u64, 25u64, 20u64, 23u64, 25u64, 20u64, 23u64, 9u64, 11u64, 5u64,
+    3u64, 26u64, 10u64, 14u64, 25u64, 24u64, 17u64, 14u64, 15u64, 25u64, 20u64, 20u64, 22u64, 19u64, 3u64, 5u64,
+    5u64, 20u64, 14u64, 13u64, 20u64, 23u64, 15u64, 10u64, 17u64, 27u64, 13u64, 20u64, 23u64, 17u64, 15u64, 10u64,
+    11u64, 19u64, 5u64, 4u64, 1u64, 4u64, 9u64, 14u64, 17u64, 27u64, 26u64, 13u64, 24u64, 20u64, 14u64, 23u64,
+    20u64, 23u64, 20u64, 3u64, 5u64, 22u64, 20u64, 22u64, 23u64, 12u64, 16u64, 14u64, 9u64, 12u64, 19u64, 16u64,
+    0u64, 19u64, 21u64, 24u64, 20u64, 9u64, 11u64, 17u64, 5u64, 4u64, 20u64, 0u64, 12u64, 11u64, 27u64, 4u64,
+    3u64, 16u64, 22u64, 24u64, 0u64, 12u64, 24u64, 17u64, 20u64, 24u64, 0u64, 14u64, 16u64, 11u64, 9u64, 26u64,
+    7u64, 26u64, 24u64, 0u64, 24u64, 24u64, 21u64, 0u64, 3u64, 1u64, 1u64, 5u64, 4u64, 5u64, 5u64, 3u64,
+    3u64, 4u64, 4u64, 3u64, 22u64, 11u64, 19u64, 22u64, 11u64, 26u64, 12u64, 22u64, 20u64, 11u64, 22u64, 22u64,
+    14u64, 17u64, 24u64, 24u64, 3u64, 5u64, 0u64, 24u64, 3u64, 1u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64,
+    5u64, 1u64, 0u64, 1u64, 4u64, 4u64, 1u64, 1u64, 3u64, 1u64, 1u64, 4u64, 5u64, 4u64, 4u64, 3u64,
+    1u64, 3u64, 3u64, 5u64, 5u64, 4u64, 4u64, 1u64, 1u64, 5u64, 3u64, 5u64, 5u64, 4u64, 4u64, 1u64,
+    3u64, 1u64, 1u64, 5u64, 5u64, 4u64, 3u64, 1u64, 4u64, 3u64, 4u64, 5u64, 1u64, 5u64, 1u64, 4u64,
+    3u64, 4u64, 3u64, 5u64, 1u64, 2u64, 3u64, 3u64, 6u64, 2u64, 6u64, 2u64, 4u64, 2u64, 3u64, 6u64,
+    2u64, 2u64, 0u64, 0u64, 3u64, 2u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64,
+    7u64, 7u64, 2u64, 2u64, 4u64, 6u64, 11u64, 14u64, 7u64, 3u64, 4u64, 14u64, 22u64, 23u64, 21u64, 18u64,
+    28u64, 10u64, 13u64, 23u64, 15u64, 21u64, 13u64, 4u64, 19u64, 22u64, 22u64, 16u64, 13u64, 23u64, 13u64, 23u64,
+    15u64, 13u64, 10u64, 23u64, 17u64, 15u64, 13u64, 27u64, 16u64, 10u64, 23u64, 17u64, 23u64, 10u64, 0u64, 2u64,
+    4u64, 4u64, 3u64, 0u64, 17u64, 15u64, 13u64, 17u64, 27u64, 23u64, 10u64, 15u64, 13u64, 17u64, 20u64, 27u64,
+    27u64, 19u64, 10u64, 11u64, 11u64, 9u64, 24u64, 19u64, 23u64, 9u64, 15u64, 17u64, 13u64, 11u64, 21u64, 27u64,
+    10u64, 16u64, 23u64, 17u64, 7u64, 26u64, 28u64, 10u64, 13u64, 23u64, 25u64, 15u64, 21u64, 15u64, 18u64, 28u64,
+    13u64, 10u64, 13u64, 25u64, 21u64, 15u64, 23u64, 27u64, 10u64, 21u64, 18u64, 10u64, 28u64, 13u64, 23u64, 18u64,
+    9u64, 3u64, 4u64, 4u64, 2u64, 14u64, 25u64, 3u64, 2u64, 7u64, 7u64, 2u64, 4u64, 0u64, 16u64, 7u64,
+    9u64, 9u64, 23u64, 4u64, 2u64, 2u64, 4u64, 7u64, 12u64, 17u64, 0u64, 0u64, 3u64, 4u64, 0u64, 7u64,
+    7u64, 9u64, 4u64, 2u64, 7u64, 7u64, 11u64, 9u64, 11u64, 16u64, 0u64, 19u64, 12u64, 22u64, 11u64, 0u64,
+    20u64, 15u64, 22u64, 16u64, 9u64, 16u64, 0u64, 14u64, 11u64, 24u64, 19u64, 17u64, 24u64, 16u64, 19u64, 26u64,
+    26u64, 17u64, 17u64, 16u64, 22u64, 8u64, 8u64, 8u64, 8u64, 8u64, 8u64, 8u64, 8u64, 16u64, 27u64, 8u64,
+    8u64, 0u64, 22u64, 24u64, 26u64, 11u64, 16u64, 22u64, 19u64, 22u64, 19u64, 0u64, 27u64, 17u64, 26u64, 16u64,
+    11u64, 19u64, 9u64, 26u64, 12u64, 19u64, 22u64, 2u64, 4u64, 17u64, 26u64, 11u64, 12u64, 22u64, 16u64, 26u64,
+    16u64, 26u64, 26u64, 9u64, 8u64, 0u64, 17u64, 14u64, 16u64, 18u64, 13u64, 16u64, 26u64, 19u64, 24u64, 16u64,
+    16u64, 22u64, 22u64, 16u64, 27u64, 11u64, 22u64, 26u64, 3u64, 9u64, 12u64, 15u64, 27u64, 22u64, 18u64, 21u64,
+    11u64, 10u64, 13u64, 4u64, 11u64, 14u64, 24u64, 14u64, 16u64, 9u64, 26u64, 24u64, 27u64, 24u64, 9u64, 2u64,
+    6u64, 4u64, 3u64, 22u64, 11u64, 20u64, 9u64, 11u64, 12u64, 23u64, 17u64, 23u64, 19u64, 24u64, 10u64, 11u64,
+    26u64, 13u64, 26u64, 26u64, 16u64, 11u64, 13u64, 24u64, 14u64, 27u64, 3u64, 6u64, 6u64, 2u64, 2u64, 4u64,
+    12u64, 22u64, 14u64, 9u64, 10u64, 16u64, 19u64, 26u64, 17u64, 17u64, 24u64, 16u64, 10u64, 24u64, 23u64, 24u64,
+    26u64, 26u64, 24u64, 22u64, 24u64, 14u64, 22u64, 11u64, 24u64, 16u64, 11u64, 27u64, 22u64, 11u64, 27u64, 26u64,
+    24u64, 14u64, 22u64, 17u64, 11u64, 16u64, 11u64, 9u64, 27u64, 22u64, 19u64, 27u64, 16u64, 19u64, 14u64, 3u64,
+    4u64, 8u64, 0u64, 17u64, 14u64, 14u64, 12u64, 11u64, 19u64, 20u64, 24u64, 26u64, 0u64, 19u64, 22u64, 20u64,
+    10u64, 19u64, 21u64, 18u64, 28u64, 16u64, 11u64, 26u64, 16u64, 26u64, 24u64, 20u64, 12u64, 24u64, 11u64, 0u64,
+    12u64, 16u64, 16u64, 22u64, 9u64, 26u64, 24u64, 17u64, 19u64, 9u64, 26u64, 11u64, 9u64, 19u64, 19u64, 26u64,
+    14u64, 19u64, 10u64, 9u64, 16u64, 19u64, 14u64, 24u64, 17u64, 19u64, 11u64, 20u64, 19u64, 9u64, 9u64, 11u64,
+    22u64, 17u64, 12u64, 14u64, 19u64, 22u64, 26u64, 19u64, 24u64, 11u64, 11u64, 20u64, 26u64, 19u64, 22u64, 9u64,
+    24u64, 26u64, 26u64, 27u64, 24u64, 22u64, 9u64, 22u64, 16u64, 16u64, 19u64, 12u64, 12u64, 6u64, 19u64, 12u64,
+    0u64, 16u64, 26u64, 8u64, 8u64,
 ]
 
 priv fn tied_group(function: str) -> Option<u64> {
     let lo = 0u64
-    let hi = 1311u64
+    let hi = 1333u64
     while lo < hi {
         let mid = (lo + hi) / 2u64
         if TIED_NAMES[mid] == function { return .Some(TIED_GROUPS[mid]) }
@@ -1415,32 +1439,34 @@ priv fn tied_group(function: str) -> Option<u64> {
 priv fn tied(group: u64, function: str, mut f: Frame) -> bool {
     match group {
         0u64 => timed_tied_1(function, mut f)
-        1u64 => server_call_tied_1(function, mut f)
-        2u64 => server_call_tied_2(function, mut f)
-        3u64 => server_call_tied_3(function, mut f)
-        4u64 => server_call_tied_4(function, mut f)
-        5u64 => server_call_tied_5(function, mut f)
-        6u64 => client_call_tied_1(function, mut f)
-        7u64 => client_call_tied_2(function, mut f)
-        8u64 => setting_methods_0_tied_1(function, mut f)
-        9u64 => setting_methods_0_tied_2(function, mut f)
-        10u64 => setting_methods_1_tied_1(function, mut f)
-        11u64 => setting_methods_1_tied_2(function, mut f)
-        12u64 => setting_methods_1_tied_3(function, mut f)
-        13u64 => setting_methods_2_tied_1(function, mut f)
-        14u64 => setting_methods_2_tied_2(function, mut f)
-        15u64 => setting_methods_3_tied_1(function, mut f)
-        16u64 => setting_methods_3_tied_2(function, mut f)
-        17u64 => setting_methods_3_tied_3(function, mut f)
-        18u64 => setting_methods_4_tied_1(function, mut f)
-        19u64 => setting_methods_4_tied_2(function, mut f)
-        20u64 => setting_methods_5_tied_1(function, mut f)
-        21u64 => setting_methods_5_tied_2(function, mut f)
-        22u64 => setting_methods_6_tied_1(function, mut f)
-        23u64 => setting_methods_6_tied_2(function, mut f)
-        24u64 => setting_methods_7_tied_1(function, mut f)
-        25u64 => setting_methods_7_tied_2(function, mut f)
-        26u64 => setting_methods_7_tied_3(function, mut f)
+        1u64 => server_call_0_tied_1(function, mut f)
+        2u64 => server_call_0_tied_2(function, mut f)
+        3u64 => server_call_1_tied_1(function, mut f)
+        4u64 => server_call_2_tied_1(function, mut f)
+        5u64 => server_call_3_tied_1(function, mut f)
+        6u64 => server_call_3_tied_2(function, mut f)
+        7u64 => client_call_tied_1(function, mut f)
+        8u64 => client_call_tied_2(function, mut f)
+        9u64 => setting_methods_0_tied_1(function, mut f)
+        10u64 => setting_methods_0_tied_2(function, mut f)
+        11u64 => setting_methods_1_tied_1(function, mut f)
+        12u64 => setting_methods_1_tied_2(function, mut f)
+        13u64 => setting_methods_1_tied_3(function, mut f)
+        14u64 => setting_methods_2_tied_1(function, mut f)
+        15u64 => setting_methods_2_tied_2(function, mut f)
+        16u64 => setting_methods_3_tied_1(function, mut f)
+        17u64 => setting_methods_3_tied_2(function, mut f)
+        18u64 => setting_methods_3_tied_3(function, mut f)
+        19u64 => setting_methods_4_tied_1(function, mut f)
+        20u64 => setting_methods_4_tied_2(function, mut f)
+        21u64 => setting_methods_4_tied_3(function, mut f)
+        22u64 => setting_methods_5_tied_1(function, mut f)
+        23u64 => setting_methods_5_tied_2(function, mut f)
+        24u64 => setting_methods_6_tied_1(function, mut f)
+        25u64 => setting_methods_6_tied_2(function, mut f)
+        26u64 => setting_methods_7_tied_1(function, mut f)
+        27u64 => setting_methods_7_tied_2(function, mut f)
+        28u64 => setting_methods_7_tied_3(function, mut f)
         _ => false
     }
 }
@@ -1588,6 +1614,7 @@ pub fn has_function(function: str) -> bool {
         "APrimalDinoCharacter::UpdateTribeGroupRanks" => true
         "APrimalDinoCharacter::UpdateTribeGroupRanks_Implementation" => true
         "APrimalProjectileNetGun::StartDissolveFX" => true
+        "APrimalShip::Multicast_ChangeLightColor_Implementation" => true
         "APrimalShip::Multicast_SpawnVFX" => true
         "APrimalShip::Multicast_SpawnVFX_Implementation" => true
         "APrimalStructure::ClearCustomColors" => true
@@ -1658,22 +1685,35 @@ pub fn has_function(function: str) -> bool {
         "AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation" => true
         "AShooterPlayerController::ClientAddFloatingDamageText" => true
         "AShooterPlayerController::ClientAddFloatingDamageText_Implementation" => true
+        "AShooterPlayerController::ClientAddFloatingText_Implementation" => true
         "AShooterPlayerController::ClientAddFolderToInventoryComponent" => true
         "AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation" => true
         "AShooterPlayerController::ClientDoMultiUse" => true
         "AShooterPlayerController::ClientDoMultiUse_Implementation" => true
         "AShooterPlayerController::ClientDrawUndermeshSphere" => true
         "AShooterPlayerController::ClientDrawUndermeshSphere_Implementation" => true
+        "AShooterPlayerController::ClientFailedRemoveSaddle" => true
+        "AShooterPlayerController::ClientFailedRemoveSaddle_Implementation" => true
         "AShooterPlayerController::ClientFinishedLoadArkItems" => true
         "AShooterPlayerController::ClientFinishedLoadArkItems_Implementation" => true
         "AShooterPlayerController::ClientGetMessageOfTheDay" => true
         "AShooterPlayerController::ClientGetMessageOfTheDay_Implementation" => true
         "AShooterPlayerController::ClientNotifyAdmin" => true
         "AShooterPlayerController::ClientNotifyAdmin_Implementation" => true
+        "AShooterPlayerController::ClientNotifyCantHarvest" => true
+        "AShooterPlayerController::ClientNotifyCantHarvest_Implementation" => true
+        "AShooterPlayerController::ClientNotifyCantHitHarvest" => true
+        "AShooterPlayerController::ClientNotifyCantHitHarvest_Implementation" => true
+        "AShooterPlayerController::ClientNotifyHitHarvest" => true
+        "AShooterPlayerController::ClientNotifyHitHarvest_Implementation" => true
         "AShooterPlayerController::ClientNotifyPaintFinished" => true
         "AShooterPlayerController::ClientNotifyPaintFinished_Implementation" => true
+        "AShooterPlayerController::ClientNotifyPlayerDeathReason" => true
+        "AShooterPlayerController::ClientNotifyPlayerDeathReason_Implementation" => true
         "AShooterPlayerController::ClientNotifyTorpidityIncrease" => true
         "AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation" => true
+        "AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes" => true
+        "AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes_Implementation" => true
         "AShooterPlayerController::ClientPlayLocalSound" => true
         "AShooterPlayerController::ClientPlayLocalSound_Implementation" => true
         "AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation" => true
@@ -1683,6 +1723,12 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerController::ClientResetRespawningFlag" => true
         "AShooterPlayerController::ClientResetRespawningFlag_Implementation" => true
         "AShooterPlayerController::ClientSendFolderData_Implementation" => true
+        "AShooterPlayerController::ClientServerNotification" => true
+        "AShooterPlayerController::ClientServerNotificationSingle" => true
+        "AShooterPlayerController::ClientServerNotificationSingle_Implementation" => true
+        "AShooterPlayerController::ClientServerNotification_Implementation" => true
+        "AShooterPlayerController::ClientServerSOTFNotificationCustom" => true
+        "AShooterPlayerController::ClientServerSOTFNotificationCustom_Implementation" => true
         "AShooterPlayerController::ClientSetPersonalDinoTameCount" => true
         "AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation" => true
         "AShooterPlayerController::ClientStartReceivingTribeLog" => true
@@ -1733,6 +1779,8 @@ pub fn has_function(function: str) -> bool {
         "AShooterWeapon_Activated::ClientActivateWeapon_Implementation" => true
         "AShooterWeapon_Activated::ClientHandleActivation" => true
         "AShooterWeapon_Activated::ClientHandleActivation_Implementation" => true
+        "AShooterWeapon_Climb::ClientNotifyNoClimbSurface" => true
+        "AShooterWeapon_Climb::ClientNotifyNoClimbSurface_Implementation" => true
         "AShooterWeapon_Climb::ServerRequestClimbMove_Implementation" => true
         "AShooterWeapon_Climb::ServerSetClimbingLeftArm_Implementation" => true
         "AShooterWeapon_FlameThrower::BeginShootFX" => true

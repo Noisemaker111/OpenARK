@@ -199,8 +199,8 @@ pub fn UPrimalItem.get_durability_percentage(this: UPrimalItem, every_fu_object_
     if this.b_use_bp_get_item_durability_percentage {
         heard.call(">UPrimalItem::BPGetItemDurabilityPercentage(${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bFCollisionShape::FCollisionShape/+41%5d(${"@stack65624;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000075u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000075u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000080u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000080u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65688;,nBPGetItemDurabilityPercentage;)")
         heard.call(">folded-low32(nBPGetItemDurabilityPercentage;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -682,8 +682,8 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                         if v78 != 0u64 {
                             heard.call(">APrimalBuff::BPGetBabyImprintingSpeedMultiplier(${heard.thing(v78)})")
                             heard.call(">folded%5bFCollisionShape::FCollisionShape/+41%5d(${"@stack65752;"})")
-                            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v78)},${heard.name(0x8000007eu64)})")
-                            setting_trace_163(mut heard)
+                            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v78)},${heard.name(0x80000089u64)})")
+                            setting_trace_157(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(v78)},${"@function APrimalBuff::BPGetBabyImprintingSpeedMultiplier;"},${"@stack65752;{}"})")
                             heard.call(">AActor::GetWorld(${heard.thing(v78)})")
                             if !v82 {
@@ -701,7 +701,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                                     }
                                     heard.call(">__chkstk(32)")
                                     heard.call(">FFrame::FFrame(${"@stack66040;"},${heard.thing(v78)},${"@function APrimalBuff::BPGetBabyImprintingSpeedMultiplier;"},${"@stack66080;"},${heard.thing(0u64)},${"@property APrimalBuff::BPGetBabyImprintingSpeedMultiplier.ReturnValue;"})")
-                                    setting_trace_164(mut heard)
+                                    setting_trace_158(mut heard)
                                     heard.call(">UFunction::Invoke(${"@function APrimalBuff::BPGetBabyImprintingSpeedMultiplier;"},${heard.thing(v78)},${"@stack66040;"},${"@stack65752;"})")
                                     heard.call(">APrimalBuff::execBPGetBabyImprintingSpeedMultiplier(${heard.thing(v78)},${"@stack66040;"},${"@stack65752;"})")
                                     heard.call(">folded%5bAShooterWeapon::GetWeaponAttackPlayRate/+5%5d(${heard.thing(v78)})")
@@ -748,7 +748,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                         if !v3 {
                             setting_trace_8(mut heard)
                             if !((this.object_flags & 0x4000u32) != 0u32) {
-                                setting_trace_165(mut heard)
+                                setting_trace_159(mut heard)
                             }
                         }
                     }
@@ -758,10 +758,10 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                     }
                     heard.call(">__chkstk(32)")
                     heard.call(">FFrame::FFrame(${"@stack66040;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::AddedImprintingQuality;"},${"@stack66080;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::AddedImprintingQuality.Amount;"})")
-                    setting_trace_166(mut heard)
+                    setting_trace_160(mut heard)
                     heard.call(">MSVCR120%21memcpy(${"@stack69528;"},${"@stack66080;"},${"${4u64}"})")
                     heard.call(">APrimalDinoCharacter::AddedImprintingQuality_Implementation(${heard.thing(ark_place(1, 0))},${heard.f32(v88)})")
-                    setting_trace_167(mut heard)
+                    setting_trace_161(mut heard)
                 }
                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
             }
@@ -786,7 +786,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                         if !v3 {
                             setting_trace_8(mut heard)
                             if !((this.object_flags & 0x4000u32) != 0u32) {
-                                setting_trace_165(mut heard)
+                                setting_trace_159(mut heard)
                             }
                         }
                     }
@@ -796,7 +796,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                     }
                     heard.call(">__chkstk(32)")
                     heard.call(">FFrame::FFrame(${"@stack66040;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::UpdateImprintingQuality;"},${"@stack66080;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::UpdateImprintingQuality.NewImprintingQuality;"})")
-                    setting_trace_168(mut heard)
+                    setting_trace_162(mut heard)
                     heard.call(">MSVCR120%21memcpy(${"@stack69528;"},${"@stack66080;"},${"${4u64}"})")
                     heard.call(">APrimalDinoCharacter::UpdateImprintingQuality_Implementation(${heard.thing(ark_place(1, 0))},${heard.f32(v87)})")
                     if this.my_character_status_component != 0u64 {
@@ -1655,7 +1655,7 @@ pub fn AActor.force_allows_inventory_use(this: AActor, arg0: u64, program: ArkPr
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.b_use_bp_force_allows_inventory_use {
         heard.call(">AActor::BPForceAllowsInventoryUse(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000099u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x800000a4u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65576;,nBPForceAllowsInventoryUse;)")
         heard.call(">folded-low32(nBPForceAllowsInventoryUse;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -1683,8 +1683,8 @@ pub fn APrimalBuff.prevent_flight(this: APrimalBuff, program: ArkProgram, this_o
     if this.b_use_bp_prevent_flight {
         heard.call(">APrimalBuff::BPPreventflight(${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65608;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009bu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000009bu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a6u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x800000a6u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65672;,nBPPreventflight;)")
         heard.call(">folded-low32(nBPPreventflight;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -1831,8 +1831,8 @@ pub fn APrimalCharacter.is_blocked_by_shield(this: APrimalCharacter, arg0: FHitR
         heard.call(">PrimalCharacter_eventBPIsBlockedByShield_Parms::PrimalCharacter_eventBPIsBlockedByShield_Parms(${"@stack65768;"})")
         heard.call(">MSVCR120%21memset(${"@stack65768;"},${"${0i32}"},${"${136u64}"})")
         heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${"@stack65768;"},${heard.thing(ark_place(16, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a2u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000a2u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000adu64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000adu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65848;,nBPIsBlockedByShield;)")
         heard.call(">folded-low32(nBPIsBlockedByShield;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -1873,13 +1873,13 @@ pub fn APrimalCharacter.anim_notify_custom_state_end(this: APrimalCharacter, arg
     if this.b_use_blueprint_anim_notify_custom_state {
         heard.call(">Cast<UAnimNotifyState_Custom%3e(${heard.thing(arg3)})")
         if arg3 != 0u64 {
-            setting_trace_126(mut heard)
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg3)},${heard.thing(ark_place(5, 48))})")
+            setting_trace_130(mut heard)
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg3)},${heard.thing(ark_place(5, 49))})")
         }
         if !(v1 || (!heard.is_a(arg3_at.class, "UAnimNotifyState_Custom") || v1)) {
             heard.call(">APrimalCharacter::BPAnimNotifyCustomState_End(${heard.thing(ark_place(1, 0))},${heard.name(arg0)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(arg3)})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a8u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000a8u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b3u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000b3u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65736;,nBPAnimNotifyCustomState_End;)")
             heard.call(">folded-low32(nBPAnimNotifyCustomState_End;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -1908,13 +1908,13 @@ pub fn APrimalCharacter.anim_notify_custom_state_begin(this: APrimalCharacter, a
     if this.b_use_blueprint_anim_notify_custom_state {
         heard.call(">Cast<UAnimNotifyState_Custom%3e(${heard.thing(arg4)})")
         if arg4 != 0u64 {
-            setting_trace_126(mut heard)
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg4)},${heard.thing(ark_place(5, 48))})")
+            setting_trace_130(mut heard)
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg4)},${heard.thing(ark_place(5, 49))})")
         }
         if !(v1 || (!heard.is_a(arg4_at.class, "UAnimNotifyState_Custom") || v1)) {
             heard.call(">APrimalCharacter::BPAnimNotifyCustomState_Begin(${heard.thing(ark_place(1, 0))},${heard.name(arg0)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.f32(arg3)},${heard.thing(arg4)})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a9u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000a9u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b4u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000b4u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65752;,nBPAnimNotifyCustomState_Begin;)")
             heard.call(">folded-low32(nBPAnimNotifyCustomState_Begin;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -2107,7 +2107,7 @@ pub fn APrimalCharacter.can_be_base_for_character(this: APrimalCharacter, arg0: 
             if v1 {
                 if this.b_use_bp_can_be_base_for_character {
                     heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                    setting_trace_169(mut heard)
+                    setting_trace_173(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                     setting_trace_1(mut heard)
                     if !v9 {
@@ -2120,10 +2120,10 @@ pub fn APrimalCharacter.can_be_base_for_character(this: APrimalCharacter, arg0: 
                 }
             } else {
                 setting_trace_55(mut heard)
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 50))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 51))})")
                 if v13 {
                     heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                    setting_trace_169(mut heard)
+                    setting_trace_173(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                     setting_trace_1(mut heard)
                     if !v9 {
@@ -2142,7 +2142,7 @@ pub fn APrimalCharacter.can_be_base_for_character(this: APrimalCharacter, arg0: 
                 if v1 {
                     if this.b_use_bp_can_be_base_for_character {
                         heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_169(mut heard)
+                        setting_trace_173(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v9 {
@@ -2155,10 +2155,10 @@ pub fn APrimalCharacter.can_be_base_for_character(this: APrimalCharacter, arg0: 
                     }
                 } else {
                     setting_trace_55(mut heard)
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 50))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 51))})")
                     if v13 {
                         heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_169(mut heard)
+                        setting_trace_173(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v9 {
@@ -2174,7 +2174,7 @@ pub fn APrimalCharacter.can_be_base_for_character(this: APrimalCharacter, arg0: 
         } else {
             heard.call(">APrimalCharacter::BPCanBaseOnCharacter(${heard.thing(v14)},${heard.thing(ark_place(1, 0))})")
             setting_trace_56(mut heard)
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v14)},${heard.name(0x800000b2u64)})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v14)},${heard.name(0x800000bdu64)})")
             setting_trace_57(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(v14)},${"@function APrimalCharacter::BPCanBaseOnCharacter;"},${"@stack65624;{BaseCharacter=${heard.thing(ark_place(1, 0))}}"})")
             heard.call(">AActor::GetWorld(${heard.thing(v14)})")
@@ -2198,11 +2198,11 @@ pub fn APrimalStructure.refresh_structure_colors(this: APrimalStructure, arg0: u
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.b_using_structure_colors && this.b_allow_structure_colors {
-        setting_trace_152(mut heard)
+        setting_trace_174(mut heard)
         if this.b_use_bp_refreshed_structure_colors {
             heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(ark_place(1, 0))})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000031u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000031u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000032u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000032u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65752;,nBPRefreshedStructureColors;)")
             heard.call(">folded-low32(nBPRefreshedStructureColors;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -2323,8 +2323,8 @@ pub fn APrimalStructureItemContainer.can_be_activated(this: APrimalStructureItem
     if if this.b_disable_activation_underwater { (if this.b_is_underwater { (this.b_container_activated && this.b_use_bp_can_be_activated) } else { this.b_use_bp_can_be_activated }) } else { this.b_use_bp_can_be_activated } {
         heard.call(">APrimalStructureItemContainer::BPCanBeActivated(${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65640;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000bbu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x800000bbu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c6u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x800000c6u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65704;,nBPCanBeActivated;)")
         heard.call(">folded-low32(nBPCanBeActivated;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -2414,7 +2414,7 @@ pub fn APrimalStructureItemContainer.can_be_activated(this: APrimalStructureItem
     loop {
         let v40 = round1 == this.tags_count.to_i64().to_u64()
         let v41 = ark_row_u64(this.tags, round1)
-        way1 = if v40 { 1u8 } else if (round1 != this.tags_count.to_i64().to_u64()) && ((v41.to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { program.static27174.to_u32() } else { 0x800000bcu64.to_u32() })) && ((v41 >> 32u64).to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { (program.static27174 >> 32u64).to_u32() } else { (0x800000bcu64 >> 32u64).to_u32() }))) { 2u8 } else { 0u8 }
+        way1 = if v40 { 1u8 } else if (round1 != this.tags_count.to_i64().to_u64()) && ((v41.to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { program.static27174.to_u32() } else { 0x800000c7u64.to_u32() })) && ((v41 >> 32u64).to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { (program.static27174 >> 32u64).to_u32() } else { (0x800000c7u64 >> 32u64).to_u32() }))) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         round1 = round1.wrapping_add(1u64)
     }
@@ -2429,7 +2429,7 @@ pub fn APrimalStructureItemContainer.can_be_activated(this: APrimalStructureItem
         if !v27 && v28 {
             heard.call(">ADayCycleManager::AllowStructureActivation(${heard.thing(v32)},${heard.thing(ark_place(1, 0))})")
             setting_trace_81(mut heard)
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v32)},${heard.name(0x800000bdu64)})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v32)},${heard.name(0x800000c8u64)})")
             setting_trace_82(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(v32)},${"@function ADayCycleManager::AllowStructureActivation;"},${"@stack65640;{theStructure=${heard.thing(ark_place(1, 0))}}"})")
             heard.call(">AActor::GetWorld(${heard.thing(v32)})")
@@ -2444,7 +2444,7 @@ pub fn APrimalStructureItemContainer.can_be_activated(this: APrimalStructureItem
     }
     program.static27173 = ((if true { 1u8 } else { 0u8 }).to_u32() | (was_static27173 & 0xfffffffeu32))
     if !((was_static27173 & 0x1u32) != 0u32) {
-        program.static27174 = 0x800000bcu64
+        program.static27174 = 0x800000c7u64
     }
     (v42 && !(if v8 { (if this.b_disable_activation_underwater { (if this.b_is_underwater { (!this.b_container_activated || (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 }))) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (if v27 { (if this.b_disable_activation_underwater { (if this.b_is_underwater { (!this.b_container_activated || (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 }))) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (v28 || (if this.b_disable_activation_underwater { (if this.b_is_underwater { (!this.b_container_activated || (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 }))) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) })) }) }))
 }
@@ -2584,12 +2584,12 @@ pub fn APrimalCharacter.on_start_jump(mut this: APrimalCharacter, program: ArkPr
     heard.call(">DefaultCalculateSlack<int%3e(${"${12i32}"},${"${0i32}"},${"${2u64}"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66104;"},${"${0i32}"},${"${32i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${64u64}"},${"${0u32}"})")
-    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${12i32}"},${heard.thing(ark_place(3, 13))},${"${12i32}"},${"${63u16}"})")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${12i32}"},${heard.thing(ark_place(3, 20))},${"${12i32}"},${"${63u16}"})")
     heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack66104;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66576;"},${"${0i32}"},${"${12i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${24u64}"},${"${0u32}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${24u64}"})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000b5u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000c0u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack66600;,nInterceptInputEvent;)")
     heard.call(">folded-low32(nInterceptInputEvent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -2621,17 +2621,17 @@ pub fn APrimalCharacter.on_start_jump(mut this: APrimalCharacter, program: ArkPr
             }
             heard.call(">__chkstk(32)")
             heard.call(">FFrame::FFrame(${"@stack66872;"},${heard.thing(ark_place(1, 0))},${"@function APawn::InterceptInputEvent;"},${"@stack66912;"},${heard.thing(0u64)},${"@property APawn::InterceptInputEvent.InputName;"})")
-            setting_trace_170(mut heard)
+            setting_trace_175(mut heard)
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack70400;"},${"@stack66912;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack70400;"},${"@stack66912;"})")
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack70400;"},${"${0i32}"},${"${12i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${24u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${24u64}"})")
-            setting_trace_171(mut heard)
+            setting_trace_176(mut heard)
         }
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    setting_trace_172(mut heard)
+    setting_trace_177(mut heard)
     heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this.controller)})")
     if this.controller != 0u64 {
         setting_trace_32(mut heard)
@@ -2667,8 +2667,8 @@ pub fn APrimalCharacter.on_start_jump(mut this: APrimalCharacter, program: ArkPr
     if !v6 {
         if this.b_use_blueprint_jump_input_events {
             heard.call(">APrimalCharacter::BP_OnJumpPressed(${heard.thing(ark_place(1, 0))})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c2u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000c2u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cdu64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000cdu64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack66632;,nBP_OnJumpPressed;)")
             heard.call(">folded-low32(nBP_OnJumpPressed;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -2709,8 +2709,8 @@ pub fn APrimalBuff.is_valid_un_stasis_caster(this: APrimalBuff, program: ArkProg
     } else {
         heard.call(">APrimalBuff::BPIsValidUnStasisCaster(${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65608;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cau64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x800000cau64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000d5u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x800000d5u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65672;,nBPIsValidUnStasisCaster;)")
         heard.call(">folded-low32(nBPIsValidUnStasisCaster;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -2737,8 +2737,8 @@ pub fn APrimalCharacter.override_camera_target_origin_location(this: APrimalChar
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.b_use_bp_override_camera_target_origin_location {
         heard.call(">APrimalCharacter::BP_OverrideCameraTargetOriginLocation(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(16, 0))},${heard.name(arg1)})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cdu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000cdu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000d8u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x800000d8u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65720;,nBP_OverrideCameraTargetOriginLocation;)")
         heard.call(">folded-low32(nBP_OverrideCameraTargetOriginLocation;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -2764,8 +2764,8 @@ pub fn APrimalStructureItemContainer.set_player_constructor(this: APrimalStructu
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.b_use_bp_set_player_constructor {
         heard.call(">APrimalStructureItemContainer::BPSetPlayerConstructor(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cfu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x800000cfu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000dau64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x800000dau64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65672;,nBPSetPlayerConstructor;)")
         heard.call(">folded-low32(nBPSetPlayerConstructor;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -2792,7 +2792,7 @@ pub fn APrimalWeaponElectronicBinoculars.zoom_in(mut this: APrimalWeaponElectron
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">AShooterWeapon::ZoomIn(${heard.thing(ark_place(1, 0))})")
     heard.call(">AShooterWeapon::BPWeaponZoom(${heard.thing(ark_place(1, 0))},${(if true { "T" } else { "F" })})")
-    setting_trace_125(mut heard)
+    setting_trace_178(mut heard)
     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPWeaponZoom;"},${"@stack65607;{bZoomingIn=${if true { "T" } else { "F" }}}"})")
     setting_trace_1(mut heard)
     if !v1 {
@@ -2859,7 +2859,7 @@ pub fn AShooterWeapon_Activated.should_deal_damage(this: AShooterWeapon_Activate
                 heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                 if this.b_use_bp_should_deal_damage {
                     heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                    setting_trace_173(mut heard)
+                    setting_trace_179(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(arg0)}}"})")
                     setting_trace_1(mut heard)
                     if !v3 {
@@ -2882,7 +2882,7 @@ pub fn AShooterWeapon_Activated.should_deal_damage(this: AShooterWeapon_Activate
                     heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                     if this.b_use_bp_should_deal_damage {
                         heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_173(mut heard)
+                        setting_trace_179(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v3 {
@@ -2905,7 +2905,7 @@ pub fn AShooterWeapon_Activated.should_deal_damage(this: AShooterWeapon_Activate
                     heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                     if this.b_use_bp_should_deal_damage {
                         heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_173(mut heard)
+                        setting_trace_179(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v3 {
@@ -2933,8 +2933,8 @@ pub fn UPrimalItem.allow_remote_add_to_inventory(this: UPrimalItem, arg0: u64, a
     if (arg0 != 0u64) && this.b_bp_allow_remote_add_to_inventory {
         heard.call(">UPrimalItem::BPAllowRemoteAddToInventory(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${(if arg2 { "T" } else { "F" })})")
         heard.call(">folded%5bPrimalItem_eventBPAllowRemoteAddToInventory_Parms::PrimalItem_eventBPAllowRemoteAddToInventory_Parms/PrimalItem_eventBPAllowRemoteRemoveFromInventory_Parms::PrimalItem_eventBPAllowRemoteRemoveFromInventory_Parms%5d(${"@stack65624;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000d7u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x800000d7u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e2u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x800000e2u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack65704;,nBPAllowRemoteAddToInventory;)")
         heard.call(">folded-low32(nBPAllowRemoteAddToInventory;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
@@ -2980,8 +2980,8 @@ pub fn APrimalDinoCharacter.allow_walkable_slope_override(this: APrimalDinoChara
     if !this.b_is_dead && (!this.b_is_sleeping && this.b_use_bp_allow_walkable_slope_override) {
         heard.call(">APrimalDinoCharacter::BP_AllowWalkableSlopeOverride(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
         heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65608;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000d8u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000d8u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e3u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000e3u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65688;,nBP_AllowWalkableSlopeOverride;)")
         heard.call(">folded-low32(nBP_AllowWalkableSlopeOverride;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3061,7 +3061,7 @@ pub fn APrimalStructureDoor.prevent_character_basing(this: APrimalStructureDoor,
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                setting_trace_174(mut heard)
+                setting_trace_180(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v43 {
@@ -3088,7 +3088,7 @@ pub fn APrimalStructureDoor.prevent_character_basing(this: APrimalStructureDoor,
                 }
                 if v33 && this.b_use_bp_prevent_character_basing {
                     heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                    setting_trace_174(mut heard)
+                    setting_trace_180(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                     setting_trace_1(mut heard)
                     if !v43 {
@@ -3115,7 +3115,7 @@ pub fn APrimalStructureDoor.prevent_character_basing(this: APrimalStructureDoor,
                 }
                 if v42 && this.b_use_bp_prevent_character_basing {
                     heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                    setting_trace_174(mut heard)
+                    setting_trace_180(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                     setting_trace_1(mut heard)
                     if !v43 {
@@ -3153,7 +3153,7 @@ pub fn APrimalStructureDoor.prevent_character_basing(this: APrimalStructureDoor,
 pub fn UPrimalItem.uses_durability(this: UPrimalItem, mut heard: Heard) -> bool {
     let v1 = this.egg_dino_class_to_spawn_class == 0u64
     if !this.b_use_item_durability && (this.b_is_egg && (this.egg_dino_class_to_spawn_class != 0u64)) {
-        setting_trace_133(mut heard)
+        setting_trace_181(mut heard)
         heard.call(">UStruct::IsChildOf(${heard.thing(this.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 15))})")
     }
     (this.b_use_item_durability || (this.b_is_egg && !(v1 || (!heard.is_a(this.egg_dino_class_to_spawn_class, "APrimalDinoCharacter") || v1))))
@@ -3169,8 +3169,8 @@ pub fn APrimalBuff.prevent_character_landing(this: APrimalBuff, arg0: FVector, a
     if this.b_override_character_landing {
         heard.call(">APrimalBuff::BPPreventCharacterLanding(${heard.thing(ark_place(1, 0))},${"@stack65576;"},${"@stack65592;"},${"@stack65608;"},${heard.thing(ark_place(18, 0))})")
         heard.call(">PrimalBuff_eventBPPreventCharacterLanding_Parms::PrimalBuff_eventBPPreventCharacterLanding_Parms(${"@stack65752;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000ddu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x800000ddu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e8u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x800000e8u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65832;,nBPPreventCharacterLanding;)")
         heard.call(">folded-low32(nBPPreventCharacterLanding;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -3197,8 +3197,8 @@ pub fn APrimalDinoCharacter.add_based_pawn(this: APrimalDinoCharacter, arg0: u64
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.b_use_bp_on_based_pawn_notifies {
         heard.call(">APrimalDinoCharacter::BP_OnBasedPawnAddedNotify(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000deu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000deu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e9u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000e9u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65688;,nBP_OnBasedPawnAddedNotify;)")
         heard.call(">folded-low32(nBP_OnBasedPawnAddedNotify;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -3402,7 +3402,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                             }
                         } else {
                             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                            setting_trace_175(mut heard)
+                            setting_trace_182(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                             setting_trace_1(mut heard)
                             if !v34 {
@@ -3490,7 +3490,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                 }
                             } else {
                                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                setting_trace_175(mut heard)
+                                setting_trace_182(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                 setting_trace_1(mut heard)
                                 if !v34 {
@@ -3506,7 +3506,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                 } else {
                     if this.b_bp_override_allow_structure_access {
                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
-                        setting_trace_176(mut heard)
+                        setting_trace_183(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(arg0)},bIsAccessAllowed=${if true { "T" } else { "F" }},bForInventoryOnly=${if true { "T" } else { "F" }}}"})")
                         setting_trace_1(mut heard)
                         if !v34 {
@@ -3584,7 +3584,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_175(mut heard)
+                                    setting_trace_182(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v34 {
@@ -3715,7 +3715,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                 }
                             } else {
                                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                setting_trace_175(mut heard)
+                                setting_trace_182(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                 setting_trace_1(mut heard)
                                 if !v34 {
@@ -3798,7 +3798,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_175(mut heard)
+                                    setting_trace_182(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v34 {
@@ -3814,7 +3814,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                     } else {
                         if this.b_bp_override_allow_structure_access {
                             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
-                            setting_trace_176(mut heard)
+                            setting_trace_183(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(arg0)},bIsAccessAllowed=${if true { "T" } else { "F" }},bForInventoryOnly=${if true { "T" } else { "F" }}}"})")
                             setting_trace_1(mut heard)
                             if !v34 {
@@ -3892,7 +3892,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                         }
                                     } else {
                                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                        setting_trace_175(mut heard)
+                                        setting_trace_182(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                         setting_trace_1(mut heard)
                                         if !v34 {
@@ -4015,7 +4015,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_175(mut heard)
+                                    setting_trace_182(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v34 {
@@ -4098,7 +4098,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                         }
                                     } else {
                                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                        setting_trace_175(mut heard)
+                                        setting_trace_182(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                         setting_trace_1(mut heard)
                                         if !v34 {
@@ -4114,7 +4114,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                         } else {
                             if this.b_bp_override_allow_structure_access {
                                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
-                                setting_trace_176(mut heard)
+                                setting_trace_183(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(arg0)},bIsAccessAllowed=${if true { "T" } else { "F" }},bForInventoryOnly=${if true { "T" } else { "F" }}}"})")
                                 setting_trace_1(mut heard)
                                 if !v34 {
@@ -4192,7 +4192,7 @@ pub fn APrimalStructureItemContainer_CropPlot.remote_inventory_allow_viewing(thi
                                             }
                                         } else {
                                             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                            setting_trace_175(mut heard)
+                                            setting_trace_182(mut heard)
                                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65992;{ForPC=${heard.thing(v28)},bIsAccessAllowed=${if v2 && (v4 || !(if v13 { v17 } else { (((every_a_shooter_character.lookup(v9) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v17) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                             setting_trace_1(mut heard)
                                             if !v34 {
@@ -4585,7 +4585,7 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
             }
         }
     }
-    setting_trace_177(mut heard)
+    setting_trace_184(mut heard)
     if v192 {
         heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
     }
@@ -4759,12 +4759,12 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
             if v188 {
                 heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${3u32}"})")
             }
-            setting_trace_178(mut heard)
+            setting_trace_185(mut heard)
             if v192 {
                 heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
             }
             if v187 {
-                setting_trace_177(mut heard)
+                setting_trace_184(mut heard)
                 if v192 {
                     heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
                 }
@@ -6046,7 +6046,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
         if this.b_is_targeting {
             setting_trace_11(mut heard)
             if !v5 {
-                setting_trace_179(mut heard)
+                setting_trace_146(mut heard)
                 if this.role != 1u8 {
                     if this.b_can_run {
                         setting_trace_60(mut heard)
@@ -6076,7 +6076,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                             heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(this.my_character_status_component)},${"${8u32}"})")
                                         }
                                         if v24 {
-                                            setting_trace_180(mut heard)
+                                            setting_trace_147(mut heard)
                                             if if this.b_is_targeting { (this.current_weapon != 0u64) } else { ((this.current_weapon != 0u64) && (if this_current_weapon.b_force_targeting { (this.current_weapon != 0u64) } else { (this_current_weapon.b_force_targeting_on_dino && (this.b_is_riding && (this.current_weapon != 0u64))) })) } {
                                                 heard.call(">AShooterWeapon::CanTarget(${heard.thing(this.current_weapon)})")
                                                 if this_current_weapon.b_allow_targeting {
@@ -6084,8 +6084,8 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                     if if v26 { v95 } else { (this_current_weapon.b_allow_targeting_during_melee_swing && v95) } {
                                                         heard.call(">AShooterWeapon::AllowTargeting(${heard.thing(this.current_weapon)})")
                                                         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack66328;"})")
-                                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.current_weapon)},${heard.name(0x8000007au64)})")
-                                                        setting_trace_181(mut heard)
+                                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.current_weapon)},${heard.name(0x80000085u64)})")
+                                                        setting_trace_148(mut heard)
                                                         heard.call(">AActor::ProcessEvent(${heard.thing(this.current_weapon)},${"@function AShooterWeapon::AllowTargeting;"},${"@stack66328;{}"})")
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                         if !v28 {
@@ -6103,11 +6103,11 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                                 }
                                                                 heard.call(">__chkstk(16)")
                                                                 heard.call(">FFrame::FFrame(${"@stack66616;"},${heard.thing(this.current_weapon)},${"@function AShooterWeapon::AllowTargeting;"},${"@stack66640;"},${heard.thing(0u64)},${"@property AShooterWeapon::AllowTargeting.ReturnValue;"})")
-                                                                setting_trace_182(mut heard)
+                                                                setting_trace_149(mut heard)
                                                                 heard.call(">UFunction::Invoke(${"@function AShooterWeapon::AllowTargeting;"},${heard.thing(this.current_weapon)},${"@stack66616;"},${"@stack66328;"})")
                                                                 heard.call(">AShooterWeapon::execAllowTargeting(${heard.thing(this.current_weapon)},${"@stack66616;"},${"@stack66328;"})")
                                                                 heard.call(">folded%5bAPrimalBuff::IsBuff/+755%5d(${heard.thing(this.current_weapon)})")
-                                                                setting_trace_183(mut heard)
+                                                                setting_trace_150(mut heard)
                                                             }
                                                             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                                         }
@@ -6120,7 +6120,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                         heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65704;"},${(if false { "T" } else { "F" })})")
                                                         if !(((0.0f32 == this_character_movement_object.velocity_x) || std.f32.is_nan(this_character_movement_object.velocity_x)) && (((0.0f32 == this_character_movement_object.velocity_y) || std.f32.is_nan(this_character_movement_object.velocity_y)) && v37)) {
                                                             if this.root_component != 0u64 {
-                                                                setting_trace_184(mut heard)
+                                                                setting_trace_151(mut heard)
                                                                 if v60 {
                                                                     if !v61 {
                                                                         heard.call(">MSVCR120%21atan2f(${heard.f32(v44)},${heard.f32(v46)})")
@@ -6135,7 +6135,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                                 }
                                                             }
                                                             heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65692;"},${(if false { "T" } else { "F" })})")
-                                                            setting_trace_185(mut heard)
+                                                            setting_trace_152(mut heard)
                                                         }
                                                     }
                                                 } else {
@@ -6144,7 +6144,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                             heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65704;"},${(if false { "T" } else { "F" })})")
                                                             if !(((0.0f32 == this_character_movement_object.velocity_x) || std.f32.is_nan(this_character_movement_object.velocity_x)) && (((0.0f32 == this_character_movement_object.velocity_y) || std.f32.is_nan(this_character_movement_object.velocity_y)) && v37)) {
                                                                 if this.root_component != 0u64 {
-                                                                    setting_trace_184(mut heard)
+                                                                    setting_trace_151(mut heard)
                                                                     if v60 {
                                                                         if !v61 {
                                                                             heard.call(">MSVCR120%21atan2f(${heard.f32(v44)},${heard.f32(v46)})")
@@ -6159,7 +6159,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                                     }
                                                                 }
                                                                 heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65692;"},${(if false { "T" } else { "F" })})")
-                                                                setting_trace_185(mut heard)
+                                                                setting_trace_152(mut heard)
                                                             }
                                                         }
                                                     } else {
@@ -6168,7 +6168,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                             heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65704;"},${(if false { "T" } else { "F" })})")
                                                             if !(((0.0f32 == this_character_movement_object.velocity_x) || std.f32.is_nan(this_character_movement_object.velocity_x)) && (((0.0f32 == this_character_movement_object.velocity_y) || std.f32.is_nan(this_character_movement_object.velocity_y)) && v37)) {
                                                                 if this.root_component != 0u64 {
-                                                                    setting_trace_184(mut heard)
+                                                                    setting_trace_151(mut heard)
                                                                     if v60 {
                                                                         if !v61 {
                                                                             heard.call(">MSVCR120%21atan2f(${heard.f32(v44)},${heard.f32(v46)})")
@@ -6183,7 +6183,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                                                     }
                                                                 }
                                                                 heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65692;"},${(if false { "T" } else { "F" })})")
-                                                                setting_trace_185(mut heard)
+                                                                setting_trace_152(mut heard)
                                                             }
                                                         }
                                                     }
@@ -6209,8 +6209,8 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                     if ark_row_APrimalBuff(this_buffs_each_at, x1.to_i32().to_i64().to_u64()).b_use_bp_prevent_running {
                                         heard.call(">APrimalBuff::BPPreventRunning(${heard.thing(v100)})")
                                         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack66248;"})")
-                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v100)},${heard.name(0x80000089u64)})")
-                                        setting_trace_186(mut heard)
+                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v100)},${heard.name(0x80000094u64)})")
+                                        setting_trace_153(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(v100)},${"@function APrimalBuff::BPPreventRunning;"},${"@stack66248;{}"})")
                                         heard.call(">AActor::GetWorld(${heard.thing(v100)})")
                                         if !v102 {
@@ -6229,7 +6229,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                     }
                 }
                 if !v85 {
-                    setting_trace_187(mut heard)
+                    setting_trace_186(mut heard)
                     if this.my_inventory_component != 0u64 {
                         heard.call(">UPrimalInventoryComponent::GetEquippedItemOfType(${heard.thing(this.my_inventory_component)},${"${8u32}"})")
                         x2 = 0u32
@@ -6292,8 +6292,8 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                             if x3.to_i32() < this.buffs_count {
                                 heard.call(">APrimalBuff::PreventBlockingWithShield(${heard.thing(v117)})")
                                 heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65720;"})")
-                                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v117)},${heard.name(0x800000feu64)})")
-                                setting_trace_188(mut heard)
+                                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v117)},${heard.name(0x80000109u64)})")
+                                setting_trace_187(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(v117)},${"@function APrimalBuff::PreventBlockingWithShield;"},${"@stack65720;{}"})")
                                 heard.call(">AActor::GetWorld(${heard.thing(v117)})")
                                 if !v119 {
@@ -6360,7 +6360,7 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                     if this.b_is_targeting {
                         setting_trace_11(mut heard)
                         if !v5 {
-                            setting_trace_187(mut heard)
+                            setting_trace_186(mut heard)
                             if this.my_inventory_component != 0u64 {
                                 heard.call(">UPrimalInventoryComponent::GetEquippedItemOfType(${heard.thing(this.my_inventory_component)},${"${8u32}"})")
                                 x5 = 0u32
@@ -6423,8 +6423,8 @@ pub fn AShooterCharacter.is_blocking_with_shield(mut this: AShooterCharacter, ev
                                     if x6.to_i32() < this.buffs_count {
                                         heard.call(">APrimalBuff::PreventBlockingWithShield(${heard.thing(v146)})")
                                         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65720;"})")
-                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v146)},${heard.name(0x800000feu64)})")
-                                        setting_trace_188(mut heard)
+                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v146)},${heard.name(0x80000109u64)})")
+                                        setting_trace_187(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(v146)},${"@function APrimalBuff::PreventBlockingWithShield;"},${"@stack65720;{}"})")
                                         heard.call(">AActor::GetWorld(${heard.thing(v146)})")
                                         if !v148 {
@@ -6600,7 +6600,7 @@ pub fn APrimalStructureItemContainer.remote_inventory_allow_viewing(this: APrima
                     }
                 } else {
                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v26)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    setting_trace_189(mut heard)
+                    setting_trace_188(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(v26)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                     setting_trace_1(mut heard)
                     if !v32 {
@@ -6688,7 +6688,7 @@ pub fn APrimalStructureItemContainer.remote_inventory_allow_viewing(this: APrima
                         }
                     } else {
                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v26)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                        setting_trace_189(mut heard)
+                        setting_trace_188(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(v26)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                         setting_trace_1(mut heard)
                         if !v32 {
@@ -6705,8 +6705,8 @@ pub fn APrimalStructureItemContainer.remote_inventory_allow_viewing(this: APrima
             if this.b_bp_override_allow_structure_access {
                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
                 heard.call(">PrimalStructure_eventBPOverrideAllowStructureAccess_Parms::PrimalStructure_eventBPOverrideAllowStructureAccess_Parms(${"@stack65832;"})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000093u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x80000093u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009eu64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 19))},${heard.name(0x8000009eu64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65912;,nBPOverrideAllowStructureAccess;)")
                 heard.call(">folded-low32(nBPOverrideAllowStructureAccess;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -6791,7 +6791,7 @@ pub fn APrimalStructureItemContainer.remote_inventory_allow_viewing(this: APrima
                             }
                         } else {
                             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v26)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                            setting_trace_189(mut heard)
+                            setting_trace_188(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(v26)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                             setting_trace_1(mut heard)
                             if !v32 {
@@ -7205,7 +7205,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                     if !this.b_pickup_give_item_requires_access {
                         if this.b_use_bp_allow_pickup_give_item {
                             heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                            setting_trace_190(mut heard)
+                            setting_trace_189(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                             setting_trace_1(mut heard)
                             if !v37 {
@@ -7289,7 +7289,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                                 }
                             } else {
                                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v3 && (v26 || !(if v28 { v31 } else { v33 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                setting_trace_191(mut heard)
+                                setting_trace_190(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65848;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v3 && (v26 || !(if v28 { v31 } else { v33 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                 setting_trace_1(mut heard)
                                 if !v37 {
@@ -7336,7 +7336,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                         }
                         if !(v128 || (this.b_admin_only_access && (v17 || ((arg0_at_player_state.my_tribe_data_tribe_id != 0i32) && (v18 || (v20 && ((way11 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round11 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))))))) && this.b_use_bp_allow_pickup_give_item {
                             heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                            setting_trace_190(mut heard)
+                            setting_trace_189(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                             setting_trace_1(mut heard)
                             if !v37 {
@@ -7385,7 +7385,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                         if !this.b_pickup_give_item_requires_access {
                             if this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_190(mut heard)
+                                setting_trace_189(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v37 {
@@ -7469,7 +7469,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v3 && (v26 || !(if v49 { v31 } else { v33 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_191(mut heard)
+                                    setting_trace_190(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65848;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v3 && (v26 || !(if v49 { v31 } else { v33 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v37 {
@@ -7516,7 +7516,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                             }
                             if !(v143 || (this.b_admin_only_access && (v17 || ((arg0_at_player_state.my_tribe_data_tribe_id != 0i32) && (v18 || (v20 && ((way14 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round14 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))))))) && this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_190(mut heard)
+                                setting_trace_189(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v37 {
@@ -7751,7 +7751,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                     if !this.b_pickup_give_item_requires_access {
                         if this.b_use_bp_allow_pickup_give_item {
                             heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                            setting_trace_190(mut heard)
+                            setting_trace_189(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                             setting_trace_1(mut heard)
                             if !v37 {
@@ -7835,7 +7835,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                                 }
                             } else {
                                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v3 && (v26 || !(if v28 { v31 } else { v33 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                setting_trace_191(mut heard)
+                                setting_trace_190(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65848;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v3 && (v26 || !(if v28 { v31 } else { v33 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                 setting_trace_1(mut heard)
                                 if !v37 {
@@ -7882,7 +7882,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                         }
                         if !(v206 || (this.b_admin_only_access && (v17 || ((arg0_at_player_state.my_tribe_data_tribe_id != 0i32) && (v18 || (v20 && ((way25 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round25 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))))))) && this.b_use_bp_allow_pickup_give_item {
                             heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                            setting_trace_190(mut heard)
+                            setting_trace_189(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                             setting_trace_1(mut heard)
                             if !v37 {
@@ -7931,7 +7931,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                         if !this.b_pickup_give_item_requires_access {
                             if this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_190(mut heard)
+                                setting_trace_189(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v37 {
@@ -8015,7 +8015,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v3 && (v26 || !(if v49 { v31 } else { v33 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_191(mut heard)
+                                    setting_trace_190(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65848;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v3 && (v26 || !(if v49 { v31 } else { v33 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v37 {
@@ -8062,7 +8062,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                             }
                             if !(v221 || (this.b_admin_only_access && (v17 || ((arg0_at_player_state.my_tribe_data_tribe_id != 0i32) && (v18 || (v20 && ((way28 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round28 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))))))) && this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_190(mut heard)
+                                setting_trace_189(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65704;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v37 {
@@ -8219,7 +8219,7 @@ pub fn APrimalStructureDoor.allow_pickup_for_item(this: APrimalStructureDoor, ar
                 }
             } else {
                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v3 && (v26 || !(if v49 { v31 } else { v33 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                setting_trace_192(mut heard)
+                setting_trace_191(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65768;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v3 && (v26 || !(if v49 { v31 } else { v33 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                 setting_trace_1(mut heard)
                 if !v37 {
@@ -8289,9 +8289,9 @@ pub fn APrimalBotCharacter.get_kill_xp(this: APrimalBotCharacter, this_my_charac
     let v1 = this.owner_mission == 0u64
     let v2 = this.my_character_status_component == 0u64
     let v3 = this_my_character_status_component.extra_character_level.to_u32().wrapping_add(this_my_character_status_component.base_character_level.to_u32()).wrapping_add(0xffffffffu32)
-    setting_trace_142(mut heard)
+    setting_trace_192(mut heard)
     if !this.b_no_kill_xp && v1 {
-        setting_trace_142(mut heard)
+        setting_trace_192(mut heard)
         if this.b_use_wild_dino_map_multipliers {
             setting_trace_193(mut heard)
         }
@@ -8314,8 +8314,8 @@ pub fn APrimalDinoCharacter.is_blocked_by_shield(this: APrimalDinoCharacter, arg
         heard.call(">PrimalCharacter_eventBPIsBlockedByShield_Parms::PrimalCharacter_eventBPIsBlockedByShield_Parms(${"@stack65768;"})")
         heard.call(">MSVCR120%21memset(${"@stack65768;"},${"${0i32}"},${"${136u64}"})")
         heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${"@stack65768;"},${heard.thing(ark_place(16, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a2u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000a2u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000adu64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000adu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65848;,nBPIsBlockedByShield;)")
         heard.call(">folded-low32(nBPIsBlockedByShield;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -8352,12 +8352,12 @@ pub fn APrimalDinoCharacter.on_stop_jump_(mut this: APrimalDinoCharacter, progra
     heard.call(">DefaultCalculateSlack<int%3e(${"${13i32}"},${"${0i32}"},${"${2u64}"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${0i32}"},${"${33i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${66u64}"},${"${0u32}"})")
-    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${13i32}"},${heard.thing(ark_place(3, 12))},${"${13i32}"},${"${63u16}"})")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${13i32}"},${heard.thing(ark_place(3, 19))},${"${13i32}"},${"${63u16}"})")
     heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65696;"},${"${0i32}"},${"${13i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${26u64}"},${"${0u32}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${26u64}"})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000b5u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000c0u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65720;,nInterceptInputEvent;)")
     heard.call(">folded-low32(nInterceptInputEvent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -8406,8 +8406,8 @@ pub fn APrimalDinoCharacter.on_stop_jump_(mut this: APrimalDinoCharacter, progra
     setting_trace_196(mut heard)
     if this.b_use_blueprint_jump_input_events {
         heard.call(">APrimalCharacter::BP_OnJumpReleased(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b6u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000b6u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c1u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000c1u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65752;,nBP_OnJumpReleased;)")
         heard.call(">folded-low32(nBP_OnJumpReleased;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -8450,7 +8450,7 @@ pub fn APrimalDinoCharacter.should_force_camera_style(this: APrimalDinoCharacter
                 if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_use_bp_force_camera_style {
                     heard.call(">folded%5bAPrimalBuff::BPForceCameraStyle/APrimalCharacter::BPForceCameraStyle%5d(${heard.thing(v4)},${heard.thing(arg0)})")
                     heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65648;"})")
-                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v4)},${heard.name(0x800000b3u64)})")
+                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v4)},${heard.name(0x800000beu64)})")
                     setting_trace_15(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::BPForceCameraStyle;"},${"@stack65648;{ForViewTarget=${heard.thing(arg0)}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v4)})")
@@ -8470,8 +8470,8 @@ pub fn APrimalDinoCharacter.should_force_camera_style(this: APrimalDinoCharacter
     if this.b_use_bp_force_camera_style {
         heard.call(">APrimalCharacter::BPForceCameraStyle(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
         heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65648;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b3u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000b3u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000beu64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000beu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65720;,nBPForceCameraStyle;)")
         heard.call(">folded-low32(nBPForceCameraStyle;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -8507,7 +8507,7 @@ pub fn APrimalBotCharacter.anim_notify_custom_state_begin_(this: APrimalBotChara
     if (this.attack_index_of_played_animation.to_u32().to_i32() < this.attack_infos_count) && (this.attack_infos_data.wrapping_add(this.attack_index_of_played_animation.to_u64().wrapping_mul(304u64)) != 0u64) {
         heard.call(">UPrimalAIState::StartAnimationState(${heard.thing(v1)},${heard.name(arg0)},${"${this.role.to_u32()}"})")
         heard.call(">UPrimalAIState::StartAnimationStateEvent(${heard.thing(v1)},${heard.name(arg0)},${"${this.role.to_u32()}"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v1)},${heard.name(0x800000eeu64)})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v1)},${heard.name(0x800000f9u64)})")
         setting_trace_197(mut heard)
         heard.call(">UObject::ProcessEvent(${heard.thing(v1)},${"@function UPrimalAIState::StartAnimationStateEvent;"},${"@stack65736;{CustomEventName=${heard.name(arg0)},Role=${this.role}}"})")
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
@@ -8516,13 +8516,13 @@ pub fn APrimalBotCharacter.anim_notify_custom_state_begin_(this: APrimalBotChara
     if this.b_use_blueprint_anim_notify_custom_state {
         heard.call(">Cast<UAnimNotifyState_Custom%3e(${heard.thing(arg4)})")
         if arg4 != 0u64 {
-            setting_trace_126(mut heard)
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg4)},${heard.thing(ark_place(5, 48))})")
+            setting_trace_130(mut heard)
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg4)},${heard.thing(ark_place(5, 49))})")
         }
         if !(v2 || (!heard.is_a(arg4_at.class, "UAnimNotifyState_Custom") || v2)) {
             heard.call(">APrimalCharacter::BPAnimNotifyCustomState_Begin(${heard.thing(ark_place(1, 0))},${heard.name(arg0)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.f32(arg3)},${heard.thing(arg4)})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a9u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 86))},${heard.name(0x800000a9u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b4u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 87))},${heard.name(0x800000b4u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBotCharacter;,@stack65880;,nBPAnimNotifyCustomState_Begin;)")
             heard.call(">folded-low32(nBPAnimNotifyCustomState_Begin;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBotCharacter+56;)")
@@ -8771,8 +8771,8 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
     } else {
         heard.call(">APrimalDinoCharacter::BPModifyDesiredRotation(${heard.thing(ark_place(1, 0))},${heard.f32(arg1)},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))})")
         heard.call(">folded%5bPrimalBuff_eventBPOverrideIsNetRelevantFor_Parms::PrimalBuff_eventBPOverrideIsNetRelevantFor_Parms/+2%5d(${"@stack65832;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000f8u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 66))},${heard.name(0x800000f8u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000103u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 67))},${heard.name(0x80000103u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWheeledVehicleCharacter;,@stack65912;,nBPModifyDesiredRotation;)")
         heard.call(">folded-low32(nBPModifyDesiredRotation;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalWheeledVehicleCharacter+56;)")
@@ -9186,8 +9186,8 @@ pub fn APrimalStructureItemContainer_VisualItems.allow_structure_access(this: AP
         } else {
             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v28)},${(if (v4 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">PrimalStructure_eventBPOverrideAllowStructureAccess_Parms::PrimalStructure_eventBPOverrideAllowStructureAccess_Parms(${"@stack65640;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000093u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 75))},${heard.name(0x80000093u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009eu64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 76))},${heard.name(0x8000009eu64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer_VisualItems;,@stack65720;,nBPOverrideAllowStructureAccess;)")
             heard.call(">folded-low32(nBPOverrideAllowStructureAccess;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer_VisualItems+56;)")
@@ -9468,8 +9468,8 @@ pub fn APrimalStructureItemContainer_CropPlot_VisualItems.can_be_activated(this:
     if if this.b_disable_activation_underwater { (if this.b_is_underwater { (this.b_container_activated && this.b_use_bp_can_be_activated) } else { this.b_use_bp_can_be_activated }) } else { this.b_use_bp_can_be_activated } {
         heard.call(">APrimalStructureItemContainer::BPCanBeActivated(${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65640;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000bbu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 73))},${heard.name(0x800000bbu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c6u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 74))},${heard.name(0x800000c6u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer_CropPlot_VisualItems;,@stack65704;,nBPCanBeActivated;)")
         heard.call(">folded-low32(nBPCanBeActivated;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer_CropPlot_VisualItems+56;)")
@@ -9565,7 +9565,7 @@ pub fn APrimalStructureItemContainer_CropPlot_VisualItems.can_be_activated(this:
     loop {
         let v40 = round1 == this.tags_count.to_i64().to_u64()
         let v41 = ark_row_u64(this.tags, round1)
-        way1 = if v40 { 1u8 } else if (round1 != this.tags_count.to_i64().to_u64()) && ((v41.to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { program.static27174.to_u32() } else { 0x800000bcu64.to_u32() })) && ((v41 >> 32u64).to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { (program.static27174 >> 32u64).to_u32() } else { (0x800000bcu64 >> 32u64).to_u32() }))) { 2u8 } else { 0u8 }
+        way1 = if v40 { 1u8 } else if (round1 != this.tags_count.to_i64().to_u64()) && ((v41.to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { program.static27174.to_u32() } else { 0x800000c7u64.to_u32() })) && ((v41 >> 32u64).to_u32() == (if ((was_static27173 & 0x1u32) != 0u32) { (program.static27174 >> 32u64).to_u32() } else { (0x800000c7u64 >> 32u64).to_u32() }))) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         round1 = round1.wrapping_add(1u64)
     }
@@ -9580,7 +9580,7 @@ pub fn APrimalStructureItemContainer_CropPlot_VisualItems.can_be_activated(this:
         if !v27 && v28 {
             heard.call(">ADayCycleManager::AllowStructureActivation(${heard.thing(v32)},${heard.thing(ark_place(1, 0))})")
             setting_trace_81(mut heard)
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v32)},${heard.name(0x800000bdu64)})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v32)},${heard.name(0x800000c8u64)})")
             setting_trace_82(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(v32)},${"@function ADayCycleManager::AllowStructureActivation;"},${"@stack65640;{theStructure=${heard.thing(ark_place(1, 0))}}"})")
             heard.call(">AActor::GetWorld(${heard.thing(v32)})")
@@ -9595,7 +9595,7 @@ pub fn APrimalStructureItemContainer_CropPlot_VisualItems.can_be_activated(this:
     }
     program.static27173 = ((if true { 1u8 } else { 0u8 }).to_u32() | (was_static27173 & 0xfffffffeu32))
     if !((was_static27173 & 0x1u32) != 0u32) {
-        program.static27174 = 0x800000bcu64
+        program.static27174 = 0x800000c7u64
     }
     (v42 && !(if v8 { (if this.b_disable_activation_underwater { (if this.b_is_underwater { (!this.b_container_activated || (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 }))) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (if v27 { (if this.b_disable_activation_underwater { (if this.b_is_underwater { (!this.b_container_activated || (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 }))) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (v28 || (if this.b_disable_activation_underwater { (if this.b_is_underwater { (!this.b_container_activated || (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 }))) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) }) } else { (this.b_use_bp_can_be_activated || (if v1 { (if this.b_is_underwater { (if this.b_use_alternate_fuel_when_underwater { v7 } else { v4 }) } else { v4 }) } else { v7 })) })) }) }))
 }
@@ -9830,8 +9830,8 @@ pub fn APrimalStructureItemContainer_VisualItems.can_open(this: APrimalStructure
             if this.b_bp_override_allow_structure_access {
                 heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
                 heard.call(">PrimalStructure_eventBPOverrideAllowStructureAccess_Parms::PrimalStructure_eventBPOverrideAllowStructureAccess_Parms(${"@stack65624;"})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000093u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 75))},${heard.name(0x80000093u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009eu64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 76))},${heard.name(0x8000009eu64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer_VisualItems;,@stack65704;,nBPOverrideAllowStructureAccess;)")
                 heard.call(">folded-low32(nBPOverrideAllowStructureAccess;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer_VisualItems+56;)")
@@ -9983,8 +9983,8 @@ pub fn APrimalWeaponGrenade.can_target(this: APrimalWeaponGrenade, program: ArkP
         if if v1 { v13 } else { (this.b_allow_targeting_during_melee_swing && v13) } {
             heard.call(">AShooterWeapon::AllowTargeting(${heard.thing(ark_place(1, 0))})")
             heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65624;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000007au64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 97))},${heard.name(0x8000007au64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000085u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 98))},${heard.name(0x80000085u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWeaponGrenade;,@stack65688;,nAllowTargeting;)")
             heard.call(">folded-low32(nAllowTargeting;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalWeaponGrenade+56;)")
@@ -10043,8 +10043,8 @@ pub fn AShooterWeapon_Instant.can_target(this: AShooterWeapon_Instant, program: 
         if if v1 { v13 } else { (this.b_allow_targeting_during_melee_swing && v13) } {
             heard.call(">AShooterWeapon::AllowTargeting(${heard.thing(ark_place(1, 0))})")
             heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65624;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000007au64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 35))},${heard.name(0x8000007au64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000085u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000085u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65688;,nAllowTargeting;)")
             heard.call(">folded-low32(nAllowTargeting;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -10088,8 +10088,8 @@ pub fn APrimalWeaponBoomerang.fire_weapon(mut this: APrimalWeaponBoomerang, prog
     let v4 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v5 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v4 }
     heard.call(">AShooterWeapon::BPFireWeapon(${heard.thing(ark_place(1, 0))})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e0u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 95))},${heard.name(0x800000e0u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000ebu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 96))},${heard.name(0x800000ebu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWeaponBoomerang;,@stack65704;,nBPFireWeapon;)")
     heard.call(">folded-low32(nBPFireWeapon;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalWeaponBoomerang+56;)")
@@ -10133,8 +10133,8 @@ pub fn AShooterWeapon_Instant.fire_weapon(mut this: AShooterWeapon_Instant, prog
     let v4 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v5 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v4 }
     heard.call(">AShooterWeapon::BPFireWeapon(${heard.thing(ark_place(1, 0))})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e0u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 35))},${heard.name(0x800000e0u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000ebu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x800000ebu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65704;,nBPFireWeapon;)")
     heard.call(">folded-low32(nBPFireWeapon;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -10171,8 +10171,8 @@ pub fn APrimalWeaponGrenade.on_start_targeting(this: APrimalWeaponGrenade, arg0:
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.b_bp_use_targeting_events {
         heard.call(">AShooterWeapon::BPOnStartTargeting(${heard.thing(ark_place(1, 0))},${(if arg0 { "T" } else { "F" })})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009du64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 97))},${heard.name(0x8000009du64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a8u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 98))},${heard.name(0x800000a8u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWeaponGrenade;,@stack65672;,nBPOnStartTargeting;)")
         heard.call(">folded-low32(nBPOnStartTargeting;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalWeaponGrenade+56;)")
@@ -10210,8 +10210,8 @@ pub fn AShooterWeapon_Activated.should_deal_damage_(this: AShooterWeapon_Activat
             if this.b_use_bp_should_deal_damage {
                 heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                 heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65624;"})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008cu64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x8000008cu64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000097u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 33))},${heard.name(0x80000097u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Activated;,@stack65704;,nBPShouldDealDamage;)")
                 heard.call(">folded-low32(nBPShouldDealDamage;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Activated+56;)")
@@ -10314,7 +10314,7 @@ pub fn UPrimalDinoStatusComponent.get_num_level_ups_available(this: UPrimalDinoS
     let v15 = if v3 { program_g_engine_game_singleton.primal_game_data } else { program_g_engine_game_singleton.primal_game_data_override }
     let v16 = program_g_engine_game_viewport_world.world_type == 1u8
     let v17 = if v3 { (if v4 { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_0_experience_points_for_level, this.extra_character_level.to_u64()) } else { (if v5 { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_1_experience_points_for_level, this.extra_character_level.to_u64()) } else { (if v6 { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_2_experience_points_for_level, this.extra_character_level.to_u64()) } else { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_3_experience_points_for_level, this.extra_character_level.to_u64()) }) }) }) } else { (if v4 { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_0_experience_points_for_level_, this.extra_character_level.to_u64()) } else { (if v5 { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_1_experience_points_for_level_, this.extra_character_level.to_u64()) } else { (if v6 { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_2_experience_points_for_level_, this.extra_character_level.to_u64()) } else { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_3_experience_points_for_level_, this.extra_character_level.to_u64()) }) }) }) }
-    setting_trace_205(mut heard)
+    setting_trace_124(mut heard)
     if !this.b_use_bp_modify_max_level {
         heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v15)},${"${this.level_experience_ramp_type.to_u32()}"})")
         heard.call(">UShooterGameViewportClient::GetGameWorld()")
@@ -10529,8 +10529,8 @@ pub fn UPrimalDinoStatusComponent.get_num_level_ups_available(this: UPrimalDinoS
         let v63 = if (if v1 { (if v54 { ((way6 == 1u8) || (ark_row_FWorldContext(program_g_engine_world_list_array_each_at, x6.to_i32().to_i64().to_u64()).this_current_world == 0u64)) } else { v57 }) } else { (v2 && (if v55 { ((way8 == 1u8) || (ark_row_FWorldContext(program_g_engine_world_list_array_each_at, x8.to_i32().to_i64().to_u64()).this_current_world == 0u64)) } else { v59 })) }) { v7 } else { (if (if v1 { ((if v54 { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x6.to_i32().to_i64().to_u64()).game_state } else { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x5.to_i32().to_i64().to_u64()).game_state }) == 0u64) } else { (if v2 { ((if v55 { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x8.to_i32().to_i64().to_u64()).game_state } else { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x7.to_i32().to_i64().to_u64()).game_state }) == 0u64) } else { v8 }) }) { v7 } else { (if (this.level_experience_ramp_type.to_u32().to_i32() < (if v1 { (if v54 { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x6.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count } else { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x5.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count }) } else { (if v2 { (if v55 { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x8.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count } else { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x7.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count }) } else { program_g_engine_game_viewport_world_game_state.level_experience_ramp_overrides_count }) })) { (if (if v1 { (v60 == 0u32) } else { (if v2 { (v61 == 0u32) } else { v10 }) }) { v62 } else { (if v1 { v60 } else { (if v2 { v61 } else { v9.to_u32() }) }) }) } else { v62 }) }) }
         heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${"${v63.to_i32()}"})")
         heard.call(">folded%5bShooterWeapon_eventBPModifyFOV_Parms::ShooterWeapon_eventBPModifyFOV_Parms/+15%5d(${"@stack65848;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000078u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 106))},${heard.name(0x80000078u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000083u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 107))},${heard.name(0x80000083u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalDinoStatusComponent;,@stack65912;,nBPModifyMaxLevel;)")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalCharacterStatusComponent;,@stack65912;,nBPModifyMaxLevel;)")
         heard.call(">folded-low32(nBPModifyMaxLevel;)")
@@ -10872,8 +10872,8 @@ pub fn UPrimalDinoStatusComponent.get_num_level_ups_available(this: UPrimalDinoS
                 let v144 = if (if v1 { (if v135 { ((way18 == 1u8) || (ark_row_FWorldContext(program_g_engine_world_list_array_each_at, x18.to_i32().to_i64().to_u64()).this_current_world == 0u64)) } else { v138 }) } else { (v2 && (if v136 { ((way20 == 1u8) || (ark_row_FWorldContext(program_g_engine_world_list_array_each_at, x20.to_i32().to_i64().to_u64()).this_current_world == 0u64)) } else { v140 })) }) { v7 } else { (if (if v1 { ((if v135 { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x18.to_i32().to_i64().to_u64()).game_state } else { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x17.to_i32().to_i64().to_u64()).game_state }) == 0u64) } else { (if v2 { ((if v136 { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x20.to_i32().to_i64().to_u64()).game_state } else { ark_row_UWorld(program_g_engine_world_list_array_each_at_this_current_world_at, x19.to_i32().to_i64().to_u64()).game_state }) == 0u64) } else { v8 }) }) { v7 } else { (if (this.level_experience_ramp_type.to_u32().to_i32() < (if v1 { (if v135 { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x18.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count } else { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x17.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count }) } else { (if v2 { (if v136 { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x20.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count } else { ark_row_AShooterGameState(program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, x19.to_i32().to_i64().to_u64()).level_experience_ramp_overrides_count }) } else { program_g_engine_game_viewport_world_game_state.level_experience_ramp_overrides_count }) })) { (if (if v1 { (v141 == 0u32) } else { (if v2 { (v142 == 0u32) } else { v10 }) }) { v143 } else { (if v1 { v141 } else { (if v2 { v142 } else { v9.to_u32() }) }) }) } else { v143 }) }) }
                 heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${"${v144.to_i32()}"})")
                 heard.call(">folded%5bShooterWeapon_eventBPModifyFOV_Parms::ShooterWeapon_eventBPModifyFOV_Parms/+15%5d(${"@stack65736;"})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000078u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 106))},${heard.name(0x80000078u64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000083u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 107))},${heard.name(0x80000083u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalDinoStatusComponent;,@stack65800;,nBPModifyMaxLevel;)")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalCharacterStatusComponent;,@stack65800;,nBPModifyMaxLevel;)")
                 heard.call(">folded-low32(nBPModifyMaxLevel;)")
@@ -11055,7 +11055,7 @@ pub fn APrimalCharacter.can_drag_character_self_0(this: APrimalCharacter, arg0: 
                     if this.my_character_status_component != 0u64 {
                         setting_trace_11(mut heard)
                         if !v2 {
-                            setting_trace_206(mut heard)
+                            setting_trace_144(mut heard)
                             if !v3 {
                                 setting_trace_110(mut heard)
                                 if this.b_can_be_dragged {
@@ -11186,8 +11186,8 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     if this.b_use_bp_notify_bumped_pawn {
         heard.call(">APrimalCharacter::BPNotifyBumpedPawn(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008eu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000008eu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000099u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000099u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalShip;,@stack65704;,nBPNotifyBumpedPawn;)")
         heard.call(">folded-low32(nBPNotifyBumpedPawn;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalShip+56;)")
@@ -11225,7 +11225,7 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
             if v5 != 0u64 {
                 if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_pawn {
                     heard.call(">APrimalBuff::NotifyBumpedPawn(${heard.thing(v5)},${heard.thing(ark_place(1, 0))})")
-                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v5)},${heard.name(0x8000008fu64)})")
+                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v5)},${heard.name(0x8000009au64)})")
                     setting_trace_95(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v5)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(ark_place(1, 0))}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v5)})")
@@ -11266,8 +11266,8 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
     setting_trace_99(mut heard)
     if this.b_use_bp_notify_bumped_by_pawn {
         heard.call(">APrimalCharacter::BPNotifyBumpedByPawn(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000090u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000090u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009bu64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000009bu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalShip;,@stack65784;,nBPNotifyBumpedByPawn;)")
         heard.call(">folded-low32(nBPNotifyBumpedByPawn;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalShip+56;)")
@@ -11305,7 +11305,7 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
             if v12 != 0u64 {
                 if (this_buffs_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_by_pawn {
                     heard.call(">APrimalBuff::NotifyBumpedByPawn(${heard.thing(v12)},${heard.thing(ark_place(1, 0))})")
-                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v12)},${heard.name(0x80000091u64)})")
+                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v12)},${heard.name(0x8000009cu64)})")
                     setting_trace_100(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v12)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65720;{BumpedBy=${heard.thing(ark_place(1, 0))}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v12)})")
@@ -11366,7 +11366,7 @@ pub fn APrimalShip.can_be_base_for_character_self_0_(this: APrimalShip, arg0: u6
         if v5 {
             setting_trace_90(mut heard)
             if v6 {
-                setting_trace_207(mut heard)
+                setting_trace_205(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65672;{Pawn=${heard.thing(ark_place(1, 0))}}"})")
                 setting_trace_1(mut heard)
                 if !v7 {
@@ -11383,7 +11383,7 @@ pub fn APrimalShip.can_be_base_for_character_self_0_(this: APrimalShip, arg0: u6
             if v5 {
                 setting_trace_90(mut heard)
                 if v6 {
-                    setting_trace_207(mut heard)
+                    setting_trace_205(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65672;{Pawn=${heard.thing(ark_place(1, 0))}}"})")
                     setting_trace_1(mut heard)
                     if !v7 {
@@ -11398,8 +11398,8 @@ pub fn APrimalShip.can_be_base_for_character_self_0_(this: APrimalShip, arg0: u6
         } else {
             heard.call(">APrimalCharacter::BPCanBaseOnCharacter(${heard.thing(v11)},${heard.thing(ark_place(1, 0))})")
             setting_trace_106(mut heard)
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v11)},${heard.name(0x800000b2u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000b2u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v11)},${heard.name(0x800000bdu64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000bdu64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalShip;,@stack65752;,nBPCanBaseOnCharacter;)")
             heard.call(">folded-low32(nBPCanBaseOnCharacter;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalShip+56;)")
@@ -11592,8 +11592,8 @@ pub fn APrimalStingerShip.can_drag_character_self_0_(this: APrimalStingerShip, a
     } else {
         heard.call(">APrimalDinoCharacter::BPCanDragCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65624;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000e5u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 88))},${heard.name(0x800000e5u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000f0u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 89))},${heard.name(0x800000f0u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStingerShip;,@stack65704;,nBPCanDragCharacter;)")
         heard.call(">folded-low32(nBPCanDragCharacter;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStingerShip+56;)")
@@ -11677,7 +11677,7 @@ pub fn APrimalStructureElevatorTrack.prevent_character_basing_self_0(this: APrim
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_208(mut heard)
+                setting_trace_206(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -11702,7 +11702,7 @@ pub fn APrimalStructureElevatorTrack.prevent_character_basing_self_0(this: APrim
             }
             if v35 && this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_208(mut heard)
+                setting_trace_206(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -11785,7 +11785,7 @@ pub fn APrimalStructureKeypad.prevent_character_basing_self_0(this: APrimalStruc
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_209(mut heard)
+                setting_trace_207(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -11810,7 +11810,7 @@ pub fn APrimalStructureKeypad.prevent_character_basing_self_0(this: APrimalStruc
             }
             if v35 && this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_209(mut heard)
+                setting_trace_207(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -11893,7 +11893,7 @@ pub fn APrimalStructureSeating_DriverSeat.prevent_character_basing_self_0(this: 
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_210(mut heard)
+                setting_trace_208(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -11918,7 +11918,7 @@ pub fn APrimalStructureSeating_DriverSeat.prevent_character_basing_self_0(this: 
             }
             if v35 && this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_210(mut heard)
+                setting_trace_208(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -12002,7 +12002,7 @@ pub fn APrimalStructureDoor.prevent_character_basing_self_0_(this: APrimalStruct
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_174(mut heard)
+                setting_trace_180(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -12027,7 +12027,7 @@ pub fn APrimalStructureDoor.prevent_character_basing_self_0_(this: APrimalStruct
             }
             if v35 && this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
-                setting_trace_174(mut heard)
+                setting_trace_180(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v36 {
@@ -12070,8 +12070,8 @@ pub fn APrimalProjectileSpiderAcid.ignore_radial_damage_to_actor_self_0(this: AP
         heard.call(">AActor::IsPrimalStructure(${heard.thing(ark_place(1, 0))})")
         heard.call(">AShooterProjectile::BPIgnoreRadialDamageVictim(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65768;"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000efu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 119))},${heard.name(0x800000efu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000fau64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 120))},${heard.name(0x800000fau64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalProjectileSpiderAcid;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterProjectile;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
         heard.call(">folded-low32(nBPIgnoreRadialDamageVictim;)")
@@ -12104,8 +12104,8 @@ pub fn APrimalWeaponGrenade.should_deal_damage_self_0(this: APrimalWeaponGrenade
             if this.b_use_bp_should_deal_damage {
                 heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
                 heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65624;"})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008cu64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 97))},${heard.name(0x8000008cu64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000097u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 98))},${heard.name(0x80000097u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWeaponGrenade;,@stack65704;,nBPShouldDealDamage;)")
                 heard.call(">folded-low32(nBPShouldDealDamage;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalWeaponGrenade+56;)")
@@ -12147,8 +12147,8 @@ pub fn AShooterWeapon_InstantPenetrating.should_deal_damage_self_0(this: AShoote
             if this.b_use_bp_should_deal_damage {
                 heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
                 heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65624;"})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008cu64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 102))},${heard.name(0x8000008cu64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000097u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 103))},${heard.name(0x80000097u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_InstantPenetrating;,@stack65704;,nBPShouldDealDamage;)")
                 heard.call(">folded-low32(nBPShouldDealDamage;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_InstantPenetrating+56;)")

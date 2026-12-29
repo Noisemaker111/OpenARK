@@ -525,3 +525,27 @@ class Wave6Simplifications(TestCase):
         nested = (any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
                   or len({m.kinds[b] for b in m.lists if b in m.kinds}) > 1)
         self.assertTrue(nested)
+
+    def test_shown_struct_skips_alignment_dummy(self):
+        import native_blood as nb
+        layouts = mock.Mock()
+        layouts.of.return_value = (4, {
+            "B": (0, 1, 0, 0, "unsigned char B"),
+            "G": (1, 1, 0, 0, "unsigned char G"),
+            "R": (2, 1, 0, 0, "unsigned char R"),
+            "A": (3, 1, 0, 0, "unsigned char A"),
+            "AlignmentDummy": (0, 4, 0, 0, "unsigned int AlignmentDummy"),
+        }, [])
+        places = mock.Mock(layouts=layouts)
+        places.of.return_value = [
+            nm.Leaf(0, 8, "u8", (".B",), ""),
+            nm.Leaf(8, 8, "u8", (".G",), ""),
+            nm.Leaf(16, 8, "u8", (".R",), ""),
+            nm.Leaf(24, 8, "u8", (".A",), ""),
+        ]
+        fn = nb.Function.__new__(nb.Function)
+        fn.made = SimpleNamespace(places=places)
+        w = mock.Mock()
+        w.as_kind.side_effect = lambda v, leaf: leaf.paths[0][1:].lower()
+        got = fn.shown_struct(w, "FColor", nm.const(0x11223344, 32))
+        self.assertEqual(got, '"(Color B=${b},G=${g},R=${r},A=${a})"')

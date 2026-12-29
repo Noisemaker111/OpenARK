@@ -1281,6 +1281,8 @@ class Function:
                 raise NotPlain("hands on a small struct")
             fields = []
             for name, (_, _, _, _, decl) in self.made.places.layouts.of(kind)[1].items():
+                if name == "AlignmentDummy":
+                    continue
                 of = decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip()
                 fields.append(name + "=" + spell(of, f"{path}.{name}"))
             return "(" + kind.removeprefix("F") + " " + ",".join(fields) + ")"

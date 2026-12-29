@@ -1421,6 +1421,8 @@ pub struct APrimalShip {
     pub dynamic_material_map_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
     pub dynamic_material_map_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
     pub dynamic_material_map_pairs_elements_allocation_flags_num_bits: i32 = 0
+    pub light_materials: Vec<u64> = []
+    pub light_materials_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStingerShip
@@ -2858,6 +2860,7 @@ pub struct APrimalWorldSettings {
 /// @derived ShooterGameServer.pdb ASOTFNotification
 pub struct ASOTFNotification {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter
@@ -3161,7 +3164,9 @@ pub struct AShooterGameState {
 
 /// @derived ShooterGameServer.pdb AShooterHUD
 pub struct AShooterHUD {
+    pub object_flags: u32 = 0
     pub my_overlay_hud: u64 = 0
+    pub death_icon: u64 = 0
     pub last_torpidity_increase_time: f64 = 0.0
 }
 
@@ -3199,6 +3204,7 @@ pub struct AShooterPlayerController {
     pub last_controlled_player_character_object_index: i32 = 0
     pub last_controlled_player_character_object_serial_number: i32 = 0
     pub b_is_respawning: bool = false
+    pub last_died_message_time: f64 = 0.0
     pub b_server_is_painting: bool = false
     pub b_server_painting_success: bool = false
     pub b_suppress_admin_icon: bool = false
@@ -3389,6 +3395,9 @@ pub struct AShooterWeapon_ChainSaw {
 /// @derived ShooterGameServer.pdb AShooterWeapon_Climb
 pub struct AShooterWeapon_Climb {
     pub object_flags: u32 = 0
+    pub remote_role: u8 = 0
+    pub owner: u64 = 0
+    pub role: u8 = 0
     pub b_can_be_damaged: bool = false
     pub my_pawn: u64 = 0
     pub b_use_bp_should_deal_damage: bool = false
@@ -4625,6 +4634,11 @@ pub struct FVector4 {
     pub y: f32 = 0.0
     pub z: f32 = 0.0
     pub w: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb FVectorParameterValue
+pub struct FVectorParameterValue {
+    pub parameter_name: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb FVector_NetQuantize
@@ -5894,6 +5908,10 @@ pub struct UMaterialInstanceDynamic {
     pub scalar_parameter_values: Vec<FScalarParameterValue> = []
     pub scalar_parameter_values_count: i32 = 0
     pub scalar_parameter_values_room: i32 = 0
+    pub vector_parameter_values_data: u64 = 0
+    pub vector_parameter_values: Vec<FVectorParameterValue> = []
+    pub vector_parameter_values_count: i32 = 0
+    pub vector_parameter_values_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UMeshComponent
@@ -7370,6 +7388,8 @@ pub struct UShooterDamageType {
 pub struct UShooterGameInstance {
     pub day_cycle_manager_object_index: i32 = 0
     pub day_cycle_manager_object_serial_number: i32 = 0
+    pub sotf_notification_manager_object_index: i32 = 0
+    pub sotf_notification_manager_object_serial_number: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UShooterGameViewportClient
@@ -7966,6 +7986,8 @@ priv fn ark_row_FTribeAlliance(items: Vec<FTribeAlliance>, i: u64) -> FTribeAlli
 
 priv fn ark_row_FTribeRankGroup(items: Vec<FTribeRankGroup>, i: u64) -> FTribeRankGroup { items.get_cloned(i) ?? FTribeRankGroup {} }
 
+priv fn ark_row_FVectorParameterValue(items: Vec<FVectorParameterValue>, i: u64) -> FVectorParameterValue { items.get_cloned(i) ?? FVectorParameterValue {} }
+
 priv fn ark_row_FWorldContext(items: Vec<FWorldContext>, i: u64) -> FWorldContext { items.get_cloned(i) ?? FWorldContext {} }
 
 priv fn ark_row_TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32(items: Vec<TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32>, i: u64) -> TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items.get_cloned(i) ?? TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 {} }
@@ -8017,6 +8039,8 @@ priv fn ark_row_UAudioComponent(items: Vec<UAudioComponent>, i: u64) -> UAudioCo
 priv fn ark_row_UBodySetup(items: Vec<UBodySetup>, i: u64) -> UBodySetup { items.get_cloned(i) ?? UBodySetup {} }
 
 priv fn ark_row_ULevel(items: Vec<ULevel>, i: u64) -> ULevel { items.get_cloned(i) ?? ULevel {} }
+
+priv fn ark_row_UMaterialInstanceDynamic(items: Vec<UMaterialInstanceDynamic>, i: u64) -> UMaterialInstanceDynamic { items.get_cloned(i) ?? UMaterialInstanceDynamic {} }
 
 priv fn ark_row_UMeshComponent(items: Vec<UMeshComponent>, i: u64) -> UMeshComponent { items.get_cloned(i) ?? UMeshComponent {} }
 

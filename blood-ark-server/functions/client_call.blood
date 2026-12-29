@@ -207,8 +207,8 @@ pub fn AShooterCharacter.server_prepare_mounted_dino_for_launch_implementation(t
     if !(v5 || ((v6 != 0u64) && (((v7 & 0x100u32) != 0u32) || ((v7 & 0x4000u32) != 0u32)))) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 3008))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         heard.call(">APrimalDinoCharacter::BPPrepareForLaunchFromShoulder(${heard.thing(v8)},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v8)},${heard.name(0x80000046u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000046u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v8)},${heard.name(0x80000047u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000047u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65784;,nBPPrepareForLaunchFromShoulder;)")
         heard.call(">folded-low32(nBPPrepareForLaunchFromShoulder;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -346,7 +346,7 @@ pub fn AShooterPlayerController.server_character_upload_with_items_start_impleme
     if arg1.uploading_server_map_name_data != 0u64 {
         heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg1.uploading_server_map_name_data)})")
     }
-    heard.call(">`eh vector destructor iterator'(${heard.thing(ark_place(17, 48))},${"${16u64}"},${"${12i32}"},${heard.thing(ark_place(3, 5))})")
+    heard.call(">`eh vector destructor iterator'(${heard.thing(ark_place(17, 48))},${"${16u64}"},${"${12i32}"},${heard.thing(ark_place(3, 11))})")
     heard.call(">one of several functions with the same code()")
     if arg1.player_stats_11_data != 0u64 {
         heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg1.player_stats_11_data)})")
@@ -640,8 +640,8 @@ pub fn AShooterPlayerController.server_recieve_spectator_location_and_rotation_i
         heard.call(">MSVCR120%21memset(${"@stack65880;"},${"${0i32}"},${"${136u64}"})")
         heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${"@stack66056;"},${"@stack65880;"})")
         heard.call(">one of several functions with the same code()")
-        heard.call(">FString::Printf__VA(${"@stack66096;"},${heard.thing(ark_place(3, 6))})")
-        heard.call(">MSVCR120%21_vsnwprintf(${"@stack67640;"},${"${511u64}"},${heard.thing(ark_place(3, 6))},${"@stack66536;"})")
+        heard.call(">FString::Printf__VA(${"@stack66096;"},${heard.thing(ark_place(3, 12))})")
+        heard.call(">MSVCR120%21_vsnwprintf(${"@stack67640;"},${"${511u64}"},${heard.thing(ark_place(3, 12))},${"@stack66536;"})")
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack66096;"},${"${31i32}"})")
         heard.call(">DefaultCalculateSlack<int%3e(${"${31i32}"},${"${0i32}"},${"${2u64}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66096;"},${"${0i32}"},${"${58i32}"},${"${2u64}"})")
@@ -1059,8 +1059,8 @@ pub fn AShooterPlayerController.server_remove_pawn_item_implementation(mut this:
                                 } else {
                                     heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(v21)},${heard.thing(ark_place(1, 0))},${heard.thing(v71)},${"${0i32}"},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
                                     heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack65832;"})")
-                                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v21)},${heard.name(0x8000005fu64)})")
-                                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x8000005fu64)},${"~"})")
+                                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v21)},${heard.name(0x80000069u64)})")
+                                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x80000069u64)},${"~"})")
                                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65912;,nBPCustomRemoteInventoryAllowRemoveItems;)")
                                     heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
                                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -1293,8 +1293,8 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor_imp
         } else {
             heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.thing(0u64)},${"${0i32}"},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack65816;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(arg1)},${heard.name(0x8000005fu64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x8000005fu64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(arg1)},${heard.name(0x80000069u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x80000069u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65896;,nBPCustomRemoteInventoryAllowRemoveItems;)")
             heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -1498,8 +1498,8 @@ pub fn AShooterPlayerController.server_request_set_pin_implementation(this: ASho
                 }
                 if !arg2 {
                     heard.call(">AShooterPlayerController::ClientPlayLocalSound(${heard.thing(ark_place(1, 0))},${heard.thing(v22)},${(if false { "T" } else { "F" })})")
-                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
-                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x80000052u64)},${"~"})")
+                    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000059u64)})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x80000059u64)},${"~"})")
                     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65752;,nClientPlayLocalSound;)")
                     heard.call(">folded-low32(nClientPlayLocalSound;)")
                     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -1714,8 +1714,8 @@ pub fn AShooterWeapon_FlameThrower.server_begin_shoot_fx_implementation(this: AS
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(ark_place(1, 0))})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000067u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 34))},${heard.name(0x80000067u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000072u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 35))},${heard.name(0x80000072u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nBeginShootFX;)")
     heard.call(">folded-low32(nBeginShootFX;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
@@ -1969,8 +1969,8 @@ pub fn UPrimalShipAbilityComponent.server_request_update_ability_state_implement
     let v5 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(ark_place(1, 0))},${"${arg0}"},${"${arg1}"})")
     heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(ark_place(1, 0))},${"${arg0}"},${"${arg1}"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000073u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 41))},${heard.name(0x80000073u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000007eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 42))},${heard.name(0x8000007eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack65672;,nMulticast_UpdateAbilityState;)")
     heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")

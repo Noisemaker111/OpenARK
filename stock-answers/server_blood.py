@@ -272,7 +272,21 @@ def write_package(made, groups, out=SERVER_OUT):
     from server_arguments import arguments
     from server_class_methods import extend
     # Preserve the action-only lookup used by validation and timer dispatch.
-    action_groups = {k: v for k, v in groups.items() if k != "value"}
+    action_groups = {}
+    for k, v in groups.items():
+        if k == "value":
+            continue
+        if k == "server_call" and len(v) >= 4:
+            buckets = [(0, []) for _ in range(4)]
+            for fn in v:
+                sz, lst = min(buckets, key=lambda b: b[0])
+                idx = buckets.index((sz, lst))
+                buckets[idx] = (sz + len(fn.text), lst + [fn])
+            for idx, (_, lst) in enumerate(buckets):
+                if lst:
+                    action_groups[f"server_call_{idx}"] = lst
+        else:
+            action_groups[k] = v
     all_groups = dict(action_groups)
     inputs = extend(made, all_groups)
     generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=action_groups)
@@ -288,7 +302,7 @@ def write_package(made, groups, out=SERVER_OUT):
             )
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
-    for stale in (*out.glob("setting_methods*.blood"), *out.glob("setting_traces.blood")):
+    for stale in (*out.glob("setting_methods*.blood"), *out.glob("setting_traces.blood"), *out.glob("server_call*.blood")):
         if stale.name not in generated:
             stale.unlink()
     for name, text in generated.items():
