@@ -1,8 +1,7 @@
 namespace blood_ark_bpvm
 
-@test
-fn test_client_started_script_missing_natives() {
-    let host = ArkNativeHost.new_test()
+test "client started-script missing natives" {
+    let host = ArkNativeHost.new()
     let smc = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
     let pin_struct = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
     let empty: Vec<Value> = []
@@ -20,4 +19,54 @@ fn test_client_started_script_missing_natives() {
     let bal_a: Vec<Value> = [.Vector(Vec3.new(12.0f32, 34.0f32, 56.0f32))]
     let _ = host.call_native(.Some(pin_struct), .None, "ServerSetItemBalloonLocation", mut bal_a) catch { _ => .None }
     assert host.held(pin_struct, "BalloonLocation") == .Vector(Vec3.new(12.0f32, 34.0f32, 56.0f32))
+
+    // FGeometry::FGeometry default Scale = 1.0f
+    assert struct_start("geometry", "scale") == .Some(.Float(1.0f32))
+
+    // FText::AsTimespan always formats "{h}:{mm}:{ss}"
+    let ts0: Vec<Value> = [.Struct { type_name: "Timespan", fields: [StructFieldEntry { name: "Ticks", val: .Int64(0i64) }] }]
+    assert (host.call_native(.None, .None, "AsTimespan_Timespan", mut ts0) catch { _ => .None }) == .Some(.Text(FText.from_string("0:00:00")))
+    let ts1: Vec<Value> = [.Struct { type_name: "Timespan", fields: [StructFieldEntry { name: "Ticks", val: .Int64(3_665i64 * 10_000_000i64) }] }]
+    assert (host.call_native(.None, .None, "AsTimespan_Timespan", mut ts1) catch { _ => .None }) == .Some(.Text(FText.from_string("1:01:05")))
+
+    // UKismetInputLibrary::ControllerEvent_GetEffectingButton
+    let ce: Vec<Value> = [.Struct { type_name: "ControllerEvent", fields: [StructFieldEntry { name: "EffectingButton", val: .Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("Gamepad_RightTrigger") }] } }] }]
+    assert (host.call_native(.None, .None, "ControllerEvent_GetEffectingButton", mut ce) catch { _ => .None }) == .Some(.Struct {
+        type_name: "Key",
+        fields: [StructFieldEntry { name: "KeyName", val: .Name("Gamepad_RightTrigger") }],
+    })
+
+    // UVictoryCore::GetLastMapPlayed
+    assert (host.call_native(.None, .None, "GetLastMapPlayed", mut empty) catch { _ => .None }) == .Some(.Str(""))
+    host_set_prop_quiet(mut host, host.singleton_world, "LastMapPlayed", .Str("TheIsland"))
+    assert (host.call_native(.None, .None, "GetLastMapPlayed", mut empty) catch { _ => .None }) == .Some(.Str("TheIsland"))
+
+    // ADayCycleManager::GetDayNumberString
+    let dcm = host.spawn_actor_at("DayCycleManager", Vec3.zero(), .None)
+    let gd0: Vec<Value> = [.Bool(false)]
+    assert (host.call_native(.Some(dcm), .None, "GetDayNumberString", mut gd0) catch { _ => .None }) == .Some(.Str("1"))
+    let gd1: Vec<Value> = [.Bool(true)]
+    assert (host.call_native(.Some(dcm), .None, "GetDayNumberString", mut gd1) catch { _ => .None }) == .Some(.Str("Day: 1"))
+
+    // UPrimalGameData::GetExplorerNoteDescription
+    let gd_obj = host.spawn_actor_at("PrimalGameData", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, gd_obj, "ExplorerNoteEntries", .Array([
+        .Struct { type_name: "ExplorerNoteEntry", fields: [StructFieldEntry { name: "ExplorerNoteDescription", val: .Str("Dilophosaur Dossier") }] },
+    ]))
+    let en0: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.Some(gd_obj), .None, "GetExplorerNoteDescription", mut en0) catch { _ => .None }) == .Some(.Str("Dilophosaur Dossier"))
+    let en_oob: Vec<Value> = [.Int(5i32)]
+    assert (host.call_native(.Some(gd_obj), .None, "GetExplorerNoteDescription", mut en_oob) catch { _ => .None }) == .Some(.Str(""))
+
+    // UKismetSystemLibrary::K2_GetTimerRemainingTime returns 0.0f when Object is null
+    let tm_null: Vec<Value> = [.Object(.None), .Str("SomeTimer")]
+    assert (host.call_native(.Some(dcm), .None, "K2_GetTimerRemainingTime", mut tm_null) catch { _ => .None }) == .Some(.Float(0.0f32))
+
+    // UGameplayStatics::SaveGameToSlot returns false when SaveGameObject is null or SlotName is empty
+    let sg_null: Vec<Value> = [.Object(.None), .Str("Slot1"), .Int(0i32)]
+    assert (host.call_native(.None, .None, "SaveGameToSlot", mut sg_null) catch { _ => .None }) == .Some(.Bool(false))
+    let sg_empty: Vec<Value> = [.Object(.Some(dcm)), .Str(""), .Int(0i32)]
+    assert (host.call_native(.None, .None, "SaveGameToSlot", mut sg_empty) catch { _ => .None }) == .Some(.Bool(false))
+    let sg_ok: Vec<Value> = [.Object(.Some(dcm)), .Str("Slot1"), .Int(0i32)]
+    assert (host.call_native(.None, .None, "SaveGameToSlot", mut sg_ok) catch { _ => .None }) == .Some(.Bool(true))
 }

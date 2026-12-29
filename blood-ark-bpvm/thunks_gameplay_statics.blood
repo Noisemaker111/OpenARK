@@ -184,7 +184,11 @@ pub fn call_gameplay_statics_thunk(
             .Some(.Object(.Some(obj)))
         }
         "loadgamefromslot" => .Some(.Object(.None))
-        "savegametoslot" => .Some(.Bool(true))
+        // @derived ShooterGame.pdb UGameplayStatics::SaveGameToSlot (0x142acd2b0)
+        "savegametoslot" => {
+            let ok = arg_at(args, 0).as_object().is_some() && !arg_at(args, 1).as_str_value().is_empty()
+            .Some(.Bool(ok))
+        }
 
         // --- Singletons & Players ---
         "getgamemode" => .Some(.Object(if host.lists_nobody && arg_at(args, 0).as_object().is_none() { .None } else { .Some(host.singleton_game_mode) }))

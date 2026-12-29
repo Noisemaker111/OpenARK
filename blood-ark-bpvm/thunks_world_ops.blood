@@ -61,6 +61,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "updatestencilvalueswithstenildepth" | "sp_isconnectedtoinfinitewatersource"
         | "serversetitemballoonlocation" | "bptickpose" | "applybonemodifiers"
         | "traceforcompanionblockersfromplayer"
+        | "getlastmapplayed" | "getdaynumberstring" | "getexplorernotedescription"
         | "executeconsolecommand" => true
         _ => false
     }
@@ -399,10 +400,9 @@ pub fn call_world_ops_thunk(
             .None
         }
         "k2_gettimerremainingtime" => {
-            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
-            let rem = match owner {
+            let rem = match arg_at(args, 0).as_object() {
                 .Some(o) => host.named_timer_remaining(o, arg_at(args, 1).as_str_value())
-                .None => -1.0f32
+                .None => 0.0f32
             }
             .Some(.Float(rem))
         }
@@ -1115,6 +1115,44 @@ pub fn call_world_ops_thunk(
         "traceforcompanionblockersfromplayer" => {
             let blocked = match target { .Some(id) => host.held_flag(id, "bCompanionTraceBlocked"), .None => false }
             .Some(.Bool(blocked))
+        }
+        // @derived ShooterGame.pdb UVictoryCore::GetLastMapPlayed (0x1416998a0)
+        "getlastmapplayed" => {
+            let s = match host.held(host.singleton_world, "LastMapPlayed") {
+                .Str(v) => v
+                .Name(v) => v
+                _ => ""
+            }
+            .Some(.Str(s))
+        }
+        // @derived ShooterGame.pdb ADayCycleManager::GetDayNumberString_Implementation (0x1401f3f90)
+        "getdaynumberstring" => {
+            let inc_day = arg_at(args, 0).as_bool()
+            let day = match target {
+                .Some(id) => match host.held(id, "DayNumber") {
+                    .Int(d) => d
+                    _ => match host.held(host.singleton_world, "DayNumber") { .Int(d) => d, _ => 1i32 }
+                }
+                .None => match host.held(host.singleton_world, "DayNumber") { .Int(d) => d, _ => 1i32 }
+            }
+            .Some(.Str(if inc_day { "Day: $day" } else { "$day" }))
+        }
+        // @derived ShooterGame.pdb UPrimalGameData::GetExplorerNoteDescription (0x14081e680)
+        "getexplorernotedescription" => {
+            let idx = arg_at(args, 0).as_i32()
+            let out = if idx >= 0i32 {
+                let entries = match target {
+                    .Some(id) => host.held(id, "ExplorerNoteEntries")
+                    .None => host.held(host.singleton_world, "ExplorerNoteEntries")
+                }
+                match entries {
+                    .Array(arr) => if idx.to_u64() < arr.len() {
+                        arr[idx.to_u64()].get_struct_field("ExplorerNoteDescription").as_str_value()
+                    } else { "" }
+                    _ => ""
+                }
+            } else { "" }
+            .Some(.Str(out))
         }
         _ => return .None
     }
