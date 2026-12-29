@@ -617,7 +617,7 @@ fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId,
 
 /// Notify actors of Matinee track updates, tick companion buff transforms, and run mission/rift/VFX client ticks each frame.
 /// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, ALevelScriptActor::OnGameStateReady, ADayCycleManager::IsRainingAtLocation, ADayCycleManager::ShooterCharacterPossessed, ADestroyedMeshActor::SetFadingStaticMesh, APointOfInterestActor::CanBeViewed, APrimalStructure::BPNotifyPowerChanged, APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals, AMissionType::OnThrottledClientTick, AMissionType::GetPerPlayerWorldIndicators, AMissionType::GetCurrentWorldIndicators, AMissionType::BPGetMissionTimerText, AMissionType::OnMissionPhaseEnded, AMissionType::GetAllMissionTriggerKeys, UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators, UNewMissionModuleBase::GetModuleRequirementsMessage, ULeaderboard::BPFormatLeaderboardRow, UPrimalItem::BPUsedOntoItem, UPrimalItem::BPGetCustomIconMaterialParent, UPrimalItem::SelectedCustomContextMenuItem, UPrimalInventoryComponent::BPAccessedInventory, AShooterWeapon::BPFiredWeapon, AShooterProjectile::BPAttachedRootComponent, APrimalRift::BPOnRiftCharging, BPOnRiftChargeChanged, BPOnRiftActivated, BPOnRiftDeactivated, AHexagonVFXActor::BeginMovingDirectlyToActor
-/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature AActor::BndEvt__*_PhysicsVolumeChanged__DelegateSignature AActor::BndEvt__*_OnAudioFinished__DelegateSignature AActor::BndEvt__*_TickingHelperDelegate__DelegateSignature AActor::BndEvt__*_TargetingTeamChanged__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched ALevelScriptActor::OnGameStateReady ADayCycleManager::IsRainingAtLocation ADayCycleManager::ShooterCharacterPossessed ADayCycleManager::ShooterCharacterSpawned ADayCycleManager::BPOverrideGameStateMatineePlayRate ADayCycleManager::GetDayNumberString ADayCycleManager::GreaterRiftActivated ADayCycleManager::GreaterRiftDeactivated ADayCycleManager::GreaterRiftStartedCharging ADestroyedMeshActor::SetFadingStaticMesh APointOfInterestActor::CanBeViewed APointOfInterestActor::RefreshPointData APrimalStructure::BPNotifyPowerChanged APrimalStructure::GetAdditionalComponentForDyePreview APrimalStructure::OnStructurePlacementRefreshed APrimalStructure::BPPreventPlacingOnFloorStructure APrimalStructure::GetBedFilterClass APrimalStructure::BlueprintDrawHUD APrimalStructure::BPNotifyInventoryItemChange APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis APrimalStructure::BPPostSetStructureCollisionChannels APrimalStructure::BPCanBeActivatedByPlayer APrimalStructure::ThrottledTick APrimalCharacter::BPNotifyInventoryItemChange APrimalDinoCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalDinoCharacter::BPPreventStasis APrimalDinoCharacter::BPCanCryo APrimalDinoCharacter::ThrottledTick APrimalBuff::BPUnstasis APrimalBuff::ThrottledTick APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals AMissionType::OnThrottledClientTick AMissionType::GetPerPlayerWorldIndicators AMissionType::GetCurrentWorldIndicators AMissionType::BPGetMissionTimerText AMissionType::OnMissionPhaseEnded AMissionType::GetAllMissionTriggerKeys UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators UNewMissionModuleBase::GetModuleRequirementsMessage ULeaderboard::BPFormatLeaderboardRow UPrimalItem::BPUsedOntoItem UPrimalItem::BPGetCustomIconMaterialParent UPrimalItem::SelectedCustomContextMenuItem UPrimalItem::SkinEquippedBlueprintTick UPrimalItem::BPGetCustomDurabilityText UPrimalItem::OverrideCrouchingSound UPrimalItem::BPPreventEquip UPrimalItem::BPPreventWeaponEquip UPrimalItem::IsCustomContextMenuItemEnabled UPrimalItem::BlueprintEquipped UPrimalItem::BlueprintUnequipped UPrimalInventoryComponent::BPAccessedInventory UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGetSeatingAnimation AShooterWeapon::OnInstigatorPlayDyingEvent AShooterProjectile::BPAttachedRootComponent AShooterProjectile::PreventExplosionEmitter AShooterProjectile::BPSpawnedFragments APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature AActor::BndEvt__*_PhysicsVolumeChanged__DelegateSignature AActor::BndEvt__*_OnAudioFinished__DelegateSignature AActor::BndEvt__*_TickingHelperDelegate__DelegateSignature AActor::BndEvt__*_TargetingTeamChanged__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched ALevelScriptActor::OnGameStateReady ADayCycleManager::IsRainingAtLocation ADayCycleManager::ShooterCharacterPossessed ADayCycleManager::ShooterCharacterSpawned ADayCycleManager::BPOverrideGameStateMatineePlayRate ADayCycleManager::GetDayNumberString ADayCycleManager::GreaterRiftActivated ADayCycleManager::GreaterRiftDeactivated ADayCycleManager::GreaterRiftStartedCharging ADestroyedMeshActor::SetFadingStaticMesh APointOfInterestActor::CanBeViewed APointOfInterestActor::RefreshPointData APrimalStructure::BPNotifyPowerChanged APrimalStructure::GetAdditionalComponentForDyePreview APrimalStructure::OnStructurePlacementRefreshed APrimalStructure::BPPreventPlacingOnFloorStructure APrimalStructure::GetBedFilterClass APrimalStructure::BlueprintDrawHUD APrimalStructure::BPNotifyInventoryItemChange APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis APrimalStructure::BPPostSetStructureCollisionChannels APrimalStructure::BPCanBeActivatedByPlayer APrimalStructure::ThrottledTick APrimalCharacter::BPNotifyInventoryItemChange APrimalDinoCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalDinoCharacter::BPPreventStasis APrimalDinoCharacter::BPCanCryo APrimalDinoCharacter::ThrottledTick APrimalBuff::BPUnstasis APrimalBuff::ThrottledTick APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals AMissionType::OnThrottledClientTick AMissionType::GetPerPlayerWorldIndicators AMissionType::GetCurrentWorldIndicators AMissionType::BPGetMissionTimerText AMissionType::OnMissionPhaseEnded AMissionType::GetAllMissionTriggerKeys UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators UNewMissionModuleBase::GetModuleRequirementsMessage ULeaderboard::BPFormatLeaderboardRow UPrimalItem::BPUsedOntoItem UPrimalItem::BPGetCustomIconMaterialParent UPrimalItem::SelectedCustomContextMenuItem UPrimalItem::SkinEquippedBlueprintTick UPrimalItem::BPGetCustomDurabilityText UPrimalItem::OverrideCrouchingSound UPrimalItem::BPPreventEquip UPrimalItem::BPPreventWeaponEquip UPrimalItem::IsCustomContextMenuItemEnabled UPrimalItem::BlueprintEquipped UPrimalItem::BlueprintUnequipped UPrimalItem::BPGetItemIcon UPrimalItem::BPInitItemColors UPrimalItem::BPAddedAttachments UPrimalInventoryComponent::BPAccessedInventory UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGetSeatingAnimation AShooterWeapon::OnInstigatorPlayDyingEvent AShooterWeapon::BPStartEquippedNotify AShooterWeapon::BPCanEquip AShooterWeapon::BPPreventSwitchingWeapon AShooterWeapon_Melee::BPGetSelectedMeleeAttackAnim AShooterWeapon_Instant::BPSpawnImpactEffects AShooterProjectile::BPAttachedRootComponent AShooterProjectile::PreventExplosionEmitter AShooterProjectile::BPSpawnedFragments AShooterProjectile::BPProjectileBounced APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
 fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
     if s.level_actor is .Some(lvl) && s.host.is_valid_object(lvl) && !s.host.held(lvl, "bGameStateReadyFiredClient").as_bool() {
         s.host.keep(lvl, "bGameStateReadyFiredClient", .Bool(true))
@@ -741,6 +741,20 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
         }
         if s.host.is_a(id, "ShooterWeapon") {
             let _ = s.host.raise(id, "BPGetSeatingAnimation", [.Object(.None)])
+            let _ = s.host.raise(id, "BPCanEquip", [])
+            let _ = s.host.raise(id, "BPPreventSwitchingWeapon", [])
+            if s.host.held(id, "bStartEquippedNotifyClient").as_bool() {
+                s.host.keep(id, "bStartEquippedNotifyClient", .Bool(false))
+                let _ = s.host.raise(id, "BPStartEquippedNotify", [])
+            }
+            if s.host.is_a(id, "ShooterWeapon_Melee") {
+                let _ = s.host.raise(id, "BPGetSelectedMeleeAttackAnim", [])
+            }
+            if s.host.is_a(id, "ShooterWeapon_Instant") && s.host.held(id, "bImpactEffectsClient").as_bool() {
+                s.host.keep(id, "bImpactEffectsClient", .Bool(false))
+                let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
+                let _ = s.host.raise(id, "BPSpawnImpactEffects", [hit])
+            }
             if s.host.held(id, "bProjectileFiredClient").as_bool() {
                 s.host.keep(id, "bProjectileFiredClient", .Bool(false))
                 let _ = s.host.raise(id, "BPFiredWeapon", [.Object(.None)])
@@ -754,6 +768,11 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             if s.host.held(id, "bAttachedRootClient").as_bool() {
                 s.host.keep(id, "bAttachedRootClient", .Bool(false))
                 let _ = s.host.raise(id, "BPAttachedRootComponent", [])
+            }
+            if s.host.held(id, "bBouncedClient").as_bool() {
+                s.host.keep(id, "bBouncedClient", .Bool(false))
+                let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
+                let _ = s.host.raise(id, "BPProjectileBounced", [hit, .Vector(blood_ark_bpvm.Vec3.zero())])
             }
             if s.host.held(id, "bExplodingClient").as_bool() {
                 s.host.keep(id, "bExplodingClient", .Bool(false))
@@ -775,11 +794,17 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
         }
         if s.host.is_a(id, "PrimalItem") {
             let _ = s.host.raise(id, "BPGetCustomIconMaterialParent", [])
+            let _ = s.host.raise(id, "BPGetItemIcon", [.Object(.None)])
+            let _ = s.host.raise(id, "BPInitItemColors", [])
             let _ = s.host.raise(id, "BPGetCustomDurabilityText", [])
             let _ = s.host.raise(id, "OverrideCrouchingSound", [.Object(.None)])
             let _ = s.host.raise(id, "BPPreventEquip", [])
             let _ = s.host.raise(id, "BPPreventWeaponEquip", [])
             let _ = s.host.raise(id, "IsCustomContextMenuItemEnabled", [.Name("None"), .Object(.None)])
+            if s.host.held(id, "bAddedAttachmentsClient").as_bool() {
+                s.host.keep(id, "bAddedAttachmentsClient", .Bool(false))
+                let _ = s.host.raise(id, "BPAddedAttachments", [])
+            }
             if s.host.held(id, "bIsSkinEquippedClient").as_bool() {
                 let _ = s.host.raise(id, "SkinEquippedBlueprintTick", [.Object(.None), .Float(dt)])
             }
