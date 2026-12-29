@@ -27,15 +27,20 @@ pub fn server_players_text(sv: ServerInfo) -> str {
 pub fn draw_server_row(s: AppState, mut v: ui.View<Msg>, i: u64, use: RowUse) {
     let sv = s.servers[i]
     let picked = if use == .Browse { s.selected_server == i } else { s.play_server() == .Some(i) }
+    let saved_pw = s.known_password(i).is_some()
     let st = v.style(ui.Style {
-        bg: .Some(if picked { c_veil(0.07) } else { ui.Color.clear() })
-        hover_bg: .Some(if picked { c_veil(0.09) } else { c_veil(0.04) })
-        pressed_bg: .Some(c_press())
+        bg: .Some(if picked { ui.Color.from_rgb(0x212126u32, 1.0) } else { ui.Color.clear() })
+        hover_bg: .Some(if picked { ui.Color.from_rgb(0x26262Cu32, 1.0) } else { c_veil(0.05) })
+        pressed_bg: .Some(c_veil(0.04))
+        border: if picked { .Some(c_line_bright()) } else { .None }
+        border_w: if picked { 1.0 } else { 0.0 }
         radius: 8.0
-        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 }
+        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0 }
         clip_children: true
     })
-    let name_w = page_width(s) - 32.0 - (if use == .Browse { detail_width(s) + 262.0 } else { 330.0 })
+    let show_inline_play = use == .Play || (use == .Browse && picked)
+    let right_reserved: f32 = if use == .Browse { detail_width(s) + (if show_inline_play { 338.0 } else { 268.0 }) } else { 340.0 }
+    let name_w = page_width(s) - 32.0 - right_reserved
     v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(SERVER_ROW_H), gap: 12.0, align: .Center, style: st }) { mut v =>
         v.on_click(if use == .Browse { .SelectServer(i) } else { .ShowServer(i) })
         draw_map_tile(mut v, "tile", sv.map, sv.accent_rgb, 34.0)
@@ -43,12 +48,16 @@ pub fn draw_server_row(s: AppState, mut v: ui.View<Msg>, i: u64, use: RowUse) {
             v.text("n", trunc_label(sv.name, cols_in(name_w)), st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
             v.text("m", server_kind_line(s, i), st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
         }
-        if sv.has_password { draw_icon(mut v, "lock", .Lock, 14.0, c_ink3()) }
-        v.text_box("pl", server_players_text(sv), .Fixed(54.0), .Hug, right_text(mut v, c_ink2()))
-        v.text_box("pg", server_ping_text(sv), .Fixed(52.0), .Hug, right_text(mut v, if sv.ping_ms > 0u64 { ping_color(sv.ping_ms) } else { c_ink3() }))
+        if sv.has_password || saved_pw {
+            draw_icon(mut v, "lock", .Lock, 14.0, if saved_pw { c_good() } else { c_warn() })
+        }
+        v.text_box("pl", server_players_text(sv), .Fixed(56.0), .Hug, right_mono(mut v, c_ink2()))
+        v.text_box("pg", server_ping_text(sv), .Fixed(54.0), .Hug, right_mono(mut v, if sv.ping_ms > 0u64 { ping_color(sv.ping_ms) } else { c_ink3() }))
         let fav = s.is_favorite(i)
         draw_icon_btn(mut v, "fav", if fav { "Remove from favorites" } else { "Favorite" }, if fav { .StarFull } else { .Star }, if fav { c_warn() } else { c_ink3() }, .ToggleFavorite(i))
-        if use == .Play { draw_btn(mut v, "play", "Play", .Neutral, .Some(.Play), .JoinRow(i)) }
+        if show_inline_play {
+            draw_compact_btn(mut v, "play", "Play", if use == .Browse { .Primary } else { .Neutral }, .Some(.Play), .JoinRow(i))
+        }
     }
     v.on_input(|move e| {
         if use == .Browse && e.kind is .Down { clicks: n, .. } && n >= 2u32 { return .Send(Msg.JoinRow(i)) }
@@ -58,8 +67,8 @@ pub fn draw_server_row(s: AppState, mut v: ui.View<Msg>, i: u64, use: RowUse) {
     })
 }
 
-priv fn right_text(mut v: ui.View<Msg>, col: ui.Color) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(col), text_align: .Some(.Right) })
+priv fn right_mono(mut v: ui.View<Msg>, col: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_TABULAR_MONO), color: .Some(col), text_align: .Some(.Right) })
 }
 
 /// `Ragnarok · PvP · 12 mods · Played 2h ago`.
@@ -153,41 +162,53 @@ priv fn draw_server_detail(s: AppState, mut v: ui.View<Msg>, rows: Vec<u64>) {
     let i = s.selected_server
     let line = v.style(ui.Style { bg: .Some(c_line()) })
     v.rect("detail_line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
-    v.col("sv_inspector", ui.Box { w: .Fixed(detail_width(s)), h: .Fill, gap: 16.0, pad: ui.Insets.all(20.0) }) { mut v =>
-        if i >= s.servers.len() || rows.is_empty() {
-            v.text("none", "Pick a server to see it here.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink3()))
-            return
-        }
-        let sv = s.servers[i]
-        v.row("who", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-            draw_map_tile(mut v, "tile", sv.map, sv.accent_rgb, 44.0)
-            v.col("t", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                v.text_box("title", trunc_label(sv.name, 52u64), .Fill, .Hug, st_body(mut v, 15.0, ui.FACE_SEMIBOLD, c_ink()))
-                v.text("map", sv.map, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+    v.scroll("sv_inspector_scroll", ui.Box { w: .Fixed(detail_width(s)), h: .Fill }) { mut v =>
+        v.col("sv_inspector", ui.Box { w: .Fill, h: .Hug, gap: 16.0, pad: ui.Insets.all(20.0) }) { mut v =>
+            if i >= s.servers.len() || rows.is_empty() {
+                v.text("none", "Pick a server to see it here.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink3()))
+                return
+            }
+            let sv = s.servers[i]
+            let saved_pw = s.known_password(i).is_some()
+            v.row("who", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                draw_map_tile(mut v, "tile", sv.map, sv.accent_rgb, 44.0)
+                v.col("t", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text_box("title", trunc_label(sv.name, 52u64), .Fill, .Hug, st_body(mut v, 15.0, ui.FACE_SEMIBOLD, c_ink()))
+                    v.text("map", sv.map, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+                }
+            }
+            v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                draw_btn(mut v, "i_join", "Play", .Primary, .Some(.Play), .JoinSelected)
+                let copied = s.copied_invite_server == .Some(i)
+                draw_btn(mut v, "i_inv", if copied { "Copied" } else { "Copy invite" }, .Neutral, .None, .CopyInvite)
+                let fav = s.is_favorite(i)
+                draw_icon_btn(mut v, "i_fav", if fav { "Remove from favorites" } else { "Favorite" }, if fav { .StarFull } else { .Star }, if fav { c_warn() } else { c_ink2() }, .ToggleFavorite(i))
+            }
+            if s.client_tool.found { draw_btn(mut v, "i_bc", "Play in the Blood client", .Neutral, .None, .JoinWithBloodClient) }
+            v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                draw_fact_mono(mut v, "players", "Players", server_players_text(sv), c_ink())
+                draw_fact_mono(mut v, "ping", "Ping", server_ping_text(sv), if sv.ping_ms > 0u64 { ping_color(sv.ping_ms) } else { c_ink() })
+                draw_fact(mut v, "mode", "Mode", if sv.is_pvp { "PvP" } else { "PvE" }, c_ink())
+                draw_fact_mono(mut v, "day", "In-game day", if sv.day > 0u64 { "${sv.day}" } else { "" }, c_ink())
+                if sv.has_password || saved_pw {
+                    v.row("access", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.text("k", "Password", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink3()))
+                        v.space()
+                        v.text("v", if saved_pw { "Saved" } else { "Required" }, st_body(mut v, 13.0, ui.FACE_MEDIUM, if saved_pw { c_good() } else { c_warn() }))
+                        draw_compact_btn(mut v, "pw_edit", if saved_pw { "Edit" } else { "Set" }, .Neutral, .None, .EditServerPassword(i))
+                    }
+                }
+                draw_fact_mono(mut v, "addr", "Address", "${sv.host}:${sv.game_port}", c_ink2())
+            }
+            if sv.battleye {
+                v.text_box("be", "Uses BattlEye. OpenARK starts ARK without it, so this server will likely kick you.", .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_warn()))
+            }
+            draw_server_mods(s, mut v, sv)
+            if s.is_saved_server(i) {
+                v.rect("rm_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+                draw_btn(mut v, "i_rm", "Remove from your servers", .Ghost, .None, .ToggleSaveServer(i))
             }
         }
-        v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-            draw_btn(mut v, "i_join", "Play", .Primary, .Some(.Play), .JoinSelected)
-            let copied = s.copied_invite_server == .Some(i)
-            draw_btn(mut v, "i_inv", if copied { "Copied" } else { "Copy invite" }, .Neutral, .None, .CopyInvite)
-            let fav = s.is_favorite(i)
-            draw_icon_btn(mut v, "i_fav", if fav { "Remove from favorites" } else { "Favorite" }, if fav { .StarFull } else { .Star }, if fav { c_warn() } else { c_ink2() }, .ToggleFavorite(i))
-        }
-        if s.client_tool.found { draw_btn(mut v, "i_bc", "Play in the Blood client", .Neutral, .None, .JoinWithBloodClient) }
-        v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
-            draw_fact(mut v, "players", "Players", server_players_text(sv), c_ink())
-            draw_fact(mut v, "ping", "Ping", server_ping_text(sv), if sv.ping_ms > 0u64 { ping_color(sv.ping_ms) } else { c_ink() })
-            draw_fact(mut v, "mode", "Mode", if sv.is_pvp { "PvP" } else { "PvE" }, c_ink())
-            draw_fact(mut v, "day", "In-game day", if sv.day > 0u64 { "${sv.day}" } else { "" }, c_ink())
-            draw_fact(mut v, "access", "Password", if sv.has_password { "Needed" } else { "" }, c_ink())
-            draw_fact(mut v, "addr", "Address", "${sv.host}:${sv.game_port}", c_ink())
-        }
-        if sv.battleye {
-            v.text_box("be", "Uses BattlEye. OpenARK starts ARK without it, so this server will likely kick you.", .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_warn()))
-        }
-        draw_server_mods(s, mut v, sv)
-        v.space()
-        if s.is_saved_server(i) { draw_btn(mut v, "i_rm", "Remove from your servers", .Ghost, .None, .ToggleSaveServer(i)) }
     }
 }
 
@@ -201,23 +222,33 @@ priv fn draw_fact(mut v: ui.View<Msg>, key: str, label: str, value: str, col: ui
     }
 }
 
+priv fn draw_fact_mono(mut v: ui.View<Msg>, key: str, label: str, value: str, col: ui.Color) {
+    if value.is_empty() { return }
+    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        v.text("k", label, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink3()))
+        v.space()
+        v.text("v", value, st_mono(mut v, 12.5, col))
+    }
+}
+
 priv fn draw_server_mods(s: AppState, mut v: ui.View<Msg>, sv: ServerInfo) {
     if sv.mod_ids.is_empty() { return }
     let missing = missing_mod_count(s.mods, sv.mod_ids)
     v.rect("m_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
     v.col("mods", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
-        v.row("m_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        let head_st = v.style(ui.Style { hover_bg: .Some(c_veil(0.06)), pressed_bg: .Some(c_veil(0.04)), radius: 6.0, pad: ui.Insets.xy(6.0, 4.0) })
+        v.row("m_head", ui.Box { w: .Fill, h: .Hug, align: .Center, style: head_st }) { mut v =>
             v.on_click(.InspectServerMods)
-            v.text("ml", "Mods", st_body(mut v, 13.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("ml", "Mods (${sv.mod_ids.len()})", st_body(mut v, 13.0, ui.FACE_SEMIBOLD, c_ink()))
             v.space()
             let size = if sv.download_mb > 0u64 { " · ${sv.download_mb} MB" } else { "" }
-            v.text("md", if missing > 0u64 { "$missing to download$size" } else { "All installed" }, st_body(mut v, 12.0, ui.FACE_REGULAR, if missing > 0u64 { c_ink2() } else { c_good() }))
+            v.text("md", if missing > 0u64 { "$missing to get$size" } else { "All installed" }, st_body(mut v, 12.0, ui.FACE_MEDIUM, if missing > 0u64 { c_cyan() } else { c_good() }))
         }
         let room = std.num.min<u64>(sv.mod_ids.len(), if s.viewport_h > 640.0 { ((s.viewport_h - 560.0) / 24.0).to_u64() + 2u64 } else { 2u64 })
         for k in 0..room {
             let id = sv.mod_ids[k]
             let name = match find_mod_idx(s.mods, id) { .Some(m) => s.mods[m].name.clone(), .None => "Workshop mod $id" }
-            v.row_ix(k, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.row_ix(k, ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
                 v.text("mn", trunc_label(name, 34u64), st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
             }
         }

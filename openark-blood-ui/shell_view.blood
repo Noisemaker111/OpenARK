@@ -2,7 +2,7 @@ namespace openark_ui
 
 // The window around every page: the sidebar, notices, the join in progress, and dialogs on top.
 
-pub const SIDEBAR_W: f32 = 212.0
+pub const SIDEBAR_W: f32 = 224.0
 priv const PAGE_INSET: f32 = 8.0
 
 /// Width of the page area.
@@ -77,38 +77,51 @@ priv fn bind_list_keys(s: AppState, mut v: ui.View<Msg>) {
 
 priv fn draw_nav(mut v: ui.View<Msg>, key: str, icon: Icon, label: str, active: bool, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(if active { c_veil(0.12) } else { ui.Color.clear() })
-        hover_bg: .Some(if active { c_veil(0.12) } else { c_hover() })
-        pressed_bg: .Some(c_press())
-        radius: 6.0
-        pad: ui.Insets.xy(9.0, 0.0)
+        bg: .Some(if active { ui.Color.from_rgb(0x1E1E22u32, 1.0) } else { ui.Color.clear() })
+        hover_bg: .Some(if active { ui.Color.from_rgb(0x232328u32, 1.0) } else { c_veil(0.06) })
+        pressed_bg: .Some(c_veil(0.04))
+        border: if active { .Some(c_line()) } else { .None }
+        border_w: if active { 1.0 } else { 0.0 }
+        radius: 7.0
+        pad: ui.Insets { left: 8.0, top: 0.0, right: 10.0, bottom: 0.0 }
     })
     let ink = if active { c_ink() } else { c_ink2() }
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+    let lbl_st = v.style(ui.Style {
+        font: ui.Font.sized(13.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+        color: .Some(ink)
+        hover_color: .Some(c_ink())
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(34.0), gap: 9.0, align: .Center, style: st }) { mut v =>
         v.on_click(move msg)
-        draw_icon(mut v, "i", icon, 16.0, ink)
-        v.text("lbl", label, st_body(mut v, 13.0, ui.FACE_MEDIUM, ink))
+        let pip = v.style(ui.Style { bg: .Some(if active { c_cyan() } else { ui.Color.clear() }), radius: 1.5 })
+        v.rect("pip", ui.Box { w: .Fixed(3.0), h: .Fixed(14.0), style: pip })
+        draw_icon(mut v, "i", icon, 15.0, ink)
+        v.text("lbl", label, lbl_st)
     }
 }
 
 priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>) {
-    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 16.0, right: 10.0, bottom: 12.0 } }) { mut v =>
-        v.row("brand", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill, gap: 3.0, pad: ui.Insets { left: 10.0, top: 16.0, right: 10.0, bottom: 12.0 } }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             v.canvas_static("implant", ui.Size { w: 17.0, h: 19.0 }) { mut c => paint_implant(mut c, 17.0, 19.0) }
-            v.text("wordmark", "OpenARK", st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("wordmark", "OpenARK", st_body(mut v, 14.5, ui.FACE_SEMIBOLD, c_ink()))
+            v.space()
+            v.text("ver", APP_VERSION, st_mono(mut v, 11.0, c_ink3()))
         }
-        v.spacer("brand_gap", .Fixed(1.0), .Fixed(12.0))
+        v.spacer("brand_gap", .Fixed(1.0), .Fixed(10.0))
         draw_nav(mut v, "nav_play", .Play, "Play", s.page == .Play, .OpenPage(.Play))
         draw_nav(mut v, "nav_servers", .Servers, "Servers", s.page == .Servers, .OpenPage(.Servers))
         draw_nav(mut v, "nav_mods", .Mods, "Mods", s.page == .Mods, .OpenPage(.Mods))
 
         let mine = s.favorite_indices()
         if !mine.is_empty() {
-            v.spacer("fav_gap", .Fixed(1.0), .Fixed(14.0))
-            v.row("fav_head", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
-                v.text("t", "Favorites", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink3()))
+            v.spacer("fav_gap", .Fixed(1.0), .Fixed(10.0))
+            v.rect("fav_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+            v.spacer("fav_gap2", .Fixed(1.0), .Fixed(4.0))
+            v.row("fav_head", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                v.text("t", "Favorites", st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
             }
-            let room = if s.viewport_h > 380.0 { ((s.viewport_h - 372.0) / 34.0).to_u64() } else { 0u64 }
+            let room = if s.viewport_h > 380.0 { ((s.viewport_h - 384.0) / 35.0).to_u64() } else { 0u64 }
             for k in 0..std.num.min<u64>(mine.len(), std.num.min<u64>(room, 12u64)) { draw_favorite(s, mut v, mine[k]) }
         }
 
@@ -125,32 +138,43 @@ priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>) {
 
 priv fn draw_favorite(s: AppState, mut v: ui.View<Msg>, i: u64) {
     let sv = s.servers[i]
-    let active = s.page == .Play && s.selected_server == i
+    let active = (s.page == .Play || s.page == .Servers) && s.selected_server == i
     let st = v.style(ui.Style {
         bg: .Some(if active { c_veil(0.08) } else { ui.Color.clear() })
-        hover_bg: .Some(c_hover())
-        pressed_bg: .Some(c_press())
-        radius: 6.0
+        hover_bg: .Some(c_veil(0.06))
+        pressed_bg: .Some(c_veil(0.04))
+        radius: 7.0
         pad: ui.Insets.xy(8.0, 0.0)
         clip_children: true
     })
-    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(33.0), gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.ShowServer(i))
-        draw_map_tile(mut v, "tile", sv.map, sv.accent_rgb, 18.0)
-        v.text("nm", trunc_label(sv.name, 17u64), st_body(mut v, 13.0, ui.FACE_REGULAR, if sv.online || !sv.queried { c_ink2() } else { c_ink3() }))
+        draw_map_tile(mut v, "tile", sv.map, sv.accent_rgb, 20.0)
+        v.text("nm", trunc_label(sv.name, 14u64), st_body(mut v, 12.5, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if active { c_ink() } else if sv.online || !sv.queried { c_ink2() } else { c_ink3() }))
+        v.space()
+        if sv.online {
+            v.text("pl", "${sv.players}", st_mono(mut v, 11.0, c_ink3()))
+            let dot_st = v.style(ui.Style { bg: .Some(c_good()), radius: 3.0 })
+            v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot_st })
+        }
     }
 }
 
 /// What the last action did, or why it did not.
 priv fn draw_notice(s: AppState, mut v: ui.View<Msg>) {
     let col = if s.banner_is_error { c_bad() } else { c_ink() }
+    let dot_col = if s.banner_is_error { c_bad() } else { c_cyan() }
     let st = v.style(ui.Style {
-        bg: .Some(if s.banner_is_error { ui.Color.from_rgb(0xEB5A46u32, 0.10) } else { c_veil(0.05) })
+        bg: .Some(if s.banner_is_error { ui.Color.from_rgb(0xEB5A46u32, 0.12) } else { ui.Color.from_rgb(0x1C1C20u32, 1.0) })
         pad: ui.Insets { left: 20.0, top: 0.0, right: 10.0, bottom: 0.0 }
     })
-    v.row("status_banner", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center, style: st }) { mut v =>
-        v.text("msg", trunc_label(status_text(s), cols_in(page_width(s) - 80.0)), st_body(mut v, 13.0, ui.FACE_REGULAR, col))
-        v.space()
-        draw_icon_btn(mut v, "dismiss", "Dismiss", .Close, c_ink2(), .DismissBanner)
+    v.col("status_banner_wrap", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.row("status_banner", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center, style: st }) { mut v =>
+            v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.5 }) })
+            v.text("msg", trunc_label(status_text(s), cols_in(page_width(s) - 96.0)), st_body(mut v, 13.0, ui.FACE_REGULAR, col))
+            v.space()
+            draw_icon_btn(mut v, "dismiss", "Dismiss", .Close, c_ink2(), .DismissBanner)
+        }
+        v.rect("banner_line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
     }
 }
