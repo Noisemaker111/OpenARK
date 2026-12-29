@@ -540,8 +540,10 @@ class Places:
             if len(sizes) != 1:
                 raise NotPlain("enum of unknown width")
             return sizes.pop()
-        if t.startswith("TArray<") and list(arguments(t[7:-1]))[1:] == ["TSizedDefaultAllocator<32>"]:
-            return 16
+        if t.startswith("TArray<"):
+            alloc = list(arguments(t[7:-1]))[1:]
+            if alloc == ["TSizedDefaultAllocator<32>"] or len(alloc) == 1 and re.fullmatch(r"TMemStackAllocator<\d+>", alloc[0]):
+                return 16
         if t.startswith("TEnumAsByte<"):
             return 1
         try:
@@ -552,7 +554,11 @@ class Places:
     def of(self, t):
         if t not in self.made:
             self.made[t] = None
-            parts = list(self.parts(t, 0, "", 0))
+            try:
+                parts = list(self.parts(t, 0, "", 0))
+            except BaseException:
+                self.made.pop(t, None)
+                raise
             # The other faces of a union say again what its first one holds.
             self.faces[t] = [p._replace(kind=p.kind[5:]) for p in parts if p.kind.startswith("face:")]
             self.made[t] = self.merge([p for p in parts if not p.kind.startswith("face:")])
@@ -954,6 +960,8 @@ class Reader:
         self.fixed |= {name for name, places in self.a.by_name.items() if len(places) > 8 and all((n, k, m) == (16, "data", "") for _, n, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
+        self.fmemory_free = {r for r, *_ in self.a.by_name.get("FMemory::Free", ())}
+        self.fmemory_realloc = {r for r, *_ in self.a.by_name.get("FMemory::Realloc", ())}
 
     @cached_property
     def data_symbols(self):
@@ -1196,14 +1204,16 @@ class Reader:
             return self.run_event(s)
         if name == "FFrame::StepExplicitProperty":
             return self.step_argument(s)
-        if name == "FMemory::Free":
-            s.calls += ((">FMalloc::Free", (("void *", node("gmalloc", 64)), ("void *", self.reg(s, "rcx")))),)
+        if rva in self.fmemory_free:
+            label = ">" + quoted(self.p.folded_name(rva)) if rva in self.p.folded else ">FMemory::Free"
+            s.calls += ((label, (("void *", self.reg(s, "rcx")),)),)
             self.forget(s)
             return s
-        if name == "FMemory::Realloc":
+        if rva in self.fmemory_realloc:
             count = self.reg(s, "rdx")
             if is_const(count, 0):
-                s.calls += ((">FMalloc::Realloc", (("void *", node("gmalloc", 64)), ("void *", self.reg(s, "rcx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
+                label = ">" + quoted(self.p.folded_name(rva)) if rva in self.p.folded else ">FMemory::Realloc"
+                s.calls += ((label, (("void *", self.reg(s, "rcx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
                 self.forget(s)
                 s.regs["rax"] = const(0, 64)
                 return s
@@ -1390,13 +1400,13 @@ class Reader:
     def find_event(self, rva, s, last):
         """The engine looks for a script's function by name: in the class's own map, then in those above it."""
         cls, name = self.reg(s, "rcx"), self.reg(s, "rdx")
-        while cls.op == "ite":
-            # One of two things of one kind, or nothing, which has no class to ask.
-            one, two = cls.a[1:]
-            of = lambda x: self.kinds[x.a[0]] if x.op in ("leaf", "elem") and ".Class" in x.a[-1].paths else None
-            if not (is_const(one, 0) or is_const(two, 0) or of(one) and of(one) == of(two)):
-                break
-            cls = two if is_const(one, 0) else one
+        while cls.op == "ite" and (is_const(cls.a[1], 0) or is_const(cls.a[2], 0)):
+            cls = cls.a[2] if is_const(cls.a[1], 0) else cls.a[1]
+        if cls.op == "ite":
+            cond, one, two = cls.a
+            a_s, b_s = s.copy(), s.copy()
+            a_s.regs["rcx"], b_s.regs["rcx"] = one, two
+            return self.join(cond, self.find_event(rva, a_s, last), self.find_event(rva, b_s, last))
         if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
             base = cls.a[0]
             self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
@@ -2449,6 +2459,8 @@ class Reader:
             piece = ext(v, lo - start, hi - lo)
             if leaf is None:
                 if piece.op == "unk" or base == "result":
+                    continue
+                if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'"):
                     continue
                 raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
             was = s.mem.get((base, leaf)) or self.initial(base, leaf)
