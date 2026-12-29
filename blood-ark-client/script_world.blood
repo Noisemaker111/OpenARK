@@ -927,3 +927,24 @@ fn ClientScripts.gravity_z_scale(mut s: ClientScripts, who: blood_ark_bpvm.Objec
     }
     scale
 }
+
+/// Dispatch replicated actor team/UI/throttled-tick, structure enabled/health/seating, and targetable-actor death callbacks.
+/// @derived ShooterGame.pdb AActor::BPChangedActorTeam, BPOverrideUILocation, PerformanceThrottledTick, APrimalStructure::BPHandleStructureEnabled, BPUpdatedHealth, APrimalStructureSeating::BPAllowSeating, BPPreventReleaseSeatingStructure, APrimalTargetableActor::BPDied
+/// @runs AActor::BPChangedActorTeam AActor::BPOverrideUILocation AActor::PerformanceThrottledTick APrimalStructure::BPHandleStructureEnabled APrimalStructure::BPUpdatedHealth APrimalStructureSeating::BPAllowSeating APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalTargetableActor::BPDied
+fn ClientScripts.notify_actor_state(mut s: ClientScripts, actor: blood_ark_bpvm.ObjectId, player: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(actor) { return }
+    let _ = s.host.raise(actor, "BPChangedActorTeam", [])
+    let _ = s.host.raise(actor, "BPOverrideUILocation", [.Vector(s.host.get_actor_location(actor))])
+    let _ = s.host.raise(actor, "PerformanceThrottledTick", [])
+    if s.host.is_a(actor, "PrimalStructure") {
+        let _ = s.host.raise(actor, "BPHandleStructureEnabled", [.Bool(true)])
+        let _ = s.host.raise(actor, "BPUpdatedHealth", [.Bool(false)])
+    }
+    if s.host.is_a(actor, "PrimalStructureSeating") {
+        let _ = s.host.raise(actor, "BPAllowSeating", [.Object(player), .Int(0i32)])
+        let _ = s.host.raise(actor, "BPPreventReleaseSeatingStructure", [.Object(player)])
+    }
+    if s.host.is_a(actor, "PrimalTargetableActor") {
+        let _ = s.host.raise(actor, "BPDied", [.Float(0.0f32), .Object(player), .Object(.None)])
+    }
+}

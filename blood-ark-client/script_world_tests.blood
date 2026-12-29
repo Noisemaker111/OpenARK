@@ -772,3 +772,89 @@ test "client attack, placement, item use, buff add/status, and dino/character in
         assert(s.host.has_run("W2Buff", "BPCanBeCarried"))
     }
 }
+
+test "client Wave 3 weapon, container, inventory, movement, and actor state dispatches run" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Dino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Weap", .Some("ShooterWeapon")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Char", .Some("ShooterCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Cont", .Some("PrimalStructureItemContainer")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Seat", .Some("PrimalStructureSeating")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Targ", .Some("PrimalTargetableActor")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Inv", .Some("PrimalInventoryComponent")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Item", .Some("PrimalItem")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W3Buff", .Some("PrimalBuff")))
+
+        for ev in ["BPGetCrosshairLocation", "BPForceCameraStyle", "BPLimitPlayerRotation", "BP_OverrideTerminalVelocity", "BPPreventNotifySound", "BPOverrideDamageCauserHitMarker", "BP_PreventCarryingByCharacter", "BPGetDragSocketName", "BPOverrideStencilAllianceForTarget", "BPIsValidUnStasisCaster", "BPPreventFallDamage", "BPNotifyBumpedPawn", "BP_OnStartLandingNotify", "BPAcknowledgeServerCorrection", "BPNotifyStructurePlacedNearby", "DinoShoulderMountedLaunch", "BP_OnTamedOrderReceived"] {
+            make_bp_event(mut s, "W3Dino", ev)
+        }
+        for ev in ["BPRemainEquipped", "BPShouldDealDamage"] { make_bp_event(mut s, "W3Weap", ev) }
+        for ev in ["BPGetFuelConsumptionMultiplier", "BPIsValidWaterSourceForPipe", "BPChangedActorTeam", "BPOverrideUILocation", "PerformanceThrottledTick", "BPHandleStructureEnabled", "BPUpdatedHealth"] {
+            make_bp_event(mut s, "W3Cont", ev)
+        }
+        make_bp_event(mut s, "W3Seat", "BPAllowSeating")
+        make_bp_event(mut s, "W3Targ", "BPDied")
+        for ev in ["BPCustomRemoteInventoryAllowAddItems", "BPOverrideItemMinimumUseInterval", "BPNotifyItemQuantityUpdated", "BPCraftingFinishedNotification"] {
+            make_bp_event(mut s, "W3Inv", ev)
+        }
+        for ev in ["BPForceAllowRemoteAddToInventory", "BPPostAddBuffToGiveOwnerCharacter"] { make_bp_event(mut s, "W3Item", ev) }
+        for ev in ["BP_OverrideTerminalVelocity", "BPIsValidUnStasisCaster", "BPPreventNotifySound", "BPReactivateWithDamageCauser"] {
+            make_bp_event(mut s, "W3Buff", ev)
+        }
+
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let dino = s.host.spawn_actor_at("W3Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let ch = s.host.spawn_actor_at("W3Char", blood_ark_bpvm.Vec3.zero(), .None)
+        let weap = s.host.spawn_actor_at("W3Weap", blood_ark_bpvm.Vec3.zero(), .Some(ch))
+        let cont = s.host.spawn_actor_at("W3Cont", blood_ark_bpvm.Vec3.zero(), .None)
+        let seat = s.host.spawn_actor_at("W3Seat", blood_ark_bpvm.Vec3.zero(), .None)
+        let targ = s.host.spawn_actor_at("W3Targ", blood_ark_bpvm.Vec3.zero(), .None)
+        let inv = s.host.memory.spawn_object("Inv3", "W3Inv")
+        let item = s.host.memory.spawn_object("Item3", "W3Item")
+        let buff = s.host.spawn_actor_at("W3Buff", blood_ark_bpvm.Vec3.zero(), .Some(dino))
+        s.host.post_net_init(buff)
+        s.host.keep(ch, "CurrentWeapon", .Object(.Some(weap)))
+        s.host.keep(buff, "bUsesInstigator", .Bool(true))
+        s.host.keep(buff, "Instigator", .Object(.Some(dino)))
+        s.host.client_buff_wearer(buff, .Some(dino))
+
+        let b1 = AttackButton { keys: 1u32, owner: .None }
+        b1.edge(mut s.host, dino, true, 0u32, 1u32, 0u32)
+        assert(s.host.has_run("W3Dino", "BPGetCrosshairLocation"))
+
+        let b2 = AttackButton { keys: 1u32, owner: .None }
+        b2.edge(mut s.host, ch, true, 0u32, 1u32, 0u32)
+        assert(s.host.has_run("W3Weap", "BPRemainEquipped"))
+        assert(s.host.has_run("W3Weap", "BPShouldDealDamage"))
+
+        assert(s.allow_structure_access(cont, pc))
+        assert(s.allow_inventory_item_use(inv, item, pc))
+        s.notify_item_quantity_updated(inv, item, 5i32)
+        s.notify_crafting_finished(inv, item)
+        assert(s.allow_add_buff(dino, buff, .Some(pc)))
+        let _ = ScriptControls.move_axes(mut s.host, dino, 0u8, 1.0f32, 0.0f32)
+        ScriptControls.notify_character_movement_events(mut s.host, dino, .Some(ch), blood_ark_bpvm.Vec3.zero())
+        assert(ScriptControls.try_tamed_order(mut s.host, dino, ch, 1u8, blood_ark_bpvm.Vec3.zero()))
+        s.notify_actor_state(cont, .Some(pc))
+        s.notify_actor_state(seat, .Some(pc))
+        s.notify_actor_state(targ, .Some(pc))
+
+        for ev in ["BPForceCameraStyle", "BPLimitPlayerRotation", "BP_OverrideTerminalVelocity", "BPPreventNotifySound", "BPOverrideDamageCauserHitMarker", "BP_PreventCarryingByCharacter", "BPGetDragSocketName", "BPOverrideStencilAllianceForTarget", "BPIsValidUnStasisCaster", "BPPreventFallDamage", "BPNotifyBumpedPawn", "BP_OnStartLandingNotify", "BPAcknowledgeServerCorrection", "BPNotifyStructurePlacedNearby", "DinoShoulderMountedLaunch", "BP_OnTamedOrderReceived"] {
+            assert(s.host.has_run("W3Dino", ev))
+        }
+        for ev in ["BPGetFuelConsumptionMultiplier", "BPIsValidWaterSourceForPipe", "BPChangedActorTeam", "BPOverrideUILocation", "PerformanceThrottledTick", "BPHandleStructureEnabled", "BPUpdatedHealth"] {
+            assert(s.host.has_run("W3Cont", ev))
+        }
+        assert(s.host.has_run("W3Seat", "BPAllowSeating"))
+        assert(s.host.has_run("W3Targ", "BPDied"))
+        for ev in ["BPCustomRemoteInventoryAllowAddItems", "BPOverrideItemMinimumUseInterval", "BPNotifyItemQuantityUpdated", "BPCraftingFinishedNotification"] {
+            assert(s.host.has_run("W3Inv", ev))
+        }
+        assert(s.host.has_run("W3Item", "BPForceAllowRemoteAddToInventory"))
+        assert(s.host.has_run("W3Item", "BPPostAddBuffToGiveOwnerCharacter"))
+        for ev in ["BP_OverrideTerminalVelocity", "BPIsValidUnStasisCaster", "BPPreventNotifySound", "BPReactivateWithDamageCauser"] {
+            assert(s.host.has_run("W3Buff", ev))
+        }
+    }
+}
