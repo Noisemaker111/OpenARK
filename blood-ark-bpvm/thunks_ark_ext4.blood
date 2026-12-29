@@ -1573,9 +1573,18 @@ priv fn call_ark_ext4_world_math_ui(
             .Some(.Vector(loc))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetGPSCoords: returns FVector(lon, lat, 0)
+        // @derived ShooterGameServer.pdb UVictoryCore::GetGPSCoords (0x1286620)
         "getgpscoords" => {
             let loc = arg_at(args, 1).as_vector()
-            .Some(.Vector(Vec3.new(50.0f32 + loc.x * 0.0001f32, 50.0f32 + loc.y * 0.0001f32, 0.0f32)))
+            let ws = host.singleton_world_settings
+            let (lat_orig, lat_scale, lon_orig, lon_scale) = if host.held_flag(ws, "bOverrideLongitudeAndLatitude") {
+                (host.held_num(ws, "LatitudeOrigin"), host.held_num(ws, "LatitudeScale"), host.held_num(ws, "LongitudeOrigin"), host.held_num(ws, "LongitudeScale"))
+            } else {
+                (-400000.0f32, 800.0f32, -400000.0f32, 800.0f32)
+            }
+            let x = if lon_scale != 0.0f32 { (loc.x - lon_orig) / lon_scale } else { 0.0f32 }
+            let y = if lat_scale != 0.0f32 { (loc.y - lat_orig) / lat_scale } else { 0.0f32 }
+            .Some(.Vector(Vec3.new(x, y, 0.0f32)))
         }
         "getinputmousedelta" => {
             if args.len() > 0u64 { args[0] = .Float(0.0f32) }
