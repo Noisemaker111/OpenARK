@@ -73,7 +73,18 @@ fn has_world_answer(lower: str) -> bool {
         | "isblockedbyshield" | "onattachedtocharacter" | "ondetachedfromcharacter"
         | "getflowvectoratlocation" | "endclimbingladder" | "multitraceprojectsphere"
         | "findlocalizedversionoffilename" | "findvalidlocationnexttotarget"
-        | "generatecustomcrateitems" | "staticspawnnpcs" | "tickstatus" => true
+        | "generatecustomcrateitems" | "staticspawnnpcs" | "tickstatus"
+        | "getmissionworldindicatorworldlocation" | "bp_physicsrotation" | "getinputanalogstickstate"
+        | "registerprojectile" | "clearaudiolisteneroverride" | "forcemeshupdate"
+        | "getinventoryuiselecteditemlocal" | "setlastattacktime" | "playedanimationhasattack"
+        | "setinanimationstateactive" | "startanimationstate" | "iswatchingexplorernote"
+        | "resetmaterialparametercollectioninstance" | "projectscreenlocationintoworld"
+        | "useadditivestandinganim" | "isneartopofladder" | "checkincreasenpc" | "notifyedittext"
+        | "forcerepopulatefoliageatpoint" | "findforplayercontroller" | "writepntscreenshot"
+        | "setallbodiesbelowsimulatephysics" | "serverrepairitem" | "initializeinventory"
+        | "playhurtanim" | "emitpoop" | "control" | "spawnmissiondinogroup"
+        | "spawnmissiondinogroupextended" | "finalstructureplacement"
+        | "nonplayerfinalstructureplacement" => true
         _ => false
     }
 }
@@ -2217,6 +2228,195 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 let dt = first.as_f32()
                 if dt > 0.0f32 { host.keep(id, "LastStatusTickDelta", .Float(dt)) }
             }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetMissionWorldIndicatorWorldLocation (0x368830)
+        "getmissionworldindicatorworldlocation" => {
+            let loc = match first.get_struct_field("TargetActor").as_object() {
+                .Some(ta) => host.get_actor_location(ta)
+                .None => first.get_struct_field("WorldPosition").as_vector()
+            }
+            .Some(.Vector(loc))
+        }
+        // @derived ShooterGameServer.pdb UShooterCharacterMovement::BP_PhysicsRotation (0xbc2c60)
+        "bp_physicsrotation" => {
+            if target is .Some(id) { host.keep(id, "LastPhysicsRotationDelta", .Float(first.as_f32())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APlayerController::GetInputAnalogStickState (0x2634a90)
+        "getinputanalogstickstate" => {
+            if args.len() > 1u64 { args[1] = .Float(0.0f32) }
+            if args.len() > 2u64 { args[2] = .Float(0.0f32) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::RegisterProjectile (0x13905a0)
+        "registerprojectile" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "RegisterProjectile", [first])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APlayerController::ClearAudioListenerOverride (0x262f460)
+        "clearaudiolisteneroverride" => {
+            if target is .Some(id) { host.keep(id, "bOverrideAudioListener", .Bool(false)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon::ForceMeshUpdate (0xf6cf70)
+        "forcemeshupdate" => {
+            if target is .Some(id) { host.keep(id, "bForceMeshUpdate", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetInventoryUISelectedItemLocal (0xeb00e0)
+        "getinventoryuiselecteditemlocal" => {
+            let sel: Option<ObjectId> = match target {
+                .Some(id) => host.held(id, "SelectedInventoryItem").as_object()
+                .None => .None
+            }
+            .Some(.Object(sel))
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIStateBPBase::SetLastAttackTime (0x3f6200)
+        "setlastattacktime" => {
+            if target is .Some(id) { host.keep(id, "bUpdatedLastAttackTime", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayedAnimationHasAttack (0x6d1bd0)
+        "playedanimationhasattack" => {
+            let has = match target {
+                .Some(id) => {
+                    let idx = host.held(id, "AttackIndexOfPlayedAnimation").as_i32()
+                    match host.held(id, "AttackInfos") {
+                        .Array(arr) => idx >= 0i32 && idx.to_u64() < arr.len()
+                        _ => false
+                    }
+                }
+                .None => false
+            }
+            .Some(.Bool(has))
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIState::SetInAnimationStateActive (0x3f17a0)
+        "setinanimationstateactive" => {
+            if target is .Some(id) { host.keep(id, "bInAnimationStateActive", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIState::StartAnimationState (0x3f1700)
+        // @runs UPrimalAIState::StartAnimationStateEvent
+        "startanimationstate" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "StartAnimationStateEvent", [first, arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::IsWatchingExplorerNote (0xbb26d0)
+        "iswatchingexplorernote" => {
+            let watching = match target {
+                .Some(id) => host.held(id, "SurvivorProfilePreviewMesh").as_object() is .Some(_)
+                .None => false
+            }
+            .Some(.Bool(watching))
+        }
+        // @derived ShooterGameServer.pdb UKismetMaterialLibrary::ResetMaterialParameterCollectionInstance (0x25acb40)
+        "resetmaterialparametercollectioninstance" => {
+            if arg_at(args, 1).as_object() is .Some(coll) {
+                host.keep(coll, "ScalarParameterValues", .Array([]))
+                host.keep(coll, "VectorParameterValues", .Array([]))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::ProjectScreenLocationIntoWorld (0x12d7f80)
+        "projectscreenlocationintoworld" => {
+            let loc = match first.as_object() {
+                .Some(pc) => host.get_actor_location(pc)
+                .None => Vec3.zero()
+            }
+            .Some(.Vector(loc))
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::UseAdditiveStandingAnim (0xb94e00)
+        "useadditivestandinganim" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bUseAdditiveStandingAnim"), .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::IsNearTopOfLadder (0xbab1f0)
+        "isneartopofladder" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bIsNearTopOfLadder"), .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb ANPCZoneManager::CheckIncreaseNPC (0x3b0290)
+        "checkincreasenpc" => {
+            if target is .Some(id) { host.keep(id, "bCheckedIncreaseNPC", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::NotifyEditText (0x824860)
+        "notifyedittext" => {
+            if target is .Some(id) { host.keep(id, "bEditTextNotified", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterGameMode::ForceRepopulateFoliageAtPoint (0xcf4c00)
+        "forcerepopulatefoliageatpoint" => {
+            if target is .Some(id) { host.keep(id, "LastRepopulatePoint", .Vector(first.as_vector())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::FindForPlayerController (0xb547a0)
+        "findforplayercontroller" => {
+            let found: Option<ObjectId> = match first.as_object() {
+                .Some(pc) => host.held(pc, "Pawn").as_object()
+                .None => .None
+            }
+            .Some(.Object(found))
+        }
+        // @derived ShooterGameServer.pdb UShooterGameViewportClient::WritePNTScreenshot (0xdb1a20)
+        "writepntscreenshot" => {
+            .Some(.Str(first.as_str_value()))
+        }
+        // @derived ShooterGameServer.pdb USkeletalMeshComponent::SetAllBodiesBelowSimulatePhysics (0x26a9720)
+        "setallbodiesbelowsimulatephysics" => {
+            if target is .Some(id) { host.keep(id, "bSimulatePhysicsBelowBone", .Bool(arg_at(args, 1).as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRepairItem (0x77a720)
+        "serverrepairitem" => {
+            if target is .Some(id) { host.keep(id, "bLastRepairRequested", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitializeInventory (0x762f20)
+        "initializeinventory" => {
+            if target is .Some(id) { host.keep(id, "bInitializedMe", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::PlayHurtAnim (0x4ca860)
+        "playhurtanim" => {
+            if target is .Some(id) { host.keep(id, "LastHurtAnimDamage", .Float(first.as_f32())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::EmitPoop (0x527320)
+        "emitpoop" => {
+            if target is .Some(id) { host.keep(id, "bEmittedPoop", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureSeating::Control (0xa04420)
+        "control" => {
+            if target is .Some(id) && first.as_object() is .Some(ch) {
+                host.keep(id, "ControllingCharacter", .Object(.Some(ch)))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::SpawnMissionDinoGroup, SpawnMissionDinoGroupExtended (0x38b5e0, 0x38c6f0)
+        "spawnmissiondinogroup" | "spawnmissiondinogroupextended" => {
+            .Some(.Array([]))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x9081a0)
+        "finalstructureplacement" => {
+            if target is .Some(id) {
+                let loc = arg_at(args, 1).as_vector()
+                let rot = arg_at(args, 2).as_rotator()
+                host.set_actor_location(id, loc)
+                host.set_actor_rotation(id, rot)
+                host.keep(id, "bHasBeenPlaced", .Bool(true))
+            }
+            .Some(.Bool(target is .Some(_)))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::NonPlayerFinalStructurePlacement (0x908030)
+        "nonplayerfinalstructureplacement" => {
+            if target is .Some(id) { host.keep(id, "bHasBeenPlaced", .Bool(true)) }
             .None
         }
         _ => return .None

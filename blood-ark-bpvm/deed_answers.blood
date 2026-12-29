@@ -205,9 +205,15 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "multicastdrawdebugcapsulewithextents" => .None
         // @derived ShooterGameServer.pdb AActor::TryMultiUse bBlueprintMultiUseEntries
         // @runs AActor::BPTryMultiUse
+        // @derived ShooterGameServer.pdb AActor::TryMultiUse (0x2474cd0): returns true when !bBlueprintMultiUseEntries, else BPTryMultiUse
         "trymultiuse" => {
             if !host.lists_nobody { return .None }
-            .Some(.Bool((host.raise_if(id, "bBlueprintMultiUseEntries", "BPTryMultiUse", [first.clone(), arg_at(args, 1)]) ?? .Bool(false)).as_bool()))
+            let ok = if host.held_flag(id, "bBlueprintMultiUseEntries") {
+                (host.raise(id, "BPTryMultiUse", [first.clone(), arg_at(args, 1)]) ?? .Bool(false)).as_bool()
+            } else {
+                true
+            }
+            .Some(.Bool(ok))
         }
         // Where no player sits at the other end, what it is told is heard here.
         // @derived ShooterGameServer.pdb AActor::ServerSendExecCommandToPlayer, APlayerController::ClientProcessNetExecCommandBP_Implementation
