@@ -300,7 +300,11 @@ pub fn call_actor_thunk(
         }
 
         // --- World / Root / Ownership / Lifecycle ---
-        "k2_getworld" => .Some(.Object(.Some(host.singleton_world)))
+        // @derived ShooterGameServer.pdb AActor::K2_GetWorld
+        "k2_getworld" => .Some(.Object(match target {
+            .Some(id) => if host.lists_nobody && host.held(id, "Outer").as_object().is_none() { .None } else { .Some(host.singleton_world) }
+            .None => .None
+        }))
         "k2_getrootcomponent" => {
             let root: Option<ObjectId> = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "RootComponent") {

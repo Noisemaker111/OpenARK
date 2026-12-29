@@ -476,7 +476,19 @@ priv fn call_ark_ext2_game_ai_ui(
             if args.len() > 4 { args[4] = .Array(out) }
             .None
         }
-        "updatenetweaponclipammo" => .None
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::UpdateNetWeaponClipAmmo (0x75c670)
+        // @runs UPrimalItem::BPGetMaxAmmo
+        "updatenetweaponclipammo" => {
+            if arg_at(args, 0).as_object() is .Some(item) {
+                let ammo = arg_at(args, 1).as_i32()
+                if host.raise_if(item, "bUseBPGetMaxAmmo", "BPGetMaxAmmo", []) is .Some(v) {
+                    let max_ammo = v.as_i32()
+                    if max_ammo > 0i32 && ammo > max_ammo { ammo = max_ammo }
+                }
+                host.keep(item, "WeaponClipAmmo", .Int(ammo))
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb UPrimalItem::GetMaxItemQuantity (0x7a8750)
         "getmaxitemquantity" => {
             let q = match target {
