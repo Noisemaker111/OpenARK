@@ -202,7 +202,9 @@ fn umg_bar_parts(n: UmgWidgetNode, c: UmgCanvas, tint: UmgColor, content_root: s
         at: UmgRect { x: 0.0f32, y: (1.0f32 - full) * c.h, w: c.w, h: full * c.h }, of: UmgRect { x: 0.0f32, y: 1.0f32 - full, w: 1.0f32, h: full },
     })
     if !style.use_text || !(style.always_text || n.bar_shows_numbers) { return parts }
-    let text = if style.print_numbers && n.bar_live is .Some(b) { b.text.clone() } else { style.text.clone() }
+    let text = if style.print_numbers {
+        if n.bar_live is .Some(b) { b.text.clone() } else { "" }
+    } else { style.text.clone() }
     if text.is_empty() { return parts }
     let .Some(font) = bank.get_or_load_font(content_root, style.text_font.package) else { return parts }
     let at = UmgCanvasText {
