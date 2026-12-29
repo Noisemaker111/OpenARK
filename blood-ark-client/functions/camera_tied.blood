@@ -220,7 +220,7 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ContributingLUTs") {
                 row1.push(FFinalPostProcessSettings_FLUTBlenderEntry { lut_texture: f.thing(["this.ContributingLUTs.$i.LUTTexture"]) })
             }
-            let this = FFinalPostProcessSettings { contributing_lu_ts_: row1, contributing_lu_ts_count: f.number(["this.ContributingLUTs#num"]).to_i32() }
+            let this = FFinalPostProcessSettings { contributing_lu_ts: row1, contributing_lu_ts_count: f.number(["this.ContributingLUTs#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let given = FFinalPostProcessSettings.find_index(this, arg0)
             f.give("${given}")
@@ -557,6 +557,12 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSceneView.world_to_pixel(this, arg0, mut arg1, program)
             f.put(["arg1.X"], f.heard.f32(arg1.x))
             f.put(["arg1.Y"], f.heard.f32(arg1.y))
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTViewTarget::Equal" => {
+            let this = FTViewTarget { target: f.thing(["this.Target"]), pov_location_x: f.f32(["this.POV.Location.X"]), pov_location_y: f.f32(["this.POV.Location.Y"]), pov_location_z: f.f32(["this.POV.Location.Z"]), pov_rotation_pitch: f.f32(["this.POV.Rotation.Pitch"]), pov_rotation_yaw: f.f32(["this.POV.Rotation.Yaw"]), pov_rotation_roll: f.f32(["this.POV.Rotation.Roll"]), pov_fov: f.f32(["this.POV.FOV"]), pov_ortho_width: f.f32(["this.POV.OrthoWidth"]), pov_aspect_ratio: f.f32(["this.POV.AspectRatio"]), pov_b_constrain_aspect_ratio: f.bool(["this.POV.bConstrainAspectRatio"]), pov_projection_mode: f.number(["this.POV.ProjectionMode"]).to_u8(), player_state: f.thing(["this.PlayerState"]) }
+            let arg0 = FTViewTarget { target: f.thing(["arg0.Target"]), pov_location_x: f.f32(["arg0.POV.Location.X"]), pov_location_y: f.f32(["arg0.POV.Location.Y"]), pov_location_z: f.f32(["arg0.POV.Location.Z"]), pov_rotation_pitch: f.f32(["arg0.POV.Rotation.Pitch"]), pov_rotation_yaw: f.f32(["arg0.POV.Rotation.Yaw"]), pov_rotation_roll: f.f32(["arg0.POV.Rotation.Roll"]), pov_fov: f.f32(["arg0.POV.FOV"]), pov_ortho_width: f.f32(["arg0.POV.OrthoWidth"]), pov_aspect_ratio: f.f32(["arg0.POV.AspectRatio"]), pov_b_constrain_aspect_ratio: f.bool(["arg0.POV.bConstrainAspectRatio"]), pov_projection_mode: f.number(["arg0.POV.ProjectionMode"]).to_u8(), player_state: f.thing(["arg0.PlayerState"]) }
+            let given = FTViewTarget.equal(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "FViewMatrices::GetInvViewProjMatrix" => {

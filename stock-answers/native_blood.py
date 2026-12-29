@@ -1023,7 +1023,7 @@ class Made:
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
-            if fn.text.count("if ") > 650:
+            if fn.text.count("if ") > 700 or fn.text.count("\n") > 2500:
                 raise NotPlain("too many branches to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
