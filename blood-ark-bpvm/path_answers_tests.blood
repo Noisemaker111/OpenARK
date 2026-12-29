@@ -212,4 +212,18 @@ test "shared client and server VM operations match ARK" {
     host_set_prop_quiet(mut host, st_obj, "bCanBePickedUp", .Bool(true))
     assert (host.call_native(.Some(st_obj), .None, "CanBeStoredByExosuit", mut empty) catch { _ => .None }) == .Some(.Bool(true))
     assert (host.call_native(.Some(st_obj), .None, "CanAttachToExosuit", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+    // FAngleInterpTo matches FMath::FAngleInterpTo shortest-angle interpolation
+    let ang_args: Vec<Value> = [.Float(10.0f32), .Float(350.0f32), .Float(0.5f32), .Float(1.0f32)]
+    assert (host.call_native(.None, .None, "FAngleInterpTo", mut ang_args) catch { _ => .None }) == .Some(.Float(0.0f32))
+    // AddItemObject returns None on null item and returns the item object on non-null item
+    let inv_c = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let null_item: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.Some(inv_c), .None, "AddItemObject", mut null_item) catch { _ => .None }) == .Some(.Object(.None))
+    let it_obj = host.spawn_actor_at("PrimalItem", Vec3.zero(), .None)
+    let good_item: Vec<Value> = [.Object(.Some(it_obj))]
+    assert (host.call_native(.Some(inv_c), .None, "AddItemObject", mut good_item) catch { _ => .None }) == .Some(.Object(.Some(it_obj)))
+    // make_hit_result_value populates TraceStart and TraceEnd vectors
+    let hr = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+    assert hr.get_struct_field("TraceStart") == .Vector(Vec3.zero())
+    assert hr.get_struct_field("TraceEnd") == .Vector(Vec3.zero())
 }

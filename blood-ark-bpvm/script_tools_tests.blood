@@ -71,5 +71,5 @@ test "a character hears its buttons, lets go of who holds it, and stays off a sc
     ask(mut host, .Some(who), "OnStartRunning", mut runs)
     assert host.held_flag(who, "bIsRunning")
     // A widget's function on a real object is a hole, never an answer.
-    assert ask(mut host, .Some(who), "SetHUDElementIconColor", mut runs).as_str_value().starts_with("fault")
+    assert ask(mut host, .Some(who), "SetHintText", mut runs).as_str_value().starts_with("fault")
 }

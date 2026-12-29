@@ -246,10 +246,17 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
         host.owners.insert(sc.id, whose)
         host.keep(whose, "SplineComponent", .Object(.Some(sc)))
     }
-    if host.is_a(whose, "ShooterProjectile") && host.held(whose, "MovementComp").as_object().is_none() {
-        let mc = host.memory.spawn_object("MovementComp of ${whose.id}", "ProjectileMovementComponent")
-        host.owners.insert(mc.id, whose)
-        host.keep(whose, "MovementComp", .Object(.Some(mc)))
+    if host.is_a(whose, "ShooterProjectile") {
+        if host.held(whose, "MovementComp").as_object().is_none() {
+            let mc = host.memory.spawn_object("MovementComp of ${whose.id}", "ProjectileMovementComponent")
+            host.owners.insert(mc.id, whose)
+            host.keep(whose, "MovementComp", .Object(.Some(mc)))
+        }
+        if host.held(whose, "CollisionComp").as_object().is_none() {
+            let cc = host.memory.spawn_object("CollisionComp of ${whose.id}", "SphereComponent")
+            host.owners.insert(cc.id, whose)
+            host.keep(whose, "CollisionComp", .Object(.Some(cc)))
+        }
     }
     if host.memory.parts.is_empty() { return }
     let cur: Option<str> = .Some(ascii_lower(class))

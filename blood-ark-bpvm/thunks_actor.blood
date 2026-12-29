@@ -855,11 +855,12 @@ pub fn call_actor_thunk(
         "isplaying" => .Some(.Bool(false))
 
         // --- Headless UMG Widget thunks ---
+        // @derived ShooterGameServer.pdb UUserWidget::GetOwningPlayer
         "getowningplayer" => {
             let from_owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
             let pc: Option<ObjectId> = match from_owner {
                 .Some(o) => .Some(o)
-                .None => {
+                .None => if host.lists_nobody { .None } else {
                     let pcs = host.find_actors_by_class("PlayerController")
                     if !pcs.is_empty() { .Some(pcs[0]) } else { .None }
                 }

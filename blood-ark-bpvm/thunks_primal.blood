@@ -216,8 +216,8 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(dead))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0)
-        // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BP_OnSetDeath
+        // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0), PlayDying (0x4c5600)
+        // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BP_OnSetDeath APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying
         "die" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             if host.held_flag(id, "bIsDead") { return .Some(.Some(.Bool(false))) }
@@ -236,6 +236,9 @@ pub fn call_primal_thunk(
                 host.statuses.insert(id.id, move st)
             }
             host.creature_dies(id)
+            let _ = host.raise(id, "BPPlayDying", [arg_at(args, 0), arg_at(args, 1), .Object(.None), arg_at(args, 3)])
+            let _ = host.raise(id, "BlueprintPlayDying", [arg_at(args, 0), arg_at(args, 1), .Object(.None), arg_at(args, 3)])
+            if host.is_a(id, "PrimalDinoCharacter") { let _ = host.try_native(id, "ClearCarriedCharacter", []) }
             .Some(.Bool(true))
         }
         "iswildslow" => {

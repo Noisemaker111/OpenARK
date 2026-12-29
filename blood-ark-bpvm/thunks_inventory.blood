@@ -387,7 +387,25 @@ pub fn call_inventory_thunk(
             }
             .Some(.Object(found))
         }
-        "additemobject" => .Some(.Bool(target.is_some()))
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObject (0x7962d0)
+        "additemobject" => {
+            let item_obj = arg_at(args, 0).as_object()
+            let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            let .Some(obj_id) = item_obj else { return .Some(.Some(.Object(.None))) }
+            host.set_owner(obj_id, inv_id)
+            if host.lookup_item(obj_id) is .Some(existing) {
+                let cls = existing.class_name.clone()
+                let inv = host.take_or_init_inventory(inv_id)
+                let _ = inv.add_item(move existing)
+                let stored_opt = find_last_item_id_by_class(inv, cls)
+                host.inventories.insert(inv_id.id, move inv)
+                if stored_opt is .Some(stored_id) {
+                    host.item_object_links.insert(obj_id.id, (inv_id, stored_id))
+                    host.item_id_to_vm.insert(item_link_key(inv_id, stored_id), obj_id)
+                }
+            }
+            .Some(.Object(.Some(obj_id)))
+        }
         "addnewitem" => {
             let cls = class_arg_name(arg_at(args, 0))
             let inv_id_opt: Option<ObjectId> = match arg_at(args, 1).as_object() { .Some(o) => .Some(o), .None => target }
