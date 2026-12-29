@@ -17,7 +17,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
         | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
-        | "enablebptimerserver" | "hascryosickness" | "canclearrider" | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop" | "interruptlanding" | "applymutagen"
+        | "enablebptimerserver" | "enablebptimernondedicated" | "hascryosickness" | "canclearrider" | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop" | "interruptlanding" | "applymutagen"
         | "setpausewaterpressureacclimation" | "getwaterpressureacclimationpercent" | "haswaterpressureacclimation" | "toggleunderwaterwalking"
         | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
@@ -195,6 +195,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             }
             .Some(.Int(count))
         }
+        "enablebptimernondedicated" => { if target is .Some(who) { host.enable_character_tick(who, arg_at(args, 0).as_bool()) }; .None }
         "enablebptimerserver" => { if target is .Some(who) { host.enable_creature_timer(who, arg_at(args, 0).as_bool()) }; .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::HasCryoSickness (0x00535890) bCausesCryoSickness
         "hascryosickness" => .Some(.Bool(host.any_buff_has(id, "bCausesCryoSickness")))

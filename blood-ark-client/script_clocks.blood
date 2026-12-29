@@ -1,0 +1,43 @@
+/// Resolve the event on the actual class, including inherited handlers. A class with an interval
+/// but no enable flag cannot supply evidence for a start. No script runs during inspection.
+namespace blood_ark_client
+
+fn ClientScripts.clock_handler(mut s: ClientScripts, class: str) -> Option<(str, str)> {
+    let buff = s.host.class_is_child_of(class, "PrimalBuff")
+    if !buff && !s.host.class_is_child_of(class, "PrimalCharacter") { return .None }
+    let event = if buff { "BuffTickClient" } else { "BPTimerNonDedicated" }
+    if !s.host.class_has_script(class, event) { return .None }
+    let obj = s.host.default_object(class)
+    let flag = if buff { "bUseBuffTickClient" } else { "bUseBPTimerNonDedicated" }
+    if !s.host.held(obj, flag).as_bool() || s.host.held(obj, "bCanEverTick") is .Bool(false)
+        || s.host.held(obj, "bTickFunctionDisabled").as_bool() || buff && s.host.held(obj, "bBuffForceNoTick").as_bool() { return .None }
+    let at = class.lower()
+    for _ in 0..64u64 {
+        let c = s.host.memory.classes.get_view(at) ?? return .None
+        let package = c.path.split(".")[0].clone()
+        if !mounted_blueprint(package) { return .None }
+        if c.functions.contains(event.lower()) { return .Some((flag.clone(), "$package::$event")) }
+        at = (c.super_class.clone() ?? return .None).lower()
+    }
+    .None
+}
+
+fn cmd_script_clocks(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { write_line("script-clocks <packages> <Content>..."); return 2u8 }
+    let packages = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let seen: Set<str> = Set.new()
+    let rows = Vec.new<str>()
+    for i in 2u64..args.len() {
+        let s = ClientScripts.new("")
+        let files = drop_content(args[i])
+        for package in packages.lines() {
+            if seen.contains(package) || !mounted_blueprint(package) { continue }
+            let class = s.load_class(files, package) ?? continue
+            let _ = seen.insert(package.clone())
+            if s.clock_handler(class) is .Some(binding) { rows.push("$package\t${binding.0}\t${binding.1}") }
+        }
+    }
+    rows.sort()
+    for row in rows { write_line(row) }
+    if rows.is_empty() { 1u8 } else { 0u8 }
+}

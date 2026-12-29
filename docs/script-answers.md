@@ -105,6 +105,14 @@ initialization, applies decoded actor fields, then begins play. An actor coming 
 object. A closed channel that ends the actor sends destruction and end play. The frame drives enabled ticks,
 timers and latent continuations with the client flags.
 
+The world clock advances once before the actors tick. Characters with an enabled non-dedicated timer
+set the next deadline before calling their script. A buff passes the elapsed time to its client script
+and then schedules its next tick, using the remote interval when another player controls the wearer.
+Both timers wait until the deadline has passed and work on classes with no ordinary tick script.
+`blood run blood-ark-client -- script-clocks <packages> <Content>...` reads the enable flags and prints
+each enabled class, flag and fully qualified handler. A timer enabled only during play can run but has
+no evidence from the class defaults.
+
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.

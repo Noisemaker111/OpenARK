@@ -66,7 +66,10 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     if host.ticks_by_itself(who) { host.tickers.push(who) }
     if !host.is_server {
         let _ = host.raise(who, "ReceiveBeginPlay", [])
-        return host.is_valid_object(who)
+        if !host.is_valid_object(who) { return false }
+        if host.is_a(who, "PrimalBuff") && host.held_flag(who, "bUseBuffTickClient") { host.plan_client_tick(who) }
+        if host.is_a(who, "PrimalCharacter") && host.held_flag(who, "bUseBPTimerNonDedicated") { host.plan_character_tick(who) }
+        return true
     }
     host.joins_slow_ticks(who)
     let class = host.memory.get_class_name(who) ?? ""
@@ -85,8 +88,12 @@ const TICKED_ELSEWHERE: [str; 6] = ["PrimalCharacter", "Controller", "PrimalBuff
 /// Whether an actor has a script for every tick that is for `tick_actors` to run.
 priv fn ArkNativeHost.ticks_by_itself(host: ArkNativeHost, who: ObjectId) -> bool {
     let class = host.memory.get_class_name(who) ?? ""
+    if !host.is_server {
+        return host.class_has_script(class, "ReceiveTick")
+            || host.class_has_script(class, "BuffTickClient") && host.class_is_child_of(class, "PrimalBuff")
+            || host.class_has_script(class, "BPTimerNonDedicated") && host.class_is_child_of(class, "PrimalCharacter")
+    }
     if !host.class_has_script(class, "ReceiveTick") { return false }
-    if !host.is_server { return true }
     for i in 0..TICKED_ELSEWHERE.len() { if host.class_is_child_of(class, TICKED_ELSEWHERE[i]) { return false } }
     true
 }
@@ -102,8 +109,12 @@ pub fn ArkNativeHost.tick_actors(mut host: ArkNativeHost, dt: f32) {
         if !host.is_valid_object(due[i]) { continue }
         left.push(due[i])
         if host.is_server { host.actor_ticks(due[i], dt) }
-        else if !(host.held(due[i], "bCanEverTick") is .Bool(false)) {
-            let _ = host.raise(due[i], "ReceiveTick", [.Float(dt)])
+        else if !host.paused && !host.is_dedicated_server && !(host.held(due[i], "bCanEverTick") is .Bool(false)) && !host.held_flag(due[i], "bTickFunctionDisabled") {
+            let who = due[i]
+            let _ = host.raise(who, "ReceiveTick", [.Float(dt)])
+            if !host.is_valid_object(who) { continue }
+            if host.is_a(who, "PrimalCharacter") { host.tick_character_script(who) }
+            else if host.is_a(who, "PrimalBuff") { host.tick_client_buff(who) }
         }
     }
     // One of them may have made another.

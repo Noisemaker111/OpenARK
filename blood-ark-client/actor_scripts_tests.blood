@@ -320,3 +320,119 @@ test "client scripts select the attack and target from the creature's channel" {
     assert(s.host.held(who, "LastPlayedAttackAnimation") == blood_ark_bpvm.Value.Int(0i32))
     assert(s.host.held(who, "Target").as_object() == .Some(target))
 }
+
+test "client scripts run character timers after the deadline without a ReceiveTick" {
+    let s = ClientScripts.new("")
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter"))
+    for name in ["BPTimerNonDedicatedMin", "BPTimerNonDedicatedMax"] {
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: name.clone(), val: .Float(0.5f32) })
+    }
+    parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "bUseBPTimerNonDedicated", val: .Bool(true) })
+    s.host.memory.register_class(move parent)
+    copy_on(mut s, "BPTimerNonDedicated", "NextBPTimerNonDedicated")
+    copy_on(mut s, "BPTimerServer", "NextBPTimerNonDedicated")
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    s.open_actor(a, "Parent", WireSaid.new(), [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.held(id, "NextBPTimerNonDedicated").as_f64() == 0.5)
+    s.frame(0.5f32)
+    assert(!s.host.has_run("Parent", "BPTimerNonDedicated"))
+    s.host.paused = true
+    s.frame(0.5f32)
+    assert(s.host.world_time == 0.5)
+    s.host.paused = false
+    s.frame(0.125f32)
+    assert(s.host.held(id, "BPTimerNonDedicated").as_f64() == 1.125)
+    let flag: Vec<blood_ark_bpvm.Value> = [.Bool(false)]
+    let _ = s.host.call_native(.Some(id), .None, "EnableBPTimerNonDedicated", mut flag)?
+    s.frame(1.0f32)
+    assert(s.host.held(id, "BPTimerNonDedicated").as_f64() == 1.125)
+    flag = [.Bool(true)]
+    let _ = s.host.call_native(.Some(id), .None, "EnableBPTimerNonDedicated", mut flag)?
+    assert(s.host.held(id, "NextBPTimerNonDedicated").as_f64() == 2.125)
+    s.frame(1.0f32)
+    assert(s.host.held(id, "BPTimerNonDedicated").as_f64() == 3.125)
+    assert(!s.host.has_run("Parent", "BPTimerServer"))
+    s.close_actor(a.guid)
+    s.frame(1.0f32)
+    assert(!s.host.is_valid_object(id) && s.host.script_faults.is_empty())
+}
+
+test "client scripts tick a remote buff on its own clock and change interval on possession" {
+    let s = ClientScripts.new("")
+    let who = s.host.spawn_actor_at("ShooterCharacter", blood_ark_bpvm.Vec3.zero(), .None)
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalBuff"))
+    for name in ["bUseBuffTickClient", "bUseRemoteClientTick", "bUseBuffTickServer"] {
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: name.clone(), val: .Bool(true) })
+    }
+    for end in ["MinTime", "MaxTime"] {
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "BuffTickClient$end", val: .Float(0.25f32) })
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "BuffTickRemoteClient$end", val: .Float(1.0f32) })
+    }
+    s.host.memory.register_class(move parent)
+    copy_on(mut s, "BuffTickClient", "LastBuffTickTimeClient")
+    copy_on(mut s, "BuffTickServer", "LastBuffTickTimeClient")
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    open_worn_buff(mut s, a, "Parent", who)
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.held(id, "NextBuffTickTimeClient").as_f64() == 1.0)
+    s.frame(1.0f32)
+    assert(!s.host.has_run("Parent", "BuffTickClient"))
+    let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+    s.actors.insert(20u32, pc)
+    s.control(20u32, 16u32)
+    s.frame(0.125f32)
+    assert(s.host.has_run("Parent", "BuffTickClient") && !s.host.has_run("Parent", "BuffTickServer"))
+    assert(s.host.held(id, "BuffTickClient").as_f64() == 0.0)
+    assert(s.host.held(id, "NextBuffTickTimeClient").as_f64() == 1.375)
+    s.frame(0.125f32)
+    s.frame(0.125f32)
+    let args: Vec<blood_ark_bpvm.Value> = []
+    let elapsed = s.host.call_native(.Some(id), .None, "GetBuffTickClientDeltaTime", mut args)?
+    assert(elapsed == .Some(.Float(0.25f32)))
+    s.host.keep(id, "bDeactivated", .Bool(true))
+    s.frame(0.125f32)
+    assert(s.host.held(id, "LastBuffTickTimeClient").as_f64() == 1.125)
+    s.host.keep(id, "bContinueTickingClientAfterDeactivate", .Bool(true))
+    s.frame(0.125f32)
+    assert(s.host.held(id, "BuffTickClient").as_f64() == 1.125)
+    s.host.keep(id, "Instigator", .Object(.None))
+    s.frame(0.5f32)
+    assert(s.host.held(id, "LastBuffTickTimeClient").as_f64() == 1.625)
+    assert(s.host.script_faults.is_empty())
+}
+
+fn open_worn_buff(mut s: ClientScripts, a: ClientSpawn, class: str, who: blood_ark_bpvm.ObjectId) {
+    s.actors.insert(16u32, who)
+    let said = WireSaid.new()
+    let base = wire_class("AActor")
+    let at = for i in 0..base.values.len() { if base.values[i].name == "Instigator" { break i } } else { base.values.len() }
+    assert(at < base.values.len())
+    said.classes.insert("AActor", move base)
+    s.open_actor(a, class, said, [WireNews { class: "AActor", index: at, name: "Instigator", which: 0u32, v: wire_whole(16i32) }])
+}
+
+@tag("game-files")
+test "client scripts distinguish an enabled area buff from an indicator with only an interval" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        for (path, enabled) in [("/Game/Aberration/CoreBlueprints/Buffs/Buff_Radiation_Indicator", false),
+                                ("/Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Base", true)] {
+            let s = ClientScripts.new("")
+            let .Some(class) = s.load_class(drop_content(root), path) else { assert false; return }
+            let who = s.host.spawn_actor_at("ShooterCharacter", blood_ark_bpvm.Vec3.zero(), .None)
+            let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+            s.host.possess(pc, who)
+            let a = sample_spawn("$path.Default__$class")
+            open_worn_buff(mut s, a, class, who)
+            let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+            assert(s.host.held(id, "bUseBuffTickClient").as_bool() == enabled)
+            assert(s.clock_handler(class).is_some() == enabled)
+            assert(s.host.class_has_script(class, "BuffTickClient") && !s.host.has_run(class, "BuffTickClient"))
+            let wait = s.host.held(id, "NextBuffTickTimeClient").as_f32()
+            s.frame(wait + 0.01f32)
+            assert(s.host.has_run(class, "BuffTickClient") == enabled)
+            assert((s.host.held(id, "LastBuffTickTimeClient").as_f64() == s.host.world_time) == enabled)
+        }
+    }
+}

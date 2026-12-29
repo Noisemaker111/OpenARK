@@ -178,13 +178,33 @@ fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
 
 /// @derived ShooterGame.pdb AActor::Tick, FLatentActionManager::ProcessLatentActions, FTimerManager::Tick
 /// @runs AActor::ReceiveTick except ALevelScriptActor AGameMode AAIController
+/// @runs APrimalBuff::NextBuffTickTimeClient APrimalCharacter::NextBPTimerNonDedicated
 fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
+    let (timers, latents) = s.host.tick_world_collect(dt)
     s.host.tick_actors(dt)
     s.host.move_poses(dt)
-    let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut s.host, dt) catch { e => {
+    let _ = blood_ark_bpvm.Vm.new().dispatch_world_events(mut s.host, timers, latents) catch { e => {
         s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "world tick", detail: "$e" })
         return
     } }
+}
+
+fn LiveUdpSession.controlled_guid(sess: LiveUdpSession) -> u32 {
+    if sess.player_status.mounted_dino_guid != 0u32 { return sess.player_status.mounted_dino_guid }
+    sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32
+}
+
+/// Buffs choose the local or remote interval at BeginPlay, before the window supplies its first input.
+fn ClientScripts.control(mut s: ClientScripts, pc: u32, body: u32) {
+    let controller = s.actors.lookup(pc) ?? return
+    let pawn = s.actors.lookup(body)
+    let old = s.host.get_controlled_pawn(controller)
+    if old == pawn { return }
+    if old is .Some(previous) {
+        let _ = s.host.controllers.remove(previous.id)
+        let _ = s.host.pawns.remove(controller.id)
+    }
+    if pawn is .Some(actor) { s.host.possess(controller, actor) }
 }
 
 fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) needs { std.sys.Fs } {
@@ -195,6 +215,9 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {
+        let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
+        let body = sess.controlled_guid()
+        s.control(pc, body)
         for event in std.mem.take(mut sess.guid_cache.script_events) {
             match event {
                 .Opened(actor, news) => {
@@ -202,6 +225,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                     let class = s.load_class(files, package) ?? continue
                     s.prepare_meshes(files, package, class)
                     s.open_actor(actor, class, sess.guid_cache.said, news)
+                    if actor.guid == pc || actor.guid == body { s.control(pc, body) }
                 }
                 .Changed(guid, news) => {
                     let id = s.actors.lookup(guid) ?? continue
