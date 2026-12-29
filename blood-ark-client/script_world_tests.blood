@@ -462,3 +462,74 @@ test "wave 12 client pawn, buff, landing, level-up, and mission indicator events
         assert(s.host.has_run("W12Mod", "HandleMissionGetPerPlayerIndicators"))
     }
 }
+
+test "wave 13 client mission, leaderboard, weapon, inventory, jump, and buff input events" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let dino_cls = blood_ark_bpvm.ClassDef.new("W13Dino", .Some("PrimalDinoCharacter"))
+        s.host.memory.register_class(move dino_cls)
+        make_bp_event(mut s, "W13Dino", "BPGetDebugInfoString")
+        make_bp_event(mut s, "W13Dino", "CanJumpInternal")
+
+        let mis_cls = blood_ark_bpvm.ClassDef.new("W13Mission", .Some("MissionType"))
+        s.host.memory.register_class(move mis_cls)
+        for ev in ["GetCurrentWorldIndicators", "BPGetMissionTimerText", "OnMissionPhaseEnded"] {
+            make_bp_event(mut s, "W13Mission", ev)
+        }
+
+        let mod_cls = blood_ark_bpvm.ClassDef.new("W13Mod", .Some("NewMissionModuleBase"))
+        s.host.memory.register_class(move mod_cls)
+        make_bp_event(mut s, "W13Mod", "GetModuleRequirementsMessage")
+
+        let lb_cls = blood_ark_bpvm.ClassDef.new("W13Board", .Some("Leaderboard"))
+        s.host.memory.register_class(move lb_cls)
+        make_bp_event(mut s, "W13Board", "BPFormatLeaderboardRow")
+
+        let weap_cls = blood_ark_bpvm.ClassDef.new("W13Weap", .Some("ShooterWeapon_Projectile"))
+        s.host.memory.register_class(move weap_cls)
+        make_bp_event(mut s, "W13Weap", "BPFiredWeapon")
+
+        let inv_cls = blood_ark_bpvm.ClassDef.new("W13Inv", .Some("PrimalInventoryComponent"))
+        s.host.memory.register_class(move inv_cls)
+        make_bp_event(mut s, "W13Inv", "BPAccessedInventory")
+
+        let item_cls = blood_ark_bpvm.ClassDef.new("W13Item", .Some("PrimalItem"))
+        s.host.memory.register_class(move item_cls)
+        make_bp_event(mut s, "W13Item", "BPUsedOntoItem")
+
+        let dino = s.host.spawn_actor_at("W13Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let mis = s.host.spawn_actor_at("W13Mission", blood_ark_bpvm.Vec3.zero(), .None)
+        let mmod = s.host.spawn_actor_at("W13Mod", blood_ark_bpvm.Vec3.zero(), .Some(mis))
+        let lb = s.host.spawn_actor_at("W13Board", blood_ark_bpvm.Vec3.zero(), .Some(mis))
+        let weap = s.host.spawn_actor_at("W13Weap", blood_ark_bpvm.Vec3.zero(), .None)
+        let inv = s.host.spawn_actor_at("W13Inv", blood_ark_bpvm.Vec3.zero(), .None)
+        let itm = s.host.spawn_actor_at("W13Item", blood_ark_bpvm.Vec3.zero(), .None)
+
+        s.host.keep(mis, "MissionModules", .Array([.Object(.Some(mmod))]))
+        s.host.keep(mis, "Leaderboard", .Object(.Some(lb)))
+        s.host.keep(mis, "bMissionPhaseEndedClient", .Bool(true))
+        s.host.keep(weap, "bProjectileFiredClient", .Bool(true))
+        s.host.keep(inv, "bInventoryAccessedClient", .Bool(true))
+        s.host.keep(itm, "bUsedOntoItemClient", .Bool(true))
+        s.actors.insert(101u32, mis)
+        s.actors.insert(102u32, weap)
+        s.actors.insert(103u32, inv)
+        s.actors.insert(104u32, itm)
+
+        s.sync_pawn_frame(dino)
+        s.tick_world_extras(0.05f32)
+        let ctl = ScriptControls { jump_keys: WIN_KEY_UP }
+        ctl.jump(mut s.host, dino, WIN_KEY_UP, 0u32)
+
+        assert(s.host.has_run("W13Dino", "BPGetDebugInfoString"))
+        assert(s.host.has_run("W13Dino", "CanJumpInternal"))
+        assert(s.host.has_run("W13Mission", "GetCurrentWorldIndicators"))
+        assert(s.host.has_run("W13Mission", "BPGetMissionTimerText"))
+        assert(s.host.has_run("W13Mission", "OnMissionPhaseEnded"))
+        assert(s.host.has_run("W13Mod", "GetModuleRequirementsMessage"))
+        assert(s.host.has_run("W13Board", "BPFormatLeaderboardRow"))
+        assert(s.host.has_run("W13Weap", "BPFiredWeapon"))
+        assert(s.host.has_run("W13Inv", "BPAccessedInventory"))
+        assert(s.host.has_run("W13Item", "BPUsedOntoItem"))
+    }
+}
