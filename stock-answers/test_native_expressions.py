@@ -612,3 +612,34 @@ class Wave6Simplifications(TestCase):
                 r.array_copy_op(s, to_arr, dst, n),
                 ("copy", "this.Out[]", nm.const(0, 32), "this.Items[]", nm.const(0, 32), nm.const(6, 32)),
             )
+
+    def test_caller_realloc_and_unwrap_handle_ite_and_elem(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {}
+            r.grown = set()
+            r.solid = lambda v: (v, ())
+            flag = nm.node("leaf", 1, "this", nm.Leaf(0, 1, "bool", (".Flag",), ""))
+            elem = nm.node("elem", 64, "program.Worlds[]*", nm.const(0, 64), nm.Leaf(16, 64, "data", (".TravelURL#data",), "wchar_t"))
+            ptr = nm.ite(flag, elem, nm.const(0, 64))
+            cnt = nm.node("leaf", 64, "this", nm.Leaf(8, 64, "u64", (".Bytes",), ""))
+            out = r.caller_realloc(ptr, cnt)
+            self.assertIsNotNone(out)
+            self.assertIn("program.Worlds[]*.TravelURL[]", r.grown)
+            self.assertIs(r.unwrap_array_ptr(out), elem)
+
+    def test_temporary_symbolic_bounds_uses_facts_lower_bound_bump(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": None}
+            num = nm.node("leaf", 32, "this", nm.Leaf(0, 32, "i32", (".Items#num",), ""))
+            r.alloc_sizes = {"heap0": nm.cat(nm.const(0, 3), nm.sext(num, 61))}
+            s = nm.State()
+            s.heap = {"heap0": {}}
+            s.facts = frozenset({
+                nm.no(nm.same(num, nm.const(0, 32))),
+                nm.no(nm.same(num, nm.const(1, 32))),
+            })
+            self.assertIs(r.temporary(s, "heap0", 8, 8), s.heap["heap0"])
+            with self.assertRaises(nm.NotPlain):
+                r.temporary(s, "heap0", 16, 8)

@@ -2713,11 +2713,23 @@ class Reader:
                 out.facts |= {node("isa", 1, self.solid(out.regs["rax"])[0], ret_kind)}
         return out
 
-    def caller_realloc(self, ptr, count, s=None):
+    def caller_realloc(self, ptr, count, s=None, depth=0):
         """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
+        if depth > 12:
+            return None
         live = self.unwrap_array_ptr(self.solid(ptr)[0], s)
         if live.op == "var" and (first := live.a[0].first.get(live)) is not None and first is not live:
-            return self.caller_realloc(first, count, s)
+            return self.caller_realloc(first, count, s, depth + 1)
+        if live.op == "ite":
+            la = const(0, 64) if is_const(live.a[1], 0) else self.caller_realloc(live.a[1], count, s, depth + 1)
+            ra = const(0, 64) if is_const(live.a[2], 0) else self.caller_realloc(live.a[2], count, s, depth + 1)
+            if la is None or ra is None or (is_const(la, 0) and is_const(ra, 0)):
+                return None
+            if is_const(la, 0):
+                return ra
+            if is_const(ra, 0):
+                return la
+            return ite(live.a[0], la, ra)
         if live.op == "leaf" and (live.a[-1].kind == "data" or (live.a[-1].kind == "obj" and live.a[-1].paths[0].endswith(".Data"))):
             at = live.a[0] + (live.a[-1].paths[0].replace("#data", "[]") if live.a[-1].kind == "data" else live.a[-1].paths[0] + "[]")
             if hasattr(self, "grown"):
@@ -2846,18 +2858,26 @@ class Reader:
                     inner = term.a[0] if term.op == "sext" or (term.op == "cat" and len(term.a) == 2 and is_const(term.a[1], 0)) else term
                     if need <= 1 and (no(same(term, const(0, term.w))) in s.facts or no(same(inner, const(0, inner.w))) in s.facts):
                         return s.heap[base]
+                    lo = 0 if (inner.op == "leaf" and inner.a[-1].paths[0].endswith("#num")) else None
                     for f in s.facts:
                         if f.op == "slt" and f.a[1] is inner and f.a[0].op == "const":
                             m = f.a[0].a[0]
                             m = m - (1 << f.a[0].w) if m >> (f.a[0].w - 1) else m
-                            if m + 1 >= need:
-                                return s.heap[base]
+                            lo = max(lo, m + 1) if lo is not None else m + 1
                         elif f.op == "not" and f.a[0].op == "slt" and f.a[0].a[0] is inner and f.a[0].a[1].op == "const":
                             m = f.a[0].a[1].a[0]
                             m = m - (1 << f.a[0].a[1].w) if m >> (f.a[0].a[1].w - 1) else m
-                            if m >= need:
-                                return s.heap[base]
-                        elif f.op == "ult" and f.a[1] is inner and f.a[0].op == "const" and f.a[0].a[0] + 1 >= need:
+                            lo = max(lo, m) if lo is not None else m
+                        elif f.op == "ult" and f.a[1] is inner and f.a[0].op == "const":
+                            m = f.a[0].a[0]
+                            lo = max(lo, m + 1) if lo is not None else m + 1
+                        elif f.op == "not" and f.a[0].op == "ult" and f.a[0].a[0] is inner and f.a[0].a[1].op == "const":
+                            m = f.a[0].a[1].a[0]
+                            lo = max(lo, m) if lo is not None else m
+                    if lo is not None and lo >= 0:
+                        while lo < need and no(same(inner, const(lo, inner.w))) in s.facts:
+                            lo += 1
+                        if lo >= need:
                             return s.heap[base]
         raise NotPlain("unproven temporary allocation bounds")
 
@@ -3033,7 +3053,9 @@ class Reader:
         if depth > 6:
             return v
         def is_data_leaf(n):
-            return n.op == "leaf" and (n.a[-1].kind == "data" or (n.a[-1].kind == "obj" and n.a[-1].paths[0].endswith(".Data")))
+            return (n.op == "leaf" or (
+                n.op == "elem" and n.a[1].op != "pair" and (n.a[0][0] == "*" or n.a[0].count("[]") == 1)
+            )) and (n.a[-1].kind == "data" or (n.a[-1].kind == "obj" and n.a[-1].paths[0].endswith(".Data")))
         def grown_name(n):
             return n.a[0] + (n.a[-1].paths[0].replace("#data", "[]") if n.a[-1].kind == "data" else n.a[-1].paths[0] + "[]")
         if v.op == "var" and (first := v.a[0].first.get(v)) is not None and first is not v:
@@ -3043,6 +3065,12 @@ class Reader:
                 if nxt is None or self.unwrap_array_ptr(nxt, s, depth + 1) is u:
                     return u
         if v.op == "ite":
+            if s is not None:
+                cond = given_facts(v.a[0], s.facts)
+                if is_const(cond, 1):
+                    return self.unwrap_array_ptr(v.a[1], s, depth + 1)
+                if is_const(cond, 0):
+                    return self.unwrap_array_ptr(v.a[2], s, depth + 1)
             a = self.unwrap_array_ptr(v.a[1], s, depth + 1)
             b = self.unwrap_array_ptr(v.a[2], s, depth + 1)
             if a is b:
