@@ -40,6 +40,22 @@ fn sample(kind: str, field: str, on: bool) -> Option<blood_ark_server.RepPropVal
 
 fn element_sample(kind: str, field: str, number: u64) -> Option<blood_ark_server.RepPropValue> {
     let on = number != 0u64
+    // Braces give each field a handle. Parentheses share one native serializer.
+    let atomic = kind.starts_with("(") && kind.ends_with(")")
+    if on && (atomic || kind.starts_with("{") && kind.ends_with("}")) {
+        let words = kind[1u64..kind.len() - 1u64].clone().split(if atomic { "|" } else { "," })
+        let fields = Vec.new<blood_ark_server.RepPropValue>()
+        let names = Set.new<str>()
+        for i in 0..words.len() {
+            let pair = words[i].split(if atomic { "=" } else { ":" })
+            if pair.len() != 2u64 || pair[0].is_empty() || !names.insert(pair[0].clone()) || pair[1].contains("{") { return .None }
+            if atomic && (pair[1].contains("[") || pair[1].contains("(")) { return .None }
+            let value = if pair[1].starts_with("[") { sample(pair[1], pair[0], true) }
+                else { element_sample(pair[1], pair[0], number + i) }
+            fields.push(value ?? return .None)
+        }
+        return .Some(.Struct { fields: move fields })
+    }
     if kind.contains("#") {
         let parts = kind.split("#")
         if parts.len() != 2u64 || !(parts[0] == "Object" || parts[0] == "WeakObject" || parts[0] == "Class") { return .None }
@@ -60,6 +76,17 @@ fn element_sample(kind: str, field: str, number: u64) -> Option<blood_ark_server
         "UInt64" => .Some(.UInt64 { v: number })
         "Float" => .Some(.Float { v: number.to_f32() })
         "Double" => .Some(.Double { v: number.to_f64() })
+        "RepMovement" => {
+            let m = blood_ark_server.RepMovement.zero()
+            if on {
+                m.location = blood_ark_server.Vec3.new(1.0f32, -2.0f32, 3.0f32)
+                m.linear_velocity = blood_ark_server.Vec3.new(-4.0f32, 5.0f32, 6.0f32)
+                m.angular_velocity = blood_ark_server.Vec3.new(7.0f32, 8.0f32, -9.0f32)
+                m.rotation = blood_ark_server.Rotator { pitch: 45.0f32, yaw: -90.0f32, roll: 180.0f32 }
+                m.rep_physics = true
+            }
+            .Some(.RepMovement { v: m })
+        }
         "Name" => {
             if on { return .Some(.Name { v: .Dynamic { text: field.clone(), number: 0i32 } }) }
             .Some(.Name { v: .Hardcoded { index: 0u32 } })
@@ -88,23 +115,53 @@ fn identical(writer: blood_ark_server.BitWriter, expected: str) -> bool {
     true
 }
 
-struct Update {
-    key: str
+struct Member {
     index: u64
-    recipients: u64
     off: blood_ark_server.RepPropValue
     on: blood_ark_server.RepPropValue
+}
+
+struct Update {
+    key: str
+    members: Vec<Member>
+    recipients: u64
     set_bits: str
     clear_bits: str
 }
 
+/// A reflected struct is one comparison. Its members must all exist in
+/// the actual layout, in ARK's handle order, including every fixed-array index.
 fn update(l: blood_ark_server.RepLayout, c: Vec<str>, recipients: u64) -> Option<Update> {
     let field = c[1].split("::")[1].clone()
-    let name = if c[2] == "0" { field.clone() } else { "$field[${c[2]}]" }
-    let index = l.property_index(name) ?? return .None
-    let off = sample(c[4], field, false) ?? return .None
-    let on = sample(c[4], field, true) ?? return .None
-    .Some(Update { key: c[1].clone(), index, recipients, off: move off, on: move on, set_bits: c[7].clone(), clear_bits: c[8].clone() })
+    let suffix = if c[2] == "0" { "".clone() } else { "[${c[2]}]" }
+    let members = Vec.new<Member>()
+    let kind = c[4]
+    if kind.starts_with("{") && kind.ends_with("}") {
+        let names = kind[1u64..kind.len() - 1u64].clone().split(",")
+        if names.len() < 2u64 { return .None }
+        let count = 0u64
+        for i in 0..l.properties.len() {
+            let path = l.properties[i].name
+            if !path.starts_with("$field.") { continue }
+            if (suffix.is_empty() && !path.ends_with("]")) || (!suffix.is_empty() && path.ends_with(suffix)) { count += 1u64 }
+        }
+        if count != names.len() { return .None }
+        for k in 0..names.len() {
+            let pair = names[k].split(":")
+            if pair.len() != 2u64 || pair[0].is_empty() { return .None }
+            let index = l.property_index("$field.${pair[0]}$suffix") ?? return .None
+            if k > 0u64 && l.properties[index].handle.to_u64() != l.properties[members[0].index].handle.to_u64() + k { return .None }
+            let off = element_sample(pair[1], pair[0], 0u64) ?? return .None
+            let on = element_sample(pair[1], pair[0], k + 1u64) ?? return .None
+            members.push(Member { index, off: move off, on: move on })
+        }
+    } else {
+        let index = l.property_index("$field$suffix") ?? return .None
+        let off = sample(kind, field, false) ?? return .None
+        let on = sample(kind, field, true) ?? return .None
+        members.push(Member { index, off: move off, on: move on })
+    }
+    .Some(Update { key: c[1].clone(), members: move members, recipients, set_bits: c[7].clone(), clear_bits: c[8].clone() })
 }
 
 /// ARK verifies that the combined update is the individual payloads in parent
@@ -120,8 +177,11 @@ fn check_updates(l: blood_ark_server.RepLayout, rows: Vec<Update>) -> str {
             let body = std.bytes.Bytes.new()
             for i in 0..rows.len() {
                 let row = rows[i]
-                if step == 0u64 { shadow.values[row.index] = row.off.dup() }
-                live[row.index] = if step < 2u64 { row.on.dup() } else { row.off.dup() }
+                for k in 0..row.members.len() {
+                    let m = row.members[k]
+                    if step == 0u64 { shadow.values[m.index] = m.off.dup() }
+                    live[m.index] = if step < 2u64 { m.on.dup() } else { m.off.dup() }
+                }
                 if step % 2u64 == 1u64 || (row.recipients & (1u64 << f)) == 0u64 { continue }
                 let bits = if step == 0u64 { row.set_bits.clone() } else { row.clear_bits.clone() }
                 if body.len() == 0u64 { body.push_byte('0') }
@@ -214,10 +274,10 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
                 if "$next" == c[3] { next = 0u64 }
                 let reason = "no field or unsupported type"
                 if update(l, c, mask) is .Some(row) {
-                    let handle = l.properties[row.index].handle
+                    let handle = l.properties[row.members[0].index].handle
                     if omitted is .None {
                         reason = "missing cooked class"
-                    } else if omitted is .Some(gone) && gone.contains(row.index) {
+                    } else if omitted is .Some(gone) && (for k in 0..row.members.len() { if gone.contains(row.members[k].index) { break true } } else { false }) {
                         reason = "class suppressed an active property"
                     } else if "$handle" != c[5] {
                         reason = "handle $handle, ARK ${c[5]}"

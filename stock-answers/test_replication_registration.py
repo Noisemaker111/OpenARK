@@ -5,6 +5,14 @@ from replicated_values import Unanswered, registration_key
 
 
 class RegisteredValues(unittest.TestCase):
+    def test_casing_keeps_the_registered_spelling_and_rejects_ambiguity(self):
+        chain = ["AShooterPlayerState", "APlayerState", "AActor"]
+        wanted = {"APlayerState": {"PlayerId"}}
+        self.assertEqual(registration_key(wanted, chain, "PlayerState", "PlayerID"), "APlayerState::PlayerId")
+        wanted["APlayerState"].add("PlayerID")
+        with self.assertRaises(Unanswered):
+            registration_key(wanted, chain, "PlayerState", "PlayerID")
+
     def test_only_a_registration_on_the_tested_branch_can_match(self):
         wanted = {"AShooterCharacter": {"TribeName"}, "APrimalDinoCharacter": {"TribeName"}}
         chain = ["AShooterCharacter", "APrimalCharacter", "ACharacter", "APawn", "AActor"]
