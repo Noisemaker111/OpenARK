@@ -98,28 +98,52 @@ STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and
     umulh smulh bsr bsf fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
 
 
+_Node = Node
+_CONST_MASK = {w: (1 << w) - 1 for w in (1, 7, 8, 16, 32, 64, 128)}
+
+
 def node(op, w, *a):
     if op in STRICT:
         for x in a:
-            if isinstance(x, Node) and x.op == "unk":
+            if type(x) is _Node and x.op == "unk":
                 # What is worked out from something undefined is undefined.
                 op, a = "unk", ()
                 break
     # Nodes already compare and hash by identity. Keep the argument tuple
     # intact, including the distinction between an integer and a node.
     key = (op, w, a)
-    found = Node.made.get(key)
+    made = Node.made
+    found = made.get(key)
     if found is None:
-        found = Node()
-        found.op, found.w, found.a, found.n = op, w, a, len(Node.made)
+        found = _Node()
+        found.op, found.w, found.a, found.n = op, w, a, len(made)
         # Two undefined values are one node and still not the same: nothing with one in it may be taken as equal to anything.
-        found.hole = op == "unk" or any(isinstance(x, Node) and x.hole for x in a)
-        Node.made[key] = found
+        hole = op == "unk"
+        if not hole:
+            for x in a:
+                if type(x) is _Node and x.hole:
+                    hole = True
+                    break
+        found.hole = hole
+        made[key] = found
     return found
 
 
 def const(v, w):
-    return node("const", w, v & ((1 << w) - 1))
+    mask = _CONST_MASK.get(w)
+    masked = v & (mask if mask is not None else (1 << w) - 1)
+    key = ("const", w, (masked,))
+    made = Node.made
+    found = made.get(key)
+    if found is None:
+        found = _Node()
+        found.op = "const"
+        found.w = w
+        found.a = (masked,)
+        found.n = len(made)
+        found.hole = False
+        made[key] = found
+    return found
 
 
 def unwritten(w, place, lo):
@@ -133,7 +157,12 @@ FIRST_NODES = dict(Node.made)
 
 
 def is_const(n, v=None):
-    return n.op == "const" and (v is None or n.a[0] == v & ((1 << n.w) - 1))
+    if n.op != "const":
+        return False
+    if v is None:
+        return True
+    mask = _CONST_MASK.get(n.w)
+    return n.a[0] == (v & (mask if mask is not None else (1 << n.w) - 1))
 
 
 def cat(*parts):
@@ -188,33 +217,43 @@ def ext(n, lo, w):
     if lo == 0 and w == n.w:
         return n
     assert lo + w <= n.w, (n, lo, w)
-    if n.op == "const":
+    op = n.op
+    if op == "const":
         return const(n.a[0] >> lo, w)
-    if n.op == "unk":
-        if n.a and n.a[0] == "xor":
-            return bitwise("xor", ext(n.a[1], lo, w), ext(n.a[2], lo, w))
-        return node("unk", w, *((n.a[0], n.a[1] + lo) if n.a else ()))
-    if n.op == "cat":
-        out, at = [], 0
+    if op == "unk":
+        na = n.a
+        if na and na[0] == "xor":
+            return bitwise("xor", ext(na[1], lo, w), ext(na[2], lo, w))
+        return node("unk", w, *((na[0], na[1] + lo) if na else ()))
+    if op == "cat":
+        out, at, hi = [], 0, lo + w
         for p in n.a:
-            a, b = max(lo, at), min(lo + w, at + p.w)
+            pw = p.w
+            end = at + pw
+            a = lo if lo > at else at
+            b = hi if hi < end else end
             if a < b:
                 out.append(ext(p, a - at, b - a))
-            at += p.w
+            at = end
+            if at >= hi:
+                break
         return cat(*out)
-    if n.op == "ext":
+    if op == "ext":
         return ext(n.a[0], n.a[1] + lo, w)
-    if n.op == "sext":
+    if op == "sext":
         inner = n.a[0]
-        if lo + w <= inner.w:
+        iw = inner.w
+        if lo + w <= iw:
             return ext(inner, lo, w)
-        if lo < inner.w:
-            return sext(ext(inner, lo, inner.w - lo), w)
-        return sext(ext(inner, inner.w - 1, 1), w)
-    if n.op == "ite":
-        return ite(n.a[0], ext(n.a[1], lo, w), ext(n.a[2], lo, w))
-    if lo == 0 and w >= 32 and n.op in ("add", "sub", "mul"):
-        return ARITH[n.op](ext(n.a[0], 0, w), ext(n.a[1], 0, w))
+        if lo < iw:
+            return sext(ext(inner, lo, iw - lo), w)
+        return sext(ext(inner, iw - 1, 1), w)
+    if op == "ite":
+        na = n.a
+        return ite(na[0], ext(na[1], lo, w), ext(na[2], lo, w))
+    if lo == 0 and w >= 32 and op in ("add", "sub", "mul"):
+        na = n.a
+        return ARITH[op](ext(na[0], 0, w), ext(na[1], 0, w))
     return node("ext", w, n, lo)
 
 
@@ -238,46 +277,58 @@ def sext(n, w):
 
 
 def ite(c, a, b):
-    if a is b or is_const(c, 1):
+    if a is b:
         return a
-    if is_const(c, 0):
-        return b
-    if c.op == "not":
+    cop = c.op
+    if cop == "const":
+        return a if c.a[0] else b
+    if cop == "not":
         return ite(c.a[0], b, a)
-    if c.op == "eq" and c.a[1].op == "const" and a is c.a[0] and a.w <= 32:
-        a = c.a[1]
-    if a.op == "unk" or b.op == "unk" or c.op == "unk":
+    if cop == "eq":
+        ca = c.a
+        if ca[1].op == "const" and a is ca[0] and a.w <= 32:
+            a = ca[1]
+    aop, bop = a.op, b.op
+    if aop == "unk" or bop == "unk" or cop == "unk":
         # What one side leaves undefined nobody may read.
         return node("unk", a.w)
-    if a.op == "ite" and a.a[0] is c:
+    if aop == "ite" and a.a[0] is c:
         a = a.a[1]
-    if b.op == "ite" and b.a[0] is c:
+        aop = a.op
+    if bop == "ite" and b.a[0] is c:
         b = b.a[2]
-    if a.w == 1:
-        if is_const(a, 1):
-            return either(c, b)
-        if is_const(a, 0):
-            return both(no(c), b)
-        if is_const(b, 0):
-            return both(c, a)
-        if is_const(b, 1):
-            return either(no(c), a)
-    if "cat" in (a.op, b.op) and not (a.op == "ptr" or b.op == "ptr"):
+        bop = b.op
+    if a is b:
+        return a
+    aw = a.w
+    if aw == 1:
+        if aop == "const":
+            return either(c, b) if a.a[0] else both(no(c), b)
+        if bop == "const":
+            return either(no(c), a) if b.a[0] else both(c, a)
+    if (aop == "cat" or bop == "cat") and aop != "ptr" and bop != "ptr":
         cuts = sorted(edges(a) | edges(b))
         return cat(*(ite(c, ext(a, lo, hi - lo), ext(b, lo, hi - lo)) for lo, hi in zip(cuts, cuts[1:])))
-    return a if a is b else node("ite", a.w, c, a, b)
+    return node("ite", aw, c, a, b)
 
 
 def edges(n):
-    out, at = {0, n.w}, 0
-    if n.op == "cat":
+    nw = n.w
+    out = {0, nw}
+    op = n.op
+    if op == "cat":
+        at = 0
         for p in n.a:
             at += p.w
             out.add(at)
-    if n.op == "const":
-        for i in range(1, n.w):
-            if (n.a[0] >> i ^ n.a[0] >> i - 1) & 1:
-                out.add(i)
+    elif op == "const":
+        v = n.a[0]
+        mask = _CONST_MASK.get(nw)
+        if v and v != (mask if mask is not None else (1 << nw) - 1):
+            diff = v ^ (v >> 1)
+            for i in range(1, nw):
+                if (diff >> (i - 1)) & 1:
+                    out.add(i)
     return out
 
 
@@ -739,11 +790,24 @@ def f(op, *a):
 
 # ---- the places a type is made of --------------------------------------------------------------------------------------------
 
+_CV_PREFIX_RE = re.compile(r"^(?:(?:const|volatile) )+")
+_ARRAY_DECL_RE = re.compile(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)")
+_DIGITS_RE = re.compile(r"\d+")
+_WEAK_PTR_RE = re.compile(r"(TWeakObjectPtr|TAutoWeakObjectPtr)<")
+_HEAP_ALLOC_RE = re.compile(r"TSizedHeapAllocator<32,FMemory>::ForElementType<(.+?) ?>")
+_MEM_STACK_ALLOC_RE = re.compile(r"TMemStackAllocator<\d+>")
+_OFFSET_SUFFIX_RE = re.compile(r"\+0x[0-9a-f]+$")
+_FNAME_GLOBAL_RE = re.compile(r"[A-Z][A-Z0-9]*_\w+")
+_FNAME_SYM_RE = re.compile(r"@@3VFName@@A$")
+_LOCAL_GUARD_RE = re.compile(r"\$S\d+")
+_LINEAR_OPS = frozenset(("const", "ptr", "add", "sub", "mul", "cat"))
+
+
 class Places:
     """The named numbers a type is made of: where each lies, how wide it is and what kind of value it holds."""
 
     def __init__(self, layouts):
-        self.layouts, self.made, self.faces = layouts, {}, {}
+        self.layouts, self.made, self.faces, self.max_ends = layouts, {}, {}, {}
 
     def size(self, t):
         if t.endswith(("*", "&")) or t == "std::nullptr_t":
@@ -755,7 +819,7 @@ class Places:
             return sizes.pop()
         if t.startswith("TArray<"):
             alloc = list(arguments(t[7:-1]))[1:]
-            if alloc == ["TSizedDefaultAllocator<32>"] or len(alloc) == 1 and re.fullmatch(r"TMemStackAllocator<\d+>", alloc[0]):
+            if alloc == ["TSizedDefaultAllocator<32>"] or len(alloc) == 1 and _MEM_STACK_ALLOC_RE.fullmatch(alloc[0]):
                 return 16
         if t.startswith("TEnumAsByte<"):
             return 1
@@ -774,7 +838,16 @@ class Places:
                 raise
             # The other faces of a union say again what its first one holds.
             self.faces[t] = [p._replace(kind=p.kind[5:]) for p in parts if p.kind.startswith("face:")]
-            self.made[t] = self.merge([p for p in parts if not p.kind.startswith("face:")])
+            merged = self.merge([p for p in parts if not p.kind.startswith("face:")])
+            self.made[t] = merged
+            ends = []
+            best = 0
+            for leaf in merged:
+                end = leaf.at + leaf.width
+                if end > best:
+                    best = end
+                ends.append(best)
+            self.max_ends[t] = ends
         if self.made[t] is None:
             raise NotPlain("a type inside itself: " + t)
         return self.made[t]
@@ -817,17 +890,20 @@ class Places:
 
     def parts(self, t, at, path, depth):
         # The words of the type itself; those of what it is made from are part of its name.
-        t = re.sub(r"^(?:(?:const|volatile) )+", "", t.strip())
-        if array := re.fullmatch(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)", t):
+        t = t.strip()
+        if t.startswith(("const ", "volatile ")):
+            t = _CV_PREFIX_RE.sub("", t)
+        if "[" in t and (array := _ARRAY_DECL_RE.fullmatch(t)):
             each, count = array[1], 1
-            for n in re.findall(r"\d+", array[2]):
+            for n in _DIGITS_RE.findall(array[2]):
                 count *= int(n)
             # A frame writes a table of rows as one list.
             if count > 64:
                 yield Leaf(at, 8 * self.size(each) * count, "clash", (path,), "")
                 return
+            step = 8 * self.size(each)
             for i in range(count):
-                yield from self.parts(each, at + 8 * self.size(each) * i, f"{path}.{i}", depth + 1)
+                yield from self.parts(each, at + step * i, f"{path}.{i}", depth + 1)
             return
         if t.endswith("*") or t == "std::nullptr_t":
             yield Leaf(at, 64, "obj", (path,), "void" if t == "std::nullptr_t" else t[:-1].strip())
@@ -878,7 +954,7 @@ class Places:
                 for part in self.parts(fields["Object"][4].removesuffix("Object").strip(), at, path + ".Object", depth + 1) if "Object" in fields else ():
                     yield part._replace(to=own)
                 return
-            if (weak := re.match(r"(TWeakObjectPtr|TAutoWeakObjectPtr)<", t)):
+            if (weak := _WEAK_PTR_RE.match(t)):
                 # Two numbers. The first is the place in the engine's list of every object of the thing its type names.
                 own = next(arguments(t[weak.end():-1]))
                 for part in self.parts("FWeakObjectPtr", at, path, depth + 1):
@@ -888,7 +964,7 @@ class Places:
                 # A map's one place in itself: a number, kept as bytes.
                 yield Leaf(at, 32, "i32", (path,), "")
                 return
-            if (heap := re.fullmatch(r"TSizedHeapAllocator<32,FMemory>::ForElementType<(.+?) ?>", t)):
+            if t.startswith("TSizedHeapAllocator<") and (heap := _HEAP_ALLOC_RE.fullmatch(t)):
                 # Where the things lie is kept without saying of what kind they are. Its own name says it.
                 yield Leaf(at, 64, "obj", (path + ".Data",), heap[1])
                 return
@@ -905,11 +981,19 @@ class Places:
                         yield part._replace(to=own) if part.kind == "data" else part
                 return
             taken = []
+            max_hi = 0
             for name, (off, n, bit, bits, decl) in fields.items():
                 where = f"{path}.{name}"
                 lo = 8 * off + bit
                 hi = lo + (bits or 8 * n)
-                again = any(lo < b and a < hi for a, b in taken)
+                again = False
+                if lo < max_hi:
+                    for a, b in taken:
+                        if lo < b and a < hi:
+                            again = True
+                            break
+                if hi > max_hi:
+                    max_hi = hi
                 taken.append((lo, hi))
                 if t == "FTransform" and decl.startswith("__m128 "):
                     # Four numbers, said as the frame says them: a quaternion, or a vector with a fourth nobody names.
@@ -1591,32 +1675,40 @@ def sub_const(b, a):
 
 def linear(n):
     """A sum as `{part: how often}` and a number, each part 64 bits wide. An index is taken never to run over."""
-    if n.op == "const":
-        return {}, n.a[0] - (1 << n.w) if n.w < 64 and n.a[0] >> n.w - 1 else n.a[0]
-    if n.op == "ptr":
+    op = n.op
+    nw = n.w
+    if nw >= 64 and op not in _LINEAR_OPS:
+        return {n: 1}, 0
+    if op == "const":
+        v = n.a[0]
+        return {}, v - (1 << nw) if nw < 64 and v >> (nw - 1) else v
+    if op == "ptr":
         return {node("ptr", 64, n.a[0], 0): 1}, n.a[1]
-    if n.op in ("add", "sub") and n.w > 32:
+    if (op == "add" or op == "sub") and nw > 32:
         (one, x), (two, y) = linear(n.a[0]), linear(n.a[1])
-        sign = 1 if n.op == "add" else -1
+        sign = 1 if op == "add" else -1
         out = dict(one)
         for k, v in two.items():
-            out[k] = out.get(k, 0) + sign * v
-            if not out[k]:
-                del out[k]
+            nv = out.get(k, 0) + sign * v
+            if nv:
+                out[k] = nv
+            else:
+                out.pop(k, None)
         return out, x + sign * y
-    if n.op == "mul" and n.a[1].op == "const" and n.w > 32:
+    if op == "mul" and nw > 32 and n.a[1].op == "const":
         one, x = linear(n.a[0])
         k = n.a[1].a[0]
-        k -= 1 << n.w if k >> n.w - 1 else 0
+        if k >> (nw - 1):
+            k -= 1 << nw
         return {p: v * k for p, v in one.items()}, x * k
-    if n.op == "cat" and is_const(n.a[0], 0) and n.w > 32:
+    if op == "cat" and nw > 32 and is_const(n.a[0], 0):
         k = n.a[0].w
         one, x = linear(cat(*n.a[1:]))
         return {p: v << k for p, v in one.items()}, x << k
-    if n.w < 64:
-        if n.op == "sext":
+    if nw < 64:
+        if op == "sext":
             return {sext(n.a[0], 64): 1}, 0
-        if n.op == "ext" and n.a[1] == 0 and n.a[0].w == 64 and n.w > 32:
+        if op == "ext" and n.a[1] == 0 and n.a[0].w == 64 and nw > 32:
             return linear(n.a[0])
         return {zext(n, 64): 1}, 0
     return {n: 1}, 0
@@ -1793,6 +1885,7 @@ def pointee(n, seen=None):
 
 class Reader:
     def __init__(self, program):
+        self.inside = []
         self.deep, self.frames, self.ran_at, self.comes_back = {}, {}, None, False
         self.lines, self.looping = {}, 0
         self.guarded, self.setting, self.statics, self.ready = {}, None, {}, set()
@@ -3595,33 +3688,66 @@ class Reader:
 
     def join(self, c, a, b):
         s = State()
-        s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
-        s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
-        s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
-        s.freed = a.freed | b.freed
-        for key in a.heap.keys() & b.heap.keys():
-            left, right = a.heap[key], b.heap[key]
-            s.heap[key] = {i: ite(c, left[i], right[i]) for i in left.keys() & right.keys()}
-        for key in a.heap.keys() - b.heap.keys():
-            if key not in b.freed:
-                s.heap[key] = a.heap[key].copy()
-        for key in b.heap.keys() - a.heap.keys():
-            if key not in a.freed:
-                s.heap[key] = b.heap[key].copy()
-        for key in a.heap_copy.keys() & b.heap_copy.keys():
-            if a.heap_copy[key] == b.heap_copy[key]:
-                s.heap_copy[key] = a.heap_copy[key]
-            else:
-                s.heap_copy[key] = (ite(c, a.heap_copy[key][0], b.heap_copy[key][0]), ite(c, a.heap_copy[key][1], b.heap_copy[key][1]))
-        for key in a.heap_copy.keys() - b.heap_copy.keys():
-            if key not in b.freed:
-                s.heap_copy[key] = a.heap_copy[key]
-        for key in b.heap_copy.keys() - a.heap_copy.keys():
-            if key not in a.freed:
-                s.heap_copy[key] = b.heap_copy[key]
+        b_regs = b.regs
+        s.regs = {r: v if v is (bv := b_regs[r]) else ite(c, v, bv) for r, v in a.regs.items()}
+        a_mem = a.mem
+        b_mem = b.mem
+        mem = {}
+        if a_mem or b_mem:
+            initial = self.initial
+            for k, av in a_mem.items():
+                bv = b_mem.get(k)
+                if bv is None:
+                    bv = initial(*k)
+                mem[k] = av if av is bv else ite(c, av, bv)
+            for k, bv in b_mem.items():
+                if k not in a_mem:
+                    av = initial(*k)
+                    mem[k] = av if av is bv else ite(c, av, bv)
+        s.mem = mem
+        a_stack = a.stack
+        b_stack = b.stack
+        stack = {}
+        if a_stack or b_stack:
+            for k, av in a_stack.items():
+                bv = b_stack.get(k)
+                if bv is None:
+                    bv = unwritten(8, "stack", 8 * k)
+                stack[k] = av if av is bv else ite(c, av, bv)
+            for k, bv in b_stack.items():
+                if k not in a_stack:
+                    av = unwritten(8, "stack", 8 * k)
+                    stack[k] = av if av is bv else ite(c, av, bv)
+        s.stack = stack
+        a_freed, b_freed = a.freed, b.freed
+        s.freed = a_freed | b_freed if a_freed or b_freed else a_freed
+        a_heap, b_heap = a.heap, b.heap
+        if a_heap or b_heap:
+            s_heap = s.heap
+            for key, left in a_heap.items():
+                right = b_heap.get(key)
+                if right is not None:
+                    s_heap[key] = {i: lv if lv is (rv := right[i]) else ite(c, lv, rv) for i, lv in left.items() if i in right}
+                elif key not in b_freed:
+                    s_heap[key] = left.copy()
+            for key, right in b_heap.items():
+                if key not in a_heap and key not in a_freed:
+                    s_heap[key] = right.copy()
+        a_hc, b_hc = a.heap_copy, b.heap_copy
+        if a_hc or b_hc:
+            s_hc = s.heap_copy
+            for key, left in a_hc.items():
+                right = b_hc.get(key)
+                if right is not None:
+                    s_hc[key] = left if left == right else (ite(c, left[0], right[0]), ite(c, left[1], right[1]))
+                elif key not in b_freed:
+                    s_hc[key] = left
+            for key, right in b_hc.items():
+                if key not in a_hc and key not in a_freed:
+                    s_hc[key] = right
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
-        s.facts = a.facts & b.facts
+        s.facts = a.facts & b.facts if a.facts and b.facts else frozenset()
         return s
 
     # -- memory
@@ -3656,15 +3782,30 @@ class Reader:
     def pieces(self, base, off, n):
         """The leaves those bytes lie in, with what lies between them."""
         lo, hi, at = 8 * off, 8 * (off + n), 8 * off
-        for leaf in self.globe(lo, hi) if base == "program" else self.places.of(self.kinds[base]):
-            if leaf.at + leaf.width <= lo or leaf.at >= hi or not leaf.width:
+        if base == "program":
+            leaves = self.globe(lo, hi)
+            idx = 0
+        else:
+            kind = self.kinds[base]
+            leaves = self.places.of(kind)
+            idx = bisect.bisect_right(self.places.max_ends[kind], lo)
+        count = len(leaves)
+        while idx < count:
+            leaf = leaves[idx]
+            idx += 1
+            lat = leaf.at
+            if lat >= hi:
+                break
+            lw = leaf.width
+            lend = lat + lw
+            if lend <= lo or not lw:
                 continue
             if leaf.kind == "clash":
                 raise NotPlain(f"{self.kinds[base]}{leaf.paths[0]} is read as another type")
-            if leaf.at > at:
-                yield None, at, leaf.at
-            yield leaf, max(at, leaf.at), min(hi, leaf.at + leaf.width)
-            at = min(hi, leaf.at + leaf.width)
+            if lat > at:
+                yield None, at, lat
+            yield leaf, at if at > lat else lat, hi if hi < lend else lend
+            at = hi if hi < lend else lend
         if at < hi:
             yield None, at, hi
 
@@ -4213,7 +4354,8 @@ class Reader:
                 self.assumed.add("the name table and collision profiles are initialized")
                 return const(self.a.read(at, 1)[0], 8)
             if not any(lo <= at and at + n <= hi for lo, hi in self.sections):
-                name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at))
+                raw_name = self.a.name_of(at)
+                name = _OFFSET_SUFFIX_RE.sub("", raw_name) if "+0x" in raw_name else raw_name
                 if at in self.own_class and n == 8:
                     return node("class", 64, self.own_class[at])
                 if name == "__security_cookie":
@@ -4221,12 +4363,12 @@ class Reader:
                 if name == "GMalloc" and n == 8:
                     self.assumed.add("the allocator is initialized")
                     return node("gmalloc", 64)
-                if name in self.fixed or re.fullmatch(r"[A-Z][A-Z0-9]*_\w+", name) and re.search(r"@@3VFName@@A$", self.a.by_name[name][0][3]):
+                if name in self.fixed or _FNAME_GLOBAL_RE.fullmatch(name) and _FNAME_SYM_RE.search(self.a.by_name[name][0][3]):
                     # Generated code makes one name for each event of a module, and nothing changes one after the start.
                     if (own := self.own_name(at, n)) is not None:
                         return own
                     return const(int.from_bytes(self.settled(at, n), "little"), 8 * n)
-                if self.a.name_of(at) == name and n <= 4 and (name.endswith("`local static guard'") or re.fullmatch(r"\$S\d+", name)):
+                if raw_name == name and n <= 4 and (name.endswith("`local static guard'") or _LOCAL_GUARD_RE.fullmatch(name)):
                     # A static of a function is taken as set up: it is from the second call on.
                     self.assumed.add("its statics are taken as set up, as they are from the second call on")
                     return const(-1, 8 * n)
@@ -4429,51 +4571,64 @@ class Reader:
 
     def step(self, insn, s):
         ops, name = insn.operands, insn.mnemonic
-        if name.startswith(("rep movs", "rep stos")):
-            return self.row_of_bytes(insn, s)
-        # No other thread looks on, so what is done in one go is done like anything else.
-        if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor", "lock xchg"):
-            name = name[5:]
-        if name == "lock cmpxchg":
-            was, to = self.value(ops[0], insn, s), self.value(ops[1], insn, s)
-            have = {8: "al", 16: "ax", 32: "eax", 64: "rax"}[was.w]
-            mine = self.reg(s, have)
-            c = same(mine, was)
-            s.flags = ("sub", mine, was)
-            self.set_reg(s, have, ite(c, mine, was))
-            return self.put(ops[0], insn, s, ite(c, to, was))
-        if name == "lock xadd":
-            a, b = self.value(ops[0], insn, s), self.value(ops[1], insn, s)
-            v = add(a, b)
-            s.flags = ("sum", v, None)
-            self.put(ops[1], insn, s, a)
-            return self.put(ops[0], insn, s, v)
-        if name in ("rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq"):
-            cnt = self.reg(s, "rcx")
-            if cnt.op == "const" and cnt.a[0] <= 2048:
-                n = cnt.a[0]
-                unit = {"b": 1, "d": 4, "q": 8}[name[-1]]
-                total = n * unit
-                rdi = self.reg(s, "rdi")
-                if "movs" in name:
-                    rsi = self.reg(s, "rsi")
-                    off = 0
-                    while off < total:
-                        step = 8 if total - off >= 8 else (4 if total - off >= 4 else (2 if total - off >= 2 else 1))
-                        v = self.fetch(add(rsi, const(off, 64)), step, s)
-                        dst = add(rdi, const(off, 64))
-                        self.store(s, *self.deeper(*self.reach(dst, s), step), v)
-                        off += step
-                    self.set_reg(s, "rsi", add(rsi, const(total, 64)))
-                else:
-                    val = self.reg(s, {1: "al", 4: "eax", 8: "rax"}[unit])
-                    for i in range(n):
-                        dst = add(rdi, const(i * unit, 64))
-                        self.store(s, *self.deeper(*self.reach(dst, s), unit), val)
-                self.set_reg(s, "rdi", add(rdi, const(total, 64)))
-                self.set_reg(s, "rcx", const(0, 64))
-                return
-        if name.startswith(("rep", "lock")) or insn.prefix[0] in (0xF0, 0xF2, 0xF3) and name.startswith(("movsb", "movsd ", "movsq", "stos", "cmps", "scas")):
+        c0 = name[0]
+        if c0 == "m":
+            if name == "mov" or name == "movabs":
+                return self.put(ops[0], insn, s, self.value(ops[1], insn, s, 8 * ops[0].size))
+            if name == "movzx":
+                return self.put(ops[0], insn, s, zext(self.value(ops[1], insn, s), 8 * ops[0].size))
+            if name == "movsx" or name == "movsxd":
+                return self.put(ops[0], insn, s, sext(self.value(ops[1], insn, s), 8 * ops[0].size))
+        elif c0 == "l" and name == "lea":
+            return self.put(ops[0], insn, s, ext(self.address(ops[1].mem, insn, s), 0, 8 * ops[0].size))
+        elif c0 == "r" or c0 == "l":
+            if name.startswith(("rep movs", "rep stos")):
+                return self.row_of_bytes(insn, s)
+            # No other thread looks on, so what is done in one go is done like anything else.
+            if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor", "lock xchg"):
+                name = name[5:]
+            elif name == "lock cmpxchg":
+                was, to = self.value(ops[0], insn, s), self.value(ops[1], insn, s)
+                have = {8: "al", 16: "ax", 32: "eax", 64: "rax"}[was.w]
+                mine = self.reg(s, have)
+                c = same(mine, was)
+                s.flags = ("sub", mine, was)
+                self.set_reg(s, have, ite(c, mine, was))
+                return self.put(ops[0], insn, s, ite(c, to, was))
+            elif name == "lock xadd":
+                a, b = self.value(ops[0], insn, s), self.value(ops[1], insn, s)
+                v = add(a, b)
+                s.flags = ("sum", v, None)
+                self.put(ops[1], insn, s, a)
+                return self.put(ops[0], insn, s, v)
+            elif name in ("rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq"):
+                cnt = self.reg(s, "rcx")
+                if cnt.op == "const" and cnt.a[0] <= 2048:
+                    n = cnt.a[0]
+                    unit = {"b": 1, "d": 4, "q": 8}[name[-1]]
+                    total = n * unit
+                    rdi = self.reg(s, "rdi")
+                    if "movs" in name:
+                        rsi = self.reg(s, "rsi")
+                        off = 0
+                        while off < total:
+                            step = 8 if total - off >= 8 else (4 if total - off >= 4 else (2 if total - off >= 2 else 1))
+                            v = self.fetch(add(rsi, const(off, 64)), step, s)
+                            dst = add(rdi, const(off, 64))
+                            self.store(s, *self.deeper(*self.reach(dst, s), step), v)
+                            off += step
+                        self.set_reg(s, "rsi", add(rsi, const(total, 64)))
+                    else:
+                        val = self.reg(s, {1: "al", 4: "eax", 8: "rax"}[unit])
+                        for i in range(n):
+                            dst = add(rdi, const(i * unit, 64))
+                            self.store(s, *self.deeper(*self.reach(dst, s), unit), val)
+                    self.set_reg(s, "rdi", add(rdi, const(total, 64)))
+                    self.set_reg(s, "rcx", const(0, 64))
+                    return
+            if name.startswith(("rep", "lock")):
+                raise NotPlain("repeats " + name)
+        if insn.prefix[0] in (0xF0, 0xF2, 0xF3) and name.startswith(("movsb", "movsd ", "movsq", "stos", "cmps", "scas")):
             raise NotPlain("repeats " + name)
         get = lambda i, w=None: self.value(ops[i], insn, s, w)
         put = lambda v: self.put(ops[0], insn, s, v)
@@ -4489,12 +4644,6 @@ class Reader:
                 s.regs["rsp"] = add(sp, const(8, 64))
                 put(v)
             return
-        if name in ("mov", "movabs"):
-            return put(get(1, 8 * ops[0].size))
-        if name in ("movzx", "movsx", "movsxd"):
-            return put((zext if name == "movzx" else sext)(get(1), 8 * ops[0].size))
-        if name == "lea":
-            return put(ext(self.address(ops[1].mem, insn, s), 0, 8 * ops[0].size))
         if name in ("and", "or", "xor"):
             v = const(0, 8 * ops[0].size) if name == "xor" and ops[1].type == x86.X86_OP_REG and ops[0].reg == ops[1].reg \
                 else bitwise(name, get(0), get(1, 8 * ops[0].size))
