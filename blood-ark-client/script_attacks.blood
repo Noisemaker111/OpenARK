@@ -15,11 +15,11 @@ fn AttackButton.cancel(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHo
 }
 
 /// @derived ShooterGame.pdb AShooterPlayerController::SetupInputComponent, OnStartFire, OnStopFire, OnStartTargeting, OnStopTargeting
-/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, StartSecondaryActionEvent
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, BPFireWeapon, StartSecondaryActionEvent, BPWeaponZoom, ForceDisableCameraOverrides, AShooterWeapon_Projectile::OnHideProjectile, OnUnHideProjectile
 /// @runs AShooterPlayerController::OnStartFire AShooterPlayerController::OnStartTargeting
 /// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex
 /// @runs APrimalBuff::bUseBPHandleOnStartFire APrimalBuff::bUseBPHandleOnStopFire
-/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::StartSecondaryActionEvent
+/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPFireWeapon AShooterWeapon::StartSecondaryActionEvent AShooterWeapon::BPWeaponZoom AShooterWeapon::ForceDisableCameraOverrides AShooterWeapon_Projectile::OnHideProjectile AShooterWeapon_Projectile::OnUnHideProjectile
 fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                      primary: bool, previous: u32, current: u32, consumed: u32) {
     let down = (current & b.keys) != 0u32
@@ -31,15 +31,24 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
     if primary {
         if down && host.is_a(who, "ShooterCharacter") {
             if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
+                let _ = host.raise(weapon, "ForceDisableCameraOverrides", [])
                 let can_fire = match host.raise(weapon, "BPWeaponCanFire", []) { .Some(.Bool(v)) => v, _ => true }
-                if can_fire && host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPTryFireWeapon", []) }
+                if can_fire && host.is_valid_object(weapon) {
+                    let _ = host.raise(weapon, "BPTryFireWeapon", [])
+                    if host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPFireWeapon", []) }
+                    if host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon_Projectile") {
+                        let _ = host.raise(weapon, "OnHideProjectile", [])
+                        if host.is_valid_object(weapon) { let _ = host.raise(weapon, "OnUnHideProjectile", []) }
+                    }
+                }
             }
         }
         let _ = host.try_native(who, if down { "OnStartFire" } else { "OnStopFire" }, [.Bool(false)])
     } else {
-        if down && host.is_a(who, "ShooterCharacter") {
+        if host.is_a(who, "ShooterCharacter") {
             if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
-                let _ = host.raise(weapon, "StartSecondaryActionEvent", [])
+                if down { let _ = host.raise(weapon, "StartSecondaryActionEvent", []) }
+                if host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPWeaponZoom", [.Bool(down)]) }
             }
         }
         host.mount_targeting(who, down)

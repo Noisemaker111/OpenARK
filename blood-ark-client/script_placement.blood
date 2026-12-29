@@ -22,8 +22,8 @@ fn ClientScripts.placement_binding(mut s: ClientScripts, files: DropContent, ite
     .Some("$package\tStructureToBuild\t$key\t$item")
 }
 
-/// @derived ShooterGame.pdb APrimalStructure::TickPlacingStructure, APrimalStructure::IsAllowedToBuild, BPOverrideCantBuildReasonString
-/// @runs APrimalStructure::IsAllowedToBuild APrimalStructure::BPOverrideCantBuildReasonString
+/// @derived ShooterGame.pdb APrimalStructure::TickPlacingStructure, APrimalStructure::IsAllowedToBuild, BPOverrideCantBuildReasonString, BPBeginPreview
+/// @runs APrimalStructure::IsAllowedToBuild APrimalStructure::BPOverrideCantBuildReasonString APrimalStructure::BPBeginPreview
 fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, pc: u32, pose: BuildPose, reason: i32,
                            confirm: bool) -> Option<i32> needs { std.sys.Fs } {
     let package = held_structure(files, item) ?? return .None
@@ -37,6 +37,7 @@ fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, 
     let id = s.host.spawn_actor_with_transform(class, transform, .None)
     s.host.construct_actor(id)
     if !s.host.is_valid_object(id) { return .None }
+    let _ = s.host.raise(id, "BPBeginPreview", [])
     let effective = reason
     if pose.snapped {
         for g in s.actors.keys_view() {
@@ -56,11 +57,14 @@ fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, 
 }
 
 /// Validate snap point compatibility between a placed structure and a target parent structure.
-/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo
-/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo
+/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo, BPAllowSnappingWith
+/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith
 fn ClientScripts.snap_valid(mut s: ClientScripts, piece: blood_ark_bpvm.ObjectId, parent: blood_ark_bpvm.ObjectId, snap_index: i32) -> bool {
     if !s.host.is_valid_object(piece) || !s.host.is_valid_object(parent) { return false }
     if !s.host.is_a(piece, "PrimalStructure") || !s.host.is_a(parent, "PrimalStructure") { return false }
+    if s.host.raise(piece, "BPAllowSnappingWith", [.Object(.Some(parent))]) is .Some(.Bool(ok)) && !ok {
+        return false
+    }
     if s.host.raise(piece, "IsValidSnapPointFrom", [.Object(.Some(parent)), .Int(snap_index)]) is .Some(.Bool(ok)) && !ok {
         return false
     }

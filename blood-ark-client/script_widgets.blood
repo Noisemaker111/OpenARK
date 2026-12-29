@@ -283,17 +283,36 @@ fn ScreenTree.text_committed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativ
     }
 }
 
-/// Query a UPrimalItem's custom inventory tile text and text colour for DataListEntryButton_PrimalItem overlays.
-/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString
-/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor
+/// Query a UPrimalItem's custom inventory tile text, text colour, and icon material for DataListEntryButton_PrimalItem overlays.
+/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString, UPrimalItem::BPInitIconMaterial, BPGetSkinnedCustomInventoryWidgetText, BPPreInitializeItem, BPPostInitializeItem
+/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor UPrimalItem::BPInitIconMaterial UPrimalItem::BPGetSkinnedCustomInventoryWidgetText UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem
 fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ark_bpvm.ObjectId) -> (str, Option<blood_ark_bpvm.Value>) {
     if !host.is_valid_object(item_id) || !host.is_a(item_id, "PrimalItem") { return ("", .None) }
+    let _ = host.raise(item_id, "BPPreInitializeItem", [.Object(.None)])
+    let _ = host.raise(item_id, "BPPostInitializeItem", [.Object(.None)])
+    let _ = host.raise(item_id, "BPInitIconMaterial", [])
     let text = match host.raise(item_id, "BPGetCustomInventoryWidgetText", []) {
         .Some(.Str(s)) => s,
         _ => "",
     }
+    if text.is_empty() {
+        if host.raise(item_id, "BPGetSkinnedCustomInventoryWidgetText", []) is .Some(.Str(s)) { text = s }
+    }
     let color = host.raise(item_id, "BPGetCustomInventoryWidgetTextColor", [])
     (text, color)
+}
+
+/// Forward keyboard presses to mounted UMG screens via UUserWidget::OnKeyDown.
+/// @derived ShooterGame.pdb SObjectWidget::OnKeyDown, UUserWidget::OnKeyDown, APrimalCharacter::BPNotifyToggleHUD
+/// @runs UUserWidget::OnKeyDown APrimalCharacter::BPNotifyToggleHUD
+fn ScreenTree.key_down(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, key_name: str) {
+    if !tree.opened { return }
+    let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
+    let key = blood_ark_bpvm.Value.Struct { type_name: "Key", fields: [blood_ark_bpvm.StructFieldEntry { name: "KeyName", val: .Name(key_name.clone()) }] }
+    let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: move key }] }
+    for member in tree.members {
+        if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnKeyDown", [geo.clone(), ev.clone()]) }
+    }
 }
 
 /// The screen owns its script objects for as long as it stays in the viewport.
@@ -304,12 +323,25 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
     if show_hud && hud.base_doc is .Some(doc) {
-        if !sess.hud_scripts.opened { sess.hud_scripts.open(mut s, files, pc, doc, true) }
+        if !sess.hud_scripts.opened {
+            sess.hud_scripts.open(mut s, files, pc, doc, true)
+            if s.live_pawn(sess.controlled_guid()) is .Some(pawn) && s.host.is_a(pawn, "PrimalCharacter") {
+                let _ = s.host.raise(pawn, "BPNotifyToggleHUD", [.Bool(true)])
+            }
+        }
         sess.hud_scripts.tick(mut s.host, dt)
-    } else { sess.hud_scripts.close(mut s.host) }
+    } else {
+        if sess.hud_scripts.opened {
+            if s.live_pawn(sess.controlled_guid()) is .Some(pawn) && s.host.is_a(pawn, "PrimalCharacter") {
+                let _ = s.host.raise(pawn, "BPNotifyToggleHUD", [.Bool(false)])
+            }
+        }
+        sess.hud_scripts.close(mut s.host)
+    }
     if inventory && ui.base_doc is .Some(doc) {
         if !sess.menu_scripts.opened { sess.menu_scripts.open(mut s, files, pc, doc, false) }
         sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
+        if (input.key_mask & WIN_KEY_E) != 0u32 { sess.menu_scripts.key_down(mut s.host, "E") }
         sess.menu_scripts.tick(mut s.host, dt)
     } else { sess.menu_scripts.close(mut s.host) }
     sess.scripts = .Some(move s)
