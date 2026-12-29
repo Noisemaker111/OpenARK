@@ -404,7 +404,9 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this = UAnimInstance { outer: f.thing(["this.Outer"]) }
             let arg0 = f.thing(["arg0"])
             let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             UAnimInstance.anim_notify_sound(this, arg0, mut program, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
         "UAnimInstance::BlueprintInitializeAnimation" => {
@@ -474,7 +476,9 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
         "UAnimInstance::GetWorld" => {
             let this = UAnimInstance { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]) }
             let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let given = UAnimInstance.get_world(this, mut program, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give(f.heard.thing(given))
         }
         "UAnimInstance::IsPlayingSlotAnimation" => {

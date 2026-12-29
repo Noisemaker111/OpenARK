@@ -890,7 +890,7 @@ pub fn UAnimInstance.blueprint_initialize_animation(this: UAnimInstance, mut hea
 /// Holds where a `UAnimInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimInstance.blueprint_trigger_animation_event(this: UAnimInstance, arg0: u64, arg1: f32, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000099u64)},${"${ark_place(17, 0).to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000099u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimInstance;,@stack65576;,nBlueprintTriggerAnimationEvent;)")
     heard.call(">folded-low32(nBlueprintTriggerAnimationEvent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimInstance+56;)")
@@ -2290,12 +2290,12 @@ pub fn UScriptStruct_TCppStructOps_FAnimMontageInstance.destruct(this: UScriptSt
     let v3 = arg0.wrapping_add(48u64)
     let v4 = arg0.wrapping_add(32u64)
     if was_on_montage_blending_out_started_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_on_montage_blending_out_started_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_on_montage_blending_out_started_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_on_montage_blending_out_started_delegate_instance)})")
     }
     if was_on_montage_ended_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_on_montage_ended_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_on_montage_ended_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_on_montage_ended_delegate_instance)})")
     }

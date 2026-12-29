@@ -19,6 +19,78 @@ pub fn APlayerState.recalculate_avg_ping(mut this: APlayerState) {
     }
 }
 
+/// @derived ShooterGame.exe FBitReader::ReadBit
+/// Holds where a `FBitReader` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FBitReader.read_bit(mut this: FBitReader, mut heard: Heard) -> u8 {
+    let was_ar_is_error = this.ar_is_error
+    let was_pos = this.pos
+    let v1 = was_pos.to_u64().wrapping_add(1u64)
+    let v2 = this.num < v1.to_i64()
+    heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21memset(${"@stack65528;"},${"${0i32}"},${"${1u64}"})")
+    if !was_ar_is_error {
+        this.ar_is_error = (v2 || was_ar_is_error)
+        if !v2 {
+            this.pos = v1.to_i64()
+        }
+    }
+    (if was_ar_is_error { 0u8 } else { (if v2 { 0u8 } else { (if (((this.buffer.get_cloned((was_pos.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((was_pos.to_u64() & 0x7u64))) == 0u8) { 0u8 } else { 1u8 }) }) })
+}
+
+/// @derived ShooterGame.exe FBitReader::ReadInt
+/// Holds where a `FBitReader` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FBitReader.read_int(mut this: FBitReader, arg0: u32, mut heard: Heard) -> u32 {
+    let was_ar_is_error = this.ar_is_error
+    let was_pos = this.pos
+    let x1: u64 = 0
+    let x2: u32 = 0
+    let x3: u32 = 0
+    let way1: u8 = 0
+    let v1 = 1u32 < arg0
+    heard.call(">FBitReader::SerializeInt(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${"${arg0}"})")
+    if !was_ar_is_error {
+        if v1 {
+            x1 = was_pos.to_u64()
+            x2 = 0u32
+            x3 = 1u32
+            loop {
+                let v2 = x1.wrapping_add(1u64)
+                let v3 = if (((this.buffer.get_cloned((x1 >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((x1 & 0x7u64))) == 0u8) { x2 } else { (x2 | x3) }
+                let v4 = x3 == 0u32
+                let v5 = x1.to_i64() < this.num
+                let v6 = x3.wrapping_add(x3)
+                way1 = if v4 { 1u8 } else if (x3 != 0u32) && !v5 { 2u8 } else if (x3 != 0u32) && (v5 && !(v6.wrapping_add(v3) < arg0)) { 3u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                let next_x1 = v2
+                let next_x2 = v3
+                let next_x3 = v6
+                x1 = next_x1
+                x2 = next_x2
+                x3 = next_x3
+            }
+        }
+    }
+    let v7 = way1 == 1u8
+    let v8 = way1 == 2u8
+    let v9 = x1.wrapping_add(1u64)
+    let v10 = if (((this.buffer.get_cloned((x1 >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((x1 & 0x7u64))) == 0u8) { x2 } else { (x2 | x3) }
+    if !was_ar_is_error {
+        if v1 {
+            if v7 {
+                this.pos = x1.to_i64()
+            } else {
+                this.ar_is_error = (v8 || was_ar_is_error)
+                if v8 {
+                    this.pos = x1.to_i64()
+                } else {
+                    this.pos = v9.to_i64()
+                }
+            }
+        }
+    }
+    (if was_ar_is_error { 0u32 } else { (if v1 { (if v7 { x2 } else { (if v8 { x2 } else { v10 }) }) } else { 0u32 }) })
+}
+
 /// @derived ShooterGame.exe FCraftingResourceRequirement::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.

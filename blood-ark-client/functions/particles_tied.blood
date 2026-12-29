@@ -529,7 +529,9 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             }
             let arg0_at = UParticleSystemComponent { class: f.thing(["arg0*.Class"]), instance_parameters_: row1, instance_parameters_count: f.number(["arg0*.InstanceParameters#num"]).to_i32() }
             let program = ArkProgram {}
+            if f.values.contains("this.global.GSRandSeed") { program.gs_rand_seed = f.number(["this.global.GSRandSeed"]).to_i32() }
             let given = UDistributionFloatParticleParameter.get_param_value(this, arg0, arg1, mut arg2, arg0_at, mut program, mut f.heard)
+            if f.values.contains("this.global.GSRandSeed") { f.put(["this.global.GSRandSeed"], "${program.gs_rand_seed}") }
             f.put(["arg2"], f.heard.f32(arg2))
             f.give(if given { "T" } else { "F" })
         }
@@ -564,7 +566,9 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = f.thing(["arg2"])
             let arg2_at = FRandomStream { seed: f.number(["arg2*.Seed"]).to_i32() }
             let program = ArkProgram {}
+            if f.values.contains("this.global.GSRandSeed") { program.gs_rand_seed = f.number(["this.global.GSRandSeed"]).to_i32() }
             let given = UDistributionFloatUniformCurve.get_value(this, arg0, arg1, arg2, mut arg2_at, mut program, mut f.heard)
+            if f.values.contains("this.global.GSRandSeed") { f.put(["this.global.GSRandSeed"], "${program.gs_rand_seed}") }
             f.put(["arg2*.Seed"], "${arg2_at.seed}")
             f.give(f.heard.f32(given))
         }
@@ -712,7 +716,9 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let arg3 = f.thing(["arg3"])
             let arg3_at = FRandomStream { seed: f.number(["arg3*.Seed"]).to_i32() }
             let program = ArkProgram {}
+            if f.values.contains("this.global.GSRandSeed") { program.gs_rand_seed = f.number(["this.global.GSRandSeed"]).to_i32() }
             let given = UDistributionVectorUniformCurve.get_value(this, arg0, arg1, arg2, arg3, mut arg3_at, mut program, mut f.heard)
+            if f.values.contains("this.global.GSRandSeed") { f.put(["this.global.GSRandSeed"], "${program.gs_rand_seed}") }
             f.put(["arg3*.Seed"], "${arg3_at.seed}")
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
@@ -864,7 +870,9 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let arg2 = f.thing(["arg2"])
             let arg2_at = FRandomStream { seed: f.number(["arg2*.Seed"]).to_i32() }
             let program = ArkProgram {}
+            if f.values.contains("this.global.GSRandSeed") { program.gs_rand_seed = f.number(["this.global.GSRandSeed"]).to_i32() }
             UParticleModuleLocationPrimitiveBase.determine_unit_direction(this, arg0, mut arg1, arg2, mut arg2_at, mut program)
+            if f.values.contains("this.global.GSRandSeed") { f.put(["this.global.GSRandSeed"], "${program.gs_rand_seed}") }
             f.put(["arg1.X"], f.heard.f32(arg1.x))
             f.put(["arg1.Y"], f.heard.f32(arg1.y))
             f.put(["arg1.Z"], f.heard.f32(arg1.z))
@@ -1136,6 +1144,21 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], f.heard.thing(arg1))
             f.give(if given { "T" } else { "F" })
         }
+        "UParticleSystemComponent::GetColorParameter" => {
+            let row1: Vec<FParticleSysParam> = []
+            for i in 0..f.count("this.InstanceParameters") {
+                row1.push(FParticleSysParam { name: f.name(["this.InstanceParameters.$i.Name"]), param_type: f.number(["this.InstanceParameters.$i.ParamType"]).to_u8(), color_b: f.number(["this.InstanceParameters.$i.Color.B"]).to_u8(), color_g: f.number(["this.InstanceParameters.$i.Color.G"]).to_u8(), color_r: f.number(["this.InstanceParameters.$i.Color.R"]).to_u8(), color_a: f.number(["this.InstanceParameters.$i.Color.A"]).to_u8() })
+            }
+            let this = UParticleSystemComponent { instance_parameters__: row1, instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
+            let given = UParticleSystemComponent.get_color_parameter(this, arg0, mut arg1)
+            f.put(["arg1.R"], f.heard.f32(arg1.r))
+            f.put(["arg1.G"], f.heard.f32(arg1.g))
+            f.put(["arg1.B"], f.heard.f32(arg1.b))
+            f.put(["arg1.A"], f.heard.f32(arg1.a))
+            f.give(if given { "T" } else { "F" })
+        }
         "UParticleSystemComponent::GetFloatParameter" => {
             let row1: Vec<FParticleSysParam> = []
             for i in 0..f.count("this.InstanceParameters") {
@@ -1145,7 +1168,9 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             let arg0 = f.name(["arg0"])
             let arg1 = f.f32(["arg1"])
             let program = ArkProgram {}
+            if f.values.contains("this.global.GSRandSeed") { program.gs_rand_seed = f.number(["this.global.GSRandSeed"]).to_i32() }
             let given = UParticleSystemComponent.get_float_parameter(this, arg0, mut arg1, mut program, mut f.heard)
+            if f.values.contains("this.global.GSRandSeed") { f.put(["this.global.GSRandSeed"], "${program.gs_rand_seed}") }
             f.put(["arg1"], f.heard.f32(arg1))
             f.give(if given { "T" } else { "F" })
         }
@@ -1193,7 +1218,9 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             let arg0 = f.name(["arg0"])
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let program = ArkProgram {}
+            if f.values.contains("this.global.GSRandSeed") { program.gs_rand_seed = f.number(["this.global.GSRandSeed"]).to_i32() }
             let given = UParticleSystemComponent.get_vector_parameter(this, arg0, mut arg1, mut program, mut f.heard)
+            if f.values.contains("this.global.GSRandSeed") { f.put(["this.global.GSRandSeed"], "${program.gs_rand_seed}") }
             f.put(["arg1.X"], f.heard.f32(arg1.x))
             f.put(["arg1.Y"], f.heard.f32(arg1.y))
             f.put(["arg1.Z"], f.heard.f32(arg1.z))

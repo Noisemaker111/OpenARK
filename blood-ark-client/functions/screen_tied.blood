@@ -425,7 +425,9 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let this = FTribeData {  }
             let arg0 = f.thing(["arg0"])
             let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let given = FTribeData.get_tribe_name_change_cooldown_time(this, arg0, mut program, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give(f.heard.f32(given))
         }
         "FTribeWar::IsValidWar" => {
@@ -2397,7 +2399,9 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let this = UUI_DepthOfFieldMenu {  }
             let arg0 = f.number(["arg0"]).to_i32()
             let program = ArkProgram {}
+            if f.values.contains("this.global.UUI_DepthOfFieldMenu::CurrentIndex") { program.uui_depth_of_field_menu_current_index = f.number(["this.global.UUI_DepthOfFieldMenu::CurrentIndex"]).to_i32() }
             UUI_DepthOfFieldMenu.set_current_used_index(this, arg0, mut program)
+            if f.values.contains("this.global.UUI_DepthOfFieldMenu::CurrentIndex") { f.put(["this.global.UUI_DepthOfFieldMenu::CurrentIndex"], "${program.uui_depth_of_field_menu_current_index}") }
             f.give("-")
         }
         "UUI_DinoOrderGroups::DinoCharSelected" => {
