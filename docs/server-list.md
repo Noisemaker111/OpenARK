@@ -59,6 +59,12 @@ The first column is the setting's owner and name. The second says whether the li
 
 Missing local verdicts leave comparisons open. Exporting this table changes no scores.
 
+## Game settings on join
+
+Run `python stock-answers/game_state_rules.py` in the stock answers environment to regenerate the direct transfers in `game_rules.blood`. The generator joins the registered Game config properties with replicated properties on the game state, checks both layouts against the symbols, and runs the dedicated server’s `AShooterGameMode::InitGameState` at the constructor defaults and with each source changed in isolation. A different destination value stops generation. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.
+
+The server reads those rows from the game mode’s Game.ini section. Class lists keep repeated lines in file order. The active event follows the tame restrictions. A player joining gets the resulting properties through the ordinary game-state layout, against the client’s own defaults. Run `blood test game_state_facts_tests.blood reflected_settings_tests.blood` in the server package. The value score still requires the independent replication comparison for each field.
+
 ## Mission events
 
 Run `blood run ark-server-list -- match --starts` with the current script verdicts. Filter the event column for `AMissionType` (including its modular subclass), `UNewMissionModuleBase` and `APrimalRift`. Each row asks what starting that event alone would add. Several events can call the same helper, so measure the change in proven scripts with the script total from `match` on both revisions using the same verdicts.

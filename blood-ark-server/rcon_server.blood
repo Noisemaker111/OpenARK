@@ -448,7 +448,7 @@ fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std
     let .Some(t) = text else { return 0u64 }
     srv.script_settings.take_text(t, path.ends_with("/Game.ini"))
     srv.take_replacements(t)
-    apply_dynamic_config_ini(mut srv, t)
+    apply_dynamic_config_ini(mut srv, t, path.ends_with("/Game.ini"), path.ends_with("/GameUserSettings.ini"))
 }
 
 /// Applies the owner's `GameUserSettings.ini` and `Game.ini` from where ARK keeps them under its
@@ -530,13 +530,19 @@ pub fn difficulty_value(offset: f32, override_official: f32) -> f32 {
     4.0f32 * std.f32.min(offset, 1.0f32) + 0.5f32 * std.f32.max(1.0f32 - offset, 0.0f32)
 }
 
-priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
+fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: bool) -> u64 {
+    let section: Option<str> = if game || user { .Some("") } else { .None }
+    let seen = Set.new<str>()
     let applied = 0u64
     let offset = 0.0f32
     let official = 0.0f32
     let lines = text.lines()
     for i in 0..lines.len() {
         let line = lines[i].trim()
+        if game && line.starts_with("[") && line.ends_with("]") {
+            section = .Some(ascii_lower_str(line[1u64..line.len() - 1u64].clone().trim()))
+            continue
+        }
         if line.is_empty() || line.starts_with(";") || line.starts_with("#") || line.starts_with("[") {
             continue
         }
@@ -555,7 +561,7 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
             applied += 1u64
             continue
         }
-        if use_rule_line(mut srv.game_rules, key, val_s) {
+        if rule_line_in(mut srv.game_rules, key, val_s, section, mut seen) {
             applied += 1u64
             continue
         }
