@@ -1058,8 +1058,14 @@ class Function:
         if k == "bool":
             return f'(if {w.as_kind(v, leaves[0])} {{ "T" }} else {{ "F" }})'
         inner = v.a[0] if v.op == "ext" else v
-        if inner.op == "ptr" and (inner.a[0] == "stack" or inner.a[0].startswith("heap")):
-            return f'"@stack{0x10000 - inner.a[1]};"' if inner.a[0] == "stack" else '"@heap;"'
+        if inner.op == "ptr" and inner.a[0] == "stack":
+            lo = v.a[1] if v.op == "ext" else 0
+            val = ((0x10000 + inner.a[1]) >> lo) & ((1 << v.w) - 1)
+            if k in SIGNED and val >= (1 << (v.w - 1)):
+                val -= 1 << v.w
+            return f'"{val}"'
+        if inner.op == "ptr" and inner.a[0].startswith("heap"):
+            return '"@heap;"'
         return f'"${{{w.as_kind(v, leaves[0])}}}"'
 
     def shown_struct(self, w, t, v):
