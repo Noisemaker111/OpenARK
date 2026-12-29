@@ -140,14 +140,15 @@ PARTS = 64
 def stored(path):
     """The Ogg Vorbis stream in the file of a sound, as long as the file says it is; nothing for another file."""
     raw = path.read_bytes()
-    at = raw.find(b"OggS")
-    if at < 0:
-        return None
-    # Before it: how it is kept, its length twice, where it is in the file, and the 16 bytes that name it.
-    count, on_disk = struct.unpack_from("<ii", raw, at - 32)
-    if count != on_disk or count <= 0 or at + count > len(raw):
-        raise ValueError(f"{path}: a stream of {count} bytes, {on_disk} of them in the file")
-    return raw[at:at + count]
+    pos = 0
+    while (at := raw.find(b"OggS\x00\x02", pos)) >= 0:
+        if at >= 32:
+            # Before it: how it is kept, its length twice, where it is in the file, and the 16 bytes that name it.
+            count, on_disk = struct.unpack_from("<ii", raw, at - 32)
+            if count == on_disk and count > 0 and at + count <= len(raw):
+                return raw[at:at + count]
+        pos = at + 1
+    return None
 
 
 def halves(data, count):
