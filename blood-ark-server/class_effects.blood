@@ -15,8 +15,7 @@ priv fn Setting.effect_input(v: Setting, kind: str) -> Option<str> {
         (.Text { v: text }, "class") => {
             if text.is_empty() || text == "None" { return .Some("@;") }
             if text.starts_with("/Game/") {
-                let package = package_of_class_path(text)
-                if text != "$package.${class_name_of(package)}" { return .None }
+                let package = generated_class_package(text) ?? return .None
                 return .Some("@class ${blood_ark_bpvm.frame_quote(package)};")
             }
             let native = blood_ark_server_functions.setting_class(text) ?? return .None

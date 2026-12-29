@@ -228,6 +228,21 @@ fn native_settings(name: str) -> ClassSettings {
     s
 }
 
+/// The import stores the package path and its generated class as separate
+/// names. Keep the package spelling for file access and compare the export
+/// as an FName. The two can differ in case even in stock Blueprints.
+/// @derived UE4.5 FObjectImport and FName comparison index
+fn generated_class_package(reference: str) -> Option<str> {
+    if !reference.starts_with("/Game/") { return .None }
+    let package = package_of_class_path(reference)
+    let at = package.len() + 1u64
+    if at >= reference.len() { return .None }
+    let export_name = reference[at..reference.len()].clone()
+    let expected = class_name_of(package)
+    if export_name != expected && ascii_lower_str(export_name) != ascii_lower_str(expected) { return .None }
+    .Some(package)
+}
+
 /// IsChildOf walks the referenced Blueprint's own parent chain, which need not
 /// be the same as the declared constraint on its TSubclassOf field.
 /// @derived ShooterGameServer.pdb UStruct::IsChildOf and UBlueprintGeneratedClass SuperStruct
@@ -235,8 +250,7 @@ priv fn ClassSettings.link_references(mut s: ClassSettings, roots: ArkMapRoots) 
     let fields = blood_ark_server_functions.setting_references()
     for i in 0..fields.len() {
         let .Some(.Text { v }) = s.values.get_view(fields[i]) else { continue }
-        if !v.starts_with("/Game/") || !v.ends_with("_C") { continue }
-        let package = package_of_class_path(v)
+        let .Some(package) = generated_class_package(v) else { continue }
         let key = blood_ark_bpvm.frame_quote(package)
         if s.class_bases.contains(key) { continue }
         let .Some(base) = blood_ark_server_functions.setting_class(native_class_of(roots, package)) else { continue }

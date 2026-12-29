@@ -188,3 +188,30 @@ test "the cooked survivor's socket and the Dodo egg's class reach native dispatc
         assert reply.contains("IsChildOf(@class /Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP;")
     }
 }
+
+test "generated class imports preserve the package and check the whole export name" {
+    let package = "/Game/EndGame/Dinos/Endboss/EndbossDragon/Buff_OnFire_Endboss"
+    assert generated_class_package("$package.Buff_OnFire_EndBoss_C") == .Some(package.clone())
+    assert generated_class_package("$package.Buff_OnFire_Endboss_C") == .Some(package.clone())
+    assert generated_class_package("$package.Buff_OnFire_C").is_none()
+    assert generated_class_package("$package.Buff_OnFire_Endboss").is_none()
+    assert generated_class_package("$package.Buff_OnFire_Endboss_C.Extra").is_none()
+    assert generated_class_package(package).is_none()
+}
+
+@tag("game-files")
+test "a mixed-case class export resolves through its actual cooked native parents" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let folder = "/Game/EndGame/Dinos/Endboss/EndbossDragon"
+        let damage = read_class_settings(roots, "$folder/DmgType_Projectile_EndbossFire")
+        assert damage.class_bases.lookup("$folder/Buff_OnFire_Endboss") == .Some("APrimalBuff")
+        let path = "/Game/Mods/UltraStacks/Structures/MeatSpoiler"
+        let item = read_class_settings(roots, "$path/PrimalItemStructure_MeatSpoiler_US")
+        let state = "exec|.MyMapOverrideItemSkin=@;"
+        let name = "UPrimalItem::GetStructureToBuild"
+        assert item.method_effect(name, state) == .Some("(TSubclassOf<APrimalStructure> Class=@class $path/meatspoiler_us;)")
+        item.values.insert("StructureToBuild", .Text { v: "$path/meatspoiler_us.Other_C" })
+        assert item.method_effect(name, state).is_none()
+    }
+}
