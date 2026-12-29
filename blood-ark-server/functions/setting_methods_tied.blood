@@ -14,6 +14,11 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurretBallista.get_current_ammo_type(this)
             f.give("(TSubclassOf<UPrimalItem> Class=${f.heard.thing(given.class)})")
         }
+        "UPrimitiveComponent::GetCollisionProfileName" => {
+            let this = UPrimitiveComponent { body_instance_collision_profile_name: f.name(["this.BodyInstance.CollisionProfileName"]) }
+            let given = UPrimitiveComponent.get_collision_profile_name(this)
+            f.give("${f.heard.name(given)}")
+        }
         "UPrimalItem::GetItemQualityColor" => {
             let this = UPrimalItem { b_use_item_stats: f.bool(["this.bUseItemStats"]), b_name_force_no_stat_quality_rank: f.bool(["this.bNameForceNoStatQualityRank"]), item_quality_index: f.number(["this.ItemQualityIndex"]).to_u8() }
             let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
@@ -230,6 +235,11 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.does_object_want_to_load_from_save_game(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterWeapon::UsesAmmo" => {
+            let this = AShooterWeapon { weapon_config_b_uses_ammo: f.bool(["this.WeaponConfig.bUsesAmmo"]) }
+            let given = AShooterWeapon.uses_ammo(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalCharacter::GetRunningSpeedModifier" => {
             let this = APrimalCharacter { running_speed_modifier: f.f32(["this.RunningSpeedModifier"]) }
             let arg0 = f.bool(["arg0"])
@@ -425,6 +435,13 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = UProjectileMovementComponent.get_max_speed(this)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::IsBossDino" => {
             let this = APrimalDinoCharacter { b_is_boss_dino: f.bool(["this.bIsBossDino"]) }
             let given = APrimalDinoCharacter.is_boss_dino(this)
@@ -435,13 +452,6 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.is_corrupt_dino(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::IsCorruptedDino" => {
             let this = APrimalDinoCharacter { b_is_corrupted: f.bool(["this.bIsCorrupted"]) }
             let given = APrimalDinoCharacter.is_corrupted_dino(this)
@@ -451,6 +461,11 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let this = UActorComponent { b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]) }
             let arg0 = f.thing(["arg0"])
             let given = UActorComponent.always_replicate_property_conditional(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UDestructibleComponent::IsAnySimulatingPhysics" => {
+            let this = UDestructibleComponent { body_instance_b_simulate_physics: f.bool(["this.BodyInstance.bSimulatePhysics"]) }
+            let given = UDestructibleComponent.is_any_simulating_physics(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
@@ -631,6 +646,11 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.MaxEngineRPM"], f.heard.f32(this.max_engine_rpm))
             f.give("-")
         }
+        "UBoxComponent::IsZeroExtent" => {
+            let this = UBoxComponent { box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]) }
+            let given = UBoxComponent.is_zero_extent(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "UWheeledVehicleMovementComponent4W::ComputeConstants" => {
             let this = UWheeledVehicleMovementComponent4W { chassis_width: f.f32(["this.ChassisWidth"]), chassis_height: f.f32(["this.ChassisHeight"]), drag_area: f.f32(["this.DragArea"]), max_engine_rpm: f.f32(["this.MaxEngineRPM"]), engine_setup_max_rpm: f.f32(["this.EngineSetup.MaxRPM"]) }
             UWheeledVehicleMovementComponent4W.compute_constants(mut this)
@@ -655,6 +675,15 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.f32(["arg0"])
             let given = APrimalDinoCharacter.blueprint_override_harvest_damage_type_implementation(this, arg0)
             f.give("(TSubclassOf<UDamageType> Class=${f.heard.thing(given.class)})")
+        }
+        "UMovementComponent::UpdateComponentVelocity" => {
+            let this = UMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let this_updated_component = UPrimitiveComponent { component_velocity_x: f.f32(["this.UpdatedComponent.ComponentVelocity.X"]), component_velocity_y: f.f32(["this.UpdatedComponent.ComponentVelocity.Y"]), component_velocity_z: f.f32(["this.UpdatedComponent.ComponentVelocity.Z"]) }
+            UMovementComponent.update_component_velocity(this, mut this_updated_component)
+            f.put(["this.UpdatedComponent.ComponentVelocity.X"], f.heard.f32(this_updated_component.component_velocity_x))
+            f.put(["this.UpdatedComponent.ComponentVelocity.Y"], f.heard.f32(this_updated_component.component_velocity_y))
+            f.put(["this.UpdatedComponent.ComponentVelocity.Z"], f.heard.f32(this_updated_component.component_velocity_z))
+            f.give("-")
         }
         "ACharacter::PreNetReceive" => {
             let this = ACharacter { b_hidden: f.bool(["this.bHidden"]), owner: f.thing(["this.Owner"]), replicated_movement_mode: f.number(["this.ReplicatedMovementMode"]).to_u8() }
@@ -799,6 +828,13 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer_CropPlot.override_has_water_source(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UStaticMeshComponent::GetLightMapResolution" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), b_override_light_map_res: f.bool(["this.bOverrideLightMapRes"]), overridden_light_map_res: f.number(["this.OverriddenLightMapRes"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -829,18 +865,17 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_water_submerged_depth_threshold(this)
             f.give(f.heard.f32(given))
         }
+        "UMovementComponent::IsExceedingMaxSpeed" => {
+            let this = UMovementComponent { velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = UMovementComponent.is_exceeding_max_speed(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalStructureItemContainer::OverrideHasWaterSource" => {
             let this = APrimalStructureItemContainer { b_container_activated: f.bool(["this.bContainerActivated"]), b_powered_water_source_when_active: f.bool(["this.bPoweredWaterSourceWhenActive"]) }
             let given = APrimalStructureItemContainer.override_has_water_source(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "USphereComponent::GetCollisionShape" => {
             let this = USphereComponent { component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), sphere_radius: f.f32(["this.SphereRadius"]) }
             let arg0 = f.f32(["arg0"])
@@ -952,6 +987,12 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), capsule_half_height: f.f32(["this.CapsuleHalfHeight"]), capsule_radius: f.f32(["this.CapsuleRadius"]) }
             let arg0 = f.f32(["arg0"])
             let given = UCapsuleComponent.get_collision_shape(this, arg0)
+            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
+        }
+        "UBoxComponent::GetCollisionShape" => {
+            let this = UBoxComponent { component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = UBoxComponent.get_collision_shape(this, arg0)
             f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
         }
         "UPrimalAIStateDinoSpiderRangedAcidState::EndAnimationState" => {
@@ -1649,6 +1690,13 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Instant.get_current_spread(this, program, this_my_pawn, this_my_pawn_current_weapon, this_my_pawn_current_weapon_outer, this_my_pawn_current_weapon_outer_owning_world, this_my_pawn_current_weapon_outer_owning_world_persistent_level, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::IsAtMaxInventoryItems" => {
             let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), b_ignore_max_inventory_items: f.bool(["this.bIgnoreMaxInventoryItems"]), max_inventory_items: f.number(["this.MaxInventoryItems"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32() }
             let given = UPrimalInventoryComponent.is_at_max_inventory_items(this, mut f.heard)
@@ -1804,13 +1852,6 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = AActor.try_multi_use(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::TurnInput" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]), b_use_bp_intercept_turn_input_events: f.bool(["this.bUseBPInterceptTurnInputEvents"]) }
             let arg0 = f.f32(["arg0"])
@@ -1886,6 +1927,13 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             USkeletalMeshComponent.update_has_valid_bodies(mut this, this_physics_asset_override, this_physics_asset_override_body_setup_each_at, this_skeletal_mesh, this_skeletal_mesh_physics_asset, this_skeletal_mesh_physics_asset_body_setup_each_at, mut f.heard)
             f.put(["this.bHasValidBodies"], if this.b_has_valid_bodies { "T" } else { "F" })
             f.give("-")
+        }
+        "AShooterWeapon::HasInfiniteAmmo" => {
+            let this = AShooterWeapon { weapon_config_b_infinite_ammo: f.bool(["this.WeaponConfig.bInfiniteAmmo"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let this_my_pawn = AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
+            let this_my_pawn_controller = AShooterPlayerController { class: f.thing(["this.MyPawn.Controller.Class"]), b_infinite_ammo: f.bool(["this.MyPawn.Controller.bInfiniteAmmo"]) }
+            let given = AShooterWeapon.has_infinite_ammo(this, this_my_pawn, this_my_pawn_controller, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UPrimalInventoryComponent::IsCraftingAllowed" => {
             let row1: Vec<TSubclassOf_UPrimalItem> = []
@@ -3017,6 +3065,13 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerState.is_friendly(this, arg0, this_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "ADayCycleManager::OverrideItemAutoDecreaseDurability" => {
             let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_override_item_auto_decrease_durability: f.bool(["this.bUseBPOverrideItemAutoDecreaseDurability"]) }
             let arg0 = f.thing(["arg0"])
@@ -3092,18 +3147,16 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.prevent_instigator_movement_mode(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UCharacterMovementComponent::CanCrouchInCurrentState" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), nav_agent_props_b_can_crouch: f.bool(["this.NavAgentProps.bCanCrouch"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.can_crouch_in_current_state(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalCharacter::AllowHurtAnimation" => {
             let this = APrimalCharacter { b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_dead: f.bool(["this.bIsDead"]), b_prevent_hurt_anim: f.bool(["this.bPreventHurtAnim"]) }
             let given = APrimalCharacter.allow_hurt_animation(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructure::AnimNotifyCustomEvent" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_blueprint_anim_notify_custom_event: f.bool(["this.bUseBlueprintAnimNotifyCustomEvent"]) }
             let arg0 = f.name(["arg0"])
@@ -3992,6 +4045,13 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.special_actor_wants_per_frame_ticking(this, every_a_actor, every_fu_object_item, program, this_character_movement_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UBeamWeaponComponent::DoDamageToActor" => {
             let this = UBeamWeaponComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), damage_type_class: f.thing(["this.DamageType.Class"]) }
             let arg0 = f.thing(["arg0"])
@@ -4123,13 +4183,6 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             UPrimalItem.equipped_weapon(this, program, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::ForceTPVTargetingAnimation" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_force_tpv_targeting_animation: f.bool(["this.bUseBPForceTPVTargetingAnimation"]) }
             let program = ArkProgram {}
@@ -4527,6 +4580,12 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             APrimalBuff.anim_notify_custom_state_begin(this, arg0, arg1, arg2, arg3, arg4, arg4_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "UCharacterMovementComponent::GetDeltaRotation" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), rotation_rate_pitch: f.f32(["this.RotationRate.Pitch"]), rotation_rate_yaw: f.f32(["this.RotationRate.Yaw"]), rotation_rate_roll: f.f32(["this.RotationRate.Roll"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = UCharacterMovementComponent.get_delta_rotation(this, arg0, mut f.heard)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
+        }
         "UPrimalAIStateBPBase::CanUseState" => {
             let this = UPrimalAIStateBPBase { b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_can_attack_while_flying: f.bool(["this.bCanAttackWhileFlying"]) }
             let this_pawn = APrimalDinoCharacter { b_is_flying: f.bool(["this.Pawn.bIsFlying"]) }
@@ -4643,6 +4702,13 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.has_valid_settings_for_static_lighting(this, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::OnFailedToAttachToValidShip" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), last_attached_ship_object_index: f.number(["this.LastAttachedShip.ObjectIndex"]).to_i32(), last_attached_ship_object_serial_number: f.number(["this.LastAttachedShip.ObjectSerialNumber"]).to_i32(), b_manual_placement_on_ship: f.bool(["this.bManualPlacementOnShip"]), b_is_critical_ship_structure: f.bool(["this.bIsCriticalShipStructure"]) }
             let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
@@ -4760,13 +4826,6 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.prevent_character_landing(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructureItemContainer_SupplyCrate::CanOpen" => {
             let this = APrimalStructureItemContainer_SupplyCrate { required_level_to_access: f.number(["this.RequiredLevelToAccess"]).to_i32(), max_level_to_access: f.number(["this.MaxLevelToAccess"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -4823,6 +4882,16 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             }
             let given = APrimalCharacter.allow_override_flying_velocity(this, this_buffs_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::FireWeapon" => {
+            let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
         }
         "APrimalCharacter::OverrideTerminalVelocity" => {
             let row1: Vec<u64> = []
@@ -5236,6 +5305,12 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
                 }
             }
             f.give(if given { "T" } else { "F" })
+        }
+        "UBoxComponent::CalcBounds" => {
+            let this = UBoxComponent { box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]) }
+            let given = UBoxComponent.calc_bounds(this, arg0, mut f.heard)
+            f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
         "APrimalDinoCharacter::ShouldStillAllowRequestedMoveAcceleration" => {
             let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]), b_is_water_dino: f.bool(["this.bIsWaterDino"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), last_temp_dampen_movement_input_acceleration_frame: f.number(["this.LastTempDampenMovementInputAccelerationFrame"]).to_i32() }
@@ -5653,6 +5728,13 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.anim_notify_custom_state_begin(this, arg0, arg1, arg2, arg3, arg4, arg4_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::GetRunningSpeedModifier" => {
             let this = APrimalDinoCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), running_speed_modifier: f.f32(["this.RunningSpeedModifier"]), b_is_flying: f.bool(["this.bIsFlying"]), b_has_rider: f.bool(["this.bHasRider"]), untamed_running_speed_modifier: f.f32(["this.UntamedRunningSpeedModifier"]), tamed_running_speed_modifier: f.f32(["this.TamedRunningSpeedModifier"]), flying_run_speed_modifier: f.f32(["this.FlyingRunSpeedModifier"]), swimming_run_speed_modifier: f.f32(["this.SwimmingRunSpeedModifier"]), riding_swimming_run_speed_modifier: f.f32(["this.RidingSwimmingRunSpeedModifier"]) }
             let arg0 = f.bool(["arg0"])
@@ -5944,13 +6026,6 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff_Grappled.get_gravity_z_scale(this, arg0, program, this_my_owner, this_my_owner_character_movement_object, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "USkinnedMeshComponent::GetStreamingTextureInfo" => {
             let this = USkinnedMeshComponent { materials_count: f.number(["this.Materials#num"]).to_i32(), skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let arg0 = TArray_FStreamingTexturePrimitiveInfo_TSizedDefaultAllocator_32 {  }
@@ -6859,6 +6934,13 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             APrimalStructurePortableLadder.client_multi_use(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "AActor::ClientMultiUse@APrimalStructureSeating" => {
             let this = APrimalStructureSeating { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]) }
             let arg0 = f.thing(["arg0"])
@@ -6988,13 +7070,6 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             ADroppedItem.inventory_item_dropped(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "AActor::InventoryItemDropped@APrimalDinoCharacter" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]) }
             let arg0 = f.thing(["arg0"])
@@ -7459,6 +7534,24 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             APrimalBuff_Companion.anim_notify_custom_state_end(this, arg0, arg1, arg2, arg3, arg3_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalBuff::GetBuffType_Implementation@APrimalBuff_Companion" => {
+            let this = APrimalBuff_Companion { object_flags: f.number(["this.ObjectFlags"]).to_u32(), buff_description_buff_type: f.number(["this.BuffDescription.BuffType"]).to_i32(), b_override_buff_type: f.bool(["this.bOverrideBuffType"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalBuff_Companion.get_buff_type_implementation(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::GetBuffType_Implementation@APrimalBuff_Grappled" => {
+            let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), buff_description_buff_type: f.number(["this.BuffDescription.BuffType"]).to_i32(), b_override_buff_type: f.bool(["this.bOverrideBuffType"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalBuff_Grappled.get_buff_type_implementation(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("${given}")
+        }
         "APrimalBuff::GetGravityZScale@APrimalBuff_Grappled" => {
             let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_get_gravity: f.bool(["this.bUseBPGetGravity"]) }
             let arg0 = f.f32(["arg0"])
@@ -7494,6 +7587,13 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.allow_saving(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::AllowSaving@AVRMainBoss_Character" => {
             let this = AVRMainBoss_Character { b_prevent_saving: f.bool(["this.bPreventSaving"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), b_is_ocean_manager_dino: f.bool(["this.bIsOceanManagerDino"]), owner_mission: f.thing(["this.OwnerMission"]), b_is_horde_dino: f.bool(["this.bIsHordeDino"]) }
             let given = AVRMainBoss_Character.allow_saving(this, mut f.heard)
@@ -7698,13 +7798,6 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::GetGravityZScale@APrimalBotCharacter" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -8681,6 +8774,13 @@ priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer_CropPlot_VisualItems.can_be_activated(this, every_a_day_cycle_manager, every_fu_object_item, every_u_level, every_u_world, program, this_outer, this_outer_owning_world, this_outer_owning_world_owning_game_instance, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureItemContainer::CanBeActivated@APrimalStructureItemContainer_VisualItems" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Tags") {
@@ -8963,13 +9063,6 @@ priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
             let given = APrimalProjectileArrow.ignore_radial_damage_to_actor(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::CanTarget@APrimalWeaponBoomerang" => {
             let this = APrimalWeaponBoomerang { object_flags: f.number(["this.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.NextAllowedMeleeTime"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), current_state: f.number(["this.CurrentState"]).to_u32(), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.bAllowTargeting"]), b_allow_targeting_during_melee_swing: f.bool(["this.bAllowTargetingDuringMeleeSwing"]) }
             let program = ArkProgram {}
@@ -9123,6 +9216,116 @@ priv fn setting_methods_tied_11(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Projectile.can_toggle_accessory(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterWeapon::FireWeapon@APrimalWeaponBoomerang" => {
+            let this = APrimalWeaponBoomerang { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalWeaponBoomerang.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@APrimalWeaponBow" => {
+            let this = APrimalWeaponBow { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalWeaponBow.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@APrimalWeaponGrapplingHook" => {
+            let this = APrimalWeaponGrapplingHook { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalWeaponGrapplingHook.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@APrimalWeaponGrenade" => {
+            let this = APrimalWeaponGrenade { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalWeaponGrenade.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_Activated" => {
+            let this = AShooterWeapon_Activated { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_Activated.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_FlameThrower" => {
+            let this = AShooterWeapon_FlameThrower { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_FlameThrower.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_Instant" => {
+            let this = AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_Instant.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_InstantPenetrating" => {
+            let this = AShooterWeapon_InstantPenetrating { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_InstantPenetrating.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_Melee" => {
+            let this = AShooterWeapon_Melee { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_Melee.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_Placer" => {
+            let this = AShooterWeapon_Placer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_Placer.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
+        "AShooterWeapon::FireWeapon@AShooterWeapon_Projectile" => {
+            let this = AShooterWeapon_Projectile { object_flags: f.number(["this.ObjectFlags"]).to_u32(), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_firing_spread_increment: f.f32(["this.InstantConfig.FiringSpreadIncrement"]), instant_config_firing_spread_max: f.f32(["this.InstantConfig.FiringSpreadMax"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_Projectile.fire_weapon(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.give("-")
+        }
         "AShooterWeapon::ForceTPVTargetingAnimation@AShooterWeapon_Melee" => {
             let this = AShooterWeapon_Melee { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_force_tpv_targeting_animation: f.bool(["this.bUseBPForceTPVTargetingAnimation"]) }
             let program = ArkProgram {}
@@ -9274,6 +9477,20 @@ priv fn setting_methods_tied_11(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_MeleeLock.should_deal_damage(this, arg0, arg0_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterWeapon_Instant::GetCurrentSpread@AShooterWeapon_InstantPenetrating" => {
+            let this = AShooterWeapon_InstantPenetrating { object_flags: f.number(["this.ObjectFlags"]).to_u32(), my_pawn: f.thing(["this.MyPawn"]), instant_config_weapon_spread: f.f32(["this.InstantConfig.WeaponSpread"]), instant_config_targeting_spread_mod: f.f32(["this.InstantConfig.TargetingSpreadMod"]), instant_config_final_weapon_spread_multiplier: f.f32(["this.InstantConfig.FinalWeaponSpreadMultiplier"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]), b_use_bp_get_current_spread: f.bool(["this.bUseBPGetCurrentSpread"]) }
+            let program = ArkProgram {}
+            let this_my_pawn = AShooterCharacter { b_is_targeting: f.bool(["this.MyPawn.bIsTargeting"]), b_is_riding: f.bool(["this.MyPawn.bIsRiding"]), current_weapon: f.thing(["this.MyPawn.CurrentWeapon"]) }
+            let this_my_pawn_current_weapon = AShooterWeapon { object_flags: f.number(["this.MyPawn.CurrentWeapon.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.MyPawn.CurrentWeapon.NextAllowedMeleeTime"]), b_force_targeting: f.bool(["this.MyPawn.CurrentWeapon.bForceTargeting"]), b_allow_targeting_while_reloading: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargetingWhileReloading"]), current_state: f.number(["this.MyPawn.CurrentWeapon.CurrentState"]).to_u32(), current_ammo: f.number(["this.MyPawn.CurrentWeapon.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargeting"]), b_force_targeting_on_dino: f.bool(["this.MyPawn.CurrentWeapon.bForceTargetingOnDino"]), b_allow_targeting_during_melee_swing: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargetingDuringMeleeSwing"]) }
+            let this_my_pawn_current_weapon_outer = ULevel { object_flags: f.number(["this.MyPawn.CurrentWeapon.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.CurrentWeapon.Outer.OwningWorld"]) }
+            let this_my_pawn_current_weapon_outer_owning_world = UWorld { persistent_level: f.thing(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_my_pawn_current_weapon_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AShooterWeapon_InstantPenetrating.get_current_spread(this, program, this_my_pawn, this_my_pawn_current_weapon, this_my_pawn_current_weapon_outer, this_my_pawn_current_weapon_outer_owning_world, this_my_pawn_current_weapon_outer_owning_world_persistent_level, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UPrimalAIState::CanUseState@UPrimalAIStateBPBase" => {
             let this = UPrimalAIStateBPBase { b_bp_can_use_state: f.bool(["this.bBPCanUseState"]) }
             let given = UPrimalAIStateBPBase.can_use_state_(this, mut f.heard)
@@ -9284,6 +9501,13 @@ priv fn setting_methods_tied_11(function: str, mut f: Frame) -> bool {
             let given = UPrimalAIStateDinoRangedState.can_use_state(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalCharacterStatusComponent::GetNumLevelUpsAvailable@UPrimalDinoStatusComponent" => {
             let this = UPrimalDinoStatusComponent { b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), experience_points: f.f32(["this.ExperiencePoints"]), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]) }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }

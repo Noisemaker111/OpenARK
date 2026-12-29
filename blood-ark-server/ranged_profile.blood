@@ -151,22 +151,6 @@ priv fn member_f32(chain: Vec<ChainLink>, name: str, field: str, native: f32) ->
     number(v) ?? native
 }
 
-/// @derived UE4.5 cooked BoolProperty struct member (ShooterGame/Content WeapTekRifle WeaponConfig.bFullReloadFromSingleItem)
-priv fn member_bool(chain: Vec<ChainLink>, name: str, field: str) -> bool {
-    for c in 0..chain.len() {
-        for i in 0..chain[c].props.props.len() {
-            let p = chain[c].props.props[i]
-            if !chain[c].pkg.name_is(p.name, name) { continue }
-            let .Struct { props } = p.value else { continue }
-            for j in 0..props.props.len() {
-                let f = props.props[j]
-                if chain[c].pkg.name_is(f.name, field) && f.tag is .Bool { value } { return value != 0u8 }
-            }
-        }
-    }
-    false
-}
-
 /// @derived UE4.5 cooked struct members (ShooterGame/Content WeapGun InstantConfig.DamageType, ProjArrow WeaponConfig.DirectDamageType)
 priv fn member_object(chain: Vec<ChainLink>, name: str, field: str) -> str {
     let .Some((c, v)) = chain_member(chain, name, field) else { return "" }
@@ -261,23 +245,35 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     out.reload_anim_3p = member_object(weapon, "ReloadAnim", "Pawn3P")
     let s = out.stats
     s.ammo_kind = ammo
-    s.clip_size = member_f32(weapon, "WeaponConfig", "AmmoPerClip", 20.0f32).to_u16()
-    s.per_shot = std.f32.max(member_f32(weapon, "WeaponConfig", "AmmoPerShot", 1.0f32), 1.0f32).to_u16()
-    s.time_between = member_f32(weapon, "WeaponConfig", "TimeBetweenShots", 0.2f32)
-    s.reload_secs = member_f32(weapon, "WeaponConfig", "NoAnimReloadDuration", 1.0f32)
-    s.durability_per_shot = member_f32(weapon, "WeaponConfig", "ItemDurabilityToConsumePerShot", 1.0f32)
+    // The same inherited FWeaponData supplies the first clip, the generated
+    // methods and every later reload. A missing or mistyped member leaves
+    // the profile unusable instead of substituting a second set of defaults.
+    let settings = read_class_settings(roots, weapon_package)
+    let config = settings.property("WeaponConfig") ?? return none
+    let .Whole { v: clip } = config.field("AmmoPerClip") else { return none }
+    let .Whole { v: cost } = config.field("AmmoPerShot") else { return none }
+    let .Number { v: between } = config.field("TimeBetweenShots") else { return none }
+    let .Number { v: reload } = config.field("NoAnimReloadDuration") else { return none }
+    let .Number { v: wear } = config.field("ItemDurabilityToConsumePerShot") else { return none }
+    let .Flag { v: full } = config.field("bFullReloadFromSingleItem") else { return none }
+    s.clip_size = std.num.clamp(clip, 0i32, 65535i32).to_u32().to_u16()
+    s.per_shot = std.num.clamp(cost, 1i32, 65535i32).to_u32().to_u16()
+    s.time_between = between
+    s.reload_secs = reload
+    s.durability_per_shot = wear
+    s.full_reload_single = full
     s.consume_on_reload = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoItemOnReload") ?? true
     s.consume_on_use = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoOnUseAmmo") ?? false
     // A thrown weapon is its own ammunition: the throw spends it, loading it only readies it.
     if ammo == weapon_kind && s.consume_on_use { s.consume_on_reload = false }
     let projectile = chain_object(weapon, "ProjectileClass")
-    s.full_reload_single = member_bool(weapon, "WeaponConfig", "bFullReloadFromSingleItem")
     out.family = if is_chainsaw(weapon_kind) { 5u8 } else if is_flamethrower(weapon_kind) { 6u8 } else if projectile.is_empty() { 1u8 } else if is_bow_item(weapon_kind) { 3u8 } else { 2u8 }
     let type_package = ""
     let blast_type = ""
     if out.family == 5u8 {
         s.damage = damage_default(chain_value(weapon, "MeleeDamageAmount", 0i32))
-        s.harvest = member_f32(weapon, "WeaponConfig", "HarvestResourceMultiplier", 1.0f32)
+        let .Number { v: harvest } = config.field("HarvestResourceMultiplier") else { return none }
+        s.harvest = harvest
         type_package = chain_object(weapon, "MeleeDamageType")
     } else if out.family == 6u8 {
         s.damage = damage_default(chain_value(weapon, "InstantDamageAmount", 0i32))
@@ -286,10 +282,15 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.sweep = chain_f32(weapon, "DamageTestBoxExtentSide", 0i32, 60.0f32)
         type_package = chain_object(weapon, "DamageType")
     } else if projectile.is_empty() {
-        s.damage = member_f32(weapon, "InstantConfig", "HitDamage", 10.0f32)
-        s.range = member_f32(weapon, "InstantConfig", "WeaponRange", 29400.0f32)
-        s.leeway = member_f32(weapon, "InstantConfig", "ClientSideHitLeeway", 200.0f32)
-        s.view_dot = member_f32(weapon, "InstantConfig", "AllowedViewDotHitDir", 0.8f32)
+        let instant = settings.property("InstantConfig") ?? return none
+        let .Whole { v: hit } = instant.field("HitDamage") else { return none }
+        let .Number { v: range } = instant.field("WeaponRange") else { return none }
+        let .Number { v: leeway } = instant.field("ClientSideHitLeeway") else { return none }
+        let .Number { v: dot } = instant.field("AllowedViewDotHitDir") else { return none }
+        s.damage = hit.to_f32()
+        s.range = range
+        s.leeway = leeway
+        s.view_dot = dot
         type_package = member_object(weapon, "InstantConfig", "DamageType")
     } else {
         let body = Vec.new<ChainLink>()

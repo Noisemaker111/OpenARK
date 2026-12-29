@@ -188,3 +188,66 @@ test "the cooked survivor's socket and the Dodo egg's class reach native dispatc
         assert reply.contains("IsChildOf(@class /Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP;")
     }
 }
+
+test "generated class imports preserve the package and check the whole export name" {
+    let package = "/Game/EndGame/Dinos/Endboss/EndbossDragon/Buff_OnFire_Endboss"
+    assert generated_class_package("$package.Buff_OnFire_EndBoss_C") == .Some(package.clone())
+    assert generated_class_package("$package.Buff_OnFire_Endboss_C") == .Some(package.clone())
+    assert generated_class_package("$package.Buff_OnFire_C").is_none()
+    assert generated_class_package("$package.Buff_OnFire_Endboss").is_none()
+    assert generated_class_package("$package.Buff_OnFire_Endboss_C.Extra").is_none()
+    assert generated_class_package(package).is_none()
+}
+
+@tag("game-files")
+test "a mixed-case class export resolves through its actual cooked native parents" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let folder = "/Game/EndGame/Dinos/Endboss/EndbossDragon"
+        let damage = read_class_settings(roots, "$folder/DmgType_Projectile_EndbossFire")
+        assert damage.class_bases.lookup("$folder/Buff_OnFire_Endboss") == .Some("APrimalBuff")
+        let path = "/Game/Mods/UltraStacks/Structures/MeatSpoiler"
+        let item = read_class_settings(roots, "$path/PrimalItemStructure_MeatSpoiler_US")
+        let state = "exec|.MyMapOverrideItemSkin=@;"
+        let name = "UPrimalItem::GetStructureToBuild"
+        assert item.method_effect(name, state) == .Some("(TSubclassOf<APrimalStructure> Class=@class $path/meatspoiler_us;)")
+        item.values.insert("StructureToBuild", .Text { v: "$path/meatspoiler_us.Other_C" })
+        assert item.method_effect(name, state).is_none()
+    }
+}
+
+test "a class method reads the inherited struct even when given an older whole struct" {
+    let gun = native_settings("ShooterWeapon")
+    let method = "AShooterWeapon::UsesAmmo"
+    assert gun.method_effect(method, "member") == .Some("T")
+    gun.values.insert("WeaponConfig", .Row { fields: [("AmmoPerClip", Setting.Whole { v: 7i32 })].to_vec() })
+    assert gun.method_effect(method, "member|.WeaponConfig=(WeaponData bUsesAmmo=F)") == .Some("T")
+    assert gun.method_effect(method, "member|.WeaponConfig.bUsesAmmo=F").is_none()
+    assert gun.member_property("WeaponConfig.AmmoPerClip") == .Some(.Whole { v: 7i32 })
+    gun.values.insert("WeaponConfig", .Row { fields: [("bUsesAmmo", Setting.Flag { v: false })].to_vec() })
+    assert gun.method_effect(method, "member") == .Some("F")
+    gun.values.insert("WeaponConfig", .Row { fields: [("bUsesAmmo", Setting.Whole { v: 1i32 })].to_vec() })
+    assert gun.method_effect(method, "member").is_none()
+}
+
+test "a class method reads named and binary components with the same layout" {
+    let shape = native_settings("BoxComponent")
+    let method = "UBoxComponent::IsZeroExtent"
+    assert shape.method_effect(method, "member") == .Some("F")
+    let zero = Setting.Number { v: 0.0f32 }
+    shape.values.insert("BoxExtent", .List { items: [zero.clone(), zero.clone(), zero.clone()] })
+    assert shape.method_effect(method, "member") == .Some("T")
+    shape.values.insert("BoxExtent", .List { items: [zero.clone(), zero] })
+    assert shape.method_effect(method, "member").is_none()
+}
+
+@tag("game-files")
+test "cooked weapon and buff struct members reach their generated methods" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let buff = read_class_settings(roots, "/Game/Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitterStructure")
+        assert buff.method_effect("APrimalBuff::GetBuffType_Implementation", "member") == .Some("2")
+        let net = read_class_settings(roots, "/Game/Abyss/CoreBlueprints/Weapons/WeapDippingNet")
+        assert net.method_effect("AShooterWeapon::UsesAmmo", "exec") == .Some("T")
+    }
+}

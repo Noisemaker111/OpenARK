@@ -393,6 +393,8 @@ pub struct APrimalBuff_Companion {
     pub owner: u64 = 0
     pub role: u8 = 0
     pub b_use_bp_inventory_item_used: bool = false
+    pub buff_description_buff_type: i32 = 0
+    pub b_override_buff_type: bool = false
     pub b_use_buff_tick_client: bool = false
     pub b_use_blueprint_anim_notifications: bool = false
     pub debug_bypass_vr_teleport_restrictions: bool = false
@@ -404,6 +406,8 @@ pub struct APrimalBuff_Grappled {
     pub object_flags: u32 = 0
     pub role: u8 = 0
     pub root_component: u64 = 0
+    pub buff_description_buff_type: i32 = 0
+    pub b_override_buff_type: bool = false
     pub b_use_buff_tick_server: bool = false
     pub b_use_buff_tick_client: bool = false
     pub last_buff_tick_time_server: f64 = 0.0
@@ -1550,6 +1554,10 @@ pub struct APrimalWeaponBoomerang {
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
     pub b_allow_targeting: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
 }
 
@@ -1586,6 +1594,10 @@ pub struct APrimalWeaponBow {
     pub auto_reload_timer: f32 = 0.0
     pub b_force_reload_on_destruction: bool = false
     pub b_allow_full_clip_reload: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub minimum_initial_speed: f32 = 0.0
     pub maximum_initial_speed: f32 = 0.0
@@ -1637,6 +1649,10 @@ pub struct APrimalWeaponGrapplingHook {
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
     pub b_allow_targeting: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
 }
 
@@ -1651,6 +1667,10 @@ pub struct APrimalWeaponGrenade {
     pub b_use_bp_is_valid_unstasis_actor: bool = false
     pub b_allow_targeting: bool = false
     pub b_use_bp_prevent_switching_weapon: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub max_grenade_life: f32 = 0.0
     pub cooking_time: f32 = 0.0
@@ -2093,6 +2113,10 @@ pub struct AShooterWeapon_Activated {
     pub b_use_bp_should_deal_damage: bool = false
     pub b_allow_targeting: bool = false
     pub b_only_damage_pawns: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub b_is_activated: bool = false
     pub b_damage_pawns: bool = false
@@ -2129,6 +2153,10 @@ pub struct AShooterWeapon_FlameThrower {
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0
     pub b_allow_targeting: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub damage_test_sphere_radius: f32 = 0.0
     pub flame_hurt_max_distance: f32 = 0.0
@@ -2159,6 +2187,8 @@ pub struct AShooterWeapon_Instant {
     pub instant_config_weapon_spread: f32 = 0.0
     pub instant_config_targeting_spread_mod: f32 = 0.0
     pub instant_config_final_weapon_spread_multiplier: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
     pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub num_traces_per_shot: i32 = 0
@@ -2173,6 +2203,7 @@ pub struct AShooterWeapon_InstantCharging {
 /// @derived ShooterGameServer.pdb AShooterWeapon_InstantPenetrating
 pub struct AShooterWeapon_InstantPenetrating {
     pub object_flags: u32 = 0
+    pub my_pawn: u64 = 0
     pub b_has_toggleable_accessory: bool = false
     pub b_use_bp_can_toggle_accessory: bool = false
     pub b_is_accessory_active: bool = false
@@ -2180,6 +2211,13 @@ pub struct AShooterWeapon_InstantPenetrating {
     pub b_use_bp_should_deal_damage: bool = false
     pub b_use_can_accessory_be_set_on: bool = false
     pub b_only_damage_pawns: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_targeting_spread_mod: f32 = 0.0
+    pub instant_config_final_weapon_spread_multiplier: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
+    pub b_use_bp_get_current_spread: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Melee
@@ -2198,6 +2236,10 @@ pub struct AShooterWeapon_Melee {
     pub b_allow_targeting: bool = false
     pub b_only_damage_pawns: bool = false
     pub b_use_bp_force_tpv_targeting_animation: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
 }
 
@@ -2215,8 +2257,13 @@ pub struct AShooterWeapon_MeleeLock {
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Placer
 pub struct AShooterWeapon_Placer {
+    pub object_flags: u32 = 0
     pub b_hide_left_arm_fpv: bool = false
     pub current_ammo_in_clip: i32 = 0
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_hide_left_arm_fpv_when_no_ammo: bool = false
     pub b_waiting_for_placement: bool = false
 }
@@ -2246,6 +2293,10 @@ pub struct AShooterWeapon_Projectile {
     pub b_use_can_accessory_be_set_on: bool = false
     pub b_allow_targeting: bool = false
     pub b_use_bp_prevent_switching_weapon: bool = false
+    pub instant_config_weapon_spread: f32 = 0.0
+    pub instant_config_firing_spread_increment: f32 = 0.0
+    pub instant_config_firing_spread_max: f32 = 0.0
+    pub current_firing_spread: f32 = 0.0
     pub b_allow_targeting_during_melee_swing: bool = false
     pub b_has_locked_target: bool = false
     pub lock_on_actor_object_index: i32 = 0
