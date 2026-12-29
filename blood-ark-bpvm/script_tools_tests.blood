@@ -144,4 +144,11 @@ test "wave 22 vm parity: view angle offset, mesh bounds, mission state, name-to-
     let pose_args: Vec<Value> = [.Object(.None), .Int(0i32)]
     let pose = ask(mut host, nobody, "StaticGetSnapshotPose", mut pose_args)
     assert pose.get_struct_field("Pedestal") == .Bool(false)
+    // Wave 28: SpawnCustomDino (DinoType + null guard), BPCreateDropItemInventoryEmpty (null owner), FindClass, HasBestScoreForMission
+    let scd_null: Vec<Value> = [.Object(.Some(host.singleton_world)), .Vector(Vec3.zero()), .Rotator(Rotator.zero()), .Struct { type_name: "DinoSetup", fields: [] }, .Object(.None)]
+    assert ask(mut host, nobody, "SpawnCustomDino", mut scd_null) == .Object(.None)
+    let fc_empty: Vec<Value> = [.Str("")]
+    assert ask(mut host, nobody, "FindClass", mut fc_empty) == .Class(.None)
+    let hbs: Vec<Value> = [.Name("Race_1")]
+    assert ask(mut host, .Some(host.singleton_game_mode), "HasBestScoreForMission", mut hbs) == .Bool(false)
 }

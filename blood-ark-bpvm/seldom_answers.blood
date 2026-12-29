@@ -26,7 +26,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath"
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
         _ => false
@@ -794,11 +794,73 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             let known = match host.held(id, "ValidatedByPinCodePlayerControllers") { .Array(l) => for i in 0..l.len() { if who.is_some() && l[i].as_object() == who { break true } } else { false }, _ => false }
             .Some(.Bool(known))
         }
-        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems bConfigOverriden
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x789ea0) bConfigOverriden, ItemSets
         "generatecrateitems" => {
-            if !host.is_a(id, "PrimalInventoryComponent") || arg_at(args, 2).as_i32() > 0i32 { return .None }
+            if !host.is_a(id, "PrimalInventoryComponent") { return .None }
+            let has_sets = match host.held(id, "ItemSets") { .Array(l) => !l.is_empty(), _ => false }
+            if has_sets && arg_at(args, 2).as_i32() > 0i32 { return .None }
             host.keep(id, "bConfigOverriden", .Bool(true))
             .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::FindClass (0x12ef920)
+        "findclass" => {
+            let nm = first.as_str_value()
+            if nm.is_empty() || eq_ignore_ascii_case(nm, "None") { return .Some(.Some(.Class(.None))) }
+            let low = ascii_lower(nm)
+            let found = host.memory.classes.contains(low) || class_super_lower(host.memory, low).is_some()
+            .Some(.Class(if found { .Some(nm) } else { .None }))
+        }
+        // @derived ShooterGameServer.pdb UFlockingBehavior::UpdateFlockComponentLocations (0x2b8f20)
+        "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" => {
+            if first is .Array(boids) && arg_at(args, 1) is .Array(comps) {
+                let n = if boids.len() < comps.len() { boids.len() } else { comps.len() }
+                for i in 0..n {
+                    if boids[i].get_struct_field("bAlive").as_bool() && comps[i].as_object() is .Some(comp) {
+                        host.set_actor_location(comp, boids[i].get_struct_field("Location").as_vector())
+                        host.set_actor_rotation(comp, boids[i].get_struct_field("Rotation").as_rotator())
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionDispatcher::MultiActivateMissionActors_Implementation (0x3554a0)
+        // @runs AMissionDispatcher::BPActivateMissionActors
+        "multiactivatemissionactors" => {
+            let _ = host.raise(id, "BPActivateMissionActors", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::HasBestScoreForMission (0xe9c990)
+        "hasbestscoreformission" => {
+            let tag = first.as_str_value()
+            let has = match host.held(id, "MissionBestScores") {
+                .Array(scores) => {
+                    let ok = false
+                    for i in 0..scores.len() {
+                        if eq_ignore_ascii_case(scores[i].get_struct_field("MissionTag").as_str_value(), tag) && scores[i].get_struct_field("bHasValidScore").as_bool() {
+                            ok = true; break
+                        }
+                    }
+                    ok
+                }
+                _ => false
+            }
+            .Some(.Bool(has))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::BPNetRefreshStructureColors_Implementation (0x94b900)
+        // @runs APrimalStructure::BPRefreshedStructureColors
+        "bpnetrefreshstructurecolors" => {
+            let _ = host.raise(id, "BPRefreshedStructureColors", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::CanSpawnCustomDino (0x12af060)
+        "canspawncustomdino" => {
+            let world_ok = first.as_object().is_some()
+            let spawn_loc = arg_at(args, 3).as_vector()
+            if args.len() > 1u64 { args[1] = .Vector(spawn_loc) }
+            let setup = arg_at(args, 5)
+            let dt = class_arg_name(setup.get_struct_field("DinoType"))
+            let has_cls = !dt.is_empty() || !class_arg_name(setup.get_struct_field("DinoClass")).is_empty()
+            .Some(.Bool(world_ok && has_cls))
         }
         // @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation
         // @runs AShooterProjectile::OnExplode

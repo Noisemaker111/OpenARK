@@ -254,10 +254,17 @@ priv fn call_ark_ext2_math_actor(
             if args.len() > 1 { args[1] = .Float(hh) }
             .None
         }
+        // @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetInstanceTransform: leaves OutInstanceTransform untouched on false
         "getinstancetransform" => {
-            let tf = Transform.identity()
-            if args.len() > 1 { args[1] = .Transform(tf) }
-            .Some(.Bool(false))
+            let idx = arg_at(args, 0).as_i32()
+            let ok = match target {
+                .Some(id) => if idx >= 0i32 && host.held(id, "PerInstanceSMData") is .Array(insts) && idx.to_u64() < insts.len() {
+                    if args.len() > 1 { args[1] = insts[idx.to_u64()].clone() }
+                    true
+                } else { false }
+                .None => false
+            }
+            .Some(.Bool(ok))
         }
         "dealdirectdamage" => .Some(.Bool(false))
         "setcastshadows" | "setownernosee" | "setemitterenable" | "setmotorstate" => .None
