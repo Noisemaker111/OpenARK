@@ -13,7 +13,7 @@ fn has_deed_answer(lower: str) -> bool {
         | "serversendexeccommandtoplayer" | "getstructurecolorvalue" | "getvelocity" | "getactorbounds" | "k2_destroyactor" | "spawndino" | "spawnactorinworld"
         | "addnewitem" | "getcapsulebottomlocation" | "getownercontroller"
         | "getdurabilitypercentage" | "getdefaultmovementspeed" | "getaffinityincreaseforfooditem" | "getmissionleaderboardrows"
-        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "dinofireprojectileex" | "basegetallshootercontrollers"
+        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "dinofireprojectileex" | "firemultipleprojectilesex" | "fireprojectile" | "basegetallshootercontrollers"
         | "getinputdirectionvector" | "allowstructureaccess" | "bpsetdoorstate" | "setturretmode" | "getsocketlocation" | "missionfindpathasync"
         | "getsocketlocationtemp" | "getverticaldistanceto" | "k2_getwalkablefloorangle" | "getsocketbonename" | "getcurrentcompanioneventdata"
         | "gettimeleft" | "updatestaticpathingdestination" | "sendmissionalerttoplayer" | "basegetcustomactors" | "startmassteleport" | "isrunning" => true
@@ -297,9 +297,47 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if no_class(first) { return .Some(.None) }
             if !host.lists_nobody { return .None }
             let shot = host.spawn_actor_at(class_arg_name(first), arg_at(args, 1).as_vector(), .Some(id))
-            host.set_actor_rotation(shot, vec_to_rotator(arg_at(args, 2).as_vector()))
+            let dir = arg_at(args, 2).as_vector()
+            host.set_actor_rotation(shot, vec_to_rotator(dir))
             host.keep(shot, "Instigator", .Object(.Some(id)))
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
+            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
+            let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::FireMultipleProjectilesEx_Implementation (0x654fb0)
+        "firemultipleprojectilesex" => {
+            if no_class(first) { return .Some(.None) }
+            let cls = class_arg_name(first)
+            if !host.class_is_child_of(cls, "ShooterProjectile") { return .Some(.None) }
+            let locs = match arg_at(args, 1) { .Array(v) => v, _ => [] }
+            let dirs = match arg_at(args, 2) { .Array(v) => v, _ => [] }
+            let n = std.num.min(locs.len(), dirs.len())
+            for i in 0..n {
+                let dir = dirs[i].as_vector()
+                let shot = host.spawn_actor_at(cls, locs[i].as_vector(), .Some(id))
+                host.set_actor_rotation(shot, vec_to_rotator(dir))
+                host.keep(shot, "Instigator", .Object(.Some(id)))
+                host.keep(shot, "DamageCauser", .Object(.Some(id)))
+                let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
+                let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::FireProjectile_Implementation (0x656260), FireProjectileLocal (0x652970)
+        "fireprojectile" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            let idx = host.held(id, "AttackIndexOfPlayedAnimation").as_u8().to_u64()
+            let attacks = match host.held(id, "AttackInfos") { .Array(v) => v, _ => [] }
+            if idx >= attacks.len() { return .Some(.None) }
+            let cls = class_arg_name(attacks[idx].get_struct_field("ProjectileClass"))
+            if cls.is_empty() || !host.class_is_child_of(cls, "ShooterProjectile") { return .Some(.None) }
+            let dir = arg_at(args, 1).as_vector()
+            let shot = host.spawn_actor_at(cls, first.as_vector(), .Some(id))
+            host.set_actor_rotation(shot, vec_to_rotator(dir))
+            host.keep(shot, "Instigator", .Object(.Some(id)))
+            host.keep(shot, "DamageCauser", .Object(.Some(id)))
+            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
             .None
         }

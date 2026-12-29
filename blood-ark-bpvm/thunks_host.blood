@@ -1367,6 +1367,30 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
     let dmg = host.adjusted_damage(victim, base_damage, blow)
     host.actor_hears_blow(victim, dmg, blow)
+    if host.is_a(victim, "ShooterProjectile") {
+        // @derived ShooterGameServer.pdb AShooterProjectile::TakeDamage (0xf2ba80)
+        if host.held(victim, "Role").as_u8() == 3u8
+            && host.held_flag(victim, "bCanBeDamaged")
+            && !host.held_flag(victim, "bTornOff")
+            && !blow.kind.is_empty()
+            && host.class_is_child_of(blow.kind, "ShooterDamageType")
+        {
+            let dt_cdo = host.default_object(blow.kind)
+            if host.held_flag(dt_cdo, "bDamageProjectiles") {
+                if host.held_flag(victim, "bDontFragmentOnDamage") { host.keep(victim, "bFragmentate", .Bool(false)) }
+                let at = host.get_actor_location(victim)
+                let vel = match host.held(victim, "MovementComp").as_object() {
+                    .Some(mc) => match host.held(mc, "Velocity") { .Vector(v) => v, _ => Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+                    .None => host.get_actor_velocity(victim)
+                }
+                let vl = vel.len()
+                let vd = if vl > 1.0e-4f32 { Vec3.new(vel.x / vl, vel.y / vl, vel.z / vl) } else { Vec3.zero() }
+                let impact_normal = Vec3.new(-vd.x, -vd.y, -vd.z)
+                host.shot_explodes(victim, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: Vec3.zero(), impact_normal, user_id: 0u32, face_index: 0i32 }, .None)
+            }
+        }
+        return 0.0f32
+    }
     let st = host.take_or_init_status(victim)
     let next_hp = st.current_values[STAT_HEALTH] - dmg
     st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }

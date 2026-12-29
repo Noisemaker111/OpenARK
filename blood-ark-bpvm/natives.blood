@@ -499,15 +499,21 @@ priv fn trim_end_ws(s: str) -> str {
 /// UByteProperty stores a cooked enum entry by name. Its ordinal is its position in
 /// the enum's serialized name array, including after an editor reorder.
 /// @derived ShooterGameServer.pdb UByteProperty::SerializeItem, UEnum::FindEnumIndex
-priv fn MemoryHost.byte_index(host: MemoryHost, value: Value) -> Option<i32> {
-    let .Name(name) = value else { return .Some(value.as_u8().to_i32()) }
-    let split = name.find("::") catch { std.NotFound { .. } => return .None }
+pub fn MemoryHost.resolve_choice(host: MemoryHost, move value: Value) -> Value {
+    let .Name(name) = value else { return value }
+    let split = name.find("::") catch { std.NotFound { .. } => return .Name(name.clone()) }
     let key = ascii_lower(name[0u64..split].clone())
-    let .Some(entries) = host.choices.get_view(key) else { return .None }
+    let .Some(entries) = host.choices.get_view(key) else { return .Name(name.clone()) }
     for i in 0..entries.names.len() {
-        if eq_ignore_ascii_case(entries.names[i], name) { return .Some(i.to_i32()) }
+        if eq_ignore_ascii_case(entries.names[i], name) { return .Byte(i.to_u8()) }
     }
-    .Some((entries.names.len().to_i32() - 1i32).to_u8().to_i32())
+    .Byte((entries.names.len().to_i32() - 1i32).to_u8())
+}
+
+priv fn MemoryHost.byte_index(host: MemoryHost, value: Value) -> Option<i32> {
+    let resolved = host.resolve_choice(value.clone())
+    if resolved is .Name(_) { return .None }
+    .Some(resolved.as_u8().to_i32())
 }
 
 priv fn call_math_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Option<Value> {
@@ -1101,7 +1107,7 @@ priv fn take_array_arg(mut args: Vec<Value>, idx: u64) -> Vec<Value> {
     }
 }
 
-priv fn call_array_native(f: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+priv fn call_array_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match f {
         "array_add" => {
             let item = arg_at(args, 1)
@@ -1155,7 +1161,7 @@ priv fn call_array_native(f: str, mut args: Vec<Value>) -> Option<Option<Value>>
                 match args[0] {
                     .Array(v) => {
                         if idx >= 0i32 && idx.to_u64() < v.len() {
-                            v[idx.to_u64()].clone()
+                            host.resolve_choice(v[idx.to_u64()].clone())
                         } else if args.len() > 2 && !(args[2] is .None) {
                             args[2].zero_default()
                         } else if !v.is_empty() {
@@ -1483,7 +1489,7 @@ pub fn dispatch_builtin_native(
     if call_string_native(f, mut args) is .Some(v) {
         return .Some(.Some(move v))
     }
-    if call_array_native(f, mut args) is .Some(res) {
+    if call_array_native(host, f, mut args) is .Some(res) {
         return .Some(move res)
     }
     call_system_native(mut host, f, args)

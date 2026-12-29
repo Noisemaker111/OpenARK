@@ -625,7 +625,7 @@ fn Frame.leaves_it(f: Frame, func: CompiledFunction, from: i32, v: Value) -> boo
 }
 
 fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
-    match lval {
+    let raw: Value = match lval {
         .Local { frame_depth, slot } => {
             if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
                 frames[frame_depth].slots[slot].clone()
@@ -649,6 +649,7 @@ fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value f
             }
         }
     }
+    host.memory.resolve_choice(move raw)
 }
 
 fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, move val: Value) fails { VmError } {
@@ -1962,7 +1963,7 @@ fn eval_node(
                     frames[depth].most_recent_lvalue = .Some(member_lv.clone())
                     read_lvalue(frames, host, member_lv)?
                 }
-                .None => struct_val.get_struct_field(member.name)
+                .None => host.memory.resolve_choice(struct_val.get_struct_field(member.name))
             }
         }
 
@@ -1984,7 +1985,7 @@ fn eval_node(
                                 frames[depth].most_recent_lvalue = .Some(elem_lv.clone())
                                 read_lvalue(frames, host, elem_lv)?
                             }
-                            .None => items[iu].clone()
+                            .None => host.memory.resolve_choice(items[iu].clone())
                         }
                     }
                 }

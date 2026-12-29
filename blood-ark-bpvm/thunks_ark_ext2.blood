@@ -74,8 +74,10 @@ priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
     let ry = if rl > 1.0e-6f32 { right.y / rl } else { sy_axis.y }
     let rz = if rl > 1.0e-6f32 { right.z / rl } else { sy_axis.z }
     let _ = up
+    let dot_z = rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z
+    let neg_dot_z = if dot_z == 0.0f32 { 0.0f32 } else { -dot_z }
     let roll = rad_to_deg(radians_of(
-        -(rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z),
+        neg_dot_z,
         rx * sy_axis.x + ry * sy_axis.y + rz * sy_axis.z,
     ))
     Rotator.new(pitch, yaw, roll)

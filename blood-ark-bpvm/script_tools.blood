@@ -9,9 +9,9 @@ priv const ARC_GRAVITY: f32 = -980.0f32
 fn has_script_tool(lower_name: str) -> bool {
     match lower_name {
         "setboolarrayelemtrue" | "setboolarrayelemfalse" | "objectischildof" | "iscooldowncomplete" | "usecooldown" | "isdistancegreaterthan"
-        | "clamprotaxis" | "getclassfname" | "arevector2dsequal" | "convertinttostringwithcommas" | "getarrayindicessorted_int" | "removerollfromrotator"
+        | "clamprotaxis" | "getclassfname" | "arevector2dsequal" | "convertinttostringwithcommas" | "getarrayindicessorted_int" | "getarrayindicessorted_float" | "getarrayindicessorted_double" | "removerollfromrotator"
         | "leadtargetposition" | "projectvectorontoinsideofsphere" | "projectlocationtoedgeofsphere" | "simplecurveinterpclampedvector" | "simplecurveinterpclampedlinearcolor"
-        | "evalprojectilearc" | "getprojectilearcpeaktime" | "sortactorsbydistancereturnnearest" | "getallplayerstarts" | "findnearbycharactersofclass"
+        | "evalprojectilearc" | "getprojectilearcpeaktime" | "capsulesweepprojectilearc" | "sortactorsbydistancereturnnearest" | "getallplayerstarts" | "findnearbycharactersofclass"
         | "addactortocustomactorlist" | "removeactorfromcustomactorlist" | "constructobjectbp" | "iscryopodnerfenabled" | "killtargetcharacterorstructure"
         | "vtracespherebp_ignoreactorsarray" | "capsuletracesingleforobjects" | "capsuletracesingle_new" | "capsuletracemultiforobjects" | "capsuletracemulti_new" | "capsulesweepfast" | "capsuleoverlapactors_new" | "componentoverlapactors_new"
         | "getmaxelement" | "vsizesquared2d" | "projectonto" | "wrapangle" | "randomintegerinrangefromstream" | "randomunitvectorfromstream" | "pointonsphere" | "arevectorsnearlyequal" | "changesaturation" | "setrandomstreamseed" | "makeplanewithpoints" | "getplanenormal" | "getvolumeofcapsule" | "viewdirectionangleoffset" | "rinterpto_peraxis" | "rinterpto_constant_peraxis"
@@ -59,7 +59,8 @@ priv fn arc_of(arc: Value) -> (Vec3, Vec3) {
     let around = arc.get_struct_field("WorldRotation").as_rotator()
     let own = arc.get_struct_field("OverrideGravityZ").as_f32()
     let down = Vec3.new(0.0f32, 0.0f32, if own == 0.0f32 { ARC_GRAVITY } else { own })
-    (rotate_vector_by_rotator(arc.get_struct_field("StartDirection").as_vector(), around), if arc.get_struct_field("bApplyRotationToGravityDirection").as_bool() { rotate_vector_by_rotator(down, around) } else { down })
+    let dir = match arc.get_struct_field("StartDirection") { .Vector(v) => v, _ => Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+    (rotate_vector_by_rotator(dir, around), if arc.get_struct_field("bApplyRotationToGravityDirection").as_bool() { rotate_vector_by_rotator(down, around) } else { down })
 }
 
 /// The first thing an upright capsule meets on its way: its two ends and its middle, whichever comes first.
@@ -190,6 +191,18 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             for i in 0..order.len() { out.push(.Int(order[i].to_i32())) }
             .Some(.Array(move out))
         }
+        "getarrayindicessorted_float" | "getarrayindicessorted_double" => {
+            let row: Vec<Value> = match first { .Array(r) => r.clone(), _ => [] }
+            let (down, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
+            for i in 0..row.len() {
+                let at = order.len()
+                while at > 0u64 && (if down { row[order[at - 1u64]].as_f64() < row[i].as_f64() } else { row[order[at - 1u64]].as_f64() > row[i].as_f64() }) { at -= 1u64 }
+                order.insert(at, i) catch { std.NotFound { .. } => {} }
+            }
+            let out: Vec<Value> = []
+            for i in 0..order.len() { out.push(.Int(order[i].to_i32())) }
+            .Some(.Array(move out))
+        }
         "removerollfromrotator" => { let r = first.as_rotator(); .Some(.Rotator(Rotator.new(r.pitch, r.yaw, 0.0f32))) }
         // @derived ShooterGameServer.pdb UVictoryCore::LeadTargetPosition
         "leadtargetposition" => {
@@ -245,6 +258,39 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let lean = clamp_f32_safe(way.dot(straight(Vec3.new(way.x, way.y, 0.0f32))), -1.0f32, 1.0f32)
             let own = arc.get_struct_field("OverrideGravityZ").as_f32()
             .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * single_sin(single_acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::CapsuleSweepProjectileArc (0x12762a0): in an empty world nothing blocks the arc
+        "capsulesweepprojectilearc" => {
+            if !host.lists_nobody { return .None }
+            let arc = arg_at(args, 1)
+            let (way, pull) = arc_of(arc)
+            let start = arc.get_struct_field("StartLocation").as_vector()
+            let speed = match arc.get_struct_field("LaunchSpeed") { .Float(s) => s, _ => 1500.0f32 }
+            let max_len = arg_at(args, 10).as_f32()
+            let dt = arg_at(args, 13).as_f32()
+            let step = if dt > 1.0e-4f32 { dt } else { 0.1f32 }
+            let prev = start
+            let t = 0.0f32
+            let dist = 0.0f32
+            for _ in 0u64..512u64 {
+                if dist >= max_len { break }
+                let nt = t + step
+                let next = plus(plus(start, way, speed * nt), pull, 0.5f32 * nt * nt)
+                let seg = minus(next, prev).len()
+                if dist + seg >= max_len && seg > 1.0e-6f32 {
+                    let frac = (max_len - dist) / seg
+                    t = t + step * frac
+                    prev = plus(prev, minus(next, prev), frac)
+                    break
+                }
+                t = nt
+                dist = dist + seg
+                prev = next
+            }
+            if args.len() > 7u64 { args[7u64] = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None) }
+            if args.len() > 8u64 { args[8u64] = .Vector(prev) }
+            if args.len() > 9u64 { args[9u64] = .Float(t) }
+            .Some(.Bool(false))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::SortActorsByDistanceReturnNearest (0x0129ef00)
         "sortactorsbydistancereturnnearest" => {

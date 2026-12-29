@@ -27,7 +27,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
         | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata"
-        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat"
+        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
         _ => false
     }
@@ -651,7 +651,47 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnNewAIController Controller, AIControllerClass
-        "spawnnewaicontroller" => if host.held(id, "Controller").as_object().is_some() || no_class(host.held(id, "AIControllerClass")) { .None } else { return .None }
+        "spawnnewaicontroller" => {
+            if host.held(id, "Controller").as_object().is_some() { return .Some(.None) }
+            let cls = class_arg_name(first)
+            if cls.is_empty() { cls = class_arg_name(host.held(id, "AIControllerClass")) }
+            if cls.is_empty() || !host.class_is_child_of(cls, "Controller") { return .Some(.None) }
+            let ai = host.spawn_actor_at(cls, host.get_actor_location(id), .None)
+            let _ = host.begin_life(ai)
+            host.possess(ai, id)
+            host.keep(id, "Controller", .Object(.Some(ai)))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::InitGrappleBuff_Implementation (0x469300)
+        "initgrapplebuff" => {
+            if host.held_flag(id, "bInitialized") { return .Some(.None) }
+            let owner: Option<ObjectId> = match host.held(id, "Instigator").as_object() {
+                .Some(o) => if host.is_a(o, "PrimalCharacter") { .Some(o) } else { .None }
+                .None => .None
+            }
+            host.keep(id, "MyOwner", .Object(owner))
+            let .Some(o) = owner else { return .Some(.None) }
+            let cdo_opt: Option<ObjectId> = match host.memory.get_class_name(o) { .Some(c) => .Some(host.default_object(c)), .None => .None }
+            if cdo_opt is .Some(c) && host.is_a(c, "PrimalCharacter") {
+                host.keep(id, "MyOwnerCDO", .Object(.Some(c)))
+                if host.held(o, "CapsuleComponent").as_object() is .Some(cap) {
+                    let sc = host.get_actor_transform(cap).scale3d
+                    let (ax, ay, az) = (std.f32.abs(sc.x), std.f32.abs(sc.y), std.f32.abs(sc.z))
+                    let m = if ax < ay { if ax < az { ax } else { az } } else if ay < az { ay } else { az }
+                    host.keep(id, "OwnerCapsuleRadius", .Float(host.held_num(cap, "CapsuleRadius") * m))
+                    host.keep(id, "OwnerCapsuleHalfHeight", .Float(host.held_num(cap, "CapsuleHalfHeight") * m))
+                }
+                if host.held(id, "ReservedTetherTags") is .Array(tags) && !tags.is_empty() {
+                    let cur = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
+                    if cur.len() < tags.len() {
+                        while cur.len() < tags.len() { cur.push(.Struct { type_name: "GrappleTether", fields: [] }) }
+                        host.keep(id, "CurrentGrappleTethers", .Array(move cur))
+                    }
+                }
+                host.keep(id, "bInitialized", .Bool(true))
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb USkeletalMeshComponent::SetPhysicsAsset PhysicsAssetOverride
         "setphysicsasset" => { host.keep(id, "PhysicsAssetOverride", first.clone()); .None }
         // @derived ShooterGameServer.pdb UBeamWeaponController::FireBeams_Implementation BeamWeapons

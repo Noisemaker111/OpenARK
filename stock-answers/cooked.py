@@ -65,7 +65,7 @@ ANIMATIONS = ("AnimSequence", "AnimMontage", "AnimComposite")
 
 
 # Assets whose own file is read. A server's are small: nothing that is only seen or heard is in them.
-FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "MaterialInstanceConstant", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor")
+FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "MaterialInstanceConstant", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor", "BehaviorTree", "BlackboardData")
 NAMED_WITH = re.compile("|".join(k for k in FROM_FILE if k not in ("AnimSequence", "AnimComposite")) + "|UserDefined|Curve|MaterialParameterCollection|GeneratedClass")
 
 
@@ -121,7 +121,7 @@ class Cooked:
             r = by_file.get(str(f))
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
-            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *FROM_FILE) or e["class"].startswith("Interp") or "Component" in e["class"]]
+            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *FROM_FILE) or e["class"].startswith(("Interp", "Blackboard", "BT")) or "Component" in e["class"]]
             # What its scripts make parts of: the class lists each by its name.
             made_of = {n.split(" ")[0] for e in r["exports"] if e["class"] == "BlueprintGeneratedClass" for q in e["props"] if q["name"] == "ComponentTemplates" for n in q["value"] if isinstance(n, str)}
             named = set()
