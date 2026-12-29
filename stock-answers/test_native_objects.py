@@ -15,6 +15,39 @@ from native_registry import Functions, Structs, properties, restore_interfaces
 
 
 class Objects(TestCase):
+    def test_setting_arguments_keep_the_first_enum_as_the_default(self):
+        from setting_effect_sheet import argument_variants
+        labels = {"Ready": 1, "Active": 2, "Alias": 2}
+        ask = SimpleNamespace(sig=SimpleNamespace(params=("bool", "enum Mode", "AActor *", "int")),
+                              a=SimpleNamespace(layouts=SimpleNamespace(enum=lambda _: labels)))
+        self.assertEqual(list(argument_variants(ask)), [
+            (True, None), (False, (0, 1)), (True, (0, 1)), (False, (1, 2)), (True, (1, 2))])
+
+    def test_setting_pointer_fields_are_shared_only_with_the_same_argument(self):
+        from setting_effect_sheet import fixed_arguments
+        obj = "(@UCapsuleComponent%20CapsuleRadius=f41b00000)"
+        frames = ["member|T|" + obj + "|.bActive=T", "member|T|@arg1;", "member|T|" + obj]
+        self.assertEqual(fixed_arguments(frames, 2), [frames[0], frames[2], frames[2]])
+        for different in ("member|F|" + obj, "member|T|@arg0;", "member|T|~",
+                          "member|T|" + obj.replace("41b", "42b")):
+            with self.assertRaises(Unanswered):
+                fixed_arguments([*frames, different], 2)
+
+    def test_setting_refresh_retains_whole_unselected_batches_only(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from setting_effect_sheet import retain_unselected
+        with TemporaryDirectory() as folder:
+            sheet = Path(folder) / "sheet.tsv"
+            prior = ["# outside\tx", "outside\tasset\tq\ta", "& outside\tasset\tfield"]
+            sheet.write_text("\n".join(["# inside\tx", "inside\told\tq\ta", *prior]) + "\n")
+            fresh = ["# inside\tx", "inside\tnew\tq\tb"]
+            output = fresh.copy()
+            self.assertEqual(retain_unselected(sheet, output), {"asset"})
+            self.assertEqual(output, fresh + prior)
+            self.assertFalse(retain_unselected(sheet, output))
+            self.assertEqual(output, fresh + prior)
+
     def test_rpc_keeps_both_receivers_and_refuses_ambiguous_effects(self):
         ask = Ask.__new__(Ask)
         ask.a = SimpleNamespace(layouts=SimpleNamespace(known=lambda _: True), classes={"Actor": 1}, by_name={})

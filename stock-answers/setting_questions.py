@@ -102,7 +102,8 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
-def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None):
+def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None,
+            backed=False, scalar=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
     paths = targets(fn, kind, setting, props, a.layouts, a)
@@ -117,6 +118,11 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
         ask.kind = kind
         ask.obj = obj
         args = ask.prepare()
+        if backed:
+            args = ask.pointers(args, optional=True)
+        if scalar is not None:
+            index, bits = scalar
+            args[index] = bits
         if arguments is not None:
             if len(arguments) != len(args):
                 raise ValueError("wrong argument count")

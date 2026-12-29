@@ -9,7 +9,7 @@ import cooked
 import engine_calls
 from class_query_sheet import packages
 from native_blood import ROOT, Made, Program, Reader, Unread, image
-from native_questions import Ask, FAULTS
+from native_questions import Ask, FAULTS, values
 from native_registry import Functions
 from registry import text_functions
 from server_blood import targets as actions
@@ -111,15 +111,44 @@ def control_token(kind, n):
     return "i" + str(n)
 
 
+def argument_variants(ask):
+    """Use the questioner's typed objects, Boolean alternatives and registered enum values."""
+    pointers = any(t.endswith("*") for t in ask.sig.params)
+    if pointers:
+        yield True, None
+    for i, t in enumerate(ask.sig.params):
+        if t == "bool" or t.startswith("enum "):
+            for value in values(ask.a, t, set(), set())[1:]:
+                yield False, (i, value)
+                if pointers:
+                    yield True, (i, value)
+
+
+def fixed_arguments(frames, count):
+    """A sparse pointer is just @argN; on branches that never dereference it."""
+    rows = [frame.split("|") for frame in frames]
+    for i in range(count):
+        given = {row[i+1] for row in rows}
+        if len(given) == 1:
+            continue
+        identity = f"@arg{i};"
+        descriptions = given - {identity}
+        if len(descriptions) != 1 or not (obj := descriptions.pop()).startswith("(@"):
+            raise image.Unanswered("argument fields differ across branches")
+        for row in rows:
+            row[i+1] = obj
+    return ["|".join(row) for row in rows]
+
+
 def trials(ask, objects, fn, bound, kind, props, key):
     field = key.partition("::")[2]
     target = "." + field
     # In particular a cooked enum label for numeric zero must change to one.
     value = targets(fn, kind, key, props, ask.a.layouts, ask.a)[target][-1]
 
-    def attempt(context):
+    def attempt(context, backed=False, scalar=None):
         rows = list(ask_one(ask, objects, fn, kind, props, key, selected=target,
-                            state=context, include_unread=True))
+                            state=context, include_unread=True, backed=backed, scalar=scalar))
         if len(rows) != 1 or rows[0][0] != target:
             raise image.Unanswered("expected one scalar receiver member")
         _, samples, why = rows[0]
@@ -128,41 +157,85 @@ def trials(ask, objects, fn, bound, kind, props, key):
         return samples, why != "unread"
 
     def emit(samples, control=None):
-        frames = [state(frame, bound) for frame, _ in samples]
+        frames = fixed_arguments([state(frame, bound) for frame, _ in samples], len(ask.sig.params))
         effects = [token(effect) for _, effect in samples]
         frames = [frames[0], *["=" if s == frames[0] else s for s in frames[1:]]]
         if control:
             frames.append(control)
         return str(int(not value)), frames, effects
 
+    def branch(samples, emitted, backed, scalar):
+        # Only a control read in this execution can change the branch it took.
+        seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in samples[1][0].split("|") if p.startswith(".")}
+        # Runtime controls are already in the frame. An additional class input
+        # must be explicit and held fixed for the cooked and changed executions.
+        for configured in (False, True):
+            for name, choices in controls(fn, bound, kind, field, configured):
+                if name not in seen:
+                    continue
+                for n in choices:
+                    word = control_token(bound[name], n) if configured else str(n)
+                    if seen[name] == word.removeprefix("i") or not configured and seen[name] == ("T" if n else "F"):
+                        continue
+                    try:
+                        other, observed = attempt(((name, n),), backed, scalar)
+                    except FAULTS:
+                        continue
+                    if observed and other[1][1] != other[2][1]:
+                        if not emitted:
+                            yield emit(samples)
+                        yield emit(other, name + "=" + word if configured else None)
+                        return True
+        return False
+
     samples, read = attempt(())
     if read:
         yield emit(samples)
         if samples[1][1] != samples[2][1]:
             return
-    # Only a control read in this execution can change the branch it took.
-    seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in samples[1][0].split("|") if p.startswith(".")}
-    # Runtime controls are already in the frame. An additional class input
-    # must be explicit and held fixed for the cooked and changed executions.
-    for configured in (False, True):
-        for name, choices in controls(fn, bound, kind, field, configured):
-            if name not in seen:
-                continue
-            for n in choices:
-                word = control_token(bound[name], n) if configured else str(n)
-                if seen[name] == word.removeprefix("i") or not configured and seen[name] == ("T" if n else "F"):
-                    continue
-                try:
-                    other, observed = attempt(((name, n),))
-                except FAULTS:
-                    continue
-                if observed and other[1][1] != other[2][1]:
-                    if not read:
-                        yield emit(samples)
-                    yield emit(other, name + "=" + word if configured else None)
-                    return
+    if (yield from branch(samples, read, False, None)):
+        return
+
+    # A null object or a false argument can end the method before it ever
+    # looks at this property. Keep all three executions on the same arguments.
+    for backed, scalar in argument_variants(ask):
+        try:
+            other, observed = attempt((), backed, scalar)
+        except FAULTS:
+            continue
+        changed = other[1][1] != other[2][1]
+        emitted = observed and (not read or changed)
+        if emitted:
+            yield emit(other)
+            read = True
+            if changed:
+                return
+        if (yield from branch(other, emitted, backed, scalar)):
+            return
     if not read:
         raise image.Unanswered("cooked branch did not read the setting")
+
+
+def retain_unselected(sheet, lines):
+    """A reader change must not erase a whole previously asked method.
+    Keep its original native questions verbatim, separate from fresh trial counts.
+    """
+    if not sheet.exists():
+        return set()
+    fresh = {line.partition("\t")[0] for line in lines if line.startswith("# ")}
+    keep, packages = False, set()
+    with sheet.open() as old:
+        for row in old:
+            if row.startswith("# "):
+                label = row.partition("\t")[0]
+                keep = label not in fresh
+                if keep:
+                    print("Retaining prior batch outside this reader:", label[2:])
+            if keep:
+                lines.append(row.rstrip("\n"))
+                if not row.startswith(("# ", "! ", "& ")):
+                    packages.add(row.split("\t", 2)[1])
+    return packages
 
 
 def record():
@@ -216,11 +289,21 @@ def record():
     if not counts["changed"]:
         raise ValueError("no setting effects")
     print(dict(counts))
-    base = Path(__file__).parent
-    files = sorted(str(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent))
-                   for p in dependencies if content.packages[p] is not None and
-                   not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS))
-    (base / "files/setting_effects.txt").write_text("".join(p + "\n" for p in files))
+    files = {str(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent))
+             for p in dependencies if content.packages[p] is not None and
+             not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS)}
+    publish(Path(__file__).parent, lines, files)
+
+
+def publish(base, lines, files):
+    if retain_unselected(base / "answers/setting_effects.tsv", lines):
+        # Keep possible parent dependencies too. A path attributed in a new
+        # trial is already fetched directly by the stock answer runner.
+        attributed = {line.split("\t")[1] for line in lines if line.startswith("& ")}
+        for path in (base / "files/setting_effects.txt").read_text().splitlines():
+            if path.removesuffix(".uasset").replace("ShooterGame/Content/", "/Game/") not in attributed:
+                files.add(path)
+    (base / "files/setting_effects.txt").write_text("".join(p + "\n" for p in sorted(files)))
     (base / "answers/setting_effects.tsv").write_text("\n".join(lines) + "\n")
 
 
