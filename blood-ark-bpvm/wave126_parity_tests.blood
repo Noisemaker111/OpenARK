@@ -1,0 +1,50 @@
+namespace blood_ark_bpvm
+
+// Wave 126 parity tests:
+// - APrimalStructure::UpdatedHealth (0x955b70) skips BPUpdatedHealth on dedicated server (lists_nobody)
+// - UPrimalUI::GetPC (0xa815c0) returns OwningPlayer or None instead of scanning all world objects
+// - APrimalStructureItemContainer::GetDescriptiveName (0x9b8f20) lock/pin suffixes
+// - ACustomGameState::IsTribeID (0x23a4d0) (> 1_000_050_000)
+// - AShooterHUD::FormatRichTextWithColor (0xdeac00)
+
+test "wave126 get_pc_returns_none_for_unowned_ui" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let _pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let ui = host.memory.spawn_object("PrimalUI", "TestUI")
+    let args: Vec<Value> = []
+    let out = host.call_native(.Some(ui), .Some("PrimalUI"), "GetPC", mut args) catch { _ => .None }
+    assert out == .Some(.Object(.None))
+    host.keep(ui, "OwningPlayer", .Object(.Some(_pc)))
+    let out2 = host.call_native(.Some(ui), .Some("PrimalUI"), "GetPC", mut args) catch { _ => .None }
+    assert out2 == .Some(.Object(.Some(_pc)))
+}
+
+test "wave126 item_container_get_descriptive_name" {
+    let host = ArkNativeHost.new()
+    let box_actor = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
+    host.keep(box_actor, "DescriptiveName", .Str("Structure"))
+    host.keep(box_actor, "bSupportsLocking", .Bool(true))
+    host.keep(box_actor, "bIsLocked", .Bool(false))
+    let args: Vec<Value> = []
+    let out = host.call_native(.Some(box_actor), .Some("PrimalStructureItemContainer"), "GetDescriptiveName", mut args) catch { _ => .None }
+    assert out == .Some(.Str("Structure (Unlocked) "))
+    host.keep(box_actor, "bIsLocked", .Bool(true))
+    let out2 = host.call_native(.Some(box_actor), .Some("PrimalStructureItemContainer"), "GetDescriptiveName", mut args) catch { _ => .None }
+    assert out2 == .Some(.Str("Structure (Locked) "))
+}
+
+test "wave126 is_tribe_id_threshold" {
+    let host = ArkNativeHost.new()
+    let a1: Vec<Value> = [.Int(1_000_050_000i32)]
+    let a2: Vec<Value> = [.Int(1_000_050_001i32)]
+    assert (host.call_native(.None, .Some("ShooterGameState"), "IsTribeID", mut a1) catch { _ => .None }) == .Some(.Bool(false))
+    assert (host.call_native(.None, .Some("ShooterGameState"), "IsTribeID", mut a2) catch { _ => .None }) == .Some(.Bool(true))
+}
+
+test "wave126 format_rich_text_with_color_empty" {
+    let host = ArkNativeHost.new()
+    let args: Vec<Value> = [.Str(""), .None]
+    let out = host.call_native(.None, .Some("ShooterHUD"), "FormatRichTextWithColor", mut args) catch { _ => .None }
+    assert out == .Some(.Str(""))
+}

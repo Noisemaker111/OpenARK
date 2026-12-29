@@ -939,7 +939,33 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                 }
                 return .Some(.Some(.Str(dname)))
             }
-            if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureItemContainer") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
+            if host.is_a(id, "PrimalStructureItemContainer") {
+                // @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetDescriptiveName (0x9b8f20)
+                if host.held_flag(id, "bUseBPOverrideDescriptiveName") {
+                    if host.raise(id, "BPOverrideDescriptiveName", []) is .Some(over) {
+                        let s = over.as_str_value()
+                        if !s.is_empty() { return .Some(.Some(.Str(s))) }
+                    }
+                }
+                let box_name = host.held(id, "BoxName").as_str_value()
+                let preface = host.held(id, "BoxNamePrefaceString").as_str_value()
+                if !box_name.is_empty() && !preface.is_empty() {
+                    return .Some(.Some(.Str("${preface} ${box_name}")))
+                }
+                let dname = host.held(id, "DescriptiveName").as_str_value()
+                let base_name = if !box_name.is_empty() { "${box_name} (${dname})" } else { dname }
+                let can_lock = host.held_flag(id, "bSupportsLocking")
+                let pin_coded = host.held_flag(id, "bIsPinLocked") || host.held_flag(id, "bIsPinCoded")
+                if !can_lock {
+                    if pin_coded { return .Some(.Some(.Str("${base_name} (Pin Coded)"))) }
+                    return .Some(.Some(.Str(base_name)))
+                }
+                let locked = host.held_flag(id, "bIsLocked")
+                let lock_str = if locked { " (Locked) " } else { " (Unlocked) " }
+                let pin_str = if pin_coded { " (Pin Locked)" } else { "" }
+                return .Some(.Some(.Str("${base_name}${lock_str}${pin_str}")))
+            }
+            if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
             if host.held(id, "MyBiomeZoneVolume").as_object().is_some() { return .None }
             .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))
         }

@@ -25,7 +25,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getitemstatstring"
         // ShooterGameMode / ShooterGameState / ShooterPlayerController / PrimalCharacter
         | "printtoservergamelog" | "addtotribelog" | "basegetallshootercontrollers"
-        | "unlockemote" | "isemoteunlocked" | "isintribe" | "isoutside"
+        | "unlockemote" | "isemoteunlocked" | "isintribe" | "istribeid" | "baseistribeid" | "isoutside"
         | "startweaponswitch" | "characteriscarriedaspassenger"
         | "isprimalcharfriendly" | "iswalking" | "isflying" | "setsleeping"
         | "getpincode" | "clientsenditemnetexeccommandtoserver"
@@ -42,7 +42,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getallscenecomponents" | "setrelativelocationandrotation"
         | "setabsolute" | "getlocalbounds" | "setlightfalloffexponent"
         | "actorplaysound" | "netplaysoundoncharacter" | "setanimationmode"
-        | "getcurrentactivemontage" | "getstringarrayfield"
+        | "getcurrentactivemontage" | "getstringarrayfield" | "formatrichtextwithcolor" | "togglehud"
         | "setpadding" | "setshadowcolorandopacity" | "setrenderangle"
         | "getselectedcustomwheelentry" | "showspawnui"
         | "startcustomwheelradialselector" | "getbrush"
@@ -1701,6 +1701,41 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Bool(true))
         }
+        // @derived ShooterGameServer.pdb ACustomGameState::IsTribeID (0x23a4d0), AShooterGameState::BaseIsTribeID
+        "istribeid" | "baseistribeid" => {
+            .Some(.Bool(arg_at(args, 0).as_i32() > 1_000_050_000i32))
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::FormatRichTextWithColor (0xdeac00)
+        "formatrichtextwithcolor" => {
+            let txt = arg_at(args, 0).as_str_value()
+            if txt.is_empty() {
+                return .Some(.Some(.Str("")))
+            }
+            let col = arg_at(args, 1)
+            let r = fmt_f32_6(col.get_struct_field("R").as_f32())
+            let g = fmt_f32_6(col.get_struct_field("G").as_f32())
+            let b = fmt_f32_6(col.get_struct_field("B").as_f32())
+            let a = fmt_f32_6(col.get_struct_field("A").as_f32())
+            let open_tag = "{RichColor Color=\"${r}, ${g}, ${b}, ${a}\"}"
+            let out = txt
+            if !out.starts_with("<") { out = "${open_tag}${out}" }
+            if !out.ends_with("/>") { out = "${out}</>" }
+            out = out.replace("/>", "/>${open_tag}")
+            out = out.replace("</}", "</>")
+            out = out.replace("<", "</><")
+            out = out.replace("{", "<")
+            out = out.replace("}", ">")
+            .Some(.Str(move out))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ToggleHud (0xe650f0), AShooterHUD::ToggleHudHidden
+        "togglehud" => {
+            if target is .Some(id) {
+                if host.held(id, "MyHUD").as_object() is .Some(hud) {
+                    host.keep(hud, "bShowHUD", .Bool(!host.held_flag(hud, "bShowHUD")))
+                }
+            }
+            .None
+        }
         "pause" | "setattackcoordinator" | "setphysmaterialoverride"
         | "setallbodiesphysicsblendweight" | "setforcedisplaymissionareastructurenobuildzones"
         | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
@@ -1719,4 +1754,15 @@ priv fn call_ark_ext4_world_math_ui(
         _ => return .None
     }
     .Some(move v)
+}
+
+fn fmt_f32_6(x: f32) -> str {
+    let neg = x < 0.0f32
+    let ax = if neg { -x } else { x }
+    let scaled = (ax.to_f64() * 1000000.0f64 + 0.5f64).to_i64()
+    let whole = scaled / 1000000i64
+    let frac = scaled % 1000000i64
+    let fs = "${frac}"
+    let pad = if fs.len() == 1u64 { "00000" } else if fs.len() == 2u64 { "0000" } else if fs.len() == 3u64 { "000" } else if fs.len() == 4u64 { "00" } else if fs.len() == 5u64 { "0" } else { "" }
+    if neg { "-${whole}.${pad}${fs}" } else { "${whole}.${pad}${fs}" }
 }
