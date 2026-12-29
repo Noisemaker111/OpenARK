@@ -16,11 +16,12 @@ describe("openark have", () => {
     try {
       mkdirSync(path.join(tmp, "tools"), { recursive: true });
       mkdirSync(path.join(tmp, "ark-render/tools"), { recursive: true });
-      mkdirSync(path.join(tmp, "installer/src/api"), { recursive: true });
+      mkdirSync(path.join(tmp, "openark-blood-ui"), { recursive: true });
       mkdirSync(path.join(tmp, "ark-render/crates/panel/src/api"), { recursive: true });
       writeFileSync(path.join(tmp, "tools/openark.ts"), '{ name: "real-cmd", group: "meta", blurb: "ok" }\n');
       writeFileSync(path.join(tmp, "ark-render/tools/vps.ts"), 'case "info":\n');
-      writeFileSync(path.join(tmp, "installer/src/cli.rs"), '"--json"\n');
+      writeFileSync(path.join(tmp, "openark-blood-ui/api.blood"), 'ApiCommand { name: "status", summary: "ok" }\n');
+      writeFileSync(path.join(tmp, "openark-blood-ui/drive.blood"), '"--drive"\n');
       writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ scripts: { check: "x" } }));
       writeFileSync(
         path.join(tmp, "tools/have-map.json"),

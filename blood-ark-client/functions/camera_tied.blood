@@ -181,6 +181,17 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_buff_for_post_effect(this, arg0, this_buffs_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "APrimalDinoCharacter::BP_OverrideRiderCameraCollisionSweep" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalDinoCharacter.bp_override_rider_camera_collision_sweep(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("(HitResult bBlockingHit=${if given.b_blocking_hit { "T" } else { "F" }},bStartPenetrating=${if given.b_start_penetrating { "T" } else { "F" }},bVolatileCollision=${if given.b_volatile_collision { "T" } else { "F" }},Time=${f.heard.f32(given.time)},Location=(Vector_NetQuantize X=${f.heard.f32(given.location_x)},Y=${f.heard.f32(given.location_y)},Z=${f.heard.f32(given.location_z)}),Normal=(Vector_NetQuantizeNormal X=${f.heard.f32(given.normal_x)},Y=${f.heard.f32(given.normal_y)},Z=${f.heard.f32(given.normal_z)}),ImpactPoint=(Vector_NetQuantize X=${f.heard.f32(given.impact_point_x)},Y=${f.heard.f32(given.impact_point_y)},Z=${f.heard.f32(given.impact_point_z)}),ImpactNormal=(Vector_NetQuantizeNormal X=${f.heard.f32(given.impact_normal_x)},Y=${f.heard.f32(given.impact_normal_y)},Z=${f.heard.f32(given.impact_normal_z)}),TraceStart=(Vector_NetQuantize X=${f.heard.f32(given.trace_start_x)},Y=${f.heard.f32(given.trace_start_y)},Z=${f.heard.f32(given.trace_start_z)}),TraceEnd=(Vector_NetQuantize X=${f.heard.f32(given.trace_end_x)},Y=${f.heard.f32(given.trace_end_y)},Z=${f.heard.f32(given.trace_end_z)}),PenetrationDepth=${f.heard.f32(given.penetration_depth)},Item=${given.item},PhysMaterial=${f.weak_ptr("TWeakObjectPtr<UPhysicalMaterial,FWeakObjectPtr,FIndexToObject>", given.phys_material_object_index, given.phys_material_object_serial_number)},Actor=${f.weak_ptr("TWeakObjectPtr<AActor,FWeakObjectPtr,FIndexToObject>", given.actor_object_index, given.actor_object_serial_number)},Component=${f.weak_ptr("TWeakObjectPtr<UPrimitiveComponent,FWeakObjectPtr,FIndexToObject>", given.component_object_index, given.component_object_serial_number)},BodyInstance=${f.heard.thing(given.body_instance)},BoneName=${f.heard.name(given.bone_name)},FaceIndex=${given.face_index})")
+        }
         "AShooterCharacter::GetRecoilMultiplier" => {
             let this = AShooterCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
             let this_buffs_each_at: Vec<APrimalBuff> = []

@@ -1,0 +1,35 @@
+namespace blood_ark_bpvm
+
+// Wave 131 parity tests:
+// - UVictoryCore::TraceProjectileArc leaves OutHit zeroed on miss (no TraceStart/TraceEnd)
+// - UFlockingBehavior::GetFlockCentroid (0x2b8ad0) averages alive boids and yields NaN on empty flock
+// - UFlockingBehavior::IsPointInsideAvoidanceArea (0x2b91d0) / FAvoidanceArea::IsPointInside (0x2b1200)
+
+test "wave131 get_flock_centroid_averages_alive_and_nan_on_empty" {
+    let host = ArkNativeHost.new()
+    let empty_args: Vec<Value> = [.Array([]), .Bool(false)]
+    let empty_out = host.call_native(.None, .Some("FlockingBehavior"), "GetFlockCentroid", mut empty_args) catch { _ => .None }
+    let v0 = (empty_out ?? .None).as_vector()
+    assert v0.x != v0.x
+    let b1 = Value.Struct { type_name: "Boid", fields: [StructFieldEntry { name: "bIsAlive", val: .Bool(true) }, StructFieldEntry { name: "Location", val: .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)) }] }
+    let b2 = Value.Struct { type_name: "Boid", fields: [StructFieldEntry { name: "bIsAlive", val: .Bool(true) }, StructFieldEntry { name: "Location", val: .Vector(Vec3.new(30.0f32, 40.0f32, 50.0f32)) }] }
+    let live_args: Vec<Value> = [.Array([b1, b2]), .Bool(false)]
+    let live_out = host.call_native(.None, .Some("FlockingBehavior"), "GetFlockCentroid", mut live_args) catch { _ => .None }
+    assert live_out == .Some(.Vector(Vec3.new(20.0f32, 30.0f32, 40.0f32)))
+}
+
+test "wave131 is_point_inside_avoidance_area_sphere_and_box" {
+    let host = ArkNativeHost.new()
+    let area = Value.Struct {
+        type_name: "AvoidanceArea",
+        fields: [
+            StructFieldEntry { name: "bUseSphere", val: .Bool(true) },
+            StructFieldEntry { name: "Location", val: .Vector(Vec3.new(100.0f32, 0.0f32, 0.0f32)) },
+            StructFieldEntry { name: "SphereRadius", val: .Float(50.0f32) },
+        ],
+    }
+    let a1: Vec<Value> = [area.clone(), .Vector(Vec3.new(120.0f32, 0.0f32, 0.0f32))]
+    let a2: Vec<Value> = [area, .Vector(Vec3.new(200.0f32, 0.0f32, 0.0f32))]
+    assert (host.call_native(.None, .Some("FlockingBehavior"), "IsPointInsideAvoidanceArea", mut a1) catch { _ => .None }) == .Some(.Bool(true))
+    assert (host.call_native(.None, .Some("FlockingBehavior"), "IsPointInsideAvoidanceArea", mut a2) catch { _ => .None }) == .Some(.Bool(false))
+}

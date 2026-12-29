@@ -50,7 +50,7 @@ All new product, tooling, and engine development lives in Blood. Read the paused
 **Frozen / minimal live in-game shims (stock `ShooterGame.exe` / `ShooterGameServer` compatibility only):**
 - `ark-render/crates/ark-loader` (`d3d11.dll` proxy) and `ark-render/crates/ark-render` (`ark_payload.dll` hot-swappable client patches), plus `ark-stream` (Tiny Streaming).
 - `ark-render/crates/{arkfix,arkhook,ark-net-fast,livemods,modharness}` (Linux stock-server hooks and live mods).
-- `installer/` is the paused, legacy Rust Win32 `OpenARK.exe` patcher/CLI. `openark-blood-ui/` builds its replacement under the same file name, with the legacy command API, its `mcp` stdio server and a few flags of its own (`OpenARK.exe --help`); releases build only the Blood app. The app pins Blood `0.0.21` (`toolchain` in its `package.blood`), the first pinned version with a Windows download for the release runner.
+- `openark-blood-ui/` builds `OpenARK.exe` (the legacy Rust installer crate has been removed), with the legacy command API, its `mcp` stdio server and a few flags of its own (`OpenARK.exe --help`); releases build only the Blood app. The app pins Blood `0.0.21` (`toolchain` in its `package.blood`), the first pinned version with a Windows download for the release runner.
 
 **Reference-only / paused Rust (do NOT build new features here):**
 - `games/evolved/` (save, package and wire readers the recorded score builds, plus offline `arkpdb` / `ark-server-abi` reference). The paused Rust server rewrite is deleted; read it from git history.

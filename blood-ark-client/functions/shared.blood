@@ -1441,7 +1441,7 @@ pub fn ACharacter.is_based_on_dynamic_actor(this: ACharacter, this_based_movemen
     if v1 {
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
     } else {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator%3d%3d(${heard.thing(this.based_movement_movement_base.wrapping_add(276u64))},${"${2u32}"})")
         if this_based_movement_movement_base.mobility != 2u8 {
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
         } else {
@@ -7319,7 +7319,7 @@ pub fn APrimalCharacter.override_camera_interp_speed(this: APrimalCharacter, arg
     if v1 {
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
     } else {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator%3d%3d(${heard.thing(this.based_movement_movement_base.wrapping_add(276u64))},${"${2u32}"})")
         if this_based_movement_movement_base.mobility != 2u8 {
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
         } else {
@@ -11038,7 +11038,7 @@ pub fn APrimalCharacter.try_access_inventory_released(this: APrimalCharacter, ev
                         if !program.g_allow_actor_script_execution_in_editor {
                             heard.call(">AActor::GetWorld(${heard.thing(v5)})")
                             if !v10 {
-                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                 if !((v6 & 0x4000u32) != 0u32) {
                                     heard.call(">AActor::GetNetMode(${heard.thing(v5)})")
                                     heard.call(">AActor::GetWorld(${heard.thing(v5)})")
@@ -11125,7 +11125,7 @@ pub fn APrimalCharacter.try_access_inventory_released(this: APrimalCharacter, ev
                                     let v55 = v54 == 0u64
                                     let v56 = if v15 { (if v17 { (v18 == 0u64) } else { (v49 || (v50 || v52)) }) } else { (v47 || (v53 || v55)) }
                                     if v10 || v56 {
-                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                     }
                                 }
                             }
@@ -15075,6 +15075,110 @@ pub fn APrimalDinoCharacter.override_based_characters_camera_interp_speed(this: 
         if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
             heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BP_OverrideBasedCharactersCameraInterpSpeed;"},${"@stack65632;{ForBasedChar=${heard.thing(arg0)},DefaultTPVCameraSpeedInterpMultiplier=${heard.f32(arg1)},DefaultTPVOffsetInterpSpeed=${heard.f32(arg2)},TPVCameraSpeedInterpMultiplier=${heard.f32(arg3)},TPVOffsetInterpSpeed=${heard.f32(arg4)}}"})")
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        }
+    }
+}
+
+/// @derived ShooterGame.exe APrimalDinoCharacter::RemoveDinoReferenceFromLatchingStructure
+/// Holds where the allocator is initialized.
+pub fn APrimalDinoCharacter.remove_dino_reference_from_latching_structure(mut this: APrimalDinoCharacter, mut this_latched_on_structures_each_at: Vec<APrimalStructure>, mut heard: Heard) {
+    let was_latched_on_structures_room = this.latched_on_structures_room
+    let x1: u32 = 0
+    let x2: u8 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let x5: u32 = 0
+    let v1 = was_latched_on_structures_room == 0i32
+    let v2 = this.latched_on_structures_data == 0u64
+    x1 = 0u32
+    loop {
+        let v3 = ark_row_u64(this.latched_on_structures, x1.to_i32().to_i64().to_u64())
+        let v4 = v3.wrapping_add(2032u64)
+        let v5 = ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos_count
+        let v6 = ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos_data
+        let v7 = ark_row_u64(ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos, 0u64)
+        if x1.to_i32() < this.latched_on_structures_count {
+            if v3 != 0u64 {
+                heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::Remove(${heard.thing(v4)},${"@stack65552;"})")
+                heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+130%5d(${"@stack65680;"},${"@stack65552;"})")
+                heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_642f5935732812be575ce5b8939826bb%3e %3e(${heard.thing(v4)},${"@stack65680;"})")
+                if v5.to_u32() != 0u32 {
+                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65680;"},${heard.thing(v6)})")
+                    x2 = if (v7 == ark_place(1, 0)) { 0u8 } else { 1u8 }
+                    x3 = 0u32
+                    x4 = 0u32
+                    loop {
+                        let v8 = x2 == 0u8
+                        x5 = x3.wrapping_add(1u32)
+                        loop {
+                            let v9 = !(x5.to_i32() < v5) || (x2 != (if (ark_row_u64(ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos, x5.to_i32().to_i64().to_u64()) == ark_place(1, 0)) { 0u8 } else { 1u8 }))
+                            let v10 = v6.wrapping_add((x5.to_i32().to_i64().to_u64() << 3u64))
+                            if v9 {
+                                if x5.to_i32() < v5 {
+                                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65680;"},${heard.thing(v10)})")
+                                }
+                            } else {
+                                heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65680;"},${heard.thing(v10)})")
+                            }
+                            if v9 { break }
+                            x5 = x5.wrapping_add(1u32)
+                        }
+                        let v11 = x5.wrapping_sub(x3)
+                        let v12 = if v8 { x4 } else { x4.wrapping_add(v11) }
+                        if x2 != 0u8 {
+                            if x4 != x3 {
+                                heard.call(">MSVCR120%21memmove(${heard.thing(v6.wrapping_add((x4.to_i32().to_i64().to_u64() << 3u64)))},${heard.thing(v6.wrapping_add((x3.to_i32().to_i64().to_u64() << 3u64)))},${"${(v11.to_i32().to_i64().to_u64() << 3u64)}"})")
+                                let mm_out_1 = x1.to_i32().to_i64().to_u64()
+                                if mm_out_1 < this_latched_on_structures_each_at.len() {
+                                    let mm_dst_1 = x4.to_i32().to_i64().to_u64()
+                                    let mm_src_1 = x3.to_i32().to_i64().to_u64()
+                                    let mm_n_1 = v11.to_i32().to_i64().to_u64()
+                                    if mm_dst_1 <= mm_src_1 {
+                                        let mm_i_1 = 0u64
+                                        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() && mm_dst_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() {
+                                            this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_dst_1 + mm_i_1] = this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_src_1 + mm_i_1]
+                                            mm_i_1 += 1u64
+                                        }
+                                    } else {
+                                        let mm_i_1 = mm_n_1
+                                        while mm_i_1 > 0u64 {
+                                            mm_i_1 -= 1u64
+                                            if mm_src_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() && mm_dst_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() {
+                                                this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_dst_1 + mm_i_1] = this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_src_1 + mm_i_1]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !(x5.to_i32() < v5) { break }
+                        let next_x2 = if v8 { 1u8 } else { 0u8 }
+                        let next_x3 = x5
+                        let next_x4 = v12
+                        x2 = next_x2
+                        x3 = next_x3
+                        x4 = next_x4
+                    }
+                    let v13 = x2 == 0u8
+                    if x1.to_i32().to_i64().to_u64() < this_latched_on_structures_each_at.len() { this_latched_on_structures_each_at[x1.to_i32().to_i64().to_u64()].latched_dinos_count = if v13 { x4.to_i32() } else { x4.to_i32().wrapping_add(x5.to_i32().wrapping_sub(x3.to_i32())) } }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.latched_on_structures_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    heard.call(">TArray<APrimalStructure *%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 6568))},${"${0i32}"})")
+    if was_latched_on_structures_room != 0i32 {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6568))},${"${0i32}"},${"${0i32}"},${"${8u64}"})")
+        if this.latched_on_structures_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.latched_on_structures_data)},${"${0u64}"},${"${0u32}"})")
+        }
+    }
+    this.latched_on_structures_count = 0i32
+    this.latched_on_structures_room = 0i32
+    if was_latched_on_structures_room != 0i32 {
+        if this.latched_on_structures_data != 0u64 {
+            this.latched_on_structures_data = 0u64
         }
     }
 }
@@ -19648,7 +19752,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                 if !program.g_allow_actor_script_execution_in_editor {
                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                     if !v4 {
-                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19658,7 +19762,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                 }
                                             }
                                             if v4 || v14 {
-                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                             }
                                         }
                                     }
@@ -19700,7 +19804,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                     if !program.g_allow_actor_script_execution_in_editor {
                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                         if !v4 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19710,7 +19814,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     }
                                                 }
                                                 if v4 || v14 {
-                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                 }
                                             }
                                         }
@@ -19754,7 +19858,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                     if !v4 {
-                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19764,7 +19868,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 }
                                                             }
                                                             if v4 || v14 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             }
                                                         }
                                                     }
@@ -19808,7 +19912,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                             if !program.g_allow_actor_script_execution_in_editor {
                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                 if !v4 {
-                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                     if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                         heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19818,7 +19922,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                             }
                                                         }
                                                         if v4 || v14 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         }
                                                     }
                                                 }
@@ -19861,7 +19965,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                         if !v4 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19871,7 +19975,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     }
                                                                 }
                                                                 if v4 || v14 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 }
                                                             }
                                                         }
@@ -19920,7 +20024,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                     if !program.g_allow_actor_script_execution_in_editor {
                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                         if !v4 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19930,7 +20034,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     }
                                                 }
                                                 if v4 || v14 {
-                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                 }
                                             }
                                         }
@@ -19972,7 +20076,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                         if !program.g_allow_actor_script_execution_in_editor {
                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                             if !v4 {
-                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -19982,7 +20086,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                         }
                                                     }
                                                     if v4 || v14 {
-                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                     }
                                                 }
                                             }
@@ -20026,7 +20130,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                         if !v4 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20036,7 +20140,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     }
                                                                 }
                                                                 if v4 || v14 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 }
                                                             }
                                                         }
@@ -20080,7 +20184,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                     if !v4 {
-                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20090,7 +20194,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 }
                                                             }
                                                             if v4 || v14 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             }
                                                         }
                                                     }
@@ -20133,7 +20237,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                         if !program.g_allow_actor_script_execution_in_editor {
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                             if !v4 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20143,7 +20247,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                         }
                                                                     }
                                                                     if v4 || v14 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     }
                                                                 }
                                                             }
@@ -20202,7 +20306,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                         if !program.g_allow_actor_script_execution_in_editor {
                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                             if !v4 {
-                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20212,7 +20316,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                         }
                                                     }
                                                     if v4 || v14 {
-                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                     }
                                                 }
                                             }
@@ -20254,7 +20358,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                             if !program.g_allow_actor_script_execution_in_editor {
                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                 if !v4 {
-                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                     if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                         heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20264,7 +20368,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                             }
                                                         }
                                                         if v4 || v14 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         }
                                                     }
                                                 }
@@ -20308,7 +20412,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                         if !program.g_allow_actor_script_execution_in_editor {
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                             if !v4 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20318,7 +20422,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                         }
                                                                     }
                                                                     if v4 || v14 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     }
                                                                 }
                                                             }
@@ -20362,7 +20466,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                         if !v4 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20372,7 +20476,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     }
                                                                 }
                                                                 if v4 || v14 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 }
                                                             }
                                                         }
@@ -20415,7 +20519,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                             if !program.g_allow_actor_script_execution_in_editor {
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                 if !v4 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                         heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20425,7 +20529,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                             }
                                                                         }
                                                                         if v4 || v14 {
-                                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                         }
                                                                     }
                                                                 }
@@ -20474,7 +20578,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                             if !program.g_allow_actor_script_execution_in_editor {
                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                 if !v4 {
-                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                     if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                         heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20484,7 +20588,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                             }
                                                         }
                                                         if v4 || v14 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         }
                                                     }
                                                 }
@@ -20526,7 +20630,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                     if !v4 {
-                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20536,7 +20640,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 }
                                                             }
                                                             if v4 || v14 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             }
                                                         }
                                                     }
@@ -20580,7 +20684,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                             if !program.g_allow_actor_script_execution_in_editor {
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                 if !v4 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                         heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20590,7 +20694,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                             }
                                                                         }
                                                                         if v4 || v14 {
-                                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                         }
                                                                     }
                                                                 }
@@ -20634,7 +20738,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                         if !program.g_allow_actor_script_execution_in_editor {
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                             if !v4 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20644,7 +20748,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                         }
                                                                     }
                                                                     if v4 || v14 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     }
                                                                 }
                                                             }
@@ -20687,7 +20791,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                     if !v4 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20697,7 +20801,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                                 }
                                                                             }
                                                                             if v4 || v14 {
-                                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                             }
                                                                         }
                                                                     }
@@ -20756,7 +20860,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                     if !v4 {
-                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20766,7 +20870,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 }
                                                             }
                                                             if v4 || v14 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             }
                                                         }
                                                     }
@@ -20808,7 +20912,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                         if !v4 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20818,7 +20922,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     }
                                                                 }
                                                                 if v4 || v14 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 }
                                                             }
                                                         }
@@ -20862,7 +20966,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                     if !v4 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20872,7 +20976,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                                 }
                                                                             }
                                                                             if v4 || v14 {
-                                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                             }
                                                                         }
                                                                     }
@@ -20916,7 +21020,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                             if !program.g_allow_actor_script_execution_in_editor {
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                 if !v4 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                         heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20926,7 +21030,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                             }
                                                                         }
                                                                         if v4 || v14 {
-                                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                         }
                                                                     }
                                                                 }
@@ -20969,7 +21073,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                         if !v4 {
-                                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -20979,7 +21083,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                                     }
                                                                                 }
                                                                                 if v4 || v14 {
-                                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                                 }
                                                                             }
                                                                         }
@@ -21028,7 +21132,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                         if !v4 {
-                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -21038,7 +21142,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     }
                                                                 }
                                                                 if v4 || v14 {
-                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 }
                                                             }
                                                         }
@@ -21080,7 +21184,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                         if !program.g_allow_actor_script_execution_in_editor {
                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                             if !v4 {
-                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -21090,7 +21194,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                         }
                                                                     }
                                                                     if v4 || v14 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                     }
                                                                 }
                                                             }
@@ -21134,7 +21238,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                     if !program.g_allow_actor_script_execution_in_editor {
                                                                         heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                         if !v4 {
-                                                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                             if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                                 heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                                 heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -21144,7 +21248,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                                     }
                                                                                 }
                                                                                 if v4 || v14 {
-                                                                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                                 }
                                                                             }
                                                                         }
@@ -21188,7 +21292,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                 if !program.g_allow_actor_script_execution_in_editor {
                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                     if !v4 {
-                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                         if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                             heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -21198,7 +21302,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                                 }
                                                                             }
                                                                             if v4 || v14 {
-                                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                             }
                                                                         }
                                                                     }
@@ -21241,7 +21345,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                         if !program.g_allow_actor_script_execution_in_editor {
                                                                             heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
                                                                             if !v4 {
-                                                                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                                 if !((this_current_weapon.object_flags & 0x4000u32) != 0u32) {
                                                                                     heard.call(">AActor::GetNetMode(${heard.thing(this.current_weapon)})")
                                                                                     heard.call(">AActor::GetWorld(${heard.thing(this.current_weapon)})")
@@ -21251,7 +21355,7 @@ pub fn AShooterCharacter.is_targeting(this: AShooterCharacter, program: ArkProgr
                                                                                         }
                                                                                     }
                                                                                     if v4 || v14 {
-                                                                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v13)})")
+                                                                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v13)})")
                                                                                     }
                                                                                 }
                                                                             }
@@ -24192,7 +24296,7 @@ pub fn AShooterPlayerController.conditonal_end_gamepad_modifer_state(mut this: A
                     if !program.g_allow_actor_script_execution_in_editor {
                         heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
                         if !v2 {
-                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v5)})")
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v5)})")
                             if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                 heard.call(">AActor::GetNetMode(${heard.thing(this.pawn)})")
                                 heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
@@ -24202,7 +24306,7 @@ pub fn AShooterPlayerController.conditonal_end_gamepad_modifer_state(mut this: A
                                     }
                                 }
                                 if v2 || v6 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v5)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v5)})")
                                 }
                             }
                         }
@@ -24379,7 +24483,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_left_shoulder(mut this: AShooter
                     if !program.g_allow_actor_script_execution_in_editor {
                         heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
                         if !v5 {
-                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v9)})")
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v9)})")
                             if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                 heard.call(">AActor::GetNetMode(${heard.thing(this.pawn)})")
                                 heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
@@ -24389,7 +24493,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_left_shoulder(mut this: AShooter
                                     }
                                 }
                                 if v5 || v10 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v9)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v9)})")
                                 }
                             }
                         }
@@ -24554,7 +24658,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                         if !program.g_allow_actor_script_execution_in_editor {
                             heard.call(">AActor::GetWorld(${heard.thing(v9)})")
                             if !v3 {
-                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                 if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                     heard.call(">AActor::GetNetMode(${heard.thing(v9)})")
                                     heard.call(">AActor::GetWorld(${heard.thing(v9)})")
@@ -24564,7 +24668,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                                         }
                                     }
                                     if v3 || v11 {
-                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                     }
                                 }
                             }
@@ -24702,7 +24806,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(v9)})")
                                 if !v3 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                     if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                         heard.call(">AActor::GetNetMode(${heard.thing(v9)})")
                                         heard.call(">AActor::GetWorld(${heard.thing(v9)})")
@@ -24712,7 +24816,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                                             }
                                         }
                                         if v3 || v11 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                         }
                                     }
                                 }
@@ -24852,7 +24956,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                         if !program.g_allow_actor_script_execution_in_editor {
                             heard.call(">AActor::GetWorld(${heard.thing(v9)})")
                             if !v3 {
-                                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                 if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                     heard.call(">AActor::GetNetMode(${heard.thing(v9)})")
                                     heard.call(">AActor::GetWorld(${heard.thing(v9)})")
@@ -24862,7 +24966,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                                         }
                                     }
                                     if v3 || v11 {
-                                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                     }
                                 }
                             }
@@ -25000,7 +25104,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(v9)})")
                                 if !v3 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                     if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                         heard.call(">AActor::GetNetMode(${heard.thing(v9)})")
                                         heard.call(">AActor::GetWorld(${heard.thing(v9)})")
@@ -25010,7 +25114,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                                             }
                                         }
                                         if v3 || v11 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v10)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v10)})")
                                         }
                                     }
                                 }
@@ -26093,7 +26197,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
                                 if !v3 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                     if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                         heard.call(">AActor::GetNetMode(${heard.thing(this.pawn)})")
                                         heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
@@ -26103,7 +26207,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                                             }
                                         }
                                         if v3 || v8 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                         }
                                     }
                                 }
@@ -26173,7 +26277,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
                                 if !v3 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                     if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                         heard.call(">AActor::GetNetMode(${heard.thing(this.pawn)})")
                                         heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
@@ -26183,7 +26287,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                                             }
                                         }
                                         if v3 || v8 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                         }
                                     }
                                 }
@@ -26255,7 +26359,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
                                 if !v3 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                     if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                         heard.call(">AActor::GetNetMode(${heard.thing(this.pawn)})")
                                         heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
@@ -26265,7 +26369,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                                             }
                                         }
                                         if v3 || v8 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                         }
                                     }
                                 }
@@ -26335,7 +26439,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
                                 if !v3 {
-                                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                     if !((this_pawn.object_flags & 0x4000u32) != 0u32) {
                                         heard.call(">AActor::GetNetMode(${heard.thing(this.pawn)})")
                                         heard.call(">AActor::GetWorld(${heard.thing(this.pawn)})")
@@ -26345,7 +26449,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                                             }
                                         }
                                         if v3 || v8 {
-                                            heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v7)})")
+                                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v7)})")
                                         }
                                     }
                                 }
@@ -27965,7 +28069,7 @@ pub fn FBasedPosition.set(mut this: FBasedPosition, arg0: u64, arg1: FVector, ar
     if v1 {
         if arg0 != 0u64 {
             if arg0_at.root_component != 0u64 {
-                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v105)})")
+                heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type(${heard.thing(v105)})")
             }
         }
         if !v8 {
@@ -27990,7 +28094,7 @@ pub fn FBasedPosition.set(mut this: FBasedPosition, arg0: u64, arg1: FVector, ar
         if v6 {
             if arg0 != 0u64 {
                 if arg0_at.root_component != 0u64 {
-                    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v105)})")
+                    heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type(${heard.thing(v105)})")
                 }
             }
             if !v8 {
@@ -28015,7 +28119,7 @@ pub fn FBasedPosition.set(mut this: FBasedPosition, arg0: u64, arg1: FVector, ar
             if v7 {
                 if arg0 != 0u64 {
                     if arg0_at.root_component != 0u64 {
-                        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(v105)})")
+                        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type(${heard.thing(v105)})")
                     }
                 }
                 if !v8 {
@@ -41043,6 +41147,19 @@ pub fn SScrollBox.scroll_bar_on_user_scrolled(mut this: SScrollBox, arg0: f32, t
     this.desired_scroll_offset = ((if (this.orientation == 1u32) { this_scroll_panel_object.desired_size_y } else { this_scroll_panel_object.desired_size_x }) * arg0)
 }
 
+/// @derived ShooterGame.exe SSpinBox<float>::Snap
+pub fn SSpinBox_float.snap(arg0: f64, arg1: f64) -> f64 {
+    let v1 = (arg1 == 0.0f64) || std.f64.is_nan(arg1)
+    let v2 = ((arg1 * 0.5f64) + arg0) / arg1
+    let v3 = ark_whole_64_64(v2)
+    let v4 = v3.to_f64()
+    let v5 = (if (v3.to_u64() == 0x8000000000000000u64) { v2 } else { (if ((v4 == v2) || (std.f64.is_nan(v4) || std.f64.is_nan(v2))) { v2 } else { v3.wrapping_sub((if ((std.f64.to_bits(v2) & 0x8000000000000000u64) != 0u64) { 1u8 } else { 0u8 }).to_u64().to_i64()).to_f64() }) }) * arg1
+    let v6 = if v1 { arg0 } else { v5 }
+    let v7 = std.f64.from_bits(0xc7efffffe0000000u64) <= v6
+    let v8 = std.f64.from_bits(0x47efffffe0000000u64) <= v6
+    std.f64.from_bits(((if v7 { (if v8 { 0xfffffe0000000u64 } else { (if v1 { (std.f64.to_bits(arg0) & 0xfffffffffffffu64) } else { (std.f64.to_bits(v5) & 0xfffffffffffffu64) }) }) } else { 0xfffffe0000000u64 }) | ((if (v7 && (!v8 && (if v1 { ((std.f64.to_bits(arg0) & 0x10000000000000u64) != 0u64) } else { ((std.f64.to_bits(v5) & 0x10000000000000u64) != 0u64) }))) { 1u8 } else { 0u8 }).to_u64() << 52u64) | ((if v7 { (if v8 { 63u16 } else { (if v1 { ((std.f64.to_bits(arg0) >> 53u64).to_u16() & 0x1ffu16) } else { ((std.f64.to_bits(v5) >> 53u64).to_u16() & 0x1ffu16) }) }) } else { 63u16 }).to_u64() << 53u64) | ((if (!v7 || (v8 || (if v1 { ((std.f64.to_bits(arg0) & 0x4000000000000000u64) != 0u64) } else { ((std.f64.to_bits(v5) & 0x4000000000000000u64) != 0u64) }))) { 1u8 } else { 0u8 }).to_u64() << 62u64) | ((if (!v7 || (!v8 && (if v1 { ((std.f64.to_bits(arg0) & 0x8000000000000000u64) != 0u64) } else { ((std.f64.to_bits(v5) & 0x8000000000000000u64) != 0u64) }))) { 1u8 } else { 0u8 }).to_u64() << 63u64)))
+}
+
 /// @derived ShooterGame.exe SSpinBox<float>::UpdateIsSpinRangeUnlimited
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SSpinBox_float.update_is_spin_range_unlimited(mut this: SSpinBox_float, mut heard: Heard) {
@@ -41093,6 +41210,19 @@ pub fn SSpinBox_float.update_is_spin_range_unlimited(mut this: SSpinBox_float, m
             this.b_unlimited_spin_range = true
         }
     }
+}
+
+/// @derived ShooterGame.exe SSpinBox<unsigned_char>::Snap
+pub fn SSpinBox_unsigned_char.snap(arg0: f64, arg1: f64) -> f64 {
+    let v1 = (arg1 == 0.0f64) || std.f64.is_nan(arg1)
+    let v2 = ((arg1 * 0.5f64) + arg0) / arg1
+    let v3 = ark_whole_64_64(v2)
+    let v4 = v3.to_f64()
+    let v5 = (if (v3.to_u64() == 0x8000000000000000u64) { v2 } else { (if ((v4 == v2) || (std.f64.is_nan(v4) || std.f64.is_nan(v2))) { v2 } else { v3.wrapping_sub((if ((std.f64.to_bits(v2) & 0x8000000000000000u64) != 0u64) { 1u8 } else { 0u8 }).to_u64().to_i64()).to_f64() }) }) * arg1
+    let v6 = if v1 { arg0 } else { v5 }
+    let v7 = 0.0f64 <= v6
+    let v8 = 255.0f64 <= v6
+    std.f64.from_bits(((if v7 { (if v8 { 0xfe00000000000u64 } else { (if v1 { (std.f64.to_bits(arg0) & 0xfffffffffffffu64) } else { (std.f64.to_bits(v5) & 0xfffffffffffffu64) }) }) } else { 0u64 }) | ((if (v7 && (!v8 && (if v1 { ((std.f64.to_bits(arg0) & 0x10000000000000u64) != 0u64) } else { ((std.f64.to_bits(v5) & 0x10000000000000u64) != 0u64) }))) { 1u8 } else { 0u8 }).to_u64() << 52u64) | ((if v7 { (if v8 { 3u16 } else { (if v1 { ((std.f64.to_bits(arg0) >> 53u64).to_u16() & 0x1ffu16) } else { ((std.f64.to_bits(v5) >> 53u64).to_u16() & 0x1ffu16) }) }) } else { 0u16 }).to_u64() << 53u64) | ((if (v7 && (v8 || (if v1 { ((std.f64.to_bits(arg0) & 0x4000000000000000u64) != 0u64) } else { ((std.f64.to_bits(v5) & 0x4000000000000000u64) != 0u64) }))) { 1u8 } else { 0u8 }).to_u64() << 62u64) | ((if (v7 && (!v8 && (if v1 { ((std.f64.to_bits(arg0) & 0x8000000000000000u64) != 0u64) } else { ((std.f64.to_bits(v5) & 0x8000000000000000u64) != 0u64) }))) { 1u8 } else { 0u8 }).to_u64() << 63u64)))
 }
 
 /// @derived ShooterGame.exe SSplitter::GetHandleBeingResizedFromMousePosition<0>
@@ -45607,10 +45737,10 @@ pub fn UPrimalGameData.add_part_bone_modifiers(arg0: u64, arg1: TArray_FBoneModi
                 if v12.to_u32() != 0u32 {
                     if arg0_at.skeletal_mesh != 0u64 {
                         if v12.to_u32() != 0u32 {
-                            heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
+                            heard.call(">TSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
                             if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
                                 heard.call(">folded-low32(${heard.name(v12)})")
-                                heard.call(">folded-pointer(${heard.thing(v5)})")
+                                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v5)})")
                                 x2 = v66
                                 loop {
                                     let v67 = x2 == 0xffffffffu32
@@ -45629,10 +45759,10 @@ pub fn UPrimalGameData.add_part_bone_modifiers(arg0: u64, arg1: TArray_FBoneModi
                             }
                         } else {
                             if (v12 >> 32u64).to_u32() != 0u32 {
-                                heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
+                                heard.call(">TSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
                                 if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
                                     heard.call(">folded-low32(${heard.name(v12)})")
-                                    heard.call(">folded-pointer(${heard.thing(v5)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v5)})")
                                     x3 = v66
                                     loop {
                                         let v73 = x3 == 0xffffffffu32
@@ -45656,10 +45786,10 @@ pub fn UPrimalGameData.add_part_bone_modifiers(arg0: u64, arg1: TArray_FBoneModi
                     if (v12 >> 32u64).to_u32() != 0u32 {
                         if arg0_at.skeletal_mesh != 0u64 {
                             if v12.to_u32() != 0u32 {
-                                heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
+                                heard.call(">TSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
                                 if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
                                     heard.call(">folded-low32(${heard.name(v12)})")
-                                    heard.call(">folded-pointer(${heard.thing(v5)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v5)})")
                                     x4 = v66
                                     loop {
                                         let v79 = x4 == 0xffffffffu32
@@ -45678,10 +45808,10 @@ pub fn UPrimalGameData.add_part_bone_modifiers(arg0: u64, arg1: TArray_FBoneModi
                                 }
                             } else {
                                 if (v12 >> 32u64).to_u32() != 0u32 {
-                                    heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
+                                    heard.call(">TSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v3)},${"@stack66504;"},${heard.name(v12)})")
                                     if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
                                         heard.call(">folded-low32(${heard.name(v12)})")
-                                        heard.call(">folded-pointer(${heard.thing(v5)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v5)})")
                                         x5 = v66
                                         loop {
                                             let v85 = x5 == 0xffffffffu32
@@ -47754,7 +47884,7 @@ pub fn UPrimalSubMenuUI.on_hide(this: UPrimalSubMenuUI, every_fu_object_item: Ma
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v45)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !v7 {
             heard.call(">folded%5bTArray<TWeakObjectPtr<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::Emplace<TWeakObjectPtr<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e %3e/+22%5d(${heard.thing(v46)},${heard.thing(v45)})")
-            heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+139%5d(${heard.thing(v46)},${"${1i32}"})")
+            heard.call(">TArray<TWeakObjectPtr<UToolTipWidget%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v46)},${"${1i32}"})")
             if v9 {
                 heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(v46)},${"${v8.to_i32()}"},${"${was_previous_tool_tips_room}"},${"${8u64}"})")
                 heard.call(">DefaultCalculateSlack<int%3e(${"${v8.to_i32()}"},${"${was_previous_tool_tips_room}"},${"${8u64}"})")
@@ -51178,7 +51308,7 @@ pub fn UTerrainGenerator.delete_temporary_maps(mut this: UTerrainGenerator, mut 
         if x1.to_i32() != this.temporary_maps_count {
             heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65584;"})")
             if v4 != 0u64 {
-                heard.call(">folded%5bUByteMap::Delete/UFloatMap::Delete%5d(${heard.thing(v4)})")
+                heard.call(">UFloatMap::Delete(${heard.thing(v4)})")
                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v5)})")
                 if x1.to_i32().to_i64().to_u64() < this_temporary_maps_each_at.len() { this_temporary_maps_each_at[x1.to_i32().to_i64().to_u64()].height_map_data_data = 0u64 }
             }

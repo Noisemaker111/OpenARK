@@ -1,0 +1,105 @@
+namespace blood_ark_client
+
+test "MovieScene track evaluation interpolates color, 2D transform, and margin curves" {
+    let color_track = MovieSceneTrack {
+        kind: "MovieSceneColorTrack",
+        property_name: "ColorAndOpacity",
+        property_path: "ColorAndOpacity",
+        start_time: 0.0f32,
+        end_time: 1.0f32,
+        curves: [
+            [RichKey { t: 0.0f32, v: 1.0f32 }],
+            [RichKey { t: 0.0f32, v: 1.0f32 }],
+            [RichKey { t: 0.0f32, v: 1.0f32 }],
+            [RichKey { t: 0.0f32, v: 0.0f32 }, RichKey { t: 1.0f32, v: 1.0f32 }],
+        ],
+    }
+    let c_mid = color_track.eval_color(0.5f32)
+    assert(c_mid.r == 1.0f32 && c_mid.g == 1.0f32 && c_mid.b == 1.0f32 && std.f32.abs(c_mid.a - 0.5f32) < 0.0001f32)
+
+    let xform_track = MovieSceneTrack {
+        kind: "MovieScene2DTransformTrack",
+        property_name: "RenderTransform",
+        property_path: "RenderTransform",
+        start_time: 0.0f32,
+        end_time: 0.2f32,
+        curves: [
+            [],
+            [],
+            [RichKey { t: 0.0f32, v: 0.0f32 }, RichKey { t: 0.2f32, v: 1.0f32 }],
+            [RichKey { t: 0.0f32, v: 1.0f32 }],
+            [],
+            [],
+            [],
+        ],
+    }
+    let xf = xform_track.eval_2d_transform(0.1f32)
+    assert(std.f32.abs(xf.sx - 0.5f32) < 0.0001f32 && xf.sy == 1.0f32 && xf.tx == 0.0f32)
+
+    let margin_track = MovieSceneTrack {
+        kind: "MovieSceneMarginTrack",
+        property_name: "Offsets",
+        property_path: "LayoutData.Offsets",
+        start_time: 0.0f32,
+        end_time: 1.0f32,
+        curves: [
+            [RichKey { t: 0.0f32, v: -466.0f32 }, RichKey { t: 1.0f32, v: -94.0f32 }],
+            [],
+            [RichKey { t: 0.0f32, v: 373.0f32 }, RichKey { t: 1.0f32, v: 558.0f32 }],
+            [],
+        ],
+    }
+    let m = margin_track.eval_margin(0.5f32)
+    assert(std.f32.abs(m.left - -280.0f32) < 0.01f32 && std.f32.abs(m.right - 465.5f32) < 0.01f32)
+}
+
+@tag("game-files")
+test "decode_widget_animations reads real cooked PauseMenu, PlayerHUDNew, and HUDPointOfInterestWidgetBP MovieScenes" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+
+        // PauseMenu: 4 MovieSceneColorTrack animations (Close, FadeIn, FadeOut, Open)
+        let pause_bytes = std.sys.Fs.read("$root/PrimalEarth/UI/PauseMenu.uasset")?
+        let pause_anims = decode_widget_animations(pause_bytes.view_of())?
+        assert(pause_anims.len() == 4u64)
+        let found_close = false
+        for a in pause_anims {
+            if a.name == "Close" {
+                found_close = true
+                assert(a.bindings.len() == 1u64 && a.bindings[0].target_widget == "CanvasPanel_0")
+                assert(a.bindings[0].tracks.len() == 1u64 && a.bindings[0].tracks[0].kind == "MovieSceneColorTrack")
+                let c0 = a.bindings[0].tracks[0].eval_color(0.0f32)
+                let c1 = a.bindings[0].tracks[0].eval_color(1.0f32)
+                assert(c0.a == 1.0f32 && c1.a == 0.0f32)
+            }
+        }
+        assert(found_close)
+
+        // PlayerHUDNew: 2 MovieSceneMarginTrack animations (GamepadActiveToAlt, GamepadActiveToNormal)
+        let hud_bytes = std.sys.Fs.read("$root/PrimalEarth/UI/PlayerHUDNew.uasset")?
+        let hud_anims = decode_widget_animations(hud_bytes.view_of())?
+        assert(hud_anims.len() == 2u64)
+        let tr = hud_anims[0].bindings[0].tracks[0]
+        assert(tr.kind == "MovieSceneMarginTrack" && tr.property_name == "Offsets")
+        let m0 = tr.eval_margin(-1.0f32)
+        let m1 = tr.eval_margin(1.0f32)
+        assert(m0.left != m1.left && m0.right != m1.right)
+
+        // HUDPointOfInterestWidgetBP: MovieScene2DTransformTrack + MovieSceneColorTrack animations
+        let poi_path = "$root/Genesis/UI/HUDPointOfInterestWidgetBP.uasset"
+        if std.sys.Fs.exists(poi_path)? {
+            let poi_bytes = std.sys.Fs.read(poi_path)?
+            let poi_anims = decode_widget_animations(poi_bytes.view_of())?
+            assert(poi_anims.len() == 6u64)
+            let saw_2d = false
+            for a in poi_anims {
+                for b in a.bindings {
+                    for t in b.tracks {
+                        if t.kind == "MovieScene2DTransformTrack" { saw_2d = true }
+                    }
+                }
+            }
+            assert(saw_2d)
+        }
+    }
+}

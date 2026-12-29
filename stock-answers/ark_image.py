@@ -56,6 +56,7 @@ STARTS_ZERO = {
     "UVictoryCore::bForceReturnIsXboxOneBuildOnPC": "a tester's",
     "GConstructedObject": "the object now being constructed",
     "IConsoleManager::Singleton": "made by whoever first asks for it",
+    "CVarMinVertsToSplitNode": "a console setting's own number, before anybody sets it",
     "GFullStackTrace": "nothing in the program ever sets it",
     "GShouldOverrideProgressBarPercent": "a loading screen's",
     "GAllowActorScriptExecutionInEditor": "the editor's",

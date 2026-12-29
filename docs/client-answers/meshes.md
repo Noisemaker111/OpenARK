@@ -15,6 +15,7 @@ points, tangents, weights, texture places, colours, corners and cloth. A breakab
 data; ARK draws from the levels, so those are compared, and where they end (`left`). A mesh with cloth of its
 own is named and not asked, because NVIDIA's library reads it. The free server's copies have no levels; from those our client takes a breakable mesh's
 unbroken piece out of the physics data, which is ARK's in a mirror and with its pictures upside down (`destructible_mesh.blood`).
+`decode_destructible_mesh` and `DecodedDestructibleMesh.chunk_mesh` in `destructible_mesh.blood` also read `UDestructibleMesh::Serialize` in full from the end of `USkeletalMesh::Serialize`, extracting the APEX asset name, chunk hierarchy, `ConvexHullParameters`, `partBounds` (including the pre-ver-132 Y-mirror), `depthParameters`, `firstChunkAtDepth`, and per-chunk submesh partitions for both intact and fractured pieces.
 
 Family `destructible_meshes` (`client-answers/destructible_questions.py`) runs ARK's own `UDestructibleMesh::Serialize` on every breakable mesh
 (`client-answers/answers/destructible_meshes.tsv`, all 1,613 assets) inside Unicorn with the seven PhysX 3.4 / APEX 1.3 Windows DLLs

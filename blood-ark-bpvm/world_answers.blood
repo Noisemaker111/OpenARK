@@ -359,9 +359,11 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb UVictoryCore::GetControllerMovementInputs
         "getcontrollermovementinputs" => .Some(.Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: .Float(0.0f32) }, StructFieldEntry { name: "Y", val: .Float(0.0f32) }] })
         // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetColorCodedStencil
+        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetColorCodedStencil (0xdff180)
         "getcolorcodedstencil" => {
             let step = (arg_at(args, 1).as_f32() * 31.0f32).to_i32()
-            .Some(.Byte(((first.as_u8() & 7u8) | ((if step > 30i32 { 31i32 } else { std.num.max(step, 0i32) }).to_u8() << 3u8))))
+            let clamped: u8 = if step < 0i32 || step > 30i32 { 31u8 } else { step.to_u8() }
+            .Some(.Byte((first.as_u8() & 7u8) | (clamped << 3u8)))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::ECC_TO_BITFIELD_BP
         "ecc_to_bitfield_bp" => .Some(.Int(int_of(1u32 << (first.as_u8().to_u32() & 31u32))))
@@ -452,10 +454,11 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 dt
             } else {
                 let soft = first.get_struct_field("DinoSoftReference")
-                match soft {
+                let soft_name = match soft {
                     .Struct { .. } => soft.get_struct_field("AssetLongPathname").as_str_value()
                     _ => class_arg_name(soft)
                 }
+                if host.lists_nobody && soft_name.starts_with("/") { "" } else { soft_name }
             }
             .Some(.Class(if cls.is_empty() { .None } else { .Some(cls) }))
         }
@@ -1514,6 +1517,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0), BPGetAmmoBoxReloadPercent (0x013864a0), APrimalDinoCharacter::BPForceTurretFastTargeting (0x013a4650), APrimalStructureTurretBallista::BPGetDamageMultiplier (0x013b68e0), BPCanFire (0x013b6820)
         // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure APrimalStructure::BPGetAmmoBoxReloadPercent APrimalDinoCharacter::BPForceTurretFastTargeting APrimalStructureTurretBallista::BPGetDamageMultiplier APrimalStructureTurretBallista::BPCanFire
         "bpturretpreventstargeting" => {
+            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
             let prev = match target {
                 .Some(id) => {
                     let _ = host.raise(id, "BPGetAmmoBoxReloadPercent", [])

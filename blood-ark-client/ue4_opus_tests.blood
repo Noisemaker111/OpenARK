@@ -1,0 +1,119 @@
+/// Unit and real-asset tests for pure-Blood UE 4.5 streaming Opus SoundWave decoding (`ue4_opus.blood`).
+namespace blood_ark_client
+
+test "parse_ue4_opus_header and RFC 6716 packet framing on synthetic multi-chunk stream" {
+    // Build a synthetic 2-chunk FStreamedAudioPlatformData + UE4OPUS stream with 2 CELT FB 60ms stereo packets
+    let buf = std.bytes.Bytes.new()
+    // 12-byte FStreamedAudioPlatformData prefix (NumChunks=2, FName=(17,0))
+    buf.push_u32_le(2u32); buf.push_u32_le(17u32); buf.push_u32_le(0u32)
+    // Chunk 0 (21 bytes: 17B UE4OPUS header + 2B len + 2B pkt0)
+    buf.push_u32_le(1u32); buf.push_u32_le(1u32); buf.push_u32_le(21u32); buf.push_u32_le(21u32)
+    buf.push_u64_le(0u64); buf.push_u32_le(21u32)
+    // Chunk 1 (4 bytes: 2B len + 2B pkt1)
+    buf.push_u32_le(1u32); buf.push_u32_le(1u32); buf.push_u32_le(4u32); buf.push_u32_le(4u32)
+    buf.push_u64_le(21u64); buf.push_u32_le(4u32)
+    // Payload: "UE4OPUS\0" + sr=48000 + true_samples=5760 + ch=2 + num_frames=2
+    buf.push_str("UE4OPUS"); buf.push_byte(0u8)
+    buf.push_u16_le(48000u16)
+    buf.push_u32_le(5760u32)
+    buf.push_byte(2u8)
+    buf.push_u16_le(2u16)
+    // Packet 0: len=2, TOC=0xFF (config=31 CELT FB 20ms, stereo, code=3), count=3 (60ms = 2880 samples)
+    buf.push_u16_le(2u16); buf.push_byte(0xFFu8); buf.push_byte(0x03u8)
+    // Packet 1: len=2, TOC=0xFF, count=3 (60ms = 2880 samples)
+    buf.push_u16_le(2u16); buf.push_byte(0xFFu8); buf.push_byte(0x03u8)
+    // Trailing UE4 PACKAGE_FILE_TAG
+    buf.push_u32_le(0x9E2A83C1u32)
+
+    let raw = buf.into_vec()
+    let dec = decode_streamed_opus_soundwave(raw.view_of())?
+    assert(dec.num_chunks == 2u32)
+    assert(dec.total_stream_bytes == 25u64)
+    assert(dec.header.sample_rate == 48000u32)
+    assert(dec.header.true_sample_count == 5760u32)
+    assert(dec.header.channels == 2u32)
+    assert(dec.header.num_frames == 2u32)
+    assert(dec.header.sample_data_size == 23040u64)
+    assert(dec.packets_parsed == 2u32)
+    assert(dec.total_opus_samples_48k == 5760u64)
+}
+
+@tag("game-files")
+test "decode real cooked ARK streaming Opus SoundWaves" {
+    provide { std.sys.Host } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let dir = "$root/ShooterGame/Content/PrimalEarth/Sound/AmbientSoundActors"
+        let ok_dir = std.sys.Fs.exists(dir) catch { std.sys.IoError { .. } => false }
+        if !ok_dir { return }
+        let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+        let tested = 0u32
+        let total_chunks = 0u32
+        let total_pkts = 0u32
+        for i in 0u64..entries.len() {
+            let name = entries[i].name
+            if !name.ends_with(".uasset") { continue }
+            let raw = std.sys.Fs.read("$dir/$name") catch { std.sys.IoError { .. } => continue }
+            if find_ue4_opus_magic(raw.view_of()) is .None { continue }
+            let dec = decode_streamed_opus_soundwave(raw.view_of())?
+            assert(dec.num_chunks > 0u32)
+            assert(dec.header.sample_rate == 48000u32 || dec.header.sample_rate == 24000u32)
+            assert(dec.header.channels >= 1u32 && dec.header.channels <= 2u32)
+            assert(dec.packets_parsed == dec.header.num_frames)
+            assert(dec.total_opus_samples_48k >= dec.header.true_sample_count.to_u64())
+            tested += 1u32
+            total_chunks += dec.num_chunks
+            total_pkts += dec.packets_parsed
+        }
+        dbg("OPUS REAL ARK: decoded $tested streaming SoundWaves ($total_chunks chunks, $total_pkts RFC 6716 packets, 0 errors)")
+        assert(tested >= 10u32)
+    }
+}
+
+@tag("game-files")
+test "verify all 868 player_opus_recordings.tsv streams against local ARK SoundWaves" {
+    provide { std.sys.Host } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let tsv_path = "../client-answers/answers/player_opus_recordings.tsv"
+        let has_tsv = std.sys.Fs.exists(tsv_path) catch { std.sys.IoError { .. } => false }
+        if !has_tsv { return }
+        let text = std.sys.Fs.read_text(tsv_path) catch { _ => return }
+        let lines = text.lines()
+        let verified = 0u32
+        let total_pkts = 0u64
+        for i in 0u64..lines.len() {
+            let line = lines[i]
+            if !line.starts_with("FOpusAudioInfo::StreamCompressedData\t") { continue }
+            let cols = line.split("\t")
+            if cols.len() < 4u64 { continue }
+            let asset = cols[1u64]
+            let b_cols = cols[2u64].split(" ")
+            let o_cols = cols[3u64].split(" ")
+            if b_cols.len() < 2u64 || o_cols.len() < 9u64 { continue }
+            let rel = asset.replace("/Game/", "")
+            let full_path = "$root/ShooterGame/Content/$rel.uasset"
+            let raw = std.sys.Fs.read(full_path) catch { std.sys.IoError { .. } => continue }
+            let dec = decode_streamed_opus_soundwave(raw.view_of())?
+            let exp_bytes = ts_i64(b_cols[0u64]).to_u64() * 65536u64
+                + ts_i64(b_cols[1u64]).to_u64()
+            assert(dec.total_stream_bytes == exp_bytes)
+            for k in 0u64..4u64 {
+                let got_w = dec.stream_sha256[2u64 * k].to_u64() * 256u64 + dec.stream_sha256[2u64 * k + 1u64].to_u64()
+                let exp_w = ts_i64(o_cols[k]).to_u64()
+                assert(got_w == exp_w)
+            }
+            let exp_rate = ts_i64(o_cols[4u64]).to_u32()
+                + (ts_i64(o_cols[5u64]).to_u32() << 16u32)
+            let exp_ch = ts_i64(o_cols[6u64]).to_u32()
+            let exp_sz = ts_i64(o_cols[7u64]).to_u64() * 65536u64
+                + ts_i64(o_cols[8u64]).to_u64()
+            assert(dec.header.sample_rate == exp_rate)
+            assert(dec.header.channels == exp_ch)
+            assert(dec.header.sample_data_size == exp_sz)
+            assert(dec.packets_parsed == dec.header.num_frames)
+            verified += 1u32
+            total_pkts += dec.packets_parsed.to_u64()
+        }
+        dbg("OPUS 868 VERIFY: $verified / 868 SoundWaves bit-exact on bytes, SHA-256 stream, rate, channels, PCM size ($total_pkts RFC 6716 packets)")
+        assert(verified == 868u32)
+    }
+}

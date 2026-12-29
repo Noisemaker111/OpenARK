@@ -246,13 +246,19 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
                             return True
         return False
 
-    samples, read = attempt(())
-    if read:
-        yield emit(samples)
-        if samples[1][1] != samples[2][1]:
+    read = False
+    first_fault = None
+    try:
+        samples, read = attempt(())
+    except FAULTS as e:
+        first_fault = e
+    else:
+        if read:
+            yield emit(samples)
+            if samples[1][1] != samples[2][1]:
+                return
+        if (yield from branch(samples, read, False, None)):
             return
-    if (yield from branch(samples, read, False, None)):
-        return
 
     # A null object or a false argument can end the method before it ever
     # looks at this property. Keep all three executions on the same arguments.
@@ -271,6 +277,8 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         if (yield from branch(other, emitted, backed, scalar)):
             return
     if not read:
+        if first_fault is not None:
+            raise first_fault
         raise image.Unanswered("cooked branch did not read the setting")
 
 

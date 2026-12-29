@@ -123,6 +123,11 @@ class Level:
                 a.set(snd, "UObject", "Class", class_of(a, "USoundBase"))
                 a.set(game_data, "UPrimalGameData", "Sound_TamedDinos", snd, idx)
                 self.objects[snd] = f"tame_sound_{idx}", "USoundBase"
+            qsz = a.layouts.size("FPrimalItemQuality")
+            qualities = a.alloc(qsz * 2, note="item quality definitions")
+            a.write(qualities, struct.pack("<4f", 1.0, 0.0, 0.0, 1.0) + bytes(qsz - 16)
+                    + struct.pack("<4f", 0.0, 1.0, 0.0, 1.0) + bytes(qsz - 16))
+            a.set(game_data, "UPrimalGameData", "ItemQualityDefinitions", struct.pack("<Qii", qualities, 2, 2))
             singleton_obj = construct(a, "UPrimalGlobals")
             a.set(singleton_obj, "UPrimalGlobals", "PrimalGameData", game_data)
             a.set(singleton_obj, "UPrimalGlobals", "PrimalGameDataOverride", 0)
@@ -134,12 +139,18 @@ class Level:
             a.set(viewport, "UGameViewportClient", "GameInstance", instance)
             a.set(engine, "UEngine", "GameViewport", viewport)
             self.objects[viewport] = "viewport", "UShooterGameViewportClient"
+            self.pawn = construct(a, "AShooterCharacter", before=place)
+            self.objects[self.pawn] = "pawn", "AShooterCharacter"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
     def place(self, a, kind, at):
         if kind == "AActor" or (0, "AActor") in a.layouts.of(kind)[2]:
             a.set(at, kind, "Outer", self.level)
+        elif kind == "UActorComponent" or (0, "UActorComponent") in a.layouts.of(kind)[2]:
+            a.set(at, kind, "World", self.world)
+        if hasattr(self, "pawn") and (kind == "AShooterWeapon" or (0, "AShooterWeapon") in a.layouts.of(kind)[2]):
+            a.set(at, kind, "MyPawn", self.pawn)
 
 
 def actor_components(a, first, actor, kind, level):

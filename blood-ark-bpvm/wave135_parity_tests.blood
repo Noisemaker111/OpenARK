@@ -1,0 +1,13 @@
+namespace blood_ark_bpvm
+
+// Wave 135 parity test: AShooterPlayerCameraManager::GetColorCodedStencil (0xdff180) uses
+// unsigned comparison `0x1e < (uint)(int64)(HealthPercent * 31.0f)`, so negative HealthPercent
+// clamps to 31 (0x1f), e.g. alliance=3, hp=-1.0 => 3 | (31 << 3) = 251.
+
+test "wave135 get_color_coded_stencil_unsigned_clamp" {
+    let host = ArkNativeHost.new()
+    let a1: Vec<Value> = [.Byte(3u8), .Float(-1.0f32)]
+    assert (host.call_native(.None, .Some("ShooterPlayerCameraManager"), "GetColorCodedStencil", mut a1) catch { _ => .None }) == .Some(.Byte(251u8))
+    let a2: Vec<Value> = [.Byte(2u8), .Float(0.5f32)]
+    assert (host.call_native(.None, .Some("ShooterPlayerCameraManager"), "GetColorCodedStencil", mut a2) catch { _ => .None }) == .Some(.Byte(122u8))
+}

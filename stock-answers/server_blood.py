@@ -61,7 +61,7 @@ def read_all():
     capped = worker_count()
     os.cpu_count = lambda: capped
     try:
-        computed = parallel_meanings(made, pending, None)
+        computed = parallel_meanings(made, pending, None, with_state=True)
     finally:
         os.cpu_count = orig_cpu_count
     gc.freeze()
@@ -76,8 +76,9 @@ def read_all():
                 if computed is not None:
                     ok, payload = computed[key]
                     if ok:
-                        m, assumed = payload
+                        m, assumed, _, _, name_statics = payload
                         register_nodes(m)
+                        made.reader.name_statics = dict(name_statics)
                         made.add_meaning(key, m, assumed)
                     else:
                         made.why[key] = payload
@@ -271,9 +272,24 @@ def write_package(made, groups, out=SERVER_OUT):
     from server_arguments import arguments
     from server_class_methods import extend
     # Preserve the action-only lookup used by validation and timer dispatch.
-    all_groups = dict(groups)
+    action_groups = {}
+    for k, v in groups.items():
+        if k == "value":
+            continue
+        if k == "server_call" and len(v) >= 4:
+            buckets = [(0, []) for _ in range(4)]
+            for fn in v:
+                sz, lst = min(buckets, key=lambda b: b[0])
+                idx = buckets.index((sz, lst))
+                buckets[idx] = (sz + len(fn.text), lst + [fn])
+            for idx, (_, lst) in enumerate(buckets):
+                if lst:
+                    action_groups[f"server_call_{idx}"] = lst
+        else:
+            action_groups[k] = v
+    all_groups = dict(action_groups)
     inputs = extend(made, all_groups)
-    generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=groups)
+    generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=action_groups)
     shards = {name: generated[name] for name in sorted(generated)
               if re.fullmatch(r"setting_methods(?:_\d+)?\.blood", name)}
     if shards:
@@ -286,7 +302,7 @@ def write_package(made, groups, out=SERVER_OUT):
             )
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
-    for stale in (*out.glob("setting_methods*.blood"), *out.glob("setting_traces.blood")):
+    for stale in (*out.glob("setting_methods*.blood"), *out.glob("setting_traces.blood"), *out.glob("server_call*.blood")):
         if stale.name not in generated:
             stale.unlink()
     for name, text in generated.items():

@@ -29717,29 +29717,6 @@ pub fn UFont.get_kerning(this: UFont, arg0: u16, arg1: u16, arg2: FSlateFontKey)
     (this.font_data_object >> 32u64).to_u8().to_i8()
 }
 
-/// @derived ShooterGame.exe UFont::GetMaxCharHeight
-pub fn UFont.get_max_char_height(this: UFont) -> f32 {
-    let round1: u64 = 0
-    let x1: u32 = 0
-    let v1 = 0i32 < this.max_char_height_count
-    if v1 {
-        round1 = 0u64
-        x1 = 1u32
-        loop {
-            let v2 = this.max_char_height.get_cloned(round1) ?? 0i32
-            let v3 = x1.to_i32() < v2
-            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.max_char_height_count) { break }
-            let next_round1 = round1.wrapping_add(1u64)
-            let next_x1 = if v3 { v2.to_u32() } else { x1 }
-            round1 = next_round1
-            x1 = next_x1
-        }
-    }
-    let v4 = this.max_char_height.get_cloned(round1) ?? 0i32
-    let v5 = x1.to_i32() < v4
-    ((if (!v1 || (if v5 { ((v4.to_u32() & 0x1u32) != 0u32) } else { ((x1 & 0x1u32) != 0u32) })) { 1u8 } else { 0u8 }).to_u32() | ((if v1 { (if v5 { (v4.to_u32() >> 1u32) } else { (x1 >> 1u32) }) } else { 0u32 }) << 1u32)).to_i32().to_f32()
-}
-
 /// @derived ShooterGame.exe UFont::GetStringHeightAndWidth
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i32, mut arg2: i32, mut heard: Heard) {

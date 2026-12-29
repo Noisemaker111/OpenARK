@@ -26,3 +26,9 @@ For a large private archive, [index the player copy in batches](meshes.md#index-
 Each batch checks its own shortest stream per sample rate and channel count against the emulator.
 The final cache stamp includes the combined recording answer sheet. Replay without the archive
 must give the same decoded checksums and verdicts for each batch.
+
+The 868 long streaming SoundWaves (`bStreaming=true`, `AudioFormat=OPUS` — music, ambient loops, and Explorer Note
+voiceovers) use UE4's `FStreamedAudioPlatformData` chunks decoded by `FOpusAudioInfo::StreamCompressedData` (statically
+linked libopus in `ShooterGame.exe`). `client-answers/opus_questions.py` streams `player-copy.tar` without unpacking it
+to disk, verifies each `(SampleRate, NumChannels)` bit-for-bit against Unicorn emulation, and writes
+`client-answers/answers/player_opus_recordings.tsv` in the same SHA-256 sum format.

@@ -403,6 +403,40 @@ priv fn ParticleFlow.ribbon_kill_particles(mut f: ParticleFlow) {
     }
 }
 
+/// `FParticleTrailsEmitterInstance_Base::KillParticles(int InTrailIdx, int InKillCount)` (0x143003d60).
+priv fn ParticleFlow.ribbon_kill_trail(mut f: ParticleFlow, trail_idx: i32, kill_count: i32) {
+    if f.active == 0u64 || kill_count <= 0i32 { return }
+    let killed = 0i32
+    let i = f.active.to_i64() - 1i64
+    while i >= 0i64 && killed < kill_count {
+        let idx = f.order[i.to_u64()]
+        let p = idx.to_u64() * f.stride
+        let fl = trail_flags(f, p)
+        if trail_type(fl) == TRAIL_TYPE_END && trail_int(f, p + f.type_data_at + 1u64) == trail_idx {
+            let cur_p = p
+            let cur_fl = fl
+            while killed < kill_count {
+                f.data[cur_p + PARTICLE_AGE] = 1.1f32
+                killed += 1i32
+                let prv = trail_prev(cur_fl)
+                if prv == TRAIL_NULL_IDX { killed = kill_count; break }
+                cur_p = prv.to_u64() * f.stride
+                cur_fl = trail_flags(f, cur_p)
+                let tt = trail_type(cur_fl)
+                if tt == TRAIL_TYPE_START { killed = kill_count; break }
+                if tt == TRAIL_TYPE_DEADTRAIL {
+                    trail_set_int(mut f, cur_p + f.type_data_at + 2u64, 0i32)
+                    trail_set_int(mut f, cur_p + f.type_data_at + 7u64, 1i32)
+                }
+            }
+        }
+        i -= 1i64
+    }
+    if killed > 0i32 {
+        f.ribbon_kill_particles()
+    }
+}
+
 /// Finds the current `START` head particle for `trail_idx` (returns raw particle index or `-1`).
 priv fn ParticleFlow.ribbon_find_head(f: ParticleFlow, trail_idx: i32) -> i32 {
     for i in 0u64..f.active {
@@ -615,8 +649,12 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
             count = cnt
             rate = rt
         }
-        if max_in_trail > 0i32 && f.active.to_i32() + count > max_in_trail {
-            count = std.num.max(max_in_trail - f.active.to_i32(), 0i32)
+        if max_in_trail > 0i32 {
+            let kill_cnt = (f.active.to_i32() - max_in_trail) + count
+            if kill_cnt > 0i32 { f.ribbon_kill_trail(ti, kill_cnt) }
+            if f.active.to_i32() + count > max_in_trail {
+                count = std.num.max(max_in_trail - f.active.to_i32(), 0i32)
+            }
         }
         let head = f.ribbon_find_head(ti)
         if dead_on_loss && f.ribbon.source_times[tiu] < f.ribbon.last_source_times[tiu] {
@@ -766,8 +804,12 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
     let total = rate * dt + old_left
     let count = particle_down(total)
     f.left = total - count.to_f32()
-    if max_in_trail > 0i32 && f.active.to_i32() + count > max_in_trail {
-        count = std.num.max(max_in_trail - f.active.to_i32(), 0i32)
+    if max_in_trail > 0i32 {
+        let kill_cnt = (f.active.to_i32() - max_in_trail) + count
+        if kill_cnt > 0i32 { f.ribbon_kill_trail(0i32, kill_cnt) }
+        if f.active.to_i32() + count > max_in_trail {
+            count = std.num.max(max_in_trail - f.active.to_i32(), 0i32)
+        }
     }
     if rate <= 0.0f32 || count <= 0i32 { return }
     let head = f.ribbon_find_head(0i32)

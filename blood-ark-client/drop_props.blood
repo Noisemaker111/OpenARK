@@ -173,6 +173,22 @@ priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<Drop
         } else if ty == "StrProperty" {
             let v = Reader.at(at, at + size)
             DropValue.Text { v: v.fstring(data)? }
+        } else if ty == "TextProperty" {
+            let v = Reader.at(at, at + size)
+            let text = try {
+                if size < 5u64 { "" } else {
+                    let _ = v.u32(data)?
+                    let hist = v.u8(data)?
+                    if hist == 0u8 {
+                        let _ = v.fstring(data)?
+                        let _ = v.fstring(data)?
+                        v.fstring(data)?
+                    } else if hist == 255u8 && v.pos + 4u64 <= v.end && v.i32(data)? != 0i32 && v.pos + 4u64 <= v.end {
+                        v.fstring(data)?
+                    } else { "" }
+                }
+            } catch { Ue4Error { .. } => "" }
+            DropValue.Text { v: text }
         } else if ty == "ByteProperty" && size == 8u64 {
             let v = Reader.at(at, at + size)
             DropValue.Text { v: drop_read_name(pkg, data, mut v)? }

@@ -76,10 +76,13 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !on.is_empty() { host.keep(id, "PlayersOnMission", .Array(move stay)) }
             .None
         }
-        // @derived ShooterGameServer.pdb AMissionType::AddMissionLeaderboardRow (0x38f6a0) LeaderboardType
+        // @derived ShooterGameServer.pdb AMissionType::AddMissionLeaderboardRow (0x38f6a0) LeaderboardType, GetPlayerCharacter
         "addmissionleaderboardrow" => {
             let .Some(pc) = who else { return .Some(.Some(.Bool(false))) }
             if host.held(id, "Role").as_i32() != 3i32 || no_class(host.held(id, "LeaderboardType")) {
+                return .Some(.Some(.Bool(false)))
+            }
+            if host.lists_nobody && host.survivor_of(pc).is_none() {
                 return .Some(.Some(.Bool(false)))
             }
             let row = Value.Struct {

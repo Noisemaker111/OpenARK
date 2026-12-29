@@ -1,0 +1,263 @@
+/// Pure-Blood UE4 `UMovieScene` / `UWidgetAnimation` decoder and evaluator for cooked UMG UI
+/// animations (`MovieSceneColorTrack`, `MovieScene2DTransformTrack`, `MovieSceneMarginTrack`,
+/// `MovieSceneFloatTrack`) using `FRichCurve::Eval`.
+/// @derived ShooterGame.pdb UWidgetAnimation, UMovieScene, UMovieSceneColorSection::Eval,
+/// UMovieScene2DTransformSection::Eval, UMovieSceneMarginSection::Eval
+namespace blood_ark_client
+
+/// Evaluated RGBA color from a `MovieSceneColorSection`.
+@derive(Copy, Eq, Show)
+pub struct MovieSceneColorEval {
+    pub r: f32
+    pub g: f32
+    pub b: f32
+    pub a: f32
+}
+
+/// Evaluated 2D render transform from a `MovieScene2DTransformSection`.
+@derive(Copy, Eq, Show)
+pub struct MovieScene2DTransformEval {
+    pub tx: f32
+    pub ty: f32
+    pub sx: f32
+    pub sy: f32
+    pub shear_x: f32
+    pub shear_y: f32
+    pub angle: f32
+}
+
+/// Evaluated slot margin offsets from a `MovieSceneMarginSection`.
+@derive(Copy, Eq, Show)
+pub struct MovieSceneMarginEval {
+    pub left: f32
+    pub top: f32
+    pub right: f32
+    pub bottom: f32
+}
+
+/// One decoded track and its merged section curves inside a `MovieScene` object binding.
+pub struct MovieSceneTrack {
+    pub kind: str
+    pub property_name: str
+    pub property_path: str
+    pub start_time: f32
+    pub end_time: f32
+    pub curves: Vec<Vec<RichKey>>
+}
+
+/// One widget or slot binding inside a `MovieScene`.
+pub struct MovieSceneBinding {
+    pub target_widget: str
+    pub tracks: Vec<MovieSceneTrack>
+}
+
+/// One decoded `WidgetAnimation` with its `MovieScene` bindings and time span.
+pub struct DecodedWidgetAnimation {
+    pub name: str
+    pub start_time: f32
+    pub end_time: f32
+    pub bindings: Vec<MovieSceneBinding>
+}
+
+priv fn ms_prop(props: [DropProp], name: str) -> Option<DropValue> {
+    for i in 0u64..props.len() {
+        if props[i].name == name { return .Some(props[i].value.clone()) }
+    }
+    .None
+}
+
+priv fn ms_text(v: Option<DropValue>) -> str {
+    match v {
+        .Some(DropValue.Text { v: s }) => s.clone()
+        .Some(DropValue.Num { text }) => text.clone()
+        _ => ""
+    }
+}
+
+priv fn ms_float(v: Option<DropValue>, fallback: f32) -> f32 {
+    let s = ms_text(v)
+    if s.is_empty() { return fallback }
+    (std.num.parse_f64(s) catch { std.Malformed { .. } => fallback.to_f64() }).to_f32()
+}
+
+priv fn ms_u8(v: Option<DropValue>, fallback: u8) -> u8 {
+    let s = ms_text(v)
+    if s.is_empty() { return fallback }
+    (std.num.parse_u64(s) catch { _ => fallback.to_u64() }).to_u8()
+}
+
+priv fn ms_obj_name(v: Option<DropValue>) -> str {
+    let raw = match v {
+        .Some(DropValue.Ref { v: s }) => s.clone()
+        _ => return ""
+    }
+    let idx = raw.find(" (") catch { NotFound => return raw }
+    raw[0u64..idx].clone()
+}
+
+/// Extracts `FRichCurve` keys from a `DropValue.Struct` representing `FRichCurve`.
+priv fn ms_rich_curve(v: Option<DropValue>) -> Vec<RichKey> {
+    let out = Vec.new<RichKey>()
+    let .Some(DropValue.Struct { fields }) = v else { return out }
+    let .Some(DropValue.Array { items }) = ms_prop(fields.view_of(), "Keys") else { return out }
+    for i in 0u64..items.len() {
+        let DropValue.Struct { fields: kf } = items[i] else { continue }
+        let mode = ms_u8(ms_prop(kf.view_of(), "InterpMode"), 0u8)
+        let t = ms_float(ms_prop(kf.view_of(), "Time"), 0.0f32)
+        let val = ms_float(ms_prop(kf.view_of(), "Value"), 0.0f32)
+        let arrive = ms_float(ms_prop(kf.view_of(), "ArriveTangent"), 0.0f32)
+        let leave = ms_float(ms_prop(kf.view_of(), "LeaveTangent"), 0.0f32)
+        out.push(RichKey { t, v: val, mode, arrive, leave })
+    }
+    out
+}
+
+priv fn ms_find_export(exports: [DropExport], name: str, outer: str) -> Option<u64> {
+    for i in 0u64..exports.len() {
+        if exports[i].name == name && (outer.is_empty() || exports[i].outer == outer) {
+            return .Some(i)
+        }
+    }
+    for i in 0u64..exports.len() {
+        if exports[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+priv fn ms_decode_track(exports: [DropExport], track_idx: u64) -> MovieSceneTrack {
+    let tr = exports[track_idx]
+    let kind = tr.class_name.clone()
+    let property_name = ms_text(ms_prop(tr.props.view_of(), "PropertyName"))
+    let property_path = ms_text(ms_prop(tr.props.view_of(), "PropertyPath"))
+    let start_time = 0.0f32
+    let end_time = 0.0f32
+    let curves = Vec.new<Vec<RichKey>>()
+    if ms_prop(tr.props.view_of(), "Sections") is .Some(DropValue.Array { items }) {
+        for i in 0u64..items.len() {
+            let sec_name = ms_obj_name(.Some(items[i].clone()))
+            let .Some(sec_idx) = ms_find_export(exports, sec_name, tr.name) else { continue }
+            let sp = exports[sec_idx].props.view_of()
+            let s0 = ms_float(ms_prop(sp, "StartTime"), 0.0f32)
+            let s1 = ms_float(ms_prop(sp, "EndTime"), 0.0f32)
+            if i == 0u64 || s0 < start_time { start_time = s0 }
+            if i == 0u64 || s1 > end_time { end_time = s1 }
+            if kind == "MovieSceneColorTrack" {
+                curves = [
+                    ms_rich_curve(ms_prop(sp, "RedCurve")),
+                    ms_rich_curve(ms_prop(sp, "GreenCurve")),
+                    ms_rich_curve(ms_prop(sp, "BlueCurve")),
+                    ms_rich_curve(ms_prop(sp, "AlphaCurve")),
+                ]
+            } else if kind == "MovieScene2DTransformTrack" {
+                curves = [
+                    ms_rich_curve(ms_prop(sp, "Translation")),
+                    ms_rich_curve(ms_prop(sp, "Translation[1]")),
+                    ms_rich_curve(ms_prop(sp, "Scale")),
+                    ms_rich_curve(ms_prop(sp, "Scale[1]")),
+                    ms_rich_curve(ms_prop(sp, "Shear")),
+                    ms_rich_curve(ms_prop(sp, "Shear[1]")),
+                    ms_rich_curve(ms_prop(sp, "Rotation")),
+                ]
+            } else if kind == "MovieSceneMarginTrack" {
+                curves = [
+                    ms_rich_curve(ms_prop(sp, "LeftCurve")),
+                    ms_rich_curve(ms_prop(sp, "TopCurve")),
+                    ms_rich_curve(ms_prop(sp, "RightCurve")),
+                    ms_rich_curve(ms_prop(sp, "BottomCurve")),
+                ]
+            } else if kind == "MovieSceneFloatTrack" {
+                curves = [ms_rich_curve(ms_prop(sp, "FloatCurve"))]
+            }
+        }
+    }
+    MovieSceneTrack { kind, property_name, property_path, start_time, end_time, curves: move curves }
+}
+
+/// Decodes all `WidgetAnimation` / `MovieScene` assets in a cooked UMG `.uasset` package.
+/// Deduplicates `_INST` template instances so each animation appears once.
+/// @derived ShooterGame.pdb UWidgetAnimation, UMovieScene
+pub fn decode_widget_animations(data: [u8]) -> Vec<DecodedWidgetAnimation> fails { Ue4Error } {
+    let dump = drop_dump_package(data)?
+    let exports = dump.exports.view_of()
+    let out = Vec.new<DecodedWidgetAnimation>()
+    let seen: Set<str> = Set.new()
+    for i in 0u64..exports.len() {
+        let ex = exports[i]
+        if ex.class_name != "WidgetAnimation" || ex.name.ends_with("_INST") { continue }
+        if !seen.insert(ex.name.clone()) { continue }
+        let scene_name = ms_obj_name(ms_prop(ex.props.view_of(), "MovieScene"))
+        let .Some(ms_idx) = ms_find_export(exports, scene_name, ex.name) else { continue }
+        let ms_props = exports[ms_idx].props.view_of()
+        let bindings = Vec.new<MovieSceneBinding>()
+        let start_time = 0.0f32
+        let end_time = 0.0f32
+        let has_span = false
+        let possessable_names = Vec.new<str>()
+        if ms_prop(ms_props, "Possessables") is .Some(DropValue.Array { items: pitems }) {
+            for p in 0u64..pitems.len() {
+                if pitems[p] is DropValue.Struct { fields: pf } {
+                    possessable_names.push(ms_text(ms_prop(pf.view_of(), "Name")))
+                } else {
+                    possessable_names.push("")
+                }
+            }
+        }
+        if ms_prop(ms_props, "ObjectBindings") is .Some(DropValue.Array { items }) {
+            for b in 0u64..items.len() {
+                let DropValue.Struct { fields: bf } = items[b] else { continue }
+                let target_widget = ms_text(ms_prop(bf.view_of(), "BindingName"))
+                if target_widget.is_empty() && b < possessable_names.len() {
+                    target_widget = possessable_names[b].clone()
+                }
+                let tracks = Vec.new<MovieSceneTrack>()
+                if ms_prop(bf.view_of(), "Tracks") is .Some(DropValue.Array { items: titems }) {
+                    for ti in 0u64..titems.len() {
+                        let tname = ms_obj_name(.Some(titems[ti].clone()))
+                        let .Some(tidx) = ms_find_export(exports, tname, scene_name) else { continue }
+                        let tr = ms_decode_track(exports, tidx)
+                        if !has_span || tr.start_time < start_time { start_time = tr.start_time }
+                        if !has_span || tr.end_time > end_time { end_time = tr.end_time }
+                        has_span = true
+                        tracks.push(move tr)
+                    }
+                }
+                bindings.push(MovieSceneBinding { target_widget, tracks: move tracks })
+            }
+        }
+        out.push(DecodedWidgetAnimation { name: ex.name.clone(), start_time, end_time, bindings: move bindings })
+    }
+    out
+}
+
+/// Evaluates a `MovieSceneColorTrack` at time `t` (default RGBA = 1, 1, 1, 1 for unkeyed channels).
+/// @derived ShooterGame.pdb UMovieSceneColorSection::Eval
+pub fn MovieSceneTrack.eval_color(tr: MovieSceneTrack, t: f32) -> MovieSceneColorEval {
+    let r = if tr.curves.len() > 0u64 { eval_rich_curve(tr.curves[0].view_of(), t) ?? 1.0f32 } else { 1.0f32 }
+    let g = if tr.curves.len() > 1u64 { eval_rich_curve(tr.curves[1].view_of(), t) ?? 1.0f32 } else { 1.0f32 }
+    let b = if tr.curves.len() > 2u64 { eval_rich_curve(tr.curves[2].view_of(), t) ?? 1.0f32 } else { 1.0f32 }
+    let a = if tr.curves.len() > 3u64 { eval_rich_curve(tr.curves[3].view_of(), t) ?? 1.0f32 } else { 1.0f32 }
+    MovieSceneColorEval { r, g, b, a }
+}
+
+/// Evaluates a `MovieScene2DTransformTrack` at time `t` (identity defaults for unkeyed channels).
+/// @derived ShooterGame.pdb UMovieScene2DTransformSection::Eval
+pub fn MovieSceneTrack.eval_2d_transform(tr: MovieSceneTrack, t: f32) -> MovieScene2DTransformEval {
+    let tx = if tr.curves.len() > 0u64 { eval_rich_curve(tr.curves[0].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let ty = if tr.curves.len() > 1u64 { eval_rich_curve(tr.curves[1].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let sx = if tr.curves.len() > 2u64 { eval_rich_curve(tr.curves[2].view_of(), t) ?? 1.0f32 } else { 1.0f32 }
+    let sy = if tr.curves.len() > 3u64 { eval_rich_curve(tr.curves[3].view_of(), t) ?? 1.0f32 } else { 1.0f32 }
+    let shear_x = if tr.curves.len() > 4u64 { eval_rich_curve(tr.curves[4].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let shear_y = if tr.curves.len() > 5u64 { eval_rich_curve(tr.curves[5].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let angle = if tr.curves.len() > 6u64 { eval_rich_curve(tr.curves[6].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    MovieScene2DTransformEval { tx, ty, sx, sy, shear_x, shear_y, angle }
+}
+
+/// Evaluates a `MovieSceneMarginTrack` at time `t` (0.0 defaults for unkeyed channels).
+/// @derived ShooterGame.pdb UMovieSceneMarginSection::Eval
+pub fn MovieSceneTrack.eval_margin(tr: MovieSceneTrack, t: f32) -> MovieSceneMarginEval {
+    let left = if tr.curves.len() > 0u64 { eval_rich_curve(tr.curves[0].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let top = if tr.curves.len() > 1u64 { eval_rich_curve(tr.curves[1].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let right = if tr.curves.len() > 2u64 { eval_rich_curve(tr.curves[2].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    let bottom = if tr.curves.len() > 3u64 { eval_rich_curve(tr.curves[3].view_of(), t) ?? 0.0f32 } else { 0.0f32 }
+    MovieSceneMarginEval { left, top, right, bottom }
+}

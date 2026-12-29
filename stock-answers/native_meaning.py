@@ -202,8 +202,12 @@ def joined(parts):
                 if len(out) >= 2 and out[-2].op == "ext" and out[-2].a[0].op == "named" and out[-2].a[1] == 0 and out[-2].w == 32 and out[-1].w == 32:
                     out[-2:] = [node("named", 64, out[-2].a[0].a[0], out[-1].a[0])]
             elif last is not None and last.op == q.op == "unk" and "xor" not in (last.a[:1] + q.a[:1]):
-                on = last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]
-                out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
+                if not last.a and not q.a:
+                    out[-1] = node("unk", last.w + q.w)
+                elif last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]:
+                    out[-1] = node("unk", last.w + q.w, *last.a)
+                else:
+                    out.append(q)
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
             elif last is not None and last.op == q.op == "sext" and last.a[0] is q.a[0] and last.a[0].w == 1:
@@ -458,6 +462,19 @@ def heap_text(v, n, heap, depth=0, heap_name=None):
     return None
 
 
+def dead_ptr(x, freed, depth=0):
+    """True when every arm of pointer `x` is null/low-page or a freed temporary heap block."""
+    if depth > 8:
+        return False
+    if x.op == "const" and 0 <= x.a[0] < 4096:
+        return True
+    if x.op == "ptr" and x.a[0] in freed:
+        return True
+    if x.op == "ite":
+        return dead_ptr(x.a[1], freed, depth + 1) and dead_ptr(x.a[2], freed, depth + 1)
+    return False
+
+
 def disjoint(g, og):
     """True when `g && og` is unsatisfiable."""
     if is_const(both(g, og), 0):
@@ -618,7 +635,7 @@ def bitwise(op, a, b):
             return a if ones else b
         if not ones:
             return b
-        if w == 1:
+        if w == 1 and b.op != "unk":
             return no(b)
     if op == "xor":
         for x, y in ((a, b), (b, a)):
@@ -2828,7 +2845,7 @@ class Reader:
     @staticmethod
     def _min_size(expr, facts, depth=0):
         """Conservative non-negative lower bound on `expr` under `facts`."""
-        if depth > 6:
+        if depth > 8:
             return 0
         op = expr.op
         if op == "const":
@@ -2851,6 +2868,19 @@ class Reader:
                 parts.pop()
             if len(parts) == 1:
                 return Reader._min_size(parts[0], facts, depth + 1) << shift
+            c = next((p.a[0] for p in parts if p.op == "ite"), None)
+            if c is not None:
+                if c in facts:
+                    a = cat(*(p.a[1] if p.op == "ite" and p.a[0] is c else given_facts(p, facts) for p in parts))
+                    return Reader._min_size(a, facts, depth + 1) << shift
+                if no(c) in facts:
+                    b = cat(*(p.a[2] if p.op == "ite" and p.a[0] is c else given_facts(p, facts) for p in parts))
+                    return Reader._min_size(b, facts, depth + 1) << shift
+                fa, fb = add_fact(facts, c), add_fact(facts, no(c))
+                a = cat(*(p.a[1] if p.op == "ite" and p.a[0] is c else given_facts(p, fa) for p in parts))
+                b = cat(*(p.a[2] if p.op == "ite" and p.a[0] is c else given_facts(p, fb) for p in parts))
+                return min(Reader._min_size(a, fa, depth + 1),
+                           Reader._min_size(b, fb, depth + 1)) << shift
             return 0
         if op == "sext":
             return Reader._min_size(expr.a[0], facts, depth + 1)
@@ -2998,15 +3028,18 @@ class Reader:
             lx = self.unwrap_array_ptr(self.solid(x)[0], s)
             unwrapped[lx] = unwrapped.get(lx, 0) + k
         terms = {x: k for x, k in unwrapped.items() if k}
-        holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and (
-            x.a[-1].kind == "data" or (x.a[-1].kind == "obj" and x.a[-1].paths[0].endswith(".Data")))]
+        holders = [x for x, k in terms.items() if k == 1 and (
+            x.op == "leaf" or (x.op == "elem" and x.a[1].op != "pair" and x.a[0].count("[]") == 1
+                               and x.a[0] in self.kinds and not x.a[0].startswith("*"))
+        ) and (x.a[-1].kind == "data" or (x.a[-1].kind == "obj" and x.a[-1].paths[0].endswith(".Data")))]
         if len(holders) != 1:
             return None
         holder = holders[0]
         leaf = holder.a[-1]
         to_type = self.to_level(holder, leaf.to)
         at = holder.a[0] + (leaf.paths[0].replace("#data", "[]") if leaf.kind == "data" else leaf.paths[0] + "[]")
-        if not to_type or to_type in ("void", "FScriptContainerElement") or at.count("[]") != 1:
+        want_depth = 2 if holder.op == "elem" else 1
+        if not to_type or to_type in ("void", "FScriptContainerElement") or at.count("[]") != want_depth:
             return None
         try:
             size = self.places.size(to_type)
@@ -3023,7 +3056,9 @@ class Reader:
                 if x is not skip:
                     out = add(out, x if k == size else mul(x, const(k // size, 64)))
             return out
-        return holder, at, to_type, size, idx_of(terms, off, holder), idx_of(cnt_terms, cnt_off)
+        inner_idx = idx_of(terms, off, holder)
+        idx = node("pair", 64, holder.a[1], inner_idx) if holder.op == "elem" else inner_idx
+        return holder, at, to_type, size, idx, idx_of(cnt_terms, cnt_off)
 
     def flush_array_mem(self, s, at):
         """Flush uncommitted element writes to `at` in `s.mem` into `s.calls` as `put` entries, or return `False`."""
@@ -3031,7 +3066,8 @@ class Reader:
         if not keys:
             return True
         for b, _ in keys:
-            if b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1):
+            pair_ok = b[1].op == "pair" and b[1].a[0].op != "pair" and b[1].a[1].op != "pair" and b[0].count("[]") == 2
+            if not pair_ok and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)):
                 return False
         for k in keys:
             val = s.mem.pop(k)
@@ -3053,8 +3089,11 @@ class Reader:
         h_wh, at_wh, t_wh, _, src_idx, _ = src
         if t_to != t_wh:
             return None
-        if any(isinstance(b, tuple) and b[0] in (at_to, at_wh) and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)) for b, _ in s.mem):
-            return None
+        for b, _ in s.mem:
+            if isinstance(b, tuple) and b[0] in (at_to, at_wh):
+                pair_ok = b[1].op == "pair" and b[1].a[0].op != "pair" and b[1].a[1].op != "pair" and b[0].count("[]") == 2
+                if not pair_ok and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)):
+                    return None
         self.flush_array_mem(s, at_to)
         if h_to is not h_wh:
             self.flush_array_mem(s, at_wh)
@@ -4062,6 +4101,8 @@ class Reader:
                 own = [k for k in self.AT_HAND if to in self.p.above(k)]
                 if len(own) == 1 and to not in ("UObject", "AActor") and 0 <= off < self.places.size(own[0]):
                     kinds = self.p.receivers(own[0], off)
+                elif to and to not in ("UObject", "AActor", "void") and self.is_object(to) and (sz := self.places.size(to)) and 0 <= off < sz:
+                    kinds = self.p.receivers(to, off)
         if not kinds and (obj := self.called_on[-1]) is not None:
             # A part of the thing its caller was called on.
             at = 0 if this is obj else this.a[1] - obj.a[1] if this.op == obj.op == "ptr" and this.a[0] == obj.a[0] else \
@@ -5037,11 +5078,13 @@ class Reader:
     def load(self, s, base, off, n):
         if base in self.allocations:
             data = self.temporary(s, base, off, n)
-            return cat(*(data.get(i) or unwritten(8, base, 8 * i) for i in range(off, off + n)))
+            v = cat(*(data.get(i) or unwritten(8, base, 8 * i) for i in range(off, off + n)))
+            return given_facts(v, s.facts) if v.hole and s.facts else v
         if base == "stack":
             if getattr(self, "omitted", None) and any(k in self.omitted and k not in s.stack for k in range(off, off + n)):
                 raise NotPlain("reads an omitted stack argument")
-            return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
+            v = cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
+            return given_facts(v, s.facts) if v.hole and s.facts else v
         if isinstance(base, tuple):
             whole = base
             base, index = base
@@ -5267,7 +5310,7 @@ class Reader:
             if n.op == "var":
                 # What a loop carries is of the class it was when the loop began, and of what each round leaves.
                 todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
-            todo.extend(x for x in n.a if isinstance(x, Node))
+            todo.extend(x for x in (n.a[1:] if n.op == "ite" else n.a) if isinstance(x, Node))
         return kinds.pop() if len(kinds) == 1 else None
 
     def really(self, p, kind, held, s):
@@ -5671,8 +5714,8 @@ class Reader:
             check, left, right = base_p.a
             if not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
-            null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
-            null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
+            null1 = dead_ptr(left, s.freed)
+            null2 = dead_ptr(right, s.freed)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
@@ -5815,8 +5858,8 @@ class Reader:
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
-            null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
-            null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
+            null1 = dead_ptr(left, s.freed)
+            null2 = dead_ptr(right, s.freed)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
@@ -6317,4 +6360,7 @@ class Reader:
         if name == "movmskps":
             a = get(1)
             return put(zext(cat(*(ext(a, 32 * i + 31, 1) for i in range(4))), 8 * ops[0].size))
+        if name == "movmskpd":
+            a = get(1)
+            return put(zext(cat(*(ext(a, 64 * i + 63, 1) for i in range(2))), 8 * ops[0].size))
         raise NotPlain("instruction " + name)

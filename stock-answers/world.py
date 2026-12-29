@@ -88,6 +88,9 @@ class World:
         a.set_global("GIsGarbageCollecting", b"\0")
         a.set_global("GIsUnloadingWorld", b"\0")
         a.set_global("GUpdateStencilInfo", b"\0")
+        a.make_new, a.is_actor = self.new, self.is_actor
+        self._cdo_building = set()
+        a.answer("UClass::GetDefaultObject", self._default_object)
         a.set_global("Internal::GObjInitialized", b"\1")
         a.set_global("ObjectRestoreAfterInitProps", bytes(8))
         a.set_global("`IPlatformFeaturesModule::Get'::`2'::StaticModule", bytes(8))
@@ -312,6 +315,25 @@ class World:
             if letter:
                 a.set(at, "UClass", "SuperStruct", class_of(a, letter + native))
         return at
+
+    def _default_object(self, a):
+        cls = a.arg(0)
+        off = a.layouts.field("UClass", "ClassDefaultObject")[0]
+        addr = cls + off
+        h = 0x20000000
+        if h <= addr < h + len(a.filled) and a.filled[addr - h]:
+            cdo = a.u64(addr)
+            if cdo and (cdo < h or a.filled[cdo - h]):
+                return cdo
+        if cls not in a.class_names or cls in self._cdo_building:
+            raise Unanswered("GetDefaultObject on unknown or recursive class")
+        self._cdo_building.add(cls)
+        try:
+            cdo = self.new(cls)
+        finally:
+            self._cdo_building.discard(cls)
+        a.set(cls, "UClass", "ClassDefaultObject", cdo)
+        return cdo
 
     def new(self, cls):
         """An object of any class, as ARK's own code makes one."""
