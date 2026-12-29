@@ -134,10 +134,9 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         let layout = if srv.peers[pi].blood_compat {
             build_structure_rep_layout()
         } else {
-            stock_layout_for(st.kind)
+            srv.piece_layout_for(st.kind)
         }
         if !srv.peers[pi].blood_compat {
-            srv.extend_turret_layout(st.kind, mut layout)
             srv.structure_scripts.extend_layout(st.kind, mut layout)
         }
         let ch = ActorChannel.new(srv.take_channel(pi), st.actor_guid, layout)

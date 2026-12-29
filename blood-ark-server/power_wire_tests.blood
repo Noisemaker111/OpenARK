@@ -226,8 +226,7 @@ test "a turret warns before it fires, hangs when off, and tells a client its eig
     // Cooked: rests hanging 50 degrees down, its gun on a socket above the ground.
     assert spec.rest.up == -50.0f32 && spec.turn_rate == 140.0f32 && spec.warning_expiry == 20.0f32
     assert spec.pivot.z > 50.0f32 && spec.muzzle.x > spec.pivot.x
-    let layout = stock_layout_for(kind)
-    srv.extend_turret_layout(kind, mut layout)
+    let layout = srv.piece_layout_for(kind)
     assert layout.property_index("Target").is_some() && layout.property_index("NumBullets").is_some()
     let turned = spec.rest.towards(TurretAim { yaw: 170.0f32, up: 0.0f32 }, 14.0f32)
     assert turned.yaw == 14.0f32 && turned.up == -36.0f32

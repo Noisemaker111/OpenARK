@@ -16,14 +16,9 @@ pub fn stock_piece_layouts() -> Vec<(str, str, RepLayout)> needs { std.sys.Host 
         let package = package_of_class_path(spec.blueprint_path)
         let native = native_base_class(roots, package)
         if !native_is_a(native, "PrimalStructure") { continue }
-        let layout = stock_layout_for(kind)
-        srv.extend_turret_layout(kind, mut layout)
         srv.load_structure_script(roots, kind, package, native)
+        let layout = srv.piece_layout_for(kind)
         srv.structure_scripts.extend_layout(kind, mut layout)
-        if srv.turrets.seats_on(kind) {
-            let values = layout.default_values()
-            srv.add_seat_values(mut layout, mut values, kind, 0u32)
-        }
         out.push(("A$native", package, move layout))
     }
     move out

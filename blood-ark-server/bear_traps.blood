@@ -287,13 +287,6 @@ fn ArkServer.is_caught_in(srv: ArkServer, ai: u64, si: u64) -> bool {
     if srv.bear_traps.held.lookup(ai) is .Some(h) { h.structure_id == srv.structures.structures[si].structure_id } else { false }
 }
 
-/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::GetLifetimeReplicatedProps ImmobilizedCharacter 46, CurrentTrapState 47
-fn ArkServer.add_trap_layout(srv: ArkServer, kind: u16, mut layout: RepLayout) {
-    if (srv.bear_traps.reach.lookup(kind) ?? 0.0f32) <= 0.0f32 { return }
-    layout.add(46u16, "ImmobilizedCharacter", .Object, .None)
-    layout.add(47u16, "CurrentTrapState", .Int8, .None)
-}
-
 /// @derived ShooterGameServer.pdb APrimalStructureBearTrap::GetLifetimeReplicatedProps ImmobilizedCharacter, CurrentTrapState
 fn ArkServer.set_trap_values(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, si: u64) {
     let s = srv.structures.structures[si]

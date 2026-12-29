@@ -115,8 +115,7 @@ pub fn build_dropped_item_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb ADroppedItemEgg::GetLifetimeReplicatedProps (0x0029e690), after ADroppedItem's nine (17 to 25)
 fn build_dropped_egg_layout() -> RepLayout {
     let l = build_dropped_item_layout()
-    l.add(26u16, "bIsEggTooHot", .Bool, .None)
-    l.add(27u16, "bIsEggTooCold", .Bool, .None)
+    add_piece_fields(mut l, "DroppedItemEgg")
     l
 }
 
