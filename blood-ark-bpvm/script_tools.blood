@@ -178,13 +178,13 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             }
             .Some(.Str(move out))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted
+        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted (0x12f0620): bSortLowToHigh = true sorts ascending
         "getarrayindicessorted_int" => {
             let row: Vec<Value> = match first { .Array(r) => r.clone(), _ => [] }
-            let (down, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
+            let (up, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
             for i in 0..row.len() {
                 let at = order.len()
-                while at > 0u64 && (if down { row[order[at - 1u64]].as_i32() < row[i].as_i32() } else { row[order[at - 1u64]].as_i32() > row[i].as_i32() }) { at -= 1u64 }
+                while at > 0u64 && (if up { row[order[at - 1u64]].as_i32() > row[i].as_i32() } else { row[order[at - 1u64]].as_i32() < row[i].as_i32() }) { at -= 1u64 }
                 order.insert(at, i) catch { std.NotFound { .. } => {} }
             }
             let out: Vec<Value> = []
@@ -193,10 +193,10 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         }
         "getarrayindicessorted_float" | "getarrayindicessorted_double" => {
             let row: Vec<Value> = match first { .Array(r) => r.clone(), _ => [] }
-            let (down, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
+            let (up, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
             for i in 0..row.len() {
                 let at = order.len()
-                while at > 0u64 && (if down { row[order[at - 1u64]].as_f64() < row[i].as_f64() } else { row[order[at - 1u64]].as_f64() > row[i].as_f64() }) { at -= 1u64 }
+                while at > 0u64 && (if up { row[order[at - 1u64]].as_f64() > row[i].as_f64() } else { row[order[at - 1u64]].as_f64() < row[i].as_f64() }) { at -= 1u64 }
                 order.insert(at, i) catch { std.NotFound { .. } => {} }
             }
             let out: Vec<Value> = []

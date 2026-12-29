@@ -27,9 +27,11 @@ test "script helpers: each gives what ARK's own code gives for the same input" {
     assert ask(mut host, nobody, "GetMaxElement", mut most) == .Float(5.0f32)
     let plane: Vec<Value> = [.Vector(Vec3.new(1.0f32, 2.0f32, 9.0f32)), .Vector(Vec3.new(0.0f32, 0.0f32, 4.0f32)), .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32))]
     assert ask(mut host, nobody, "BPPointPlaneProject", mut plane) == .Vector(Vec3.new(1.0f32, 2.0f32, 4.0f32))
-    let sorted: Vec<Value> = [.Array([.Int(5i32), .Int(1i32), .Int(3i32)]), .Bool(false)]
+    let sorted: Vec<Value> = [.Array([.Int(5i32), .Int(1i32), .Int(3i32)]), .Bool(true)]
     assert ask(mut host, nobody, "GetArrayIndicesSorted_Int", mut sorted) == .Array([.Int(1i32), .Int(2i32), .Int(0i32)])
-    let sorted_d: Vec<Value> = [.Array([.Double(5.0), .Double(1.0), .Double(3.0)]), .Bool(false)]
+    let sorted_desc: Vec<Value> = [.Array([.Int(5i32), .Int(1i32), .Int(3i32)]), .Bool(false)]
+    assert ask(mut host, nobody, "GetArrayIndicesSorted_Int", mut sorted_desc) == .Array([.Int(0i32), .Int(2i32), .Int(1i32)])
+    let sorted_d: Vec<Value> = [.Array([.Double(5.0), .Double(1.0), .Double(3.0)]), .Bool(true)]
     assert ask(mut host, nobody, "GetArrayIndicesSorted_Double", mut sorted_d) == .Array([.Int(1i32), .Int(2i32), .Int(0i32)])
     // MakeRotationFromAxes roll sign is +0.0 (not -0.0) when horizontal
     let axes: Vec<Value> = [.Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32)), .Vector(Vec3.new(-1.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32))]
@@ -120,4 +122,13 @@ test "wave 22 vm parity: view angle offset, mesh bounds, mission state, name-to-
     let rwd: Vec<Value> = [.Array([entry]), .None]
     assert ask(mut host, nobody, "GetRandomWeightedDinoSetup", mut rwd) == .Bool(true)
     assert ask(mut host, nobody, "GetLastMapPlayed", mut empty) == .Str("")
+    // Wave 25: GetItemNetInfo populates ItemArchetype and core FItemNetInfo fields
+    let gni_args: Vec<Value> = [.Bool(false)]
+    let info = ask(mut host, .Some(item), "GetItemNetInfo", mut gni_args)
+    assert info.get_struct_field("ItemArchetype") == .Class(.Some("PrimalItem"))
+    let bsv2d: Vec<Value> = [.Str("Passenger 0: "), .Str(""), make_vector2d(0.0f32, 0.0f32), .Str("")]
+    assert ask(mut host, nobody, "BuildString_Vector2d", mut bsv2d) == .Str("Passenger 0: X=0.000 Y=0.000")
+    let ps = host.spawn_actor_at("ShooterPlayerState", Vec3.zero(), .None)
+    let slots = ask(mut host, .Some(ps), "GetDefaultItemSlotClasses", mut empty)
+    assert match slots { .Array(l) => l.len() == 10u64, _ => false }
 }

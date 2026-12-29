@@ -22,7 +22,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getaifollowstoppingdistancemultiplier"
         // PrimalItem
         | "getitembytes" | "createfrombytes" | "hascustomitemdata"
-        | "getitemstatstring" | "getitemnetinfo"
+        | "getitemstatstring"
         // ShooterGameMode / ShooterGameState / ShooterPlayerController / PrimalCharacter
         | "printtoservergamelog" | "addtotribelog" | "basegetallshootercontrollers"
         | "unlockemote" | "isemoteunlocked" | "isintribe" | "isoutside"
@@ -216,7 +216,6 @@ priv fn call_ark_ext4_dino_status_item(
             .Some(.Bool(has))
         }
         "getitemstatstring" => .Some(.Str("100.0%"))
-        "getitemnetinfo" => .Some(.Struct { type_name: "ItemNetInfo", fields: [] })
 
         // --- AShooterGameMode / AShooterGameState / AShooterPlayerController / APrimalCharacter ---
         // @derived ShooterGameServer.pdb AShooterGameMode::PrintToServerGameLog (0xd2dd00)
