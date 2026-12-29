@@ -19,6 +19,14 @@ pub struct TsView {
     pub view: u64
 }
 
+/// A structured buffer handle for one of a pass's HLSL SRV/UAV names.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock TrueSKY frame, ID3D11DeviceContext)
+pub struct TsBuf {
+    pub name: str
+    pub buf: u64
+    pub size: u64
+}
+
 /// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock TrueSKY frame, ID3D11DeviceContext)
 priv struct TsCbuf {
     slot: u32
@@ -101,6 +109,7 @@ priv fn ts_make_sampler(states: [TsState], file: str, name: str) -> u64 needs { 
 priv fn ts_view_dim(srv_dim: u32) -> u32 {
     if srv_dim == 8u32 { WGPU_VDIM_3D }
     else if srv_dim == 9u32 { WGPU_VDIM_CUBE }
+    else if srv_dim == 5u32 { 3u32 }
     else { WGPU_VDIM_2D }
 }
 
@@ -155,8 +164,13 @@ priv fn ts_program_new(
                 samplers.push(TsSampler { slot, handle: ts_make_sampler(states, file.clone(), name.clone()) })
             } else if kind == 4u32 {
                 let .Some(f) = ts_uav_format(uavs, name.clone()) else { return .None }
-                let view_dim = if dim == 8u32 { WGPU_VDIM_3D } else { WGPU_VDIM_2D }
+                let view_dim = if dim == 8u32 { WGPU_VDIM_3D } else if dim == 5u32 { 3u32 } else { WGPU_VDIM_2D }
                 wgpu_bgl_push_storage_tex(mut layout, TS_UAV_BASE + slot, visibility, view_dim, uavs[f].format)
+            } else if kind == 5u32 {
+                wgpu_bgl_push_storage_buf(mut layout, TS_TEXTURE_BASE + slot, visibility)
+            } else if kind == 6u32 {
+                layout.push_u32_le(TS_UAV_BASE + slot); layout.push_u32_le(visibility); layout.push_u32_le(1u32)
+                layout.push_u32_le(3u32); layout.push_u32_le(0u32); layout.push_u32_le(0u32)
             } else {
                 return .None
             }
@@ -183,15 +197,21 @@ pub fn ts_kernel_new(
 ) -> Option<TsKernel> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     if pass.cs.is_empty() { return .None }
     let .Some(reflect) = ts_reflect(pass.cs.view_of()) else { return .None }
-    let .Some(wgsl) = dxbc_to_wgsl_cached(pass.cs.view_of(), DxbcBindMap.default_map()) else { return .None }
+    let wgsl = match dxbc_to_wgsl_cached(pass.cs.view_of(), DxbcBindMap.default_map()) {
+        .Some(w) => w
+        .None => match ts_dxbc_to_wgsl(pass.cs.view_of(), DxbcBindMap.default_map()) {
+            .Some((w, _)) => w
+            .None => return .None
+        }
+    }
     for i in 0..reflect.binds.len() {
         if reflect.binds[i].kind != 4u32 { continue }
         let .Some(f) = ts_uav_format(uavs, reflect.binds[i].name.clone()) else { return .None }
         let slot = reflect.binds[i].slot
         let dim = reflect.binds[i].dim
-        let shape = if dim == 8u32 { "3d" } else if dim == 2u32 { "1d" } else { "2d" }
-        let from = "var u$slot: texture_storage_$shape<rgba16float, write>"
-        let to = "var u$slot: texture_storage_$shape<${uavs[f].wgsl}, write>"
+        let shape = if dim == 8u32 { "3d" } else if dim == 5u32 { "2d_array" } else if dim == 2u32 { "1d" } else { "2d" }
+        let from = "texture_storage_$shape<rgba16float, write>"
+        let to = "texture_storage_$shape<${uavs[f].wgsl}, write>"
         wgsl = wgsl.replace(from, to)
     }
     let stages: Vec<TsReflect> = [reflect]
@@ -375,9 +395,17 @@ priv fn ts_view_of(views: [TsView], name: str) -> u64 {
     0u64
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock TrueSKY frame, ID3D11DeviceContext)
+priv fn ts_buf_of(bufs: [TsBuf], name: str) -> (u64, u64) {
+    for i in 0..bufs.len() {
+        if bufs[i].name == name { return (bufs[i].buf, bufs[i].size) }
+    }
+    (0u64, 0u64)
+}
+
 /// Uploads the constants and builds the pass's bind group. Zero when a named resource is missing.
 /// @derived ID3D11DeviceContext::PSSetShaderResources (stock TrueSKY frame)
-priv fn ts_bind(p: TsProgram, views: [TsView]) -> u64 needs { WgpuFfi } {
+priv fn ts_bind_with_bufs(p: TsProgram, views: [TsView], bufs: [TsBuf]) -> u64 needs { WgpuFfi } {
     let group = std.bytes.Bytes.new()
     for i in 0..p.cbufs.len() {
         let _ = WgpuFfi.write_buffer(p.cbufs[i].buf, 0u64, p.cbufs[i].data.view_of())
@@ -388,13 +416,47 @@ priv fn ts_bind(p: TsProgram, views: [TsView]) -> u64 needs { WgpuFfi } {
     }
     for i in 0..p.binds.len() {
         let kind = p.binds[i].kind
-        if kind != 2u32 && kind != 4u32 { continue }
-        let view = ts_view_of(views, p.binds[i].name.clone())
-        if view == 0u64 { return 0u64 }
-        let base = if kind == 2u32 { TS_TEXTURE_BASE } else { TS_UAV_BASE }
-        wgpu_bg_push_view(mut group, base + p.binds[i].slot, view)
+        if kind == 2u32 || kind == 4u32 {
+            let view = ts_view_of(views, p.binds[i].name.clone())
+            if view == 0u64 { return 0u64 }
+            let base = if kind == 2u32 { TS_TEXTURE_BASE } else { TS_UAV_BASE }
+            wgpu_bg_push_view(mut group, base + p.binds[i].slot, view)
+        } else if kind == 5u32 || kind == 6u32 {
+            let (buf, size) = ts_buf_of(bufs, p.binds[i].name.clone())
+            if buf == 0u64 { return 0u64 }
+            let base = if kind == 5u32 { TS_TEXTURE_BASE } else { TS_UAV_BASE }
+            wgpu_bg_push_buf(mut group, base + p.binds[i].slot, buf, 0u64, size)
+        }
     }
     WgpuFfi.create_bg(p.bgl, group.view_of())
+}
+
+/// Uploads the constants and builds the pass's bind group. Zero when a named resource is missing.
+/// @derived ID3D11DeviceContext::PSSetShaderResources (stock TrueSKY frame)
+priv fn ts_bind(p: TsProgram, views: [TsView]) -> u64 needs { WgpuFfi } {
+    ts_bind_with_bufs(p, views, [])
+}
+
+/// Uploads the constants and records one compute dispatch with texture views and structured buffers.
+/// @derived ID3D11DeviceContext::Dispatch (stock TrueSKY frame)
+pub fn ts_dispatch_bufs(
+    k: TsKernel,
+    enc: u64,
+    views: [TsView],
+    bufs: [TsBuf],
+    x: u32,
+    y: u32,
+    z: u32,
+) -> bool needs { WgpuFfi } {
+    let bg = ts_bind_with_bufs(k.program, views, bufs)
+    if bg == 0u64 { return false }
+    let cp = WgpuFfi.begin_compute_pass(enc)
+    WgpuFfi.cpass_set_pipeline(cp, k.pipe)
+    WgpuFfi.cpass_set_bg(cp, 0u32, bg)
+    WgpuFfi.cpass_dispatch(cp, x, y, z)
+    WgpuFfi.cpass_end(cp)
+    let _ = WgpuFfi.release(bg)
+    true
 }
 
 /// Uploads the constants and records one dispatch. False when a named resource is missing.

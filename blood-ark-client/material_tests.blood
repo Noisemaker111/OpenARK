@@ -40,3 +40,57 @@ test "of functions the last one's first counts, unless a node of the material's 
     assert(mt_found(w, calls, "Tile") == 7.0f32)
     assert(mt_found(w, after, "Tile") == 9.0f32)
 }
+
+test "parentless instances and font-sample materials resolve cleanly on local ARK files" {
+    provide { std.sys.Host } {
+        let full = "C:/Program Files (x86)/Steam/steamapps/common/ARK"
+        let has_full = try { std.sys.Fs.exists("$full/ShooterGame/Content/EndGame/Test/AlienStructureMorph/AlienColumn_Morph_MIC.uasset")? } catch { std.sys.IoError { .. } => false }
+        let root = if has_full { full } else {
+            let .Some(r) = dxbc_find_ark_root() else { return }
+            r
+        }
+        let content = "$root/ShooterGame/Content"
+        let w = WornFiles.none(content, false)
+        let samples = [
+            "/Engine/ArtTools/RenderToTexture/Materials/M_UnlitText_01",
+            "/Engine/EngineMaterials/AntiAliasedTextMaterialTranslucent",
+            "/Engine/EngineMaterials/DefaultTextMaterialOpaque",
+            "/Game/EndGame/Environment/OverseerTextDisplay/M_FONT_Overseer",
+            "/Game/EndGame/Environment/OverseerTextDisplay/MIC_OverseerFont",
+            "/Game/EndGame/Test/AlienStructureMorph/AlienColumn_Morph_MIC",
+            "/Game/Extinction/Effects/Materials/Creatures/King_Kaiju/MIC_FireBall_01",
+            "/Game/Extinction/Effects/Materials/Creatures/King_Kaiju/MIC_KK_Rock_Mesh_P",
+        ]
+        let ok = 0u64
+        let tested = 0u64
+        for i in 0u64..samples.len() {
+            let check_path = if samples[i].starts_with("/Engine/") {
+                "$root/Engine/Content/${samples[i][8u64..samples[i].len()]}.uasset"
+            } else {
+                "$content/${samples[i][6u64..samples[i].len()]}.uasset"
+            }
+            let exists = try { std.sys.Fs.exists(check_path)? } catch { std.sys.IoError { .. } => false }
+            if !exists { continue }
+            tested += 1u64
+            let res = try {
+                let file = w.package(samples[i])?
+                let at = 0u64
+                for e in 0u64..w.files[file].pkg.exports.len() {
+                    let kind = w.files[file].pkg.class_of(w.files[file].pkg.exports[e])
+                    if at == 0u64 && (kind == "Material" || kind == "MaterialInstanceConstant") { at = e + 1u64 }
+                }
+                assert(at > 0u64)
+                let m = w.worn(file, at)?
+                assert(m.drawn().len() == 60u64)
+                true
+            } catch {
+                Ue4Error { detail } => {
+                    dbg((samples[i].clone(), detail))
+                    false
+                }
+            }
+            if res { ok += 1u64 }
+        }
+        assert(tested > 0u64 && ok == tested)
+    }
+}

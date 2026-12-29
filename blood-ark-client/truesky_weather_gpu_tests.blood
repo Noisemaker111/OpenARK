@@ -1,0 +1,51 @@
+/// Live RTX 3070 GPU verification of TrueSKY rain texture-array generation and structured-buffer
+/// cloud point queries.
+namespace blood_ark_client
+
+test "TrueSKY rain texture array and cloud point queries execute on wgpu" {
+    provide { std.sys.Host, WgpuFfi } {
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let fx = ts_fx_load(root)
+        if fx.passes.is_empty() { return }
+        if WgpuFfi.init() != 0i32 { return }
+
+        // 1. Generate 32x32x8 rain streak texture array via stock rain/make_rain_texture_array/p0
+        let enc = WgpuFfi.begin_encoder()
+        let rain_opt = ts_rain_texture_array(fx, 32u32, 32u32, 8u32, enc)
+        let _ = WgpuFfi.submit_encoder(enc)
+        assert(rain_opt is .Some(_))
+        if rain_opt is .Some(r) {
+            ts_texture_array_release(r)
+        }
+
+        // 2. Dispatch stock clouds/point_queries/p0 on a 4x4x4 cloud density volume
+        let vol = ts_cloud_volume((4u32, 4u32, 4u32))
+        let cb = Vec.filled(512u64, 0u8)
+        let pts: Vec<(f32, f32, f32)> = [(0.0f32, 0.0f32, 1000.0f32), (500.0f32, -200.0f32, 2000.0f32)]
+        let enc2 = WgpuFfi.begin_encoder()
+        let got = ts_cloud_point_query_gpu(fx, vol.view, cb.view_of(), pts.view_of(), enc2)
+        let got_line = ts_cloud_line_query_gpu(fx, vol.view, cb.view_of(), pts.view_of(), enc2)
+        let light_tex = WgpuFfi.create_texture(16u32, 4u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_BINDING, 0u32)
+        let light_view = WgpuFfi.create_view(light_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        let got_sky = ts_sky_lighting_query_gpu(fx, light_view, cb.view_of(), pts.view_of(), enc2)
+        let _ = WgpuFfi.submit_encoder(enc2)
+        let _ = WgpuFfi.release(light_view)
+        let _ = WgpuFfi.release(light_tex)
+        ts_volume_release(vol)
+        assert(got is .Some(_))
+        if got is .Some(q) {
+            assert(q.output_bytes == 64u64)
+            ts_query_buffers_release(q)
+        }
+        assert(got_line is .Some(_))
+        if got_line is .Some(q) {
+            assert(q.output_bytes == 44u64)
+            ts_query_buffers_release(q)
+        }
+        assert(got_sky is .Some(_))
+        if got_sky is .Some(q) {
+            assert(q.output_bytes == 104u64)
+            ts_query_buffers_release(q)
+        }
+    }
+}
