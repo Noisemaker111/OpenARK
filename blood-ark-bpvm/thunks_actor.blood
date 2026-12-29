@@ -330,7 +330,7 @@ pub fn call_actor_thunk(
             .Some(.Object(match ctx {
                 .Some(id) => {
                     let name = host.memory.get_object_name(id) ?? ""
-                    if name.starts_with("Default__") || name.starts_with("default ") { .None } else { .Some(host.singleton_world) }
+                    if host.pending_kill.contains(id.id) || name.starts_with("Default__") || name.starts_with("default ") { .None } else { .Some(host.singleton_world) }
                 }
                 .None => .None
             }))

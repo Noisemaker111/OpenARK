@@ -539,8 +539,15 @@ priv fn call_ark_ext4_world_math_ui(
             let inv_t = Vec3.new(-rot_t.x, -rot_t.y, -rot_t.z)
             .Some(.Transform(Transform { rotation: inv_q, translation: inv_t, scale3d: inv_s }))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPProjectWorldToScreenPositionRaw (0x12d5670), ProjectWorldToScreenPositionRaw (0x12d5700)
         "bpprojectworldtoscreenpositionraw" => {
-            if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
+            if args.len() > 2u64 {
+                args[2] = .Struct { type_name: "Vector2D", fields: [
+                    StructFieldEntry { name: "X", val: .Float(0.0f32) },
+                    StructFieldEntry { name: "Y", val: .Float(0.0f32) },
+                ] }
+            }
+            if args.len() > 3u64 { args[3] = .Vector(Vec3.zero()) }
             .Some(.Bool(false))
         }
 

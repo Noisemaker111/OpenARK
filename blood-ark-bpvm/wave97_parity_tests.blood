@@ -1,0 +1,20 @@
+namespace blood_ark_bpvm
+
+// Wave 97 parity tests: K2_GetWorld returns None for pending-kill actors,
+// and BPProjectWorldToScreenPositionRaw outputs Vector2D (not Vector) at args[2].
+
+test "wave97 k2_getworld_pending_kill_and_project_world_to_screen_raw" {
+    let host = ArkNativeHost.new()
+    let a = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let e1: Vec<Value> = []
+    assert (host.call_native(.Some(a), .Some("Actor"), "K2_GetWorld", mut e1) catch { _ => .None }) == .Some(.Object(.Some(host.singleton_world)))
+    let _ = host.call_native(.Some(a), .Some("Actor"), "K2_DestroyActor", mut e1) catch { _ => .None }
+    assert (host.call_native(.Some(a), .Some("Actor"), "K2_GetWorld", mut e1) catch { _ => .None }) == .Some(.Object(.None))
+
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let p_args: Vec<Value> = [.Object(.Some(pc)), .Vector(Vec3.zero()), .None, .Vector(Vec3.one()), .Bool(false), .Bool(false)]
+    let ok = host.call_native(.None, .Some("VictoryCore"), "BPProjectWorldToScreenPositionRaw", mut p_args) catch { _ => .None }
+    assert ok == .Some(.Bool(false))
+    assert p_args[2] is .Struct { type_name: "Vector2D", .. }
+    assert p_args[3] == .Vector(Vec3.zero())
+}
