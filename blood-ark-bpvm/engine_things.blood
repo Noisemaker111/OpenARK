@@ -101,11 +101,15 @@ priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attac
     host.keep(who, "LastAttackedTime", .Double(now))
     host.keep(who, "LastAttackTime", .Double(now))
     let at = host.held(who, "CurrentAttackIndex").as_i32()
-    if at >= 0i32 && at.to_u64() < list.len() && host.held(who, "AttackInfos") is .Array(now_all) {
-        let all = now_all.clone()
-        if at.to_u64() < all.len() { all[at.to_u64()] = all[at.to_u64()].with_struct_field("AttackStatusStarted", .Bool(true)); host.keep(who, "AttackInfos", .Array(move all)) }
+    if at >= 0i32 && at.to_u64() < list.len() {
+        if host.held(who, "AttackInfos") is .Array(now_all) {
+            let all = now_all.clone()
+            if at.to_u64() < all.len() { all[at.to_u64()] = all[at.to_u64()].with_struct_field("AttackStatusStarted", .Bool(true)); host.keep(who, "AttackInfos", .Array(move all)) }
+        }
+        let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
+    } else if !known {
+        let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
     }
-    let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
     true
 }
 
