@@ -31,7 +31,7 @@ fn AskedContent.answer_structures(mut c: AskedContent, function: str, q: StockAn
     let s = c.book.classes[at].clone()
     let how = if q.inputs.is_empty() { "" } else { q.inputs[0].clone() }
     match function {
-        "APrimalTargetableActor::PostInitializeComponents" => [full_health(s), full_health(s)].to_vec(),
+        "APrimalTargetableActor::PostInitializeComponents" => [full_health(s), full_health(s), text_number(ascii_lower_str(package_of_class_path(s.text("StructureSettingsClass"))))].to_vec(),
         "APrimalTargetableActor::PlayDying" => {
             let line = match how { "plain" => ["damagetype"].to_vec(), "silent" => ["silentdamagetype", "damagetype"].to_vec(), _ => Vec.new<str>() }
             [text_number(ascii_lower_str(left_where_broken(s, ClassSettings.known_by(line))))].to_vec()

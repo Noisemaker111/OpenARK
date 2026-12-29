@@ -31,7 +31,7 @@ def every_structure():
 @family("structure_is", STANDS, NAME, PAINTS, BEGINS, BREAKS, DECAYS, FRESH, ALLOWED, TAKEN, TORN)
 def structure_is(w, rows):
     a = w.ark
-    rows.head(STANDS, [], ["health", "most"])
+    rows.head(STANDS, [], ["health", "most", "settings"])
     rows.head(NAME, [], ["name"])
     rows.head(PAINTS, ["part"], ["colour"])
     rows.head(BEGINS, ["owner"], ["look", "goes"])
@@ -151,8 +151,10 @@ def structure_is(w, rows):
 
         def stands():
             a.call(STANDS, thing)
-            return [a.get(thing, native, "Health"), a.get(thing, native, "MaxHealth")]
-        ask(STANDS, [], stands, marks={"bUseHarvestingComponent"}, unsaid=("StructureSettingsClass",))
+            cdo = a.get(thing, native, "MyStructureSettingsCDO")
+            cls = a.u64(cdo + 0x10) if cdo else 0
+            return [a.get(thing, native, "Health"), a.get(thing, native, "MaxHealth"), text_number(names(cls).lower())]
+        ask(STANDS, [], stands, marks={"bUseHarvestingComponent"}, by=lambda: a.set(thing, native, "MyStructureSettingsCDO", 0))
 
         def name():
             said = a.alloc(16, note="its name")

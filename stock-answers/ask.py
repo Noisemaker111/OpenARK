@@ -30,12 +30,13 @@ ANSWERS = Path(__file__).parent / "answers"
 def ask_share(wanted, some, share, shares):
     """Asks every `shares`th subject from the `share`th on, in a process of its own."""
     w = World()
-    out, own = {}, len(w.ark.replaced)
+    out, own, built = {}, len(w.ark.replaced), w.ark.built_parts
     for name in wanted:
         start = time.time()
         rows = Rows(w, some, share, shares)
         FAMILIES[name][0](w, rows)
         w.ark.put_back(own)  # What one family answers itself, the next may ask ARK.
+        w.ark.built_parts = built
         out[name] = (rows.heads, rows.answers, rows.unanswered, time.time() - start, rows.missed, rows.functions, rows.facts)
     return out, w.ark.unreadable
 
