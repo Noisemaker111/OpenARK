@@ -1249,6 +1249,49 @@ namespace {namespace}
 """
 
 
+def tied_dispatch(groups):
+    """Preserve the first matching binding, even across overlapping families."""
+    index = {}
+    for i, (_, names) in enumerate(groups):
+        for name in names:
+            index.setdefault(name, i)
+    if not index:
+        return """
+priv fn tied_group(function: str) -> Option<u64> { .None }
+
+priv fn tied(group: u64, function: str, mut f: Frame) -> bool { false }
+"""
+    keys = sorted(index)
+    labels = "".join('    ' + json.dumps(name).replace("$", "$$") + ',\n' for name in keys)
+    ids = "".join("    " + ", ".join(f"{index[name]}u64" for name in keys[i:i+16]) + ",\n"
+                  for i in range(0, len(keys), 16))
+    calls = "".join(f"        {i}u64 => {target}(function, mut f)\n" for i, (target, _) in enumerate(groups))
+    return f"""
+const TIED_NAMES: [str; {len(keys)}] = [
+{labels}]
+
+const TIED_GROUPS: [u64; {len(keys)}] = [
+{ids}]
+
+priv fn tied_group(function: str) -> Option<u64> {{
+    let lo = 0u64
+    let hi = {len(keys)}u64
+    while lo < hi {{
+        let mid = (lo + hi) / 2u64
+        if TIED_NAMES[mid] == function {{ return .Some(TIED_GROUPS[mid]) }}
+        if TIED_NAMES[mid] < function {{ lo = mid + 1u64 }} else {{ hi = mid }}
+    }}
+    .None
+}}
+
+priv fn tied(group: u64, function: str, mut f: Frame) -> bool {{
+    match group {{
+{calls}        _ => false
+    }}
+}}
+"""
+
+
 def package(made, families, namespace="blood_ark_functions", include_lookup=False, lookup_families=None):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
     side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
@@ -1291,9 +1334,9 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
         for i, some in enumerate(parts):
             arms = "\n".join(f'        "{f.m.name}" => {{\n' + "\n".join("            " + x for x in f.binding) + "\n        }" for f in some)
             text.append(f"priv fn {family}_tied_{i + 1}(function: str, mut f: Frame) -> bool {{\n    match function {{\n{arms}\n        _ => return false\n    }}\n    true\n}}")
-            ties.append(f"{family}_tied_{i + 1}")
+            ties.append((f"{family}_tied_{i + 1}", [f.m.name for f in some]))
         out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
-    tied_body = "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
+    tied_body = tied_dispatch(ties)
     if include_lookup:
         selected = families if lookup_families is None else lookup_families
         all_names = sorted({f.m.name for family in selected for f in families[family]})
