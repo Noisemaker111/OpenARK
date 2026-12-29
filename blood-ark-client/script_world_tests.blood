@@ -614,5 +614,23 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         for ev in ["BPInstigatorPossessed", "BPInstigatorUnpossessed", "GetPointOfInterestData", "BPInterceptUseAction", "BPPreventCharacterLanding", "PreventBlockingWithShield"] {
             assert(s.host.has_run("W17Buff", ev))
         }
+
+        // Wave 27 unconditional client runtime events
+        for ev in ["GetUsablePriority", "PreventShowingDinoTooltip", "BP_ShouldDisableBasedCharactersCameraInterpolation", "BPGetCrosshairSpread", "GetPaintingMesh", "BPModifyViewHitDir", "BP_IsCharacterHardAttached", "BP_OnPaintingComponentInitialized", "BP_OnEndCarried", "BPHandleLeftShoulderButton"] {
+            make_bp_event(mut s, "W17Dino", ev)
+        }
+        for ev in ["BP_OverrideCharacterSwimmingBuoyancy", "BPForceDinoNameTargetingTeamOverride", "BPGetDinoNameColorOverride", "BPPreventRidingInstigator", "GetForcedBuffAimOverride", "BP_OnBuffLifetimeUpdated"] {
+            make_bp_event(mut s, "W17Buff", ev)
+        }
+        s.host.keep(dino, "bPaintingInitPending", .Bool(true))
+        s.host.keep(dino, "bEndCarriedPending", .Bool(true))
+        s.host.keep(dino, "bRightShoulderPending", .Bool(true))
+        s.sync_pawn_frame(dino)
+        for ev in ["GetUsablePriority", "PreventShowingDinoTooltip", "BP_ShouldDisableBasedCharactersCameraInterpolation", "BPGetCrosshairSpread", "GetPaintingMesh", "BPModifyViewHitDir", "BP_IsCharacterHardAttached", "BP_OnPaintingComponentInitialized", "BP_OnEndCarried", "BPHandleLeftShoulderButton"] {
+            assert(s.host.has_run("W17Dino", ev))
+        }
+        for ev in ["BP_OverrideCharacterSwimmingBuoyancy", "BPForceDinoNameTargetingTeamOverride", "BPGetDinoNameColorOverride", "BPPreventRidingInstigator", "GetForcedBuffAimOverride", "BP_OnBuffLifetimeUpdated"] {
+            assert(s.host.has_run("W17Buff", ev))
+        }
     }
 }
