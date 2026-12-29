@@ -189,6 +189,7 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             if first.get_struct_field("GrappleOwner").as_object().is_none() { .Some(.Byte(0u8)) } else { return .None }
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCharacterStatusTameable (0x663170)
+        // @runs APrimalDinoCharacter::BSetupDinoTameable APrimalDinoCharacter::BPUnsetupDinoTameable
         "setcharacterstatustameable" => {
             if host.held_flag(id, "bCheatForceTameRide") { host.keep(id, "bCanBeTamed", .Bool(true)) }
             if !host.held_flag(id, "bCanBeTamed") && !host.held_flag(id, "bIsTrapTamed") { return .Some(.None) }
@@ -199,6 +200,11 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                         host.keep_at(st, "CurrentStatusValues", 4i32, .Float(max_food))
                     }
                 }
+            }
+            if first.as_bool() {
+                let _ = host.raise(id, "BSetupDinoTameable", [])
+            } else {
+                let _ = host.raise(id, "BPUnsetupDinoTameable", [])
             }
             .None
         }
