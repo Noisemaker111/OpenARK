@@ -1495,7 +1495,8 @@ pub fn find_stock_rep_layout(name: str) -> Option<RepLayout> {
     else if name == "PrimalCharacterStatusComponent" || name == "/Script/ShooterGame.PrimalCharacterStatusComponent" { .Some(build_status_component_layout()) }
     else if name == "PrimalInventoryComponent" || name == "/Script/ShooterGame.PrimalInventoryComponent" { .Some(build_inventory_component_layout()) }
     else if name == "CharacterMovementComponent" || name == "/Script/Engine.CharacterMovementComponent" { .Some(build_character_movement_layout()) }
-    else { species_layout(name) }
+    else if species_layout(name) is .Some(l) { .Some(l) }
+    else { find_extra_stock_rep_layout(name) }
 }
 
 /// Returns the full stock v361.7 `ClassNetCache` by short name or UE4 class path.

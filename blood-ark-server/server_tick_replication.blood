@@ -42,7 +42,12 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         } else {
             srv.native_structure_values(si, layout)
         }
-        if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
+        if !compat {
+            if srv.creature_scripts.rt is .Some(rt) && srv.creature_scripts.things.lookup(st.actor_guid.val) is .Some(id) {
+                srv.apply_native_script(rt, id, layout, mut svals)
+            }
+            srv.structure_scripts.extend_values(st, mut layout, mut svals)
+        }
         if !compat {
             if srv.structures.linked_ids.get_view(st.structure_id) is .Some(lids) && !lids.is_empty() {
                 let arr = Vec.with_capacity<RepPropValue>(lids.len())

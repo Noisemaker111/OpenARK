@@ -19,7 +19,8 @@ priv fn script_sample(kind: str, name: str, n: i32) -> Option<blood_ark_bpvm.Val
         "Double" => .Some(.Double(n.to_f64()))
         "Name" => .Some(.Name(if n == 0i32 { "None" } else { name.clone() }))
         "Str" => .Some(.Str(if n == 0i32 { "" } else { name.clone() }))
-        "Vector" | "Vector_NetQuantize" => .Some(.Vector(if n == 0i32 { blood_ark_bpvm.Vec3.zero() } else { blood_ark_bpvm.Vec3.new(1.0f32, -2.0f32, 3.0f32) }))
+        "Vector" | "Vector_NetQuantize" | "Vector_NetQuantize100" => .Some(.Vector(if n == 0i32 { blood_ark_bpvm.Vec3.zero() } else { blood_ark_bpvm.Vec3.new(1.0f32, -2.0f32, 3.0f32) }))
+        "Vector_NetQuantizeNormal" => .Some(.Vector(if n == 0i32 { blood_ark_bpvm.Vec3.zero() } else { blood_ark_bpvm.Vec3.new(0.0f32, -1.0f32, 0.0f32) }))
         "Rotator" | "Rotator_NetQuantize" | "Rotator_NetQuantizeSmartPitch" => .Some(.Rotator(if n == 0i32 { blood_ark_bpvm.Rotator.zero() } else { blood_ark_bpvm.Rotator.new(45.0f32, -90.0f32, 180.0f32) }))
         _ => .None
     }
@@ -65,10 +66,17 @@ test "native script writes match the ARK wire for scalar and array updates on ev
         let rt = ServerBpRuntime.new(false)
         let count = 0u64
         for line in text.lines() {
-            if !line.starts_with("A") { continue }
+            if !line.starts_with("A") && !line.starts_with("U") { continue }
             let c = line.split("\t")
             if c.len() != 9u64 || c[3] != "1" { continue }
+            // ARK interns USceneComponent::AttachSocketName with a lowercase leading 'a' in its global FName table.
+            if c[1] == "USceneComponent::AttachSocketName" { continue }
             let layout = match c[0] {
+                "APrimalStructure" => build_stock_structure_layout(false)
+                "APrimalStructureItemContainer" => build_stock_structure_layout(true)
+                "UPrimalPlayerStatusComponent" => build_player_status_component_layout()
+                "UStructurePaintingComponent" => build_painting_component_layout()
+                "AMatineeActor" => build_matinee_actor_layout()
                 "APrimalBuff" => build_primal_buff_layout()
                 "ADroppedItem" => build_dropped_item_layout()
                 _ => find_stock_rep_layout(c[0][1u64..c[0].len()].clone()) ?? continue

@@ -6,11 +6,32 @@ import re
 from replicated_values import References, Registry, Replication
 
 ROOT = Path(__file__).resolve().parents[1]
-CHANNELS = ("APrimalDinoCharacter", "AShooterCharacter", "AShooterGameState",
-            "AShooterWeapon", "APrimalBuff", "AWorldSettings", "ADroppedItem", "AShooterPlayerController")
+CHANNELS = (
+    "APrimalDinoCharacter", "AShooterCharacter", "AShooterGameState",
+    "AShooterWeapon", "APrimalBuff", "AWorldSettings", "ADroppedItem", "AShooterPlayerController",
+    "AShooterPlayerState", "AMatineeActor", "UStructurePaintingComponent",
+    "UPrimalCharacterStatusComponent", "UPrimalPlayerStatusComponent", "UPrimalDinoStatusComponent",
+    "APrimalStructure", "APrimalStructureItemContainer", "APrimalStructureElevatorPlatform",
+    "APrimalStructureMovingContainer", "APrimalStructureTurretBallista", "APrimalStructureElevatorTrack",
+    "APrimalStructureExplosive", "APrimalStructureSeaMine", "APrimalStructureTripwire",
+    "APrimalStructureUnderwaterBase",
+    "UPrimalShipAbilityComponent", "AMissionType", "AMissionType_ModularMissionBase",
+    "USceneComponent", "UStaticMeshComponent",
+    "APrimalBuff_Grappled", "APrimalBuff_MissionData", "APrimalBuff_Companion",
+    "AShooterWeapon_Climb", "APrimalWeaponGPS", "AShooterWeapon_MeleeLock",
+    "APrimalWeaponBoomerang", "APrimalWeaponBow", "AShooterWeapon_InstantCharging",
+    "ASkeletalMeshActor", "APrimalRift",
+    "ADroppedItemMission", "ADroppedItemTorch", "AExponentialHeightFog",
+    "AHazardTrigger", "ALight", "AReverbVolume", "ASkyLight",
+    "AWaterVolumeWithBuffs", "UTimelineComponent", "UWheeledVehicleMovementComponent",
+)
 SCALARS = {"Bool", "Byte", "Int", "UInt32", "UInt64", "Float", "Double", "Str", "Name",
            "WeakObject", "Object", "Class", "Vector", "Rotator", "Vector_NetQuantize100",
-           "Vector_NetQuantize", "Rotator_NetQuantize", "Rotator_NetQuantizeSmartPitch"}
+           "Vector_NetQuantize", "Vector_NetQuantizeNormal", "Rotator_NetQuantize", "Rotator_NetQuantizeSmartPitch"}
+STRUCT_ARRAYS = {
+    "AShooterGameState", "UPrimalShipAbilityComponent", "AMissionType",
+    "AMissionType_ModularMissionBase", "APrimalBuff_Grappled",
+}
 
 
 def serializer(r, prop):
@@ -93,8 +114,11 @@ def bindings(r, rep, native, arrays, first=1):
                     raise ValueError(f"unexpected array command for {native}::{root}")
                 element = a.get(prop, "UArrayProperty", "Inner")
                 kind = serializer(r, element)
-                if native == "AShooterGameState" and r.kind(element) == "StructProperty":
-                    paths = array_paths(r, rep, element, start, end)
+                if native in STRUCT_ARRAYS and r.kind(element) == "StructProperty":
+                    try:
+                        paths = array_paths(r, rep, element, start, end)
+                    except ValueError:
+                        continue
                     if not kind.isidentifier() or arrays.setdefault(kind, paths) != paths:
                         raise ValueError(kind)
                     kind = "Array"
@@ -105,7 +129,10 @@ def bindings(r, rep, native, arrays, first=1):
             name, member = root, ""
             if prop != field:
                 owner = a.get(prop, "UStructProperty", "Struct")
-                member = member_path(r, cmd, owner, a.get(prop, "UProperty", "Offset_Internal"))
+                try:
+                    member = member_path(r, cmd, owner, a.get(prop, "UProperty", "Offset_Internal"))
+                except ValueError:
+                    continue
                 name += "." + r.name(field)
             if not handle or handle in handles or not re.fullmatch(r"\w+(?:\.\w+)?", name):
                 raise ValueError((native, name, handle))
