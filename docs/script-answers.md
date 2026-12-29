@@ -12,6 +12,9 @@ for a dispatch specific to one package. A class hook for generated events can na
 kind it dispatches, such as `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
 A mesh dispatch uses `AnimBlueprintGeneratedClass` on the receiving class. Only the fields read from a cooked
 mesh can supply the animation class, and the method belongs to its implementing package after inheritance.
+A graph input handler also needs the client's `EvaluateGraphExposedInputs` dispatch and a row in
+`ark-client-list/script-graph-inputs.tsv` linking that attached graph, its reachable node property and
+the implementing package and method. A handler on a graph with no attached mesh stays open.
 There is no general wildcard. The client scans its own sources. Server hooks, test code,
 interpreter comparisons and gameplay logs cannot start a chain for it.
 
