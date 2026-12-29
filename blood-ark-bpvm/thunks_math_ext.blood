@@ -1042,12 +1042,13 @@ pub fn call_math_ext_thunk(
             let at = arg_at(args, 1).as_u8().to_u64()
             .Some(.Name(if at < of.names.len() { of.names[at].clone() } else { "None" }))
         }
-        // @derived ShooterGameServer.pdb UKismetNodeHelperLibrary::GetEnumeratorUserFriendlyName, UUserDefinedEnum::GetEnumText
+        // @derived ShooterGameServer.pdb UKismetNodeHelperLibrary::GetEnumeratorUserFriendlyName (0x25afd30), UUserDefinedEnum::GetEnumText
         "getenumeratoruserfriendlyname" => {
-            let of = choices_of(host, arg_at(args, 0)) ?? return .None
             let at = arg_at(args, 1).as_u8().to_u64()
-            if at >= of.shown.len() { return .None }
-            .Some(.Str(of.shown[at].clone()))
+            match choices_of(host, arg_at(args, 0)) {
+                .Some(of) => if at < of.shown.len() { .Some(.Str(of.shown[at].clone())) } else { .Some(.Str("None")) },
+                .None => .Some(.Str("None")),
+            }
         }
 
         // --- Additional trig / date-time / misc ---
