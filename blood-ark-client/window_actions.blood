@@ -228,6 +228,9 @@ fn handle_e_interact(
             .Some(sess) => {
                 let p_ue_x = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
                 let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                let p_ue_z = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z + (surv.y - eye.y) * 100.0f32 } else { surv.y * 100.0f32 }
+                let cp = std.f32.cos(surv.pitch_rad)
+                let forward = math.Vec3.new(std.f32.sin(surv.yaw_rad) * cp, std.f32.cos(surv.yaw_rad) * cp, std.f32.sin(surv.pitch_rad))
                 // 1. Nearest replicated door within 4.5 m
                 let best_door = 0u32; let best_door_d2 = 202_500.0f32
                 // 2. Nearest replicated bed within 4.5 m (for fast-travel map)
@@ -270,6 +273,8 @@ fn handle_e_interact(
                         write_line("ui_toggle: open_remote_inventory_e struct_guid=$best_cont_ag inv_guid=$best_cont_ig rpc_sent=$sent")
                         inv_ui_dirty = true
                     }
+                    handled = true
+                } else if sess.local_actor_use(math.Vec3.new(p_ue_x, p_ue_y, p_ue_z), forward) {
                     handled = true
                 } else if find_nearest_remote_human(sess.actors, p_ue_x, p_ue_y, 450.0f32) is .Some(hg) {
                     if sess.rpc_events.pending_tribe_inviter_guid == hg {

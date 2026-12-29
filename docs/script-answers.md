@@ -162,8 +162,13 @@ are the objects of this connection. An actor entry with the selected index can d
 or handle it locally. An entry for a component cannot replace one for an actor. The ordered channel
 queue delivers ClientDoMultiUse replies to the named actor, including when the controller has no
 animation graph. Both paths require the actor's Blueprint use flag. BPTryMultiUse stays on the server.
-The binding list includes menu requests only for structures the window recognizes.
-This covers the window's existing actions. The full radial menu and component replies remain open.
+The Use key also asks the nearest visible, enabled scripted actor in the window’s forward cone within
+4.5 metres. A class can supply its menu even when it has no piece in the building palette. The tap
+can take a single immediate client-only choice. It cannot guess among entries or select a server
+action. Mod Studio’s local world accepts `choices` and `choose:<actor guid>=<use index>` for explicit
+selection. The client checks the target and its current offer again before acting. It reports a sent
+request separately from a local action. The cone uses actor origins, so it can differ from the
+game’s collision trace. The full radial menu, timed activation and component replies remain open.
 
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
