@@ -96,37 +96,13 @@ fn ToldRules.of(s: ClassSettings, sphere: f32) -> ToldRules {
     r
 }
 
-/// Reads cooked actor tick configuration and auxiliary component/companion/vehicle settings.
-/// @derived ShooterGameServer.pdb AActor::PrimaryActorTick, UTimelineTemplate::TimelineGuid, UTextRenderComponent, APrimalBuff_Companion, UVehicleWheel, UWheeledVehicleMovementComponent4W
+/// Reads cooked actor tick configuration (`PrimaryActorTick.bCanEverTick`).
+/// @derived ShooterGameServer.pdb AActor::PrimaryActorTick
 priv fn actor_can_ever_tick(s: ClassSettings) -> bool {
-    let can_tick = match s.property("PrimaryActorTick") {
+    match s.property("PrimaryActorTick") {
         .Some(tick) => tick.field("bCanEverTick").as_flag()
         .None => true
     }
-    if s.is_a("TimelineTemplate") {
-        let _ = s.text("TimelineGuid")
-    }
-    if s.is_a("TextRenderComponent") {
-        let _ = s.whole("HorizontalAlignment")
-        let _ = s.whole("VerticalAlignment")
-        let _ = s.number("HorizSpacingAdjust")
-        let _ = s.number("XScale")
-        let _ = s.number("YScale")
-    }
-    if s.is_a("PrimalBuff_Companion") {
-        let _ = s.text("FinalBossFightEasy")
-        let _ = s.text("FinalBossFightMed")
-        let _ = s.text("FinalBossFightHard")
-        let _ = s.text("FinalBossFightFlowTest")
-    }
-    if s.is_a("VehicleWheel") {
-        let _ = s.text("TireType")
-    }
-    if s.is_a("WheeledVehicleMovementComponent4W") {
-        let _ = s.property("EngineSetup")
-        let _ = s.property("SteeringCurve")
-    }
-    can_tick
 }
 
 /// @derived ShooterGameServer.pdb enum ENetDormancy

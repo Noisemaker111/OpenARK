@@ -93,19 +93,19 @@ test "verify all 868 player_opus_recordings.tsv streams against local ARK SoundW
             let full_path = "$root/ShooterGame/Content/$rel.uasset"
             let raw = std.sys.Fs.read(full_path) catch { std.sys.IoError { .. } => continue }
             let dec = decode_streamed_opus_soundwave(raw.view_of())?
-            let exp_bytes = ts_i64(b_cols[0u64]).to_u64() * 65536u64
-                + ts_i64(b_cols[1u64]).to_u64()
+            let exp_bytes = opus_test_i64(b_cols[0u64]).to_u64() * 65536u64
+                + opus_test_i64(b_cols[1u64]).to_u64()
             assert(dec.total_stream_bytes == exp_bytes)
             for k in 0u64..4u64 {
                 let got_w = dec.stream_sha256[2u64 * k].to_u64() * 256u64 + dec.stream_sha256[2u64 * k + 1u64].to_u64()
-                let exp_w = ts_i64(o_cols[k]).to_u64()
+                let exp_w = opus_test_i64(o_cols[k]).to_u64()
                 assert(got_w == exp_w)
             }
-            let exp_rate = ts_i64(o_cols[4u64]).to_u32()
-                + (ts_i64(o_cols[5u64]).to_u32() << 16u32)
-            let exp_ch = ts_i64(o_cols[6u64]).to_u32()
-            let exp_sz = ts_i64(o_cols[7u64]).to_u64() * 65536u64
-                + ts_i64(o_cols[8u64]).to_u64()
+            let exp_rate = opus_test_i64(o_cols[4u64]).to_u32()
+                + (opus_test_i64(o_cols[5u64]).to_u32() << 16u32)
+            let exp_ch = opus_test_i64(o_cols[6u64]).to_u32()
+            let exp_sz = opus_test_i64(o_cols[7u64]).to_u64() * 65536u64
+                + opus_test_i64(o_cols[8u64]).to_u64()
             assert(dec.header.sample_rate == exp_rate)
             assert(dec.header.channels == exp_ch)
             assert(dec.header.sample_data_size == exp_sz)
@@ -116,6 +116,24 @@ test "verify all 868 player_opus_recordings.tsv streams against local ARK SoundW
         dbg("OPUS 868 VERIFY: $verified / 868 SoundWaves bit-exact on bytes, SHA-256 stream, rate, channels, PCM size ($total_pkts RFC 6716 packets)")
         assert(verified == 868u32)
     }
+}
+
+priv fn opus_test_i64(s: str) -> i64 {
+    let neg = false
+    let i = 0u64
+    if s.len() > 0u64 && s.byte(0u64) == '-' {
+        neg = true
+        i = 1u64
+    }
+    let acc = 0i64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= '0' && c <= '9' {
+            acc = acc * 10i64 + (c - '0').to_i64()
+        }
+        i += 1u64
+    }
+    if neg { -acc } else { acc }
 }
 
 test "split_opus_packet and EcDec RFC 6716 range decoder" {
