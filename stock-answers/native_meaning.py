@@ -2976,15 +2976,20 @@ class Reader:
 
     @staticmethod
     def split_ite(p):
-        """Peels outer `add`s to find an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
-        base_p, more = p, const(0, 64)
-        while base_p.op == "add":
-            if base_p.a[0].op == "ite":
-                return base_p.a[0], add(base_p.a[1], more)
-            if base_p.a[1].op == "ite":
-                return base_p.a[1], add(base_p.a[0], more)
-            base_p, more = base_p.a[0], add(base_p.a[1], more)
-        return (base_p, more) if base_p.op == "ite" else (None, None)
+        """Peels linear terms around an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
+        if p.op == "ite":
+            return p, const(0, 64)
+        if p.op != "add":
+            return None, None
+        some, off = linear(p)
+        found = next((x for x, k in some.items() if k == 1 and x.op == "ite"), None)
+        if found is None:
+            return None, None
+        more = const(off, 64)
+        for x, k in sorted(some.items(), key=lambda t: t[0].n):
+            if x is not found:
+                more = add(more, x if k == 1 else mul(x, const(k, 64)))
+        return found, more
 
     def fetch(self, p, n, s):
         if p.op == "const":
@@ -3047,6 +3052,27 @@ class Reader:
             for c, one in reversed(row[:-1]):
                 v = ite(c, self.fetch(one, n, s), v)
             return v
+        if len(some) == 1 and n in (1, 2, 4, 8):
+            (idx, stride), = some.items()
+            if stride > 0 and (sec := next(((lo, hi) for lo, hi in self.sections if lo <= off < hi), None)):
+                lo, hi = sec
+                bound = None
+                if idx.op == "cat" and len(idx.a) == 2 and idx.a[0].w <= 8 and is_const(idx.a[1], 0):
+                    bound = 1 << idx.a[0].w
+                elif idx.op == "and" and idx.a[1].op == "const" and 0 < idx.a[1].a[0] < 256:
+                    bound = idx.a[1].a[0] + 1
+                elif stride == n and n in (1, 2) and self.a.name_of(off) == "`string'":
+                    k = 0
+                    while k < 256 and off + (k + 1) * n <= hi:
+                        val = int.from_bytes(self.a.read(off + k * n, n), "little")
+                        k += 1
+                        if val == 0:
+                            bound = k
+                            break
+                if bound == 1 and int.from_bytes(self.a.read(off, n), "little") == 0:
+                    return const(0, 8 * n)
+                if bound and off + (bound - 1) * stride + n <= hi:
+                    return node("table", 8 * n, off, stride, bound, idx)
         base, off = self.deeper(*self.reach(p, s), n)
         return self.load(s, base, off, n)
 

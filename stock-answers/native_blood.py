@@ -110,6 +110,9 @@ class Writer:
         if op == "elem":
             k, text = n.a[2].kind, self.fn.element(self, n)
             return f"std.{k}.to_bits({text})" if k in ("f32", "f64") else turned(text, blood_kind(n.a[2]), t)
+        if op == "table":
+            off, stride, length, idx = n.a
+            return f"{self.fn.rdata_table(off, stride, length, n.w)}({self.u(idx)})"
         if op == "ite":
             return f"(if {self.b(n.a[0])} {{ {self.u(n.a[1])} }} else {{ {self.u(n.a[2])} }})"
         if op == "cat":
@@ -378,6 +381,12 @@ class Function:
 
     def spot(self, base, leaf):
         return self.base_name(base) if simple(leaf) else f"{self.base_name(base)}.{self.made.field(self.m.kinds[base], leaf)}"
+
+    def rdata_table(self, off, stride, length, w):
+        key = (off, stride, length, w)
+        if key not in self.made.rdata_tables:
+            self.made.rdata_tables[key] = f"ark_table_{off - BASE:x}_{stride}_{length}_{w}"
+        return self.made.rdata_tables[key]
 
     def symbol(self, n):
         """The address of something of the program's own, by its name."""
@@ -952,7 +961,7 @@ class Made:
         self.reader, self.places = reader, reader.places
         self.types, self.fields, self.methods, self.used = {}, defaultdict(dict), {}, set()
         self.built_in = {v: k.removeprefix("NAME_") for k, v in reversed(reader.a.layouts.enum("EName").items())}
-        self.functions, self.why, self.symbols, self.classes, self.names = [], {}, {}, {}, {}
+        self.functions, self.why, self.symbols, self.classes, self.names, self.rdata_tables = [], {}, {}, {}, {}, {}
 
     def use(self, kind):
         self.types.setdefault(camel(kind), kind)
@@ -979,6 +988,7 @@ class Made:
     def add(self, name, receiver=None):
         before = {k: dict(v) for k, v in self.fields.items()}
         types = dict(self.types)
+        rdata_tables = dict(self.rdata_tables)
         try:
             fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
             fn.binding = self.bind(fn)
@@ -996,6 +1006,7 @@ class Made:
             self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             self.fields = defaultdict(dict, before)
             self.types = types
+            self.rdata_tables = rdata_tables
 
     def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
@@ -1245,6 +1256,11 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
     rows = {k: v for group in families.values() for fn in group for k, v in fn.row_types.items()}
     for kind, none in sorted(rows.items()):
         blocks.append(f"priv fn ark_row_{kind}(items: Vec<{kind}>, i: u64) -> {kind} {{ items.get_cloned(i) ?? {none} }}")
+    for (off, stride, length, w), fn_name in sorted(made.rdata_tables.items()):
+        t = f"u{w}"
+        nbytes = w // 8
+        arms = [f"        {i}u64 => {int.from_bytes(made.reader.a.read(off + i * stride, nbytes), 'little'):#x}{t}" for i in range(length)]
+        blocks.append(f"priv fn {fn_name}(i: u64) -> {t} {{\n    match i {{\n" + "\n".join(arms) + f"\n        _ => 0{t}\n    }}\n}}")
     out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
     out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {literal(x)},\n" for x in made.symbols) + "    ]\n}\n"
     out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
