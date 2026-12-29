@@ -26,6 +26,7 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge nobody can name
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
 - a build that plays, since a merge that is being looked for
+- a build that plays, since a merge that is being looked for
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -36,4 +37,3 @@ Trunk is missing, and still expected to have:
 - answers ServerStopAltFire (crafting), every request reaches its target (rejoin-after), every request reaches its target (save-after), sends nothing unreadable (save), shows Lystro_Character_BP_C, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (rejoin), shows no other thing stock never shows (save) and 6 more, since a merge that is being looked for
 - sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
-- a build that plays, since a merge that is being looked for
