@@ -111,14 +111,16 @@ pub fn ArkNativeHost.item_may_be_used(mut host: ArkNativeHost, item: ObjectId, i
 /// @runs UPrimalItem::BPPreUseItem
 pub fn ArkNativeHost.item_about_to_be_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BPPreUseItem", []) }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), AActor::BPInventoryItemUsed (0x029fc330), ADayCycleManager::BPOverrideItemAutoDecreaseDurability (0x01380b90)
-/// @runs UPrimalItem::BlueprintUsed AActor::BPInventoryItemUsed ADayCycleManager::BPOverrideItemAutoDecreaseDurability
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), BPOnItemConsumed (0x01366810), BPItemBelowDurabilityThreshold (0x013666f0), AActor::BPInventoryItemUsed (0x029fc330), ADayCycleManager::BPOverrideItemAutoDecreaseDurability (0x01380b90)
+/// @runs UPrimalItem::BlueprintUsed UPrimalItem::BPOnItemConsumed UPrimalItem::BPItemBelowDurabilityThreshold AActor::BPInventoryItemUsed ADayCycleManager::BPOverrideItemAutoDecreaseDurability
 pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
     if host.singleton_day_cycle.id != 0u64 {
         let _ = host.raise(host.singleton_day_cycle, "BPOverrideItemAutoDecreaseDurability", [.Object(.Some(item))])
     }
     let _ = host.raise(item, "BlueprintUsed", [])
+    let _ = host.raise(item, "BPItemBelowDurabilityThreshold", [])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        let _ = host.raise(item, "BPOnItemConsumed", [.Object(.Some(bag)), .Int(1i32)])
         if host.get_owner(bag) is .Some(owner) {
             let _ = host.raise(owner, "BPInventoryItemUsed", [.Object(.Some(item))])
         }
@@ -165,9 +167,11 @@ pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// Why the class does not let `player` make it; empty when it does.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, BPIsValidCraftingResource (0x0136be60), BPRemoteInventoryAllowCrafting (0x0136c340), BPRemoteInventoryGetMaxVisibleSlots (0x0136c4d0), APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory (0x01388970)
-/// @runs UPrimalItem::BPAllowCrafting UPrimalInventoryComponent::BPIsValidCraftingResource UPrimalInventoryComponent::BPRemoteInventoryAllowCrafting UPrimalInventoryComponent::BPRemoteInventoryGetMaxVisibleSlots APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, BPIsValidCraftingResource (0x0136be60), BPRemoteInventoryAllowCrafting (0x0136c340), BPRemoteInventoryGetMaxVisibleSlots (0x0136c4d0), UPrimalItem::BPOverrideCraftingConsumption (0x013668d0), BPPassNetItemInfoFromRecipeItems (0x01366990), APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory (0x01388970)
+/// @runs UPrimalItem::BPAllowCrafting UPrimalItem::BPOverrideCraftingConsumption UPrimalItem::BPPassNetItemInfoFromRecipeItems UPrimalInventoryComponent::BPIsValidCraftingResource UPrimalInventoryComponent::BPRemoteInventoryAllowCrafting UPrimalInventoryComponent::BPRemoteInventoryGetMaxVisibleSlots APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory
 pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str {
+    let _ = host.raise(item, "BPOverrideCraftingConsumption", [.Int(1i32)])
+    let _ = host.raise(item, "BPPassNetItemInfoFromRecipeItems", [.Array([])])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         let _ = host.raise(bag, "BPIsValidCraftingResource", [.Object(.Some(item))])
         let _ = host.raise(bag, "BPRemoteInventoryAllowCrafting", [.Object(.Some(player))])

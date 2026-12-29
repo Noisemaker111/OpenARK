@@ -1445,8 +1445,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, AddBuffToGiveOwnerCharacter
-        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, BPPreventUseOntoItem (0x01366cb0), AddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPPreventUseOntoItem UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
         "applyskin" => {
             if target is .Some(id) {
                 host.keep(id, "ItemSkinTemplate", first.clone())
@@ -1473,6 +1473,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         "useitemontoitem" => {
             if target is .Some(id) {
+                if host.raise(id, "BPPreventUseOntoItem", [first.clone()]) is .Some(no) && no.as_bool() { return .Some(.None) }
                 let ok = (host.raise(id, "BPSupportUseOntoItem", [first.clone()]) ?? .Bool(true)).as_bool()
                 if ok { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
             }
@@ -1492,13 +1493,14 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Bool(handled))
         }
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
-        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0)
-        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0)
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure
         "bpturretpreventstargeting" => {
             let prev = match target {
                 .Some(id) => {
                     if first.as_object() is .Some(other) && host.is_a(other, "PrimalStructureTurret") {
                         let _ = host.raise(id, "BPCopyCustomSettingsFromTurret", [.Object(.Some(other))])
+                        let _ = host.raise(id, "BPNotifyAmmoBoxReloadedStructure", [.Object(.Some(other))])
                     }
                     (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
                 }

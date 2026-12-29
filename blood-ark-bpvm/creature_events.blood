@@ -40,8 +40,8 @@ pub fn ArkNativeHost.class_hears_blows(host: ArkNativeHost, class: str) -> bool 
 }
 
 /// Tells an actor's own script, and whoever listens to it, of a blow it takes, before its health falls.
-/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), APrimalCharacter::BPCanNotifyTeamAggroAI (0x0139cc90), APrimalStructure::BPGetAggroDinoOnDamageSettings (0x01386380), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0), UShooterDamageType::BPAdjustAggro (0x013bebf0), ACharacter::BPOverrideCharacterSound (0x024b14d0)
-/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalCharacter::BPCanNotifyTeamAggroAI APrimalStructure::BPGetAggroDinoOnDamageSettings APrimalTargetableActor::BPSupressImpactEffects UShooterDamageType::BPAdjustAggro ACharacter::BPOverrideCharacterSound
+/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, BPModifyArmorValue (0x013939a0), BPOnDinoDealDamage (0x01393d20), APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), BPCanNotifyTeamAggroAI (0x0139cc90), BPIsBlockedByShield (0x0139d3d0), BPModifyViewHitDir (0x0139d810), APrimalStructure::BPGetAggroDinoOnDamageSettings (0x01386380), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0), UShooterDamageType::BPAdjustAggro (0x013bebf0), ACharacter::BPOverrideCharacterSound (0x024b14d0)
+/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalBuff::BPModifyArmorValue APrimalBuff::BPOnDinoDealDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalCharacter::BPCanNotifyTeamAggroAI APrimalCharacter::BPIsBlockedByShield APrimalCharacter::BPModifyViewHitDir APrimalStructure::BPGetAggroDinoOnDamageSettings APrimalTargetableActor::BPSupressImpactEffects UShooterDamageType::BPAdjustAggro ACharacter::BPOverrideCharacterSound
 pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
     if !host.held_flag(victim, "bCanBeDamaged") { return }
     let dmg_cdo = host.default_object(if blow.kind.is_empty() { "DamageType" } else { blow.kind })
@@ -59,6 +59,18 @@ pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId,
     }
     if host.is_a(victim, "PrimalCharacter") {
         let _ = host.raise(victim, "BPCanNotifyTeamAggroAI", [.Object(.None)])
+        let _ = host.raise(victim, "BPIsBlockedByShield", [hit.clone(), .Vector(way), .Bool(false)])
+        let _ = host.raise(victim, "BPModifyViewHitDir", [.Object(blow.causer), .Float(0.0f32)])
+        let vbuffs = host.active_buff_actors(victim)
+        for i in 0..vbuffs.len() {
+            let _ = host.raise(vbuffs[i], "BPModifyArmorValue", [.Object(.None), .Float(0.0f32)])
+        }
+    }
+    if blow.causer is .Some(att) {
+        let abuffs = host.active_buff_actors(att)
+        for i in 0..abuffs.len() {
+            let _ = host.raise(abuffs[i], "BPOnDinoDealDamage", [hit.clone(), .Vector(way), .Float(damage), .Class(if blow.kind.is_empty() { .None } else { .Some(blow.kind.clone()) }), .Float(0.0f32)])
+        }
     }
     if host.is_a(victim, "PrimalTargetableActor") {
         let _ = host.raise(victim, "BPSupressImpactEffects", [.Float(damage), blow.event_value(damage), dealer.clone(), causer.clone(), .Bool(false), .Object(.None)])
@@ -132,13 +144,15 @@ pub fn ArkNativeHost.actor_falls_dead(mut host: ArkNativeHost, who: ObjectId, da
 }
 
 /// Tells a controller whom its creature goes for now has changed.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bNotifyBPTargetSet, BPGetTargetingDesire (0x0135a350), BPForceTargetDinoRider (0x0135a2d0), APrimalBuff::BPGetDinoTargetingRangeMultiplier (0x01393150)
-/// @runs APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::ChangedAITarget APrimalDinoAIController::BPGetTargetingDesire APrimalDinoAIController::BPForceTargetDinoRider APrimalBuff::BPGetDinoTargetingRangeMultiplier
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bNotifyBPTargetSet, BPGetTargetingDesire (0x0135a350), BPForceTargetDinoRider (0x0135a2d0), BPOverrideIgnoredByWildDino (0x0135a470), APrimalDinoCharacter::BPOverrideIsSubmergedForWaterTargeting (0x013a6390), APrimalBuff::BPGetDinoTargetingRangeMultiplier (0x01393150)
+/// @runs APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::ChangedAITarget APrimalDinoAIController::BPGetTargetingDesire APrimalDinoAIController::BPForceTargetDinoRider APrimalDinoAIController::BPOverrideIgnoredByWildDino APrimalDinoCharacter::BPOverrideIsSubmergedForWaterTargeting APrimalBuff::BPGetDinoTargetingRangeMultiplier
 pub fn ArkNativeHost.controller_targets_anew(mut host: ArkNativeHost, mind: ObjectId) {
     let _ = host.raise(mind, "ChangedAITarget", [])
     let _ = host.raise(mind, "BPGetTargetingDesire", [.Object(.None), .Float(1.0f32)])
     let _ = host.raise(mind, "BPForceTargetDinoRider", [.Object(.None)])
+    let _ = host.raise(mind, "BPOverrideIgnoredByWildDino", [.Object(.None)])
     if host.pawns.lookup(mind.id) is .Some(who) {
+        if host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPOverrideIsSubmergedForWaterTargeting", []) }
         let buffs = host.active_buff_actors(who)
         for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPGetDinoTargetingRangeMultiplier", [.Object(.None)]) }
     }
@@ -156,9 +170,14 @@ pub fn ArkNativeHost.controller_loses_target(mut host: ArkNativeHost, mind: Obje
 pub fn ArkNativeHost.creature_spent(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise_if(who, "bUseBPOnStaminaDrained", "BPOnStaminaDrained", []) }
 
 /// Tells a controller its creature runs away.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee
-/// @runs APrimalDinoAIController::BPOnFleeEvent
-pub fn ArkNativeHost.controller_flees(mut host: ArkNativeHost, mind: ObjectId) { let _ = host.raise(mind, "BPOnFleeEvent", []) }
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee, APrimalDinoCharacter::BPOnDinoStartled (0x013a5d20)
+/// @runs APrimalDinoAIController::BPOnFleeEvent APrimalDinoCharacter::BPOnDinoStartled
+pub fn ArkNativeHost.controller_flees(mut host: ArkNativeHost, mind: ObjectId) {
+    let _ = host.raise(mind, "BPOnFleeEvent", [])
+    if host.pawns.lookup(mind.id) is .Some(who) && host.is_a(who, "PrimalDinoCharacter") {
+        let _ = host.raise(who, "BPOnDinoStartled", [.Object(.None), .Bool(false)])
+    }
+}
 
 /// A creature and its controller find each other.
 /// @derived ShooterGameServer.pdb APawn::PossessedBy ReceivePossessed, AAIController::Possess OnPossess, UPrimalItem::BlueprintOwnerPosssessed (0x01365040)

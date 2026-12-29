@@ -3,9 +3,11 @@
 namespace blood_ark_bpvm
 
 /// Everything the scripts of `who` offer `player` in the use menu, each buff's first; `who` may be a buff itself.
-/// @derived ShooterGameServer.pdb APrimalCharacter::GetMultiUseEntries (0x00525110), AActor::GetMultiUseEntries (0x02474a50) bBlueprintMultiUseEntries, APrimalDinoCharacter::BPGetRidingMultiUseEntries (0x013a4da0), AActor::BPGetMultiUseCenterText (0x029fbfd0)
-/// @runs AActor::BPGetMultiUseEntries APrimalDinoCharacter::BPGetRidingMultiUseEntries AActor::BPGetMultiUseCenterText
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetMultiUseEntries (0x00525110), AActor::GetMultiUseEntries (0x02474a50) bBlueprintMultiUseEntries, APrimalStructureItemContainer::BPPreGetMultiUseEntries (0x01388cc0), APrimalDinoCharacter::BPGetRidingMultiUseEntries (0x013a4da0), AActor::BPGetMultiUseCenterText (0x029fbfd0), APrimalCharacter::BPNotifyDroppedItemPickedUp (0x0139da20)
+/// @runs AActor::BPGetMultiUseEntries APrimalStructureItemContainer::BPPreGetMultiUseEntries APrimalDinoCharacter::BPGetRidingMultiUseEntries AActor::BPGetMultiUseCenterText APrimalCharacter::BPNotifyDroppedItemPickedUp
 pub fn ArkNativeHost.script_picks(mut host: ArkNativeHost, who: ObjectId, player: ObjectId) -> Vec<Value> {
+    if host.is_a(who, "PrimalStructureItemContainer") { let _ = host.raise(who, "BPPreGetMultiUseEntries", [.Object(.Some(player))]) }
+    if host.is_a(who, "PrimalCharacter") { let _ = host.raise(who, "BPNotifyDroppedItemPickedUp", [.Object(.None), .Object(.Some(player))]) }
     let out = Vec.new<Value>()
     let asked = host.active_buff_actors(who)
     asked.push(who)

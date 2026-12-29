@@ -37,11 +37,13 @@ pub fn ArkNativeHost.minds_placing(host: ArkNativeHost, class: str) -> bool {
 }
 
 /// The last word on whether a piece may stand: above 0 it may, else why not. `so_far` is what the server's own rules said.
-/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984; BPOverrideCantBuildReasonString (0x01386b60); BPGetInfoFromConsumedItemForPlacedStructure (0x01386500); BPForceConsideredEnemyFoundation (0x013862d0); BPUseCountStructureInRange (0x01387a10); APrimalDinoCharacter::BPNotifyStructurePlacedNearby (0x013a5b10)
-/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx APrimalStructure::BPOverrideCantBuildReasonString APrimalStructure::BPGetInfoFromConsumedItemForPlacedStructure APrimalStructure::BPForceConsideredEnemyFoundation APrimalStructure::BPUseCountStructureInRange APrimalDinoCharacter::BPNotifyStructurePlacedNearby
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984; BPOverrideCantBuildReasonString (0x01386b60); BPGetInfoFromConsumedItemForPlacedStructure (0x01386500); BPForceConsideredEnemyFoundation (0x013862d0); BPUseCountStructureInRange (0x01387a10); BPPreventPlacementOnPawn (0x01387390); BPOverrideDemolish (0x01386c20); APrimalDinoCharacter::BPNotifyStructurePlacedNearby (0x013a5b10)
+/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx APrimalStructure::BPOverrideCantBuildReasonString APrimalStructure::BPGetInfoFromConsumedItemForPlacedStructure APrimalStructure::BPForceConsideredEnemyFoundation APrimalStructure::BPUseCountStructureInRange APrimalStructure::BPPreventPlacementOnPawn APrimalStructure::BPOverrideDemolish APrimalDinoCharacter::BPNotifyStructurePlacedNearby
 pub fn ArkNativeHost.piece_may_stand(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32, by: Option<ObjectId>) -> i32 {
     let _ = host.raise(piece, "BPForceConsideredEnemyFoundation", [.Object(by), .Object(.Some(piece)), .Vector(where.at)])
     let _ = host.raise(piece, "BPUseCountStructureInRange", [])
+    let _ = host.raise(piece, "BPPreventPlacementOnPawn", [.Object(by), .Object(.None), .Name("None")])
+    let _ = host.raise(piece, "BPOverrideDemolish", [.Object(by)])
     let choosing = host.held_flag(piece, "bFinalPlacementDontAdjustForMaxRange")
     let res = host.placement_reply(piece, where, so_far, by, true, choosing) ?? so_far
     if res <= 0i32 {

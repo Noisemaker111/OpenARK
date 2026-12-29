@@ -284,14 +284,15 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if args.len() > 3u64 { args[3] = .Double(entry.get_struct_field("LastAggroHitTime").as_f64()) }
             .Some(.Bool(true))
         }
-        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalDinoCharacter::IsValidUnStasisCaster, APrimalBuff::BPIsValidUnStasisCaster (0x01393930), AShooterWeapon::BPIsValidUnStasisCaster
-        // @runs APawn::ReceivePossessed APrimalDinoCharacter::BPIsValidUnStasisCaster APrimalBuff::BPIsValidUnStasisCaster AShooterWeapon::BPIsValidUnStasisCaster AAIController::OnPossess
+        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalCharacter::BPLocalPossessedBy (0x0139d560), APrimalDinoCharacter::IsValidUnStasisCaster, APrimalBuff::BPIsValidUnStasisCaster (0x01393930), AShooterWeapon::BPIsValidUnStasisCaster
+        // @runs APawn::ReceivePossessed APrimalCharacter::BPLocalPossessedBy APrimalDinoCharacter::BPIsValidUnStasisCaster APrimalBuff::BPIsValidUnStasisCaster AShooterWeapon::BPIsValidUnStasisCaster AAIController::OnPossess
         "possess" => {
             let .Some(body) = first.as_object() else { return .Some(.None) }
             host.possess(id, body)
             host.keep(id, "Pawn", .Object(.Some(body)))
             host.keep(body, "Controller", .Object(.Some(id)))
             let _ = host.raise(body, "ReceivePossessed", [.Object(.Some(id))])
+            if host.is_a(body, "PrimalCharacter") { let _ = host.raise(body, "BPLocalPossessedBy", [.Object(.Some(id))]) }
             if !host.held_flag(body, "bForceValidUnstasisCaster") {
                 let _ = host.raise_if(body, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", [])
                 let buffs = host.active_buff_actors(body)
@@ -312,8 +313,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(id, "Pawn", .Object(.None))
             .None
         }
-        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70), APrimalRaft::BPAllowMovementSound (0x013a8c60)
-        // @runs APrimalBuff::BP_OverrideMoveForwardInput ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalRaft::BPAllowMovementSound
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70), BPModifyControlRotation (0x013a5340), APrimalRaft::BPAllowMovementSound (0x013a8c60), BPOverrideSwimmingVelocity (0x013a8cd0)
+        // @runs APrimalBuff::BP_OverrideMoveForwardInput ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalDinoCharacter::BPModifyControlRotation APrimalRaft::BPAllowMovementSound APrimalRaft::BPOverrideSwimmingVelocity
         "addinputvector" => {
             let named = host.held(id, "PawnOwner").as_object()
             let whose = if named.is_some() { named } else { host.get_owner(id) }
@@ -324,8 +325,14 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 }
                 if host.is_a(who, "Character") { let _ = host.raise(who, "BPModifyRootMotionDeltaRotation", [.Rotator(Rotator.zero())]) }
                 if host.is_a(who, "PrimalCharacter") { let _ = host.raise(who, "BP_ModifyInputAcceleration", [.Vector(first.as_vector())]) }
-                if host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPChargingModifyInputAcceleration", [.Vector(first.as_vector())]) }
-                if host.is_a(who, "PrimalRaft") { let _ = host.raise(who, "BPAllowMovementSound", []) }
+                if host.is_a(who, "PrimalDinoCharacter") {
+                    let _ = host.raise(who, "BPChargingModifyInputAcceleration", [.Vector(first.as_vector())])
+                    let _ = host.raise(who, "BPModifyControlRotation", [.Rotator(Rotator.zero()), .Rotator(Rotator.zero())])
+                }
+                if host.is_a(who, "PrimalRaft") {
+                    let _ = host.raise(who, "BPAllowMovementSound", [])
+                    let _ = host.raise(who, "BPOverrideSwimmingVelocity", [.Vector(first.as_vector()), .Vector(Vec3.zero()), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32)])
+                }
                 host.push_along(who, first.as_vector())
             }
             .None
@@ -387,11 +394,14 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::DoDeathHarvestingFadeOut
         // @runs APrimalCharacter::DeathHarvestingFadeOut
         "dodeathharvestingfadeout" => { let _ = host.raise(id, "DeathHarvestingFadeOut", []); .None }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnDinoCheat (0x611050), BPOnDinoCheat (0x13a5c10)
-        // @runs APrimalDinoCharacter::BPOnDinoCheat
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnDinoCheat (0x611050), BPOnDinoCheat (0x13a5c10), ADayCycleManager::BPOnDCMCheat (0x01380a80)
+        // @runs APrimalDinoCharacter::BPOnDinoCheat ADayCycleManager::BPOnDCMCheat
         "ondinocheat" => {
             if host.is_a(id, "PrimalDinoCharacter") {
-                let _ = host.raise(id, "BPOnDinoCheat", [first, arg_at(args, 1), arg_at(args, 2)])
+                let _ = host.raise(id, "BPOnDinoCheat", [first.clone(), arg_at(args, 1), arg_at(args, 2)])
+            }
+            if host.singleton_day_cycle.id != 0u64 {
+                let _ = host.raise(host.singleton_day_cycle, "BPOnDCMCheat", [first, arg_at(args, 2)])
             }
             .None
         }

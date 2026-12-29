@@ -71,14 +71,15 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 }
 
 /// Someone got on, or off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), BPNotifyIfPassengerLaunchShoulderMount (0x013a5a00), APrimalStructureSeating::BPSeatedPlayer (0x013a9320), BPPreventReleaseSeatingStructure (0x013a9240)
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPNotifyIfPassengerLaunchShoulderMount APrimalStructureSeating::BPSeatedPlayer APrimalStructureSeating::BPPreventReleaseSeatingStructure
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), BPNotifyIfPassengerLaunchShoulderMount (0x013a5a00), BPPrepareForLaunchFromShoulder (0x013a6800), APrimalStructureSeating::BPSeatedPlayer (0x013a9320), BPPreventReleaseSeatingStructure (0x013a9240), BPHandleSitterPoop (0x013a9120)
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPNotifyIfPassengerLaunchShoulderMount APrimalDinoCharacter::BPPrepareForLaunchFromShoulder APrimalStructureSeating::BPSeatedPlayer APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalStructureSeating::BPHandleSitterPoop
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
     if host.is_a(who, "PrimalStructureSeating") {
         if on {
             host.keep(who, "SeatedCharacter", .Object(.Some(rider)))
             let _ = host.raise(who, "BPSeatedPlayer", [.Object(.Some(rider)), .Int(0i32)])
+            let _ = host.raise(who, "BPHandleSitterPoop", [.Object(.Some(rider))])
         } else {
             if host.raise(who, "BPPreventReleaseSeatingStructure", [.Object(.Some(rider))]) is .Some(no) && no.as_bool() { return }
             host.keep(who, "SeatedCharacter", .Object(.None))
@@ -92,6 +93,7 @@ pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rid
     if !on {
         host.keep(who, "PreviousRider", .Object(.Some(rider)))
         let _ = host.raise(who, "BPNotifyIfPassengerLaunchShoulderMount", [.Object(.Some(rider))])
+        let _ = host.raise(who, "BPPrepareForLaunchFromShoulder", [.Vector(host.get_actor_location(who)), .Vector(Vec3.zero())])
     }
     let _ = host.raise(who, if on { "BPNotifySetRider" } else { "BPNotifyClearRider" }, [.Object(.Some(rider))])
     // The buffs hear last, and only while it is still so.
