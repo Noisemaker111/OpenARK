@@ -102,6 +102,7 @@ priv fn ArkNativeHost.bounced_itself(mut host: ArkNativeHost, shot: ObjectId, mo
 /// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0)
 /// @runs AShooterProjectile::OnExplode
 pub fn ArkNativeHost.shot_explodes(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) {
+    if met is .Some(victim) { host.actor_hit(victim, .Some(shot), hit) }
     host.shot_blows_up(shot, hit.location, make_hit_result_value(hit, met))
 }
 

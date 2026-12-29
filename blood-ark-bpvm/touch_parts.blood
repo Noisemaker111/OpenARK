@@ -511,7 +511,8 @@ pub fn TouchPart.holds(p: TouchPart, owner: Transform, body: Vec3, radius: f32, 
 }
 
 /// Tells an actor's scripts that `who` came into one of its parts, or went out.
-/// @derived ShooterGameServer.pdb UPrimitiveComponent::BeginComponentOverlap (0x02644000), EndComponentOverlap (0x026442d0): the other actor, its part, which body of it; a begin also whether a move swept it there, and where
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::BeginComponentOverlap (0x02644000), EndComponentOverlap (0x026442d0), AActor::NotifyActorBeginOverlap, AActor::NotifyActorEndOverlap
+/// @runs AActor::ReceiveActorBeginOverlap AActor::ReceiveActorEndOverlap
 pub fn ArkNativeHost.part_feels(mut host: ArkNativeHost, owner: ObjectId, part: TouchPart, who: ObjectId, comes: bool) {
     let its: Value = .Object(host.held(who, "CapsuleComponent").as_object())
     if part.name == "TriggerBox" && host.is_a(owner, "MissionTrigger") { host.cross_mission_box(owner, who, its, comes) }
@@ -520,6 +521,28 @@ pub fn ArkNativeHost.part_feels(mut host: ArkNativeHost, owner: ObjectId, part: 
         if !host.is_valid_object(owner) { return }
         let _ = if comes { host.raise(owner, scripts[i], [.Object(.Some(who)), its.clone(), .Int(0i32), .Bool(false), empty_hit_result_value()]) } else { host.raise(owner, scripts[i], [.Object(.Some(who)), its.clone(), .Int(0i32)]) }
     }
+    if host.is_valid_object(owner) {
+        let _ = if comes { host.raise(owner, "ReceiveActorBeginOverlap", [.Object(.Some(who))]) } else { host.raise(owner, "ReceiveActorEndOverlap", [.Object(.Some(who))]) }
+    }
+}
+
+/// Tells an actor's script that it suffered a blocking hit from `other`.
+/// @derived ShooterGameServer.pdb AActor::NotifyHit, AActor::ReceiveHit
+/// @runs AActor::ReceiveHit
+pub fn ArkNativeHost.actor_hit(mut host: ArkNativeHost, owner: ObjectId, other: Option<ObjectId>, hit: PhysicsHitResult) {
+    if !host.is_valid_object(owner) { return }
+    let my_comp = host.held(owner, "RootComponent")
+    let other_comp: Value = match other { .Some(o) => host.held(o, "RootComponent"), .None => .Object(.None) }
+    let _ = host.raise(owner, "ReceiveHit", [
+        my_comp,
+        .Object(other),
+        other_comp,
+        .Bool(false),
+        .Vector(hit.impact_point),
+        .Vector(hit.impact_normal),
+        .Vector(Vec3.zero()),
+        make_hit_result_value(hit, other),
+    ])
 }
 
 /// OverlapOnlyPawns is the native profile before any per-channel override.
