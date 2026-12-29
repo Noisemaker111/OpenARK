@@ -17,6 +17,7 @@ fn actor_rep_movement(actors: WorldActor.SoA, i: u64) -> RepMovement {
 
 fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGuid, player_name: str) -> Vec<RepPropValue> {
     let vals = srv.layout_char.default_values()
+    srv.apply_body_script(actor_idx, srv.layout_char, mut vals)
     let _ = srv.layout_char.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
@@ -121,6 +122,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
             srv.layout_dino.apply_restored(mut vals, fields)
         }
     }
+    srv.apply_body_script(actor_idx, srv.layout_dino, mut vals)
     let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })

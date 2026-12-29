@@ -382,6 +382,9 @@ pub fn ArkServer.with_script_values(srv: ArkServer, i: u64, native: Vec<RepPropV
     if srv.script_values.saved.get_view(srv.script_key(i)) is .Some(saved) {
         for k in 0..saved.len() { let _ = facts.layout.set_by_name(mut vals, saved[k].0, saved[k].1.dup()) }
     }
+    // A channel can open between a script write and the next scheduled
+    // comparison. Read the same native subclass fields before the first send.
+    if !facts.native_tags.is_empty() { srv.apply_body_script(i, facts.layout, mut vals) }
     if facts.pack_max > 0u64 {
         let _ = facts.layout.set_by_name(mut vals, PACK_COUNT, .Int32 { v: srv.pack_count(i, facts.pack_radius, facts.pack_max) })
     }

@@ -80,6 +80,9 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     srv.peers[pi].weapon_channel = ActorChannel.new(ch_idx, wg, srv.layout_weapon)
     let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
     let w_vals = srv.layout_weapon.default_values()
+    if srv.equipped_script(actor_idx) is .Some(id) && srv.creature_scripts.rt is .Some(rt) {
+        srv.apply_native_script(rt, id, srv.layout_weapon, mut w_vals)
+    }
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bHidden", .Bool { v: false })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "RemoteRole", .Byte { v: 1u8 })

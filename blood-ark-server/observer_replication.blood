@@ -18,6 +18,7 @@ pub struct SeenActor {
 /// An actor a client should have open now.
 @derive(Copy)
 struct Wanted {
+    script: Option<blood_ark_bpvm.ObjectId> = .None
     guid: NetworkGuid
     archetype: NetworkGuid
     pawn: NetworkGuid
@@ -75,6 +76,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
         } else { false }
         if !shown || actor >= srv.gameplay.is_dead.len() { continue }
         out.push(Wanted {
+            script: srv.equipped_script(actor),
             guid: srv.peers[q].weapon_guid, archetype: srv.peers[q].view.weapon_archetype, pawn: srv.peers[q].char_guid,
             at: Vec3.new(srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor]), vel: Vec3.zero(),
             team: srv.gameplay.targeting_team[actor], weapon: true, buff: false, active: false, from_gear: false, replicates_char_refs: false,
@@ -98,8 +100,10 @@ priv fn buff_layout_for(want: Wanted) -> RepLayout {
 priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wanted) {
     let layout = if want.weapon { srv.layout_weapon.clone() } else if want.buff { buff_layout_for(want) } else { build_projectile_layout() }
     let opening = !srv.peers[pi].view.observed[slot].ch.opened
-    // A buff only has to name who it is on; its client runs the rest from the cooked class.
     let vals = layout.default_values()
+    if want.script is .Some(id) && srv.creature_scripts.rt is .Some(rt) {
+        srv.apply_native_script(rt, id, layout, mut vals)
+    }
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: want.team })
@@ -163,7 +167,7 @@ pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
             // A projectile's client simulates it; only a bounce or rest changes what it needs.
             let turned = want.vel.sub(srv.peers[pi].view.observed[slot].vel).len_sq() > 250000.0f32
                 || (want.vel.len_sq() == 0.0f32 && srv.peers[pi].view.observed[slot].vel.len_sq() > 0.0f32)
-            if (!want.weapon && !want.buff && turned) || (want.buff && want.active != srv.peers[pi].view.observed[slot].active) {
+            if want.script.is_some() || (!want.weapon && !want.buff && turned) || (want.buff && want.active != srv.peers[pi].view.observed[slot].active) {
                 srv.peers[pi].view.observed[slot].active = want.active
                 srv.send_observed(pi, slot, want)
             }

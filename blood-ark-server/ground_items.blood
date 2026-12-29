@@ -151,6 +151,9 @@ priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
     let is_egg = srv.structures.ground[i].rules.is_egg
     let layout = if is_egg { build_dropped_egg_layout() } else { build_dropped_item_layout() }
     let vals = layout.default_values()
+    if srv.creature_scripts.things.lookup(guid.val) is .Some(id) && srv.creature_scripts.rt is .Some(rt) {
+        srv.apply_native_script(rt, id, layout, mut vals)
+    }
     if is_egg { srv.write_egg_weather(i, layout, mut vals) }
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })

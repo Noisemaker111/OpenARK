@@ -23,6 +23,12 @@ test "live ship writes reach only that ship and a repeated state sends no change
         ] })
         rt.host.keep(object, "CurrentGear", .Byte(3u8))
         rt.host.keep(object, "ReplicatedLocation", .Vector(blood_ark_bpvm.Vec3.new(1.0f32, 2.0f32, 3.0f32)))
+        // An opening channel cannot wait for the next script comparison.
+        srv.creature_scripts.rt = .Some(move rt)
+        let .Some((early, now, _)) = srv.with_script_values(ai, srv.layout_dino.default_values()) else { assert false; return }
+        assert early.get_by_name(now, "CurrentGear") == .Some(.Byte { v: 3u8 })
+        assert early.get_by_name(now, "CurFuelInfo.Quantity") == .Some(.Int32 { v: 43i32 })
+        rt = std.mem.take(mut srv.creature_scripts.rt) ?? { assert false; return }
         let changed = srv.take_script_changes(rt, at)
         assert changed.len() == 3u64 && changed[0].0 == "CurrentGear" && changed[1].0 == "CurFuelInfo.Quantity"
         assert srv.take_script_changes(rt, at).is_empty()

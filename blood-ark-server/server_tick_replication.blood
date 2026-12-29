@@ -148,6 +148,9 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         if srv.peers[pi].player_actor_idx is .Some(ai) && !srv.has_no_body(ai) {
             let cid = srv.peers[pi].handshake.client_id
             let target_team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + cid }
+            if srv.peers[pi].pc_channel.opened && srv.creature_scripts.rt.is_some() {
+                srv.update_controller_script(pi, ai)
+            }
             let cvals = srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name.clone())
             let _ = srv.layout_char.set_by_name(mut cvals, "Instigator", .Object { v: srv.peers[pi].char_guid })
             let _ = srv.layout_char.set_by_name(mut cvals, "TargetingTeam", .Int32 { v: target_team })
