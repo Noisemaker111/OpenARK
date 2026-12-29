@@ -553,8 +553,8 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "isusingclimbingpick" => match host.held(id, "CurrentWeapon").as_object() { .None => .Some(.Bool(false)), .Some(_) => return .None }
         // @derived ShooterGameServer.pdb USkeletalMeshComponent::IsPlayingMontage
         "isplayingmontage" => if who.is_none() || alone { .Some(.Bool(false)) } else { return .None }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::IsPlayingCompanionReaction ReactionStack
-        "isplayingcompanionreaction" => match host.held(id, "ReactionStack") { .Array(l) => if l.is_empty() { .Some(.Bool(false)) } else { return .None }, _ => .Some(.Bool(false)) }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::IsPlayingCompanionReaction (0x45ed70) ReactionStack
+        "isplayingcompanionreaction" => match host.held(id, "ReactionStack") { .Array(l) => .Some(.Bool(!l.is_empty())), _ => .Some(.Bool(false)) }
         // @derived ShooterGameServer.pdb UVictoryCore::IsOfficialServer GIsOfficialServer
         "isofficialserver" => .Some(.Bool(false))
         // Where nothing stands nobody is inside of anything.
@@ -882,7 +882,20 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .Some(.Float(if at >= 0i32 && at.to_u64() < steps.len() { steps[at.to_u64()].as_f32() * arg_at(args, 2).as_f32() } else { 0.0f32 }))
         }
         // @derived ShooterGameServer.pdb APointOfInterestManagerList::ManualAddPointOfInterestActor, CheckListForTagCollisions
-        "manualaddpointofinterestactor" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APointOfInterestManagerList::ManualAddPointOfInterestActor (0x3ec8d0), CheckListForTagCollisions (0x3ec2d0)
+        // @runs IPointOfInterestInterface::SetPointTagUniqueState IPointOfInterestInterface::GetPointOfInterestData
+        "manualaddpointofinterestactor" => {
+            let .Some(actor) = who else { return .Some(.Some(.Bool(false))) }
+            let cur: Vec<Value> = match host.held(id, "ManualPointOfInterestActors") { .Array(a) => a.clone(), _ => [] }
+            for i in 0..cur.len() {
+                if cur[i].as_object() == .Some(actor) { return .Some(.Some(.Bool(false))) }
+            }
+            cur.push(.Object(.Some(actor)))
+            host.keep(id, "ManualPointOfInterestActors", .Array(move cur))
+            let _ = host.raise(actor, "SetPointTagUniqueState", [.Bool(true)])
+            let _ = host.raise(actor, "GetPointOfInterestData", [])
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanOrder bCanBeOrdered, TargetingTeam; APrimalRaft::CanOrder
         "canorder" => {
             let own = arg_at(args, 1).as_bool()

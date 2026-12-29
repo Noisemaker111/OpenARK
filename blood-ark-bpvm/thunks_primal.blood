@@ -1470,14 +1470,24 @@ pub fn call_primal_thunk(
             host.set_actor_rotation(dino, rot)
             .Some(.Object(.Some(dino)))
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x65ffd0)
         "tamedino" => {
             if target is .Some(dino_id) {
                 let team_ov = arg_at(args, 2).as_i32()
-                let team = if team_ov >= 50_000i32 { team_ov } else { 50_000i32 }
-                host_set_prop_quiet(mut host, dino_id, "TargetingTeam", .Int(team))
-                let st = host.take_or_init_status(dino_id)
-                st.is_tamed = true
-                host.statuses.insert(dino_id.id, move st)
+                let team = if team_ov != 0i32 {
+                    team_ov
+                } else if arg_at(args, 0).as_object() is .Some(pc) {
+                    let pt = host.held(pc, "TargetingTeam").as_i32()
+                    if pt >= 50_000i32 { pt } else { 50_000i32 }
+                } else {
+                    host.held(dino_id, "TamingTeamID").as_i32()
+                }
+                if team >= 50_000i32 {
+                    host_set_prop_quiet(mut host, dino_id, "TargetingTeam", .Int(team))
+                    let st = host.take_or_init_status(dino_id)
+                    st.is_tamed = true
+                    host.statuses.insert(dino_id.id, move st)
+                }
             }
             .None
         }
@@ -1573,6 +1583,9 @@ pub fn call_primal_thunk(
                         let final_react = if set_time {
                             played.with_struct_field("ReactionStartTime", .Double(host.world_time_seconds()))
                         } else { move played }
+                        let stack: Vec<Value> = match host.held(id, "ReactionStack") { .Array(a) => a.clone(), _ => [] }
+                        stack.push(final_react.clone())
+                        host.keep(id, "ReactionStack", .Array(move stack))
                         let rid = arg_at(args, 3).as_i32()
                         let _ = host.raise(id, "OnCompanionReactionPlayed", [move final_react, .Int(rid)])
                         host.keep(id, "LastPlayedReactionNetworkTime", .Double(host.world_time_seconds() + host.network_time_offset))

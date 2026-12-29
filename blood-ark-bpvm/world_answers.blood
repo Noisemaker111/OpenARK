@@ -1945,15 +1945,24 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Int(idx))
         }
-        // @derived ShooterGameServer.pdb AShooterCharacter::GiveHexagons (0xbb2720)
+        // @derived ShooterGameServer.pdb AShooterCharacter::GiveHexagons (0xbb2720), SetPlayerHexagonCount (0xbb3590)
+        // @runs AShooterCharacter::BPSetPlayerHexagonCount
         "givehexagons" => {
             let .Some(id) = target else { return .Some(.Some(.Int(-1i32))) }
             let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
             if role < 3i32 { return .Some(.Some(.Int(-1i32))) }
+            let delta = first.as_i32()
             let cur = host.held(id, "PlayerHexagonCount").as_i32()
-            let next = cur + first.as_i32()
+            let next = cur + delta
+            if host.lists_nobody {
+                let ok = match host.raise(id, "BPSetPlayerHexagonCount", [.Int(if next < 0i32 { 0i32 } else { next })]) {
+                    .Some(v) => v.as_bool()
+                    .None => false
+                }
+                if !ok { return .Some(.Some(.Int(0i32))) }
+            }
             host.keep(id, "PlayerHexagonCount", .Int(next))
-            .Some(.Int(next))
+            .Some(.Int(if host.lists_nobody { delta } else { next }))
         }
         // @derived ShooterGameServer.pdb ABaseBoxTrigger::GetAllCharactersTouchingTrigger (0x1ef860)
         "getallcharacterstouchingtrigger" => {

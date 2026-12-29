@@ -1,0 +1,39 @@
+namespace blood_ark_bpvm
+
+// Wave 87 parity tests: APrimalDinoCharacter::TameDino null-PC/zero-team guard,
+// APointOfInterestManagerList::ManualAddPointOfInterestActor, APrimalBuff_Companion::IsPlayingCompanionReaction,
+// and AShooterCharacter::GiveHexagons.
+
+test "wave87 tamedino_poi_hexagons_and_companion_playing" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // TameDino with null ForPC and OverrideTamingTeamID == 0 does not tame
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let td_args: Vec<Value> = [.Object(.None), .Bool(false), .Int(0i32), .Bool(false), .Bool(false), .Bool(false)]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "TameDino", mut td_args) catch { _ => .None }
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "BPIsTamed", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+
+    // ManualAddPointOfInterestActor returns true once, false on duplicate, false on null
+    let poi_mgr = host.spawn_actor_at("PointOfInterestManagerList", Vec3.zero(), .None)
+    let poi_a1: Vec<Value> = [.Object(.Some(dino))]
+    let poi_a2: Vec<Value> = [.Object(.Some(dino))]
+    let poi_null: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.Some(poi_mgr), .Some("PointOfInterestManagerList"), "ManualAddPointOfInterestActor", mut poi_a1) catch { _ => .None }) == .Some(.Bool(true))
+    assert (host.call_native(.Some(poi_mgr), .Some("PointOfInterestManagerList"), "ManualAddPointOfInterestActor", mut poi_a2) catch { _ => .None }) == .Some(.Bool(false))
+    assert (host.call_native(.Some(poi_mgr), .Some("PointOfInterestManagerList"), "ManualAddPointOfInterestActor", mut poi_null) catch { _ => .None }) == .Some(.Bool(false))
+
+    // IsPlayingCompanionReaction returns true when ReactionStack is non-empty
+    let comp = host.spawn_actor_at("PrimalBuff_Companion", Vec3.zero(), .None)
+    let e2: Vec<Value> = []
+    assert (host.call_native(.Some(comp), .Some("PrimalBuff_Companion"), "IsPlayingCompanionReaction", mut e2) catch { _ => .None }) == .Some(.Bool(false))
+    host.keep(comp, "ReactionStack", .Array([.Struct { type_name: "CompanionReactionData", fields: [] }]))
+    let e3: Vec<Value> = []
+    assert (host.call_native(.Some(comp), .Some("PrimalBuff_Companion"), "IsPlayingCompanionReaction", mut e3) catch { _ => .None }) == .Some(.Bool(true))
+
+    // GiveHexagons in lists_nobody returns 0 when BPSetPlayerHexagonCount is unanswered
+    let ch = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let gh_args: Vec<Value> = [.Int(300i32)]
+    assert (host.call_native(.Some(ch), .Some("ShooterCharacter"), "GiveHexagons", mut gh_args) catch { _ => .None }) == .Some(.Int(0i32))
+}
