@@ -461,12 +461,15 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPNetAddCharacterMovementImpulse, UCharacterMovementComponent::AddImpulse (PendingImpulseToApply)
         "bpnetaddcharactermovementimpulse" => {
             let imp = arg_at(args, 0).as_vector()
             if target is .Some(id) {
                 let mv = host.take_or_init_movement(id)
                 mv.pending_impulse = Vec3.new(mv.pending_impulse.x + imp.x, mv.pending_impulse.y + imp.y, mv.pending_impulse.z + imp.z)
-                mv.velocity = Vec3.new(mv.velocity.x + imp.x, mv.velocity.y + imp.y, mv.velocity.z + imp.z)
+                if !host.lists_nobody {
+                    mv.velocity = Vec3.new(mv.velocity.x + imp.x, mv.velocity.y + imp.y, mv.velocity.z + imp.z)
+                }
                 host.movement.insert(id.id, mv)
             }
             .None

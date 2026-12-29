@@ -1,0 +1,15 @@
+namespace blood_ark_bpvm
+
+// Wave 91 parity test: BPNetAddCharacterMovementImpulse queues PendingImpulseToApply
+// without immediately mutating Velocity in lists_nobody (UCharacterMovementComponent::AddImpulse).
+
+test "wave91 add_impulse_does_not_mutate_velocity_in_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let imp_args: Vec<Value> = [.Vector(Vec3.new(0.0f32, 0.0f32, 400.0f32))]
+    let _ = host.call_native(.Some(dino), .Some("PrimalCharacter"), "BPNetAddCharacterMovementImpulse", mut imp_args) catch { _ => .None }
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "GetDinoVelocity", mut empty) catch { _ => .None }) == .Some(.Vector(Vec3.zero()))
+}
