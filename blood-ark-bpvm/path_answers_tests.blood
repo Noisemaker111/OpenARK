@@ -298,4 +298,30 @@ test "shared client and server VM operations match ARK" {
     let smc_mid = host.call_native(.Some(smc), .None, "CreateDynamicMaterialInstance", mut cdmi_args) catch { _ => .None }
     let .Some(.Object(.Some(smc_mid_id))) = smc_mid else { assert false; return }
     assert host.memory.get_class_name(smc_mid_id) == .Some("MaterialInstanceDynamic")
+    // Wave 13/14: GiveHexagons, AddToValidatedByPinCodePlayerControllers, GetCollisionResponseSet, BreakHitResult_OLD, FindComponentByName
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let hex_args: Vec<Value> = [.Int(250i32), .Object(.None), .Bool(false)]
+    let _ = host.call_native(.Some(pc), .None, "GiveHexagons", mut hex_args) catch { _ => .None }
+    assert host.held(pc, "PlayerHexagonCount") == .Int(250i32)
+    let pin_struct = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    let pin_args: Vec<Value> = [.Object(.Some(pc))]
+    let _ = host.call_native(.Some(pin_struct), .None, "AddToValidatedByPinCodePlayerControllers", mut pin_args) catch { _ => .None }
+    assert host.held(pin_struct, "ValidatedByPinCodePlayerControllers") is .Array(pcs) && pcs.contains(.Object(.Some(pc)))
+    let crs_args: Vec<Value> = [.None]
+    let _ = host.call_native(.Some(smc), .None, "GetCollisionResponseSet", mut crs_args) catch { _ => .None }
+    assert crs_args[0u64].get_struct_field("Channels") is .Array(ch) && ch.len() == 32u64
+    let hit = Value.Struct { type_name: "HitResult", fields: [
+        StructFieldEntry { name: "bBlockingHit", val: .Bool(true) },
+        StructFieldEntry { name: "Time", val: .Float(0.5f32) },
+        StructFieldEntry { name: "Location", val: .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)) },
+        StructFieldEntry { name: "Normal", val: .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32)) },
+        StructFieldEntry { name: "BoneName", val: .Name("head") },
+    ] }
+    let bhr_args: Vec<Value> = [hit, .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Object(.None), .Object(.None), .Object(.None), .Name(""), .Int(0i32)]
+    let _ = host.call_native(.None, .None, "BreakHitResult_OLD", mut bhr_args) catch { _ => .None }
+    assert bhr_args[1u64] == .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)) && bhr_args[8u64] == .Name("head")
+    host_set_prop_quiet(mut host, dino, "TurretMesh", .Object(.Some(smc)))
+    let fcn_args: Vec<Value> = [.Name("TurretMesh")]
+    let found_c = host.call_native(.Some(dino), .None, "FindComponentByName", mut fcn_args) catch { _ => .None }
+    assert found_c == .Some(.Object(.Some(smc)))
 }

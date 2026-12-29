@@ -57,8 +57,14 @@ fn has_world_answer(lower: str) -> bool {
         | "shouldforceownerintofallingstate" | "shouldreturntoidlegrapplestate" | "shouldusedynamictethertension"
         | "ongrappledchardeath" | "ongrappletetherschanged" | "ongrapplestatechangednotify"
         | "updateownermovementspeed" | "simulatetauttetherforces" | "bp_animationpreventsinput"
-        | "getalllocalplayercameramanagers" | "addavoidanceareatoflockdata" | "getcharactersgrappledtome"
-        | "updatedinoclaim" | "domate" | "launchmounteddino" | "bpserverside_ispermapexplorernoteunlocked" => true
+        | "addavoidanceareatoflockdata" | "getcharactersgrappledtome"
+        | "updatedinoclaim" | "domate" | "launchmounteddino" | "bpserverside_ispermapexplorernoteunlocked"
+        | "netsyncgrappletethers" | "breakhitresult_old" | "allowdownloaddino" | "spawnandfireprojectile"
+        | "capturecharactersnapshot" | "bpdropforcelocationinventorydeposit"
+        | "componentoverlapcomponents_new" | "initializeblackboardvalues"
+        | "unprone" | "setplayerpos" | "activatekeypad" | "setonlyownersee"
+        | "addtovalidatedbypincodeplayercontrollers" | "givehexagons"
+        | "getallcharacterstouchingtrigger" | "findcomponentbyname" | "setcurrentacceleration" => true
         _ => false
     }
 }
@@ -961,13 +967,16 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPOnSetMountedDino
         "setrider" => {
             if target is .Some(id) {
+                let prev = host.held(id, "Rider").as_object()
                 if first.as_object() is .Some(rider) {
-                    let _ = host.memory.try_set_property(id, "Rider", .Object(.Some(rider)))
-                    host_set_prop_quiet(mut host, id, "bHasRider", .Bool(true))
-                    let _ = host.memory.try_set_property(rider, "RidingDino", .Object(.Some(id)))
-                    let _ = host.raise(rider, "BPOnSetMountedDino", [.Object(.Some(id))])
-                    let _ = host.raise(id, "BPNotifySetRider", [.Object(.Some(rider))])
-                } else {
+                    if prev != .Some(rider) && !host.held_flag(id, "bIsDead") {
+                        let _ = host.memory.try_set_property(id, "Rider", .Object(.Some(rider)))
+                        host_set_prop_quiet(mut host, id, "bHasRider", .Bool(true))
+                        let _ = host.memory.try_set_property(rider, "RidingDino", .Object(.Some(id)))
+                        let _ = host.raise(rider, "BPOnSetMountedDino", [.Object(.Some(id))])
+                        let _ = host.raise(id, "BPNotifySetRider", [.Object(.Some(rider))])
+                    }
+                } else if prev.is_some() || host.held_flag(id, "bHasRider") {
                     let _ = host.try_native(id, "ClearRider", [])
                 }
             }
@@ -1651,14 +1660,17 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         "getcurrenttethermovedir" => .Some(.Vector(Vec3.zero()))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowMountedWeaponry (0x6d4d90)
         "allowmountedweaponry" => {
-            let ok = match target { .Some(id) => host.held_flag(id, "bAllowMountedWeaponry") || arg_at(args, 1).as_bool(), .None => false }
+            let ok = match target {
+                .Some(id) => (host.held_flag(id, "bAllowMountedWeaponry") || arg_at(args, 1).as_bool()) && (first.as_bool() || host.held(id, "Rider").as_object().is_some())
+                .None => false
+            }
             .Some(.Bool(ok))
         }
         // @derived ShooterGameServer.pdb UPrimitiveComponent::GetCollisionResponseSet (0x2646010)
         "getcollisionresponseset" => {
             if !args.is_empty() {
                 let chs: Vec<Value> = []
-                for _ in 0..32u64 { chs.push(.Byte(0u8)) }
+                for i in 0..32u64 { chs.push(.Byte(i.to_u8())) }
                 args[0] = .Struct { type_name: "CollisionResponseSet", fields: [StructFieldEntry { name: "Channels", val: .Array(move chs) }] }
             }
             .None
@@ -1729,17 +1741,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let prev = match target { .Some(id) => host.held_flag(id, "bAnimationPreventsInput"), .None => false }
             .Some(.Bool(prev))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::GetAllLocalPlayerCameraManagers (0x128c960)
-        "getalllocalplayercameramanagers" => {
-            let out = Vec.new<Value>()
-            if !host.is_dedicated_server && !host.lists_nobody {
-                let pcs = host.find_actors_by_class("PlayerController")
-                for i in 0..pcs.len() {
-                    if host.held(pcs[i], "PlayerCameraManager").as_object() is .Some(cm) { out.push(.Object(.Some(cm))) }
-                }
-            }
-            .Some(.Array(move out))
-        }
         // @derived ShooterGameServer.pdb UFlockingBehavior::AddAvoidanceAreaToFlockData (0x2b9300)
         "addavoidanceareatoflockdata" => {
             if args.len() > 1u64 {
@@ -1798,6 +1799,154 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 }
             }
             .Some(.Bool(unlocked))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::NetSyncGrappleTethers (0x4723b0)
+        "netsyncgrappletethers" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role > 2i32 {
+                    if host.held(id, "CurrentGrappleTethers") is .Array(ts) {
+                        if !ts.is_empty() { host.keep(id, "ReplicatedGrappleTethers", .Array(move ts)) }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UGameplayStatics::BreakHitResult_OLD (0x2546a20)
+        "breakhitresult_old" => {
+            if args.len() > 1u64 { args[1] = first.get_struct_field("Location") }
+            if args.len() > 2u64 { args[2] = first.get_struct_field("ImpactPoint") }
+            if args.len() > 3u64 { args[3] = first.get_struct_field("Normal") }
+            if args.len() > 4u64 { args[4] = first.get_struct_field("ImpactNormal") }
+            if args.len() > 5u64 { args[5] = first.get_struct_field("PhysMaterial") }
+            if args.len() > 6u64 { args[6] = first.get_struct_field("Actor") }
+            if args.len() > 7u64 { args[7] = first.get_struct_field("Component") }
+            if args.len() > 8u64 { args[8] = first.get_struct_field("BoneName") }
+            if args.len() > 9u64 { args[9] = first.get_struct_field("Item") }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterGameState::AllowDownloadDino (0x13c21f0)
+        "allowdownloaddino" => {
+            let cls = class_arg_name(first)
+            let ok = !cls.is_empty() && host.class_is_child_of(cls, "PrimalDinoCharacter")
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIStateBPBase::SpawnAndFireProjectile (0x3f87c0)
+        "spawnandfireprojectile" => {
+            let cls = class_arg_name(first)
+            if cls.is_empty() { return .Some(.Some(.Bool(false))) }
+            let loc = arg_at(args, 4).as_vector()
+            let rot = arg_at(args, 5).as_rotator()
+            let proj = host.spawn_actor_at(cls, loc, target)
+            host.set_actor_rotation(proj, rot)
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::CaptureCharacterSnapshot (0x4e0ec0)
+        "capturecharactersnapshot" => {
+            if target is .Some(id) && first.as_object() is .Some(it) {
+                host.keep(it, "CapturedCharacterClass", .Class(host.memory.get_class_name(id)))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPDropForceLocationInventoryDeposit (0x795f10)
+        "bpdropforcelocationinventorydeposit" => {
+            let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            let cls = class_arg_name(host.held(inv_id, "InventoryDepositClass"))
+            let drop_cls = if !cls.is_empty() { cls } else { "PrimalStructureItemContainer" }
+            let bag = host.spawn_actor_at(drop_cls, arg_at(args, 2).as_vector(), .None)
+            host.keep(bag, "DestroyAtTime", .Double(first.as_f64()))
+            .Some(.Object(.Some(bag)))
+        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::ComponentOverlapComponents_NEW (0x25baa30)
+        "componentoverlapcomponents_new" => {
+            if args.len() > 5u64 { args[5] = .Array([]) }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb APrimalBotAIController::InitializeBlackboardValues (0x420060)
+        "initializeblackboardvalues" => {
+            if target is .Some(id) && first.as_object() is .Some(bot) {
+                host.keep(id, "ControlledBot", .Object(.Some(bot)))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb ACharacter::UnProne (0x24ac970)
+        "unprone" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsProne", .Bool(false))
+                if host.held(id, "CharacterMovement").as_object() is .Some(mc) { host.keep(mc, "bWantsToProne", .Bool(false)) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UShooterCheatManager::SetPlayerPos (0xc18850)
+        "setplayerpos" => {
+            if target is .Some(id) && !host.held_flag(id, "bIsRCONCheatManager") {
+                let pc = host.held(id, "MyPC").as_object() ?? id
+                let pawn = host.get_controlled_pawn(pc) ?? pc
+                host.set_actor_location(pawn, Vec3.new(first.as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureKeypad::ActivateKeypad (0x9e15e0)
+        "activatekeypad" => {
+            let ok = false
+            if target is .Some(id) {
+                let pin = arg_at(args, 1).as_i32()
+                let cur_pin = host.held(id, "CurrentPinCode").as_i32()
+                if cur_pin == 0i32 || cur_pin == pin {
+                    host.keep(id, "bIsActivated", .Bool(arg_at(args, 2).as_bool()))
+                    ok = true
+                }
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::SetOnlyOwnerSee (0x26407a0)
+        "setonlyownersee" => {
+            if target is .Some(id) { host.keep(id, "bOnlyOwnerSee", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::AddToValidatedByPinCodePlayerControllers (0x9b8bb0)
+        "addtovalidatedbypincodeplayercontrollers" => {
+            let idx = -1i32
+            if target is .Some(id) && first.as_object() is .Some(pc) {
+                let arr: Vec<Value> = match host.held(id, "ValidatedByPinCodePlayerControllers") { .Array(a) => a, _ => [] }
+                for i in 0..arr.len() {
+                    if arr[i].as_object() == .Some(pc) { idx = i.to_i32(); break }
+                }
+                if idx < 0i32 {
+                    idx = arr.len().to_i32()
+                    arr.push(.Object(.Some(pc)))
+                    host.keep(id, "ValidatedByPinCodePlayerControllers", .Array(move arr))
+                }
+            }
+            .Some(.Int(idx))
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::GiveHexagons (0xbb2720)
+        "givehexagons" => {
+            let .Some(id) = target else { return .Some(.Some(.Int(-1i32))) }
+            let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+            if role < 3i32 { return .Some(.Some(.Int(-1i32))) }
+            let cur = host.held(id, "PlayerHexagonCount").as_i32()
+            let next = cur + first.as_i32()
+            host.keep(id, "PlayerHexagonCount", .Int(next))
+            .Some(.Int(next))
+        }
+        // @derived ShooterGameServer.pdb ABaseBoxTrigger::GetAllCharactersTouchingTrigger (0x1ef860)
+        "getallcharacterstouchingtrigger" => {
+            if !args.is_empty() { args[0] = .Array([]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureTurretBallista::FindComponentByName (0xa572b0)
+        "findcomponentbyname" => {
+            let found: Option<ObjectId> = match target {
+                .Some(id) => (host.get_property(id, first.as_str_value()) catch { _ => .None }).as_object()
+                .None => .None
+            }
+            .Some(.Object(found))
+        }
+        // @derived ShooterGameServer.pdb UShooterCharacterMovement::SetCurrentAcceleration (0xbc2cc0)
+        "setcurrentacceleration" => {
+            if target is .Some(id) { host.keep(id, "Acceleration", .Vector(first.as_vector())) }
+            .None
         }
         _ => return .None
     }
