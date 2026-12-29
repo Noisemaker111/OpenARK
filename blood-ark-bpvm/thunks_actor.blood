@@ -161,17 +161,19 @@ pub fn call_actor_thunk(
         }
         "setactorrotation" | "k2_setactorrotation" | "setworldrotation" | "k2_setworldrotation" => {
             let rot = arg_at(args, 0).as_rotator()
-            if target is .Some(id) { host.set_actor_rotation(id, rot) }
-            .Some(.Bool(target.is_some()))
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if !host.stands(id) { return .Some(.Some(.Bool(false))) }
+            host.set_actor_rotation(id, rot)
+            .Some(.Bool(true))
         }
         "k2_setactorlocationandrotation" => {
             let loc = arg_at(args, 0).as_vector()
             let rot = arg_at(args, 1).as_rotator()
-            if target is .Some(id) {
-                host.set_actor_location(id, loc)
-                host.set_actor_rotation(id, rot)
-            }
-            .Some(.Bool(target.is_some()))
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if !host.stands(id) { return .Some(.Some(.Bool(false))) }
+            host.set_actor_location(id, loc)
+            host.set_actor_rotation(id, rot)
+            .Some(.Bool(true))
         }
         "gettransform" | "getactortransform" | "k2_getcomponenttoworld" | "getcomponenttoworld" => {
             let tf = match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }
@@ -179,8 +181,10 @@ pub fn call_actor_thunk(
         }
         "k2_setactortransform" | "setactortransform" => {
             let tf = arg_at(args, 0).as_transform()
-            if target is .Some(id) { host.set_actor_transform(id, tf) }
-            .Some(.Bool(target.is_some()))
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if !host.stands(id) { return .Some(.Some(.Bool(false))) }
+            host.set_actor_transform(id, tf)
+            .Some(.Bool(true))
         }
         "getactorscale3d" => {
             let sc = match target { .Some(id) => host.get_actor_transform(id).scale3d, .None => Vec3.one() }

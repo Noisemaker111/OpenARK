@@ -1513,14 +1513,40 @@ priv fn call_ark_ext4_world_math_ui(
                 StructFieldEntry { name: "GrappleOwner", val: arg_at(args, 1) },
             ] })
         }
-        "getmypointofinterestcompanionbehavior" | "getwiegthedattack" | "addinstanceworldspace" => {
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack: returns 255 (uint8 INDEX_NONE) when no attack matches
+        "getwiegthedattack" => {
+            let list_empty = match target {
+                .Some(id) => match host.held(id, "AttackInfos") { .Array(l) => l.is_empty(), _ => true }
+                .None => true
+            }
+            .Some(.Byte(if list_empty { 255u8 } else { 0u8 }))
+        }
+        "getmypointofinterestcompanionbehavior" | "addinstanceworldspace" => {
             let v = match target { .Some(id) => host.held(id, "LastIndexValue").as_i32(), .None => 0i32 }
             .Some(.Int(v))
         }
-        "deferredspawnandfireprojectile_start" | "deferredspawnandfireprojectile_finish"
+        // @derived ShooterGameServer.pdb UMeshComponent::CreateNamedDynamicMaterialInstance
+        "createnameddynamicmaterialinstance" => {
+            let mid = host.memory.spawn_object("MaterialInstanceDynamic", "MaterialInstanceDynamic")
+            if arg_at(args, 0).as_object() is .Some(parent) {
+                host.keep(mid, "Parent", .Object(.Some(parent)))
+            }
+            if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(mid))) }
+            .Some(.Object(.Some(mid)))
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon_Projectile::DeferredSpawnAndFireProjectile_Start
+        "deferredspawnandfireprojectile_start" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            if cls.is_empty() { return .Some(.Some(.Object(.None))) }
+            let loc = arg_at(args, 1).as_vector()
+            let proj = host.spawn_actor_at(cls, loc, target)
+            if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(proj))) }
+            .Some(.Object(.Some(proj)))
+        }
+        "deferredspawnandfireprojectile_finish"
         | "getbufftogiveownerwhenequipped" | "bpgetaimeduseactor" | "getweapontemplateharvestdamagetype"
         | "getuiscenefromclass" | "createitemfromnetinfo" | "getcableparticle"
-        | "getattachendoverridecomponent" | "getprojectiletype" | "createnameddynamicmaterialinstance"
+        | "getattachendoverridecomponent" | "getprojectiletype"
         | "getspawnedforcontroller" => {
             let obj: Option<ObjectId> = match target { .Some(id) => host.held(id, "LastSpawnedObject").as_object(), .None => .None }
             .Some(.Object(obj))

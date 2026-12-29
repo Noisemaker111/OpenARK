@@ -41,4 +41,8 @@ test "wave66_get_detailed_description_and_project_point_to_nav" {
     let smc = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
     assert(host.try_native(smc, "SetStaticMesh", [.Str("/Game/Test/SM_River.SM_River")]) is .Some(.Bool(true)))
     assert(host.try_native(smc, "SetStaticMesh", [.Str("/Game/Test/SM_River.SM_River")]) is .Some(.Bool(false)))
+
+    assert(host.try_native(dodo, "GetWiegthedAttack", []) is .Some(.Byte(255u8)))
+    assert(host.try_native(smc, "CreateNamedDynamicMaterialInstance", [.Object(.None)]) is .Some(.Object(.Some(_))))
+    assert(host.try_native(dodo, "DeferredSpawnAndFireProjectile_Start", [.Class(.Some("ShooterProjectile")), .Vector(Vec3.zero())]) is .Some(.Object(.Some(_))))
 }
