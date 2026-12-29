@@ -477,6 +477,7 @@ pub fn classify_tame_method(
 }
 
 /// Pure knockout-tameability check: false for Alphas, Bosses, untameables, and passive-only tames.
+#[cfg(test)]
 pub fn is_dino_knockout_tameable(
     can_be_tamed: bool,
     force_disable_taming: bool,
@@ -726,6 +727,7 @@ pub fn encode_creature_send_cmd_with_mode(
 
 /// Formats a creature ping command with optional trailing taming metadata
 /// (`ping x y z rrggbb dur_s dino=id1:id2:kind:lv:name:sex:max_torpor:tameable`).
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn encode_creature_send_cmd_with_taming(
     pos: [f32; 3],
