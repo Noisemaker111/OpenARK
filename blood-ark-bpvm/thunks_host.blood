@@ -1548,8 +1548,8 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
         }
     }
-    // @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x529d50)
-    if dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") {
+    // @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x529d50) bNoDamageImpulse
+    if dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") && !host.held_flag(victim, "bNoDamageImpulse") {
         let ev_imp = match blow.event {
             .Some(passed) => passed.get_struct_field("Impulse").as_f32()
             .None => 0.0f32

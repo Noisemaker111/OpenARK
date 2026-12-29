@@ -329,6 +329,12 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             host.keep(made, "OwnerMission", .Object(.Some(id)))
             host.keep(made, "AIRangeMultiplier", .Float(arg_at(args, 10).as_f32()))
             host.made_for(id, "MissionDinos", made)
+            let order = setup.get_struct_field("DinoState").as_u8()
+            if order != 0u8 {
+                let heard: Vec<Value> = [.Object(.None), .Byte(order), .Bool(true), .Object(.None), .Bool(false)]
+                let _ = host.raise_if(made, "bUseBP_OnTamedOrderReceived", "BP_OnTamedOrderReceived", heard.clone())
+                let _ = host.raise_if(made, "bUseBPPreventOrderAllowed", "BPPreventOrderAllowed", heard)
+            }
             if !host.lists_nobody { let _ = host.begin_life(made) }
             .Some(.Object(.Some(made)))
         }
