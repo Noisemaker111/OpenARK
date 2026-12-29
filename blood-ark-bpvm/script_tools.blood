@@ -287,7 +287,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
                 dist = dist + seg
                 prev = next
             }
-            if args.len() > 7u64 { args[7u64] = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None) }
+            if args.len() > 7u64 { args[7u64] = empty_hit_result_value().traced(start, prev) }
             if args.len() > 8u64 { args[8u64] = .Vector(prev) }
             if args.len() > 9u64 { args[9u64] = .Float(t) }
             .Some(.Bool(false))
