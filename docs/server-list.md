@@ -67,7 +67,7 @@ The call comparison distinguishes an unused register from a zero argument. A fra
 
 ## Saved values on creature and structure channels
 
-In the offline server environment, run `python stock-answers/saved_replication.py` to rebuild the scalar bindings. The generator reads the server’s property registrations and checks offsets, widths and bit masks against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers and floating-point fields with a single element. References, enums, arrays and composite values need their own codecs.
+In the offline server environment, run `python stock-answers/saved_replication.py` to rebuild the native save bindings. The generator reads the server’s property registrations and checks offsets, widths and bit masks against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers, floating-point fields and dynamic Boolean arrays. Each saved Boolean element takes one byte. A network update writes one bit for each changed element. The loader rejects a truncated array or a different element type. References, enums, other arrays and composite values need their own codecs.
 
 On world load the server matches the save’s names and tags to the native class hierarchy and the actual channel layout. It applies restored values before live state, Blueprint updates and the species exclusions. Connection conditions and send order still come from the layout. Run `blood test saved_replication_tests.blood` in the server package to check reload, exclusions, inherited fields and a second update with no changes.
 

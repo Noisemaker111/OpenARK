@@ -119,6 +119,8 @@ priv fn saved_native_type(owner: str, name: str) -> Option<(str, RepPropType)> {
         ("PrimalStructureTurretBallista", "PitctViewRotation") => .Some(("FloatProperty", .Float))
         ("PrimalStructureTurretBallista", "YawViewRotation") => .Some(("FloatProperty", .Float))
         ("PrimalStructureTurretBallista", "AmmoCount") => .Some(("IntProperty", .Int32))
+        ("PrimalStructureUnderwaterBase", "PortholeLocked") => .Some(("ArrayProperty", .DynamicArray { elem: .Bool }))
+        ("PrimalStructureUnderwaterBase", "PortholeOpen") => .Some(("ArrayProperty", .DynamicArray { elem: .Bool }))
         ("PrimalStructureUnderwaterBase", "bIsFlooded") => .Some(("BoolProperty", .Bool))
         ("PrimalStructureWaterPipe", "bHasWater") => .Some(("BoolProperty", .Bool))
         ("PrimalTargetableActor", "MaxHealth") => .Some(("FloatProperty", .Float))
@@ -161,6 +163,14 @@ fn restored_native_fields(save: ArkSave, obj: SaveObject, names: Map<i32, (str, 
         let (name, tag) = names.lookup(p.name.index) ?? continue
         if !save.name_is(p.ty, tag) { continue }
         let value: RepPropValue = match (tag, decode_property(save, p)) {
+            // UArrayProperty::SerializeItem stores a signed count followed by
+            // one byte per UBoolProperty. The wire packs those values as bits.
+            ("ArrayProperty", .Array { elem_type, count }) => {
+                if elem_type != "BoolProperty" || count > 65535u64 || p.value.len() != count + 4u64 { continue }
+                let items = Vec.with_capacity<RepPropValue>(count)
+                for k in 0..count { items.push(.Bool { v: p.value[k + 4u64] != 0u8 }) }
+                .Array { items: move items }
+            }
             ("BoolProperty", .Bool { v }) => .Bool { v }
             ("FloatProperty", .Float { v }) => .Float { v: v.to_f32() }
             ("DoubleProperty", .Float { v }) => .Double { v }
