@@ -89,16 +89,36 @@ if [ "${1:-}" = --cached ]; then
 fi
 out=${TMPDIR:-/var/tmp}/client-answers-lists
 mkdir -p "$out"
-how=--dev
 if [ $# -eq 0 ] || [[ "${1:-}" != *"::"* ]]; then
   setup compare "$@"
 fi
+# Keep the developer executable separate from shader and release builds. Comparisons
+# in other checkouts share TMPDIR, but their binaries and build receipts must not.
+build="$out/dev-$(printf '%s' "$PWD" | sha256sum | cut -c1-24)"
+mkdir -p "$build"
+client_inputs() {
+  # Include removals and edits that preserve mtime, native sources, the BPVM,
+  # fetched packages and the workspace lock. Never descend into build stores.
+  {
+    blood --version
+    printf '%s\0' "$PWD" "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
+    find -L blood-ark-client blood-ark-bpvm workspace.blood package.lock .blood/pkgs \
+      -name .blood -prune -o -type f -printf '%p %D %i %s %T@ %C@\0' | LC_ALL=C sort -z || return 1
+  } | sha256sum
+}
+(
+  flock 9
+  if [ ! -d .blood/pkgs ] || [ ! -x "$build/client" ] || [ ! -f "$build/inputs" ] || \
+     [ "$(client_inputs)" != "$(<"$build/inputs")" ]; then
+    (cd blood-ark-client && blood pkg fetch) >"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
+    before=$(client_inputs)
+    (cd blood-ark-client && blood build --dev -o "$build/client.next") >>"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
+    after=$(client_inputs)
+    if [ "$before" != "$after" ]; then echo "Client inputs changed during the build" >&2; exit 1; fi
+    rm -f "$build/inputs"
+    mv "$build/client.next" "$build/client"
+    printf '%s\n' "$after" >"$build/inputs"
+  fi
+) 9>"$build/lock"
 cd blood-ark-client
-if [ ! -f "$out/pkg-fetched.stamp" ] || [ package.lock -nt "$out/pkg-fetched.stamp" ]; then
-  blood pkg fetch >/dev/null 2>&1 || true
-  touch "$out/pkg-fetched.stamp"
-fi
-if [ ! -x "$out/client" ] || [ -n "$(find . -maxdepth 3 \( -name '*.blood' -o -name 'package.lock' \) -newer "$out/client" -print -quit)" ]; then
-  blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
-fi
-"$out/client" stock-answers ../client-answers/answers "$out" "$@"
+"$build/client" stock-answers ../client-answers/answers "$out" "$@"

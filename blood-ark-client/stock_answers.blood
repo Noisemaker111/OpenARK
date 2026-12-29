@@ -174,7 +174,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
         if !fname.ends_with(".tsv") { continue }
         if !only_env.is_empty() && !only.contains(fname) { continue }
         let file_verdicts = std.bytes.Bytes.new()
-        let lines = std.sys.Fs.read_text(std.path.join(answers, fname))?.lines()
+        let text = std.sys.Fs.read_text(std.path.join(answers, fname))?
+        // A named lookup needs only files containing its literal substring. Keep the
+        // full per-file path when writing shard verdicts, including empty files.
+        if !wanted.is_empty() && per_file_dir.is_empty() && !text.contains(wanted) { continue }
+        let lines = text.lines()
         let indexed = false
         let blocks_by_fn = Map.new<str, str>()
         let row_slot = Map.new<str, u64>()
