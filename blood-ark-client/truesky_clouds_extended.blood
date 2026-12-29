@@ -624,6 +624,30 @@ priv fn ts_ext_oracle_f32(oracles: [(str, str)], idx: u64) -> f32 {
     std.f32.from_bits(ts_i64(oracles[idx].1).to_u32())
 }
 
+priv fn ts_ext_oracle_f64(oracles: [(str, str)], idx: u64) -> f64 {
+    if idx >= oracles.len() { return 0.0 }
+    std.f64.from_bits(ts_u64_parse(oracles[idx].1))
+}
+
+priv fn ts_u64_parse(s: str) -> u64 {
+    let bytes = std.bytes.of_str(s)
+    let v = 0u64
+    for i in 0u64..bytes.len() {
+        let c = bytes[i]
+        if c >= 48u8 && c <= 57u8 { v = v * 10u64 + (c - 48u8).to_u64() }
+    }
+    v
+}
+
+priv fn ts_ext_oracle_arg(oracles: [(str, str)], idx: u64) -> str {
+    if idx >= oracles.len() { return "f00000000" }
+    let c = oracles[idx].0
+    try {
+        let p = c.find("(")?
+        c[p + 1u64..c.len() - 1u64].clone()
+    } catch { _ => "f00000000" }
+}
+
 priv fn ts_ext_oracle_traces(oracles: [(str, str)]) -> str {
     let out = "".clone()
     for i in 0u64..oracles.len() {
@@ -732,6 +756,77 @@ priv fn ts_ext_special(function: str, frame: str) -> Option<str> {
         if f.args.len() < 1u64 { return .None }
         let t = f.args[0u64]
         return .Some("(simul::sky::KeyframeInterpolation keyframe=-1,interpolation=f00000000)|>simul::sky::BaseKeyframer::GetKeyframeAtTime(@this;,$t)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,0)")
+    }
+    if function == "BaseKeyframer::GetSubdivisionInterpolation" {
+        if f.args.len() < 1u64 { return .None }
+        let t = f.args[0u64]
+        return .Some("(simul::sky::SubdivInterpolation subdivision=-9,interpolation=f00000000,time=d0000000000000000,real_time=d0000000000000000)|>simul::sky::BaseKeyframer::GetKeyframeInterpolation(@this;,@stack65736;,$t)|>simul::sky::BaseKeyframer::GetKeyframeAtTime(@this;,$t)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,0)|>simul::sky::BaseKeyframer::GetSubdivision(@this;,@stack65624;,-9,d0000000000000000)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-2)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>MSVCR120%21_isnan(d0000000000000000)|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::BaseKeyframer::GetSubdivision(@this;,@stack65648;,-8,d0000000000000000)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-2)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>MSVCR120%21_isnan(d0000000000000000)|>__security_check_cookie(@symbol __security_cookie;)|>MSVCR120%21_isnan(d0000000000000000)|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "BaseCloudRenderer::SetCloudLightpassConstants" {
+        if f.args.len() < 5u64 { return .None }
+        let max_r = if ts_f32(f.args[2u64]) > 0.0f32 {
+            ts_f32(f.args[2u64])
+        } else {
+            1000.0f32 * ts_ext_oracle_f32(oracles, 1u64)
+        }
+        let max_cos = if oracles.len() >= 4u64 { ts_ext_oracle_f32(oracles, 3u64) } else { -1.0f32 }
+        let max_cos_s = ts_fmt_f32(max_cos)
+        let max_r_s = ts_fmt_f32(max_r)
+        let cb_s = "(simul::crossplatform::ConstantBuffer<CloudLightpassConstants> sourcePosMetres=${f.args[0u64]},sourceRadiusMetres=${f.args[1u64]},spectralFluxOver1e6=${f.args[3u64]},maxCosine=$max_cos_s,irradianceThreshold=f3dcccccd,maxRadiusMetres=$max_r_s,platformConstantBuffer=@;,linkedEffects=(std::set<simul::crossplatform::Effect *,std::less<simul::crossplatform::Effect *>,std::allocator<simul::crossplatform::Effect *> > _Myhead=@object4;,_Mysize=0))"
+        let flux = ts_parse_float4(f.args[3u64])
+        let max_ref = if flux.x < flux.y { "@this+964;" } else { "@this+960;" }
+        let out = "-${ts_ext_diff_field(f, ".cloudLightpassConstants", cb_s)}".clone()
+        let sq0 = ts_ext_oracle_arg(oracles, 0u64)
+        let sq1 = ts_ext_oracle_arg(oracles, 1u64)
+        out.push("|>std::max<float%3e(@this+960;,@this+964;)|>std::max<float%3e($max_ref,@this+968;)|>vec3::operator-(@this+944;,@stack65580;,@stack65624;)|>vec3::vec3(@stack65752;,f00000000,f00000000,f00000000)|>length(@stack65608;)|>sqrt($sq0)|>MSVCR120%21sqrtf($sq0)|>sqrt($sq1)|>MSVCR120%21sqrtf($sq1)")
+        if oracles.len() >= 4u64 {
+            let a2 = ts_ext_oracle_arg(oracles, 2u64)
+            let a3 = ts_ext_oracle_arg(oracles, 3u64)
+            out.push("|>asin($a2)|>MSVCR120%21asinf($a2)|>cos($a3)|>MSVCR120%21cosf($a3)")
+        }
+        return .Some(out)
+    }
+    if function == "SkyKeyframe::GetPropertiesChecksum" {
+        let s = 4056167115u64
+        if f.fields.lookup(".AutoMie") is .Some(v) && v == "T" { s = (s + 1361u64) & 4294967295u64 }
+        let keys: [str; 4] = [".Haze", ".HazeBaseKm", ".HazeScaleKm", ".SeaLevelTemperatureK"]
+        for i in 0u64..4u64 {
+            if f.fields.lookup(keys[i]) is .Some(v) {
+                s = (s + ts_u32_parse(v).to_u64()) & 4294967295u64
+            }
+        }
+        for i in 0u64..oracles.len() {
+            s = (s + ts_u64_parse(oracles[i].1)) & 4294967295u64
+        }
+        return .Some("$s${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "SiderealSky::AscensionDeclinationToAzimuthElevation" {
+        if f.args.len() < 7u64 || oracles.len() < 14u64 { return .None }
+        let d_str = f.args[0u64]
+        let d = ts_f64(d_str)
+        let rad2deg = 180.0 / 3.1415926536
+        let lon = ts_f32(f.args[6u64]).to_f64() * rad2deg
+        let lon_str = ts_fmt_f64(lon)
+        let dj = d - 2.0
+        let t = dj / 36525.0
+        let raw = 280.46061837 + 360.98564736629 * dj + 0.000387933 * t * t - (t * t * t) / 38710000.0
+        let n = (raw / 360.0).to_i64()
+        let c2 = raw - n.to_f64() * 360.0
+        let gmst = ts_f64_pos_angle(c2)
+        let sum = (gmst + 180.0) + lon
+        let lst = ts_f64_sym_angle(sum)
+        let ha_deg = lst - ts_f64(f.args[2u64]) * rad2deg
+        let ha_s = ts_fmt_f64(ha_deg)
+        let el_f = ts_ext_oracle_f64(oracles, 12u64).to_f32()
+        let az_f = (ts_ext_oracle_f64(oracles, 13u64) + 3.141592653589793).to_f32()
+        let az_s = ts_fmt_f32(az_f)
+        let el_s = ts_fmt_f32(el_f)
+        let out = "-".clone()
+        if az_s != f.args[3u64] { out.push("|arg3=$az_s") }
+        if el_s != f.args[4u64] { out.push("|arg4=$el_s") }
+        out.push("|>simul::sky::SiderealSky::GetLocalSiderealTimeDegrees(@this;,$d_str,$lon_str)|>simul::sky::SiderealSky::GetSiderealTimeAtGreenwichDegrees(@this;,$d_str)|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(c2)})|>SymmetricAngleRangeDegrees(${ts_fmt_f64(sum)})")
+        out.push("|>cosd($ha_s)|>${oracles[0u64].0}|>${oracles[1u64].0}|>sind($ha_s)|>${oracles[2u64].0}|>${oracles[3u64].0}|>${oracles[4u64].0}|>${oracles[5u64].0}|>${oracles[6u64].0}|>${oracles[7u64].0}|>${oracles[8u64].0}|>${oracles[9u64].0}|>${oracles[10u64].0}|>cosd($ha_s)|>${oracles[11u64].0}|>${oracles[12u64].0}|>${oracles[13u64].0}")
+        return .Some(out)
     }
     if function == "BasePrecipitationRenderer::InitializePropertiesDefinition" {
         let out = "-".clone()
@@ -876,21 +971,28 @@ priv fn ts_ext_special(function: str, frame: str) -> Option<str> {
         out.push("|>simul::clouds::CloudKeyframer::InitOvercastEffect(@this;,f40400000)|>simul::clouds::CloudKeyframer::InitEdgeNoiseOctaves(@this;,3)|>simul::clouds::CloudKeyframer::InitMaxCloudDistanceKm(@this;,f42c80000)")
         return .Some(out)
     }
-    if function == "CloudKeyframer::RecalculateOffsets" {
+    if function == "CloudKeyframer::RecalculateOffsets" || function == "CloudKeyframer::TimeFactorChanged" || function == "CloudKeyframer::Synchronize" {
+        if function == "CloudKeyframer::Synchronize" && f.fields.lookup(".OverrideWind") is .Some(v) && v == "T" {
+            return .Some("-")
+        }
         let tf = if f.fields.lookup(".TimeFactor") is .Some(v) { v.clone() } else { "f00000000" }
-        let d = ts_ext_cloud_recalc_offsets(f, tf)
-        return .Some("-${d}|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
-    }
-    if function == "CloudKeyframer::TimeFactorChanged" {
-        let tf = if f.fields.lookup(".TimeFactor") is .Some(v) { v.clone() } else { "f00000000" }
-        let d = ts_ext_cloud_recalc_offsets(f, tf)
-        return .Some("-${d}|>simul::clouds::CloudKeyframer::RecalculateOffsets(@this;)|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
-    }
-    if function == "CloudKeyframer::Synchronize" {
-        if f.fields.lookup(".OverrideWind") is .Some(v) && v == "T" { return .Some("-") }
-        let tf = if f.fields.lookup(".TimeFactor") is .Some(v) { v.clone() } else { "f00000000" }
-        let d = ts_ext_cloud_recalc_offsets(f, tf)
-        return .Some("-${d}|>simul::clouds::CloudKeyframer::RecalculateOffsets(@this;)|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+        let cs = ts_u32_parse(tf)
+        let cs_s = "$cs"
+        let explicit = f.fields.lookup(".ExplicitOffsets") is .Some(v) && v == "T"
+        let changed = if f.fields.lookup(".offset_checksum") is .Some(old) { old != cs_s } else { cs != 0u32 }
+        let out = "-".clone()
+        if changed && !explicit { out.push("|.offset_checksum=$cs_s") }
+        if function != "CloudKeyframer::RecalculateOffsets" {
+            out.push("|>simul::clouds::CloudKeyframer::RecalculateOffsets(@this;)")
+        }
+        out.push("|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+        if changed {
+            out.push("|>simul::clouds::CloudKeyframer::CalcOffsets(@this;)")
+            if !explicit {
+                out.push("|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+            }
+        }
+        return .Some(out)
     }
     if function == "CloudKeyframer::InitTimeFactor" || function == "CloudKeyframer::SetTimeFactor" {
         if f.args.len() < 1u64 { return .None }
@@ -909,6 +1011,16 @@ priv fn ts_ext_special(function: str, frame: str) -> Option<str> {
         return .Some(out)
     }
     if function == "CloudKeyframer::SetBits" {
+        if f.overload == "^2" && f.args.len() >= 4u64 {
+            let masks: [u64; 4] = [16711680u64, 65280u64, 255u64, 4278190080u64]
+            let ch: [u64; 4] = [16711680u64, 65280u64, 255u64, 4278190080u64]
+            for i in 0u64..4u64 {
+                let idx = ts_i64(f.args[i])
+                if idx >= 0i64 && idx < 4i64 { ch[idx.to_u64()] = masks[i] }
+            }
+            let bs = "(simul::clouds::Bits density=${ch[0u64]},brightness=${ch[1u64]},secondary=${ch[2u64]},ambient=${ch[3u64]},Bytes_per_texel=4,bigendian=F)"
+            return .Some("-${ts_ext_diff_field(f, ".bits", bs)}")
+        }
         if f.args.len() < 6u64 { return .None }
         let bs = "(simul::clouds::Bits density=${f.args[0u64]},brightness=${f.args[1u64]},secondary=${f.args[2u64]},ambient=${f.args[3u64]},Bytes_per_texel=${f.args[4u64]},bigendian=${f.args[5u64]})"
         return .Some("-${ts_ext_diff_field(f, ".bits", bs)}")
@@ -1177,5 +1289,180 @@ priv fn ts_ext_special(function: str, frame: str) -> Option<str> {
         return .Some(out)
     }
 
+    // --- Additional native-atmosphere.tsv GPU/Sky/CloudNode stubs, getters & clamped setters ---
+    if function == "BaseGpuCloudGenerator::CanPerformGPULighting"
+        || function == "BaseGpuSkyGenerator::CanPerformGPUGeneration"
+    {
+        return .Some("F")
+    }
+    if function == "BaseGpuCloudGenerator::FillDensityGrid"
+        || function == "BaseGpuCloudGenerator::RestoreDeviceObjects"
+    {
+        return .Some("-|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "BaseGpuCloudGenerator::GPUTransferDataToTexture"
+        || function == "BaseGpuCloudGenerator::PerformGPURelight"
+        || function == "BaseGpuCloudGenerator::RecompileShaders"
+        || function == "BaseGpuCloudGenerator::SetDirectTargets"
+        || function == "BaseGpuCloudGenerator::SimulationStep"
+        || function == "BaseGpuSkyGenerator::MakeLossAndInscatterTextures"
+        || function == "CellularCloudGrid::SetRandomSeed"
+        || function == "MixedResolutionCompositor::RecompileShaders"
+        || function == "SkyKeyframe::GetTableSizes"
+    {
+        return .Some("-")
+    }
+    if function == "BaseGpuSkyGenerator::SetDirectTargets" {
+        if f.args.len() >= 4u64 && f.args[3u64] != "@;" {
+            return .Some("-|.light_table=@arg3;")
+        }
+        return .Some("-")
+    }
+    if function == "CellularCloudGrid::GetCloud"
+        || function == "FastCloudNode::GetCloud"
+        || function == "Sky::GetHorizonElevation"
+    {
+        return .Some("f00000000")
+    }
+    if function == "CellularCloudNode::NeedsRelight" {
+        return .Some("T|>simul::clouds::CellularCloudNode::GetRelightChecksum(@this;)|>simul::clouds::CellularCloudGrid::GetRebuildChecksum(@this;)")
+    }
+    if function == "CellularCloudNode::ReLightPartial" {
+        if f.args.len() < 10u64 { return .None }
+        let out = "F".clone()
+        out.push(ts_ext_diff_field(f, ".lit_humidity", f.args[8u64]))
+        out.push("|>std::max<int%3e(@stack65840;,@stack65832;)|>__security_check_cookie(@symbol __security_cookie;)")
+        return .Some(out)
+    }
+    if function == "CpuSkyGenerator::GetBlockFadeTextureFill" {
+        if f.args.len() < 2u64 { return .None }
+        let idx = ts_i64(f.args[0u64])
+        let o1 = 520i64 + idx * 56i64
+        let o2 = 688i64 + idx * 56i64
+        let o3 = 856i64 + idx * 56i64
+        return .Some("(simul::sky::block_texture_fill texel_index=0,x=0,y=0,z=0,w=0,l=0,d=0,uint32_array=@;,float_array_1=@;,float_array_2=@;,float_array_3=@;)|>simul::sky::Texture3D4::GetLayerPointer(@this+$o1;,0)|>simul::sky::Texture3D4::GetLayerPointer(@this+$o2;,0)|>simul::sky::Texture3D4::GetLayerPointer(@this+$o3;,0)")
+    }
+    if function == "CpuSkyGenerator::Make2DSkyLookupTexture" {
+        return .Some("F|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "CpuSkyGenerator::ToFloat16" {
+        if f.args.len() >= 1u64 && f.args[0u64] == "f00000000" { return .Some("0") }
+        return .None
+    }
+    if function == "FastCloudNode::RemoveHumidityCallback" {
+        return .Some("-|>std::vector<simul::clouds::HumidityCallbackInterface * __ptr64%2cstd::allocator<simul::clouds::HumidityCallbackInterface * __ptr64%3e %3e::size(@this+336;)")
+    }
+    if function == "KeyframeInUse::Init" {
+        if f.fields.lookup(".texture_complete") is .Some(v) && v == "T" {
+            return .Some("-|.texture_complete=F")
+        }
+        return .Some("-")
+    }
+    if function == "SiderealSky::DaysInTheYear" {
+        if f.args.len() < 1u64 { return .None }
+        let y = ts_i64(f.args[0u64])
+        let leap = (y % 4i64 == 0i64) && ((y % 100i64 != 0i64) || (y % 400i64 == 0i64))
+        return .Some(if leap { "366" } else { "365" })
+    }
+    if function == "CloudKeyframe::GetPrecipitationCentreKm" {
+        let ox = if f.fields.lookup(".offsetx") is .Some(v) { ts_f32(v) } else { 0.0f32 }
+        let oy = if f.fields.lookup(".offsety") is .Some(v) { ts_f32(v) } else { 0.0f32 }
+        let dx = ox * 0.001f32
+        let dy = oy * 0.001f32
+        let dxs = ts_fmt_f32(dx)
+        let dys = ts_fmt_f32(dy)
+        let rx = ts_fmt_f32(0.0f32 + dx)
+        let ry = ts_fmt_f32(0.0f32 + dy)
+        return .Some("(vec2 x=$rx,y=$ry)|>vec2::vec2(@stack65552;,$dxs,$dys)|>vec2::operator+%3d(@stack65560;,(vec2 x=$dxs,y=$dys))")
+    }
+    if function == "TimedNoise3D::PerlinNoise3D" {
+        if f.overload == "^2" {
+            return .Some("fffc00000|>__security_check_cookie(@symbol __security_cookie;)")
+        }
+        if f.overload == "^1" && f.args.len() >= 4u64 {
+            let ix = ts_i64(f.args[0u64]).to_f32()
+            let iy = ts_i64(f.args[1u64]).to_f32()
+            let iz = ts_i64(f.args[2u64]).to_f32()
+            let fx = ts_fmt_f32((ix + 0.5f32) / ix)
+            let fy = ts_fmt_f32((iy + 0.5f32) / iy)
+            let fz = ts_fmt_f32((iz + 0.5f32) / iz)
+            return .Some("fffc00000|>simul::clouds::TimedNoise3D::PerlinNoise3D(@this;,$fx,$fy,$fz,${f.args[3u64]})|>__security_check_cookie(@symbol __security_cookie;)")
+        }
+        return .None
+    }
+    if function == "Sky::SetOzoneStrength" {
+        if f.args.len() < 1u64 { return .None }
+        let v = ts_f32(f.args[0u64])
+        let hi = std.f32.from_bits(0x3d4ccccdu32)
+        let nv = if v < 0.0f32 { 0.0f32 } else if v > hi { hi } else { v }
+        let nvs = ts_fmt_f32(nv)
+        if f.fields.lookup(".OzoneStrength") is .Some(old) && old == nvs {
+            return .Some("-")
+        }
+        let base = if f.fields.lookup(".BaseOzone") is .Some(bs) { ts_parse_float4(bs) } else { TsFloat4 { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 0.0f32 } }
+        let oz = TsFloat4 { x: base.x * nv, y: base.y * nv, z: base.z * nv, w: base.w * nv }
+        let ozs = ts_fmt_float4(oz)
+        let out = "-|.OzoneStrength=$nvs".clone()
+        out.push(ts_ext_diff_field(f, ".ozone", ozs))
+        out.push("|>simul::sky::Sky::OzoneChanged(@this;)|>simul::sky::float4::operator*%3d(@this+152;,$nvs)")
+        return .Some(out)
+    }
+    if function == "Sky::SetBaseOzone" {
+        if f.args.len() < 1u64 { return .None }
+        let arg = f.args[0u64]
+        if f.fields.lookup(".BaseOzone") is .Some(old) && old == arg {
+            return .Some("-")
+        }
+        let base = ts_parse_float4(arg)
+        let os_s = if f.fields.lookup(".OzoneStrength") is .Some(v) { v.clone() } else { "f3dcccccd" }
+        let os = ts_f32(os_s)
+        let oz = TsFloat4 { x: base.x * os, y: base.y * os, z: base.z * os, w: base.w * os }
+        let ozs = ts_fmt_float4(oz)
+        let out = "-|.BaseOzone=$arg".clone()
+        out.push(ts_ext_diff_field(f, ".ozone", ozs))
+        out.push("|>simul::sky::Sky::OzoneChanged(@this;)|>simul::sky::float4::operator*%3d(@this+152;,$os_s)")
+        return .Some(out)
+    }
+    if f.args.len() >= 1u64 {
+        let cs_opt = ts_ext_clamped_setter(function)
+        if cs_opt is .Some((field, lo_bits, hi_bits, clamped, trace)) {
+            let v = ts_f32(f.args[0u64])
+            let nv = if clamped {
+                let lo = std.f32.from_bits(lo_bits)
+                let hi = std.f32.from_bits(hi_bits)
+                if v < lo { lo } else if v > hi { hi } else { v }
+            } else { v }
+            let nvs = ts_fmt_f32(nv)
+            if f.fields.lookup(field) is .Some(old) && old == nvs {
+                return .Some("-")
+            }
+            return .Some("-|$field=$nvs$trace")
+        }
+    }
+
     .None
+}
+
+priv fn ts_ext_clamped_setter(function: str) -> Option<(str, u32, u32, bool, str)> {
+    match function {
+        "BaseSky::SetAtmosphereThickness" => .Some((".AtmosphereThickness", 0x00000000u32, 0x42c80000u32, true, "|>simul::sky::BaseSky::AtmosphereThicknessChanged(@this;)")),
+        "BaseSky::SetMoonRadiusArcMinutes" => .Some((".MoonRadiusArcMinutes", 0x00000000u32, 0x45610000u32, true, "")),
+        "BaseSky::SetPlanetRadius" => .Some((".PlanetRadius", 0x42c80000u32, 0x48435000u32, true, "|>simul::sky::BaseSky::PlanetRadiusChanged(@this;)")),
+        "BaseSky::SetSunRadiusArcMinutes" => .Some((".SunRadiusArcMinutes", 0x00000000u32, 0x45610000u32, true, "")),
+        "CellularCloudNode::SetAmbientLightResponse" => .Some((".AmbientLightResponse", 0x00000000u32, 0x40a00000u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetChurn" => .Some((".Churn", 0x00000000u32, 0x00000000u32, false, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetDiffusivity" => .Some((".Diffusivity", 0x3ca3d70au32, 0x3f800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetExtinction" => .Some((".Extinction", 0x00000000u32, 0x41200000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetLightExtend" => .Some((".LightExtend", 0x00000000u32, 0x3f800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetLightResponse" => .Some((".LightResponse", 0x00000000u32, 0x40800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetMieAsymmetry" => .Some((".MieAsymmetry", 0x00000000u32, 0x3f666666u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetMinimumLightElevationDegrees" => .Some((".MinimumLightElevationDegrees", 0xc2b40000u32, 0x42b40000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetNoisePeriod" => .Some((".NoisePeriod", 0x00000000u32, 0x65a96816u32, true, "")),
+        "CellularCloudNode::SetOpticalDensity" => .Some((".OpticalDensity", 0x00000000u32, 0x41400000u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetSecondaryLightResponse" => .Some((".SecondaryLightResponse", 0x00000000u32, 0x40800000u32, true, "|>simul::clouds::CellularCloudNode::ChangedSec(@this;)|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetSelfShadowScale" => .Some((".SelfShadowScale", 0x00000000u32, 0x3f800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "Sky::SetOzoneLayerAltitude" => .Some((".OzoneLayerAltitude", 0x00000000u32, 0x42f00000u32, true, "")),
+        "Sky::SetSeaLevelTemperatureK" => .Some((".SeaLevelTemperatureK", 0x00000000u32, 0x65a96816u32, true, "")),
+        _ => .None,
+    }
 }
