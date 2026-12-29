@@ -15,6 +15,7 @@ points, tangents, weights, texture places, colours, corners and cloth. A breakab
 data; ARK draws from the levels, so those are compared, and where they end (`left`). Not compared, and a part of its own on the list: the pieces it breaks into, which the physics library reads, so a breakable mesh is never exact by this alone. A mesh with cloth of its
 own is named and not asked, because NVIDIA's library reads it. The free server's copies have no levels; from those our client takes a breakable mesh's
 unbroken piece out of the physics data, which is ARK's in a mirror and with its pictures upside down (`destructible_mesh.blood`).
+`decode_destructible_mesh` and `DecodedDestructibleMesh.chunk_mesh` in `destructible_mesh.blood` also read `UDestructibleMesh::Serialize` in full from the end of `USkeletalMesh::Serialize`, extracting the APEX asset name, chunk hierarchy, `ConvexHullParameters`, `partBounds` (including the pre-ver-132 Y-mirror), `depthParameters`, `firstChunkAtDepth`, and per-chunk submesh partitions for both intact and fractured pieces.
 Not compared of the static ones: the index lists for depth, wire frames and tessellation, and the 1,460 bytes of a SpeedTree's wind, which ours passes over.
 
 ```

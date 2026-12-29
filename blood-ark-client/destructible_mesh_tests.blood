@@ -1,5 +1,40 @@
 namespace blood_ark_client
 
+test "destructible bounds y-mirror and chunk depth queries" {
+    let b = ApexBounds { min_x: -10.0f32, min_y: -20.0f32, min_z: -5.0f32, max_x: 10.0f32, max_y: 40.0f32, max_z: 15.0f32 }
+    let m = apex_bounds_mirror_y(b)
+    assert(m.min_x == -10.0f32 && m.max_x == 10.0f32)
+    assert(m.min_y == -40.0f32 && m.max_y == 20.0f32)
+    assert(m.min_z == -5.0f32 && m.max_z == 15.0f32)
+    // Empty/inverted bounds stay unchanged (UDestructibleMesh::Serialize PxBounds3::isEmpty check).
+    let empty = ApexBounds { min_x: 1.0f32, min_y: 2.0f32, min_z: 3.0f32, max_x: -1.0f32, max_y: 5.0f32, max_z: 6.0f32 }
+    assert(apex_bounds_mirror_y(empty) == empty)
+
+    let dm = DecodedDestructibleMesh {
+        object_name: "Test_DM",
+        apex_asset_name: "DestructibleAsset.0",
+        ue4_version: 405i32,
+        bounds: BoxSphereBounds { origin_x: 0.0f32, origin_y: 0.0f32, origin_z: 0.0f32, extent_x: 1.0f32, extent_y: 1.0f32, extent_z: 1.0f32, sphere_radius: 1.0f32 },
+        material_names: ["Mat0"],
+        material_refs: [1i32],
+        bones: [],
+        chunks: [
+            DestructibleChunk { depth: 0u16, parent_index: 65535u16, first_child_index: 1u16, num_children: 2u16, mesh_part_index: 0u16, flags: 0u16, surface_normal_x: 0.0f32, surface_normal_y: 0.0f32, surface_normal_z: 0.0f32, hull_start: 0u32, hull_end: 1u32, bounds: b },
+            DestructibleChunk { depth: 1u16, parent_index: 0u16, first_child_index: 65535u16, num_children: 0u16, mesh_part_index: 1u16, flags: 0u16, surface_normal_x: 0.0f32, surface_normal_y: 1.0f32, surface_normal_z: 0.0f32, hull_start: 1u32, hull_end: 2u32, bounds: b },
+            DestructibleChunk { depth: 1u16, parent_index: 0u16, first_child_index: 65535u16, num_children: 0u16, mesh_part_index: 2u16, flags: 0u16, surface_normal_x: 0.0f32, surface_normal_y: -1.0f32, surface_normal_z: 0.0f32, hull_start: 2u32, hull_end: 3u32, bounds: b },
+        ],
+        hulls: [],
+        depth_params: [],
+        first_chunk_at_depth: [0u32, 1u32, 3u32],
+        part_bounds: [b, b, b],
+        submeshes: [],
+    }
+    let d0 = dm.chunks_at_depth(0u16)
+    let d1 = dm.chunks_at_depth(1u16)
+    assert(d0.len() == 1u64 && d0[0] == 0u64)
+    assert(d1.len() == 2u64 && d1[0] == 1u64 && d1[1] == 2u64)
+}
+
 /// The plant has two materials on the intact chunk. The cube's second
 /// material occurs on the inside faces only. The rhododendron's APEX name
 /// is Material1 but its only cooked section uses material zero.
@@ -33,5 +68,78 @@ test "destructible meshes use the intact partitions and the cooked section slots
                 assert(mesh.sections.len() == 1 && mesh.sections[0].material_index == 0)
             }
         }
+    }
+}
+
+/// Full 1:1 UDestructibleMesh::Serialize verification against real cooked ARK destructible assets:
+/// chunk hierarchy, convex hulls, part bounds, depth parameters, intact and fractured chunk extraction.
+@tag("game-files")
+test "decode_destructible_mesh extracts full APEX hierarchy, hulls, and fractured chunks" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+        let cube_bytes = std.sys.Fs.read("$root/PrimalEarth/General/Cube_DM.uasset")?
+        let cube = decode_destructible_mesh(cube_bytes.view_of())?
+        assert(cube.apex_asset_name == "DestructibleAsset.154")
+        assert(cube.chunks.len() == 26u64)
+        assert(cube.hulls.len() == 26u64)
+        assert(cube.depth_params.len() == 2u64)
+        assert(cube.first_chunk_at_depth.len() == 3u64 && cube.first_chunk_at_depth[0] == 0u32 && cube.first_chunk_at_depth[1] == 1u32 && cube.first_chunk_at_depth[2] == 26u32)
+        assert(cube.chunks[0].depth == 0u16 && cube.chunks[0].parent_index == 65535u16 && cube.chunks[0].first_child_index == 1u16 && cube.chunks[0].num_children == 25u16)
+        assert(cube.chunks[1].depth == 1u16 && cube.chunks[1].parent_index == 0u16 && cube.chunks[1].num_children == 0u16)
+        assert(cube.hulls[0].vertices.len() == 8u64 && cube.hulls[0].plane_count == 3u32 && cube.hulls[0].edge_count == 12u32)
+        assert(cube.hulls[0].volume == 16777216.0f32)
+        assert(cube.part_bounds[0].min_x == -128.0f32 && cube.part_bounds[0].max_x == 128.0f32)
+        let intact = cube.chunk_mesh(0u64)?
+        assert(intact.vertices.len() == 24u64 && intact.indices.len() == 36u64 && intact.sections.len() == 1u64)
+        // Every fractured piece (1..26) has interior + exterior geometry and valid indices.
+        let total_frag_tris = 0u64
+        for c in 1u64..cube.chunks.len() {
+            let frag = cube.chunk_mesh(c)?
+            assert(!frag.vertices.is_empty() && !frag.indices.is_empty())
+            total_frag_tris += frag.indices.len() / 3u64
+        }
+        assert(total_frag_tris > 200u64)
+
+        let plant_bytes = std.sys.Fs.read("$root/PrimalEarth/Environment/Jungle/Vegetation/Foliage/Plant01/Plant01_SM_DM.uasset")?
+        let plant = decode_destructible_mesh(plant_bytes.view_of())?
+        assert(plant.apex_asset_name == "DestructibleAsset.341")
+        assert(plant.chunks.len() == 10u64 && plant.hulls.len() == 10u64 && plant.submeshes.len() == 2u64)
+        assert(plant.chunks_at_depth(0u16).len() == 1u64 && plant.chunks_at_depth(1u16).len() == 9u64)
+        let plant_intact = plant.chunk_mesh(0u64)?
+        assert(plant_intact.vertices.len() == 268u64 && plant_intact.indices.len() == 801u64 && plant_intact.sections.len() == 2u64)
+        for c in 1u64..plant.chunks.len() {
+            let frag = plant.chunk_mesh(c)?
+            assert(!frag.indices.is_empty())
+        }
+
+        let bush_bytes = std.sys.Fs.read("$root/Extinction/Environment/Cave/Foliage/SM_EXT_Rhododendron01_DM.uasset")?
+        let bush = decode_destructible_mesh(bush_bytes.view_of())?
+        assert(bush.apex_asset_name == "")
+        assert(bush.chunks.len() >= 2u64 && bush.hulls.len() == bush.chunks.len())
+        let bush_intact = bush.chunk_mesh(0u64)?
+        assert(bush_intact.vertices.len() == 233u64 && bush_intact.indices.len() == 462u64)
+
+        // Sweep diverse multi-submesh (1..8) and single/multi-depth real cooked destructible meshes.
+        let extra = [
+            "Aberration/Environment/BioLumChamber/Rocks/CaveRocks/CaveRocksLarge_D/SM_CaveRocksLargeD_DM.uasset",
+            "Aberration/Environment/BioLumChamber/Vegetation/Foliage/FernB/SM_FernB_DM.uasset",
+            "Aberration/Structures/CliffPlatforms/Stone_CliffPlatform/SM_Stone_CliffPlatform_DM.uasset",
+            "Genesis/Structures/OceanPlatform/OceanPlatform_Metal/SM_MetalSeaPlatform_Whole_DM.uasset",
+            "Abyss/Environment/Trench/Foliage/CoralSponge/SM_PipeSponge_A_DM.uasset",
+            "Abyss/Props/Infectarium/Sm_Infectarium_DM.uasset",
+        ]
+        let checked = 0u64
+        for rel in extra {
+            let full = "$root/$rel"
+            if !std.sys.Fs.exists(full)? { continue }
+            let raw = std.sys.Fs.read(full)?
+            let dm = decode_destructible_mesh(raw.view_of())?
+            assert(!dm.chunks.is_empty() && dm.hulls.len() == dm.chunks.len())
+            assert(!dm.submeshes.is_empty() && !dm.part_bounds.is_empty())
+            let c0 = dm.chunk_mesh(0u64)?
+            assert(!c0.vertices.is_empty() && !c0.indices.is_empty())
+            checked += 1u64
+        }
+        assert(checked >= 3u64)
     }
 }
