@@ -388,7 +388,7 @@ class Calls:
                     self.pending[i] = why
                     yield "~"
                     continue
-            if t.startswith("enum "):
+            if t.startswith("enum ") and not t.endswith(("*", "&")):
                 members = self.a.layouts.enum(t[5:]).values()
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
                     raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")

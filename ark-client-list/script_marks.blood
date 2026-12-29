@@ -2,6 +2,7 @@
 namespace ark_client_list
 
 const CLIENT_SCRIPT_VERDICTS: str = "client-answers/script-verdicts.tsv"
+const SCRIPT_ACTOR_EVENTS: str = "ark-client-list/script-actor-events.tsv"
 const SCRIPT_INPUTS: str = "ark-client-list/script-inputs.tsv"
 const SCRIPT_WIDGETS: str = "ark-client-list/script-widgets.tsv"
 const SCRIPT_GRAPH_INPUTS: str = "ark-client-list/script-graph-inputs.tsv"
@@ -90,7 +91,9 @@ fn script_list() -> ark_server_list.Kept needs { std.sys.Fs } fails { ark_server
 fn mark_scripts(runs: Set<str>, missing: bool, mut lines: std.bytes.Bytes, mut marks: Map<str, str>) -> Tally needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
     let client = script_list()?
     client.bases = ark_server_list.read_bases(CLIENT_LIST)?
-    let starts = client_starts(client, runs, script_text(SCRIPT_TARGETS)?, rep_bindings(script_text(SCRIPT_BINDINGS)?), script_text(SCRIPT_MESHES)?,
+    let actor_runs = runs.clone()
+    for root in actor_starts(client, runs, script_text(SCRIPT_ACTOR_EVENTS)?).items_view() { let _ = actor_runs.insert(root.clone()) }
+    let starts = client_starts(client, actor_runs, script_text(SCRIPT_TARGETS)?, rep_bindings(script_text(SCRIPT_BINDINGS)?), script_text(SCRIPT_MESHES)?,
         script_text(SCRIPT_INPUTS)?, script_text(SCRIPT_WIDGETS)?, script_text(SCRIPT_GRAPH_INPUTS)?)
     let exact = client_exact(optional_script_file(MOVING_BODY_VERDICTS), optional_script_file(CLIENT_SCRIPT_VERDICTS))
     let t = Tally { family: "script", total: client.entries.len(), present: 0u64, partly: 0u64, exact: 0u64, left_out: 0u64 }

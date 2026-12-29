@@ -20,7 +20,8 @@ enum ClientActorEvent {
 struct ClientScripts {
     host: blood_ark_bpvm.ArkNativeHost
     actors: Map<u32, blood_ark_bpvm.ObjectId>
-    motion_calls: Map<str, WireClass> = Map.new()
+    unresolved: Vec<(blood_ark_bpvm.ObjectId, WireNews)> = []
+    actor_calls: Map<str, WireClass> = Map.new()
     meshes: Map<str, Vec<ClientMesh>> = Map.new()
     attached: Map<u64, Vec<blood_ark_bpvm.ObjectId>> = Map.new()
     animations: Set<str> = Set.new()
@@ -117,9 +118,18 @@ fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<bl
 fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: WireSaid, news: Vec<WireNews>) {
     let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
     let queued: Set<str> = Set.new()
+    let links = Vec.new<(str, Option<blood_ark_bpvm.ObjectId>)>()
     for n in news {
         let class = said.classes.get_view(n.class) ?? continue
         let part = class.values[n.index]
+        if part.ty.kind == .Object && part.told && (n.name == "Rider" && s.host.is_a(id, "PrimalDinoCharacter")
+            || n.name == "Instigator" && s.host.is_a(id, "PrimalBuff")) {
+            for pending in std.mem.take(mut s.unresolved) {
+                if pending.0 != id || pending.1.name != n.name { s.unresolved.push(pending.clone()) }
+            }
+            if n.v.n != 0u64 && !s.actors.contains(n.v.n.to_u32()) { s.unresolved.push((id, n.clone())); continue }
+            if queued.insert(n.name.clone()) { links.push((n.name.clone(), s.host.held(id, n.name).as_object())) }
+        }
         let value = s.value(part.ty, n.v) ?? continue
         if n.name == "ReplicatedMovement" {
             s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
@@ -146,10 +156,32 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         s.host.keep(id, n.name, move value)
     }
     // Finish every write in this update before the first listener can read the object.
+    for link in links { s.actor_link(id, link.0, link.1) }
     for notice in notices { let _ = s.host.raise(id, notice.0, [notice.1.clone()]) }
 }
 
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_Rider, SetRider, ForceClearRider, ClearRider
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider
+/// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
+fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, field: str, old: Option<blood_ark_bpvm.ObjectId>) {
+    let now = s.host.held(who, field).as_object()
+    if now == old { return }
+    if field == "Instigator" {
+        if s.host.held(who, "bUsesInstigator").as_bool() { s.host.client_buff_wearer(who, old) }
+        return
+    }
+    if old is .Some(rider) && s.host.is_valid_object(rider) {
+        s.host.creature_ridden(who, rider, false)
+    }
+    s.host.keep(who, "bHasRider", .Bool(now.is_some()))
+    if now is .Some(rider) && s.host.is_valid_object(rider) {
+        s.host.keep(who, "PreviousRider", .Object(now))
+        s.host.creature_ridden(who, rider, true)
+    }
+}
+
 /// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit
+/// @runs APrimalBuff::bUseBPSetupForInstigator
 /// @runs AActor::UserConstructionScript AActor::BPPreInitializeComponents AActor::BPPostInitializeComponents AActor::ReceiveBeginPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str, said: WireSaid, news: Vec<WireNews>) {
     if s.actors.lookup(actor.guid) is .Some(id) { s.apply(id, said, news); return }
@@ -164,7 +196,12 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
     s.host.construct_actor(id)
     if !s.host.is_valid_object(id) { return }
     s.apply(id, said, news)
-    let _ = s.host.post_net_init(id)
+    if !s.host.post_net_init(id) { return }
+    for pending in std.mem.take(mut s.unresolved) {
+        if !s.host.is_valid_object(pending.0) { continue }
+        if pending.1.v.n.to_u32() == actor.guid { s.apply(pending.0, said, [pending.1.clone()]) }
+        else { s.unresolved.push(pending.clone()) }
+    }
 }
 
 /// @derived ShooterGame.pdb UActorChannel::CleanUp, AActor::Destroyed, AActor::EndPlay
@@ -172,19 +209,43 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
 fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
     if s.actors.remove(guid) is .Some(id) {
         if s.host.is_valid_object(id) { s.host.leave_world(id) }
+        for pending in std.mem.take(mut s.unresolved) {
+            if pending.0 != id && pending.1.v.n.to_u32() != guid { s.unresolved.push(pending.clone()) }
+        }
         if s.attached.remove(id.id) is .Some(meshes) { for mesh in meshes { s.host.drop_mesh_animation(mesh) } }
     }
 }
 
 /// @derived ShooterGame.pdb AActor::Tick, FLatentActionManager::ProcessLatentActions, FTimerManager::Tick
 /// @runs AActor::ReceiveTick except ALevelScriptActor AGameMode AAIController
+/// @runs APrimalDinoCharacter::RidingTick
+/// @runs APrimalBuff::NextBuffTickTimeClient APrimalCharacter::NextBPTimerNonDedicated
 fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
+    let (timers, latents) = s.host.tick_world_collect(dt)
     s.host.tick_actors(dt)
     s.host.move_poses(dt)
-    let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut s.host, dt) catch { e => {
+    let _ = blood_ark_bpvm.Vm.new().dispatch_world_events(mut s.host, timers, latents) catch { e => {
         s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "world tick", detail: "$e" })
         return
     } }
+}
+
+fn LiveUdpSession.controlled_guid(sess: LiveUdpSession) -> u32 {
+    if sess.player_status.mounted_dino_guid != 0u32 { return sess.player_status.mounted_dino_guid }
+    sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32
+}
+
+/// Buffs choose the local or remote interval at BeginPlay, before the window supplies its first input.
+fn ClientScripts.control(mut s: ClientScripts, pc: u32, body: u32) {
+    let controller = s.actors.lookup(pc) ?? return
+    let pawn = s.actors.lookup(body)
+    let old = s.host.get_controlled_pawn(controller)
+    if old == pawn { return }
+    if old is .Some(previous) {
+        let _ = s.host.controllers.remove(previous.id)
+        let _ = s.host.pawns.remove(controller.id)
+    }
+    if pawn is .Some(actor) { s.host.possess(controller, actor) }
 }
 
 fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) needs { std.sys.Fs } {
@@ -195,6 +256,9 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {
+        let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
+        let body = sess.controlled_guid()
+        s.control(pc, body)
         for event in std.mem.take(mut sess.guid_cache.script_events) {
             match event {
                 .Opened(actor, news) => {
@@ -202,6 +266,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                     let class = s.load_class(files, package) ?? continue
                     s.prepare_meshes(files, package, class)
                     s.open_actor(actor, class, sess.guid_cache.said, news)
+                    if actor.guid == pc || actor.guid == body { s.control(pc, body) }
                 }
                 .Changed(guid, news) => {
                     let id = s.actors.lookup(guid) ?? continue
@@ -211,7 +276,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                     let id = s.actors.lookup(guid) ?? continue
                     if !s.host.is_valid_object(id) { continue }
                     let local = sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
-                    s.motion_message(files, id, local, sess.guid_cache, bits, payload.view_of())
+                    s.actor_message(files, id, local, sess.guid_cache, bits, payload.view_of())
                 }
                 .Closed(guid) => { s.close_actor(guid) }
             }
