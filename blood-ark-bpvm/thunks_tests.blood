@@ -302,7 +302,7 @@ test "ai blackboard movement and mods ini bridges" {
     assert bb_tgt == .Some(.Object(.Some(prey)))
 
     // Movement velocity + impulse
-    let _ = call_thunk(mut host, .Some(dino), .Some("PrimalCharacter"), "BPNetSetCharacterMovementVelocity", [.Vector(Vec3 { x: 100.0f32, y: 0.0f32, z: 0.0f32 })])?
+    let _ = call_thunk(mut host, .Some(dino), .Some("PrimalCharacter"), "BPNetSetCharacterMovementVelocity", [.Bool(true), .Vector(Vec3 { x: 100.0f32, y: 0.0f32, z: 0.0f32 }), .Bool(false), .Byte(0u8)])?
     let _ = call_thunk(mut host, .Some(dino), .Some("PrimalCharacter"), "BPNetAddCharacterMovementImpulse", [.Vector(Vec3 { x: 0.0f32, y: 50.0f32, z: 20.0f32 })])?
     let (vel, _) = call_thunk(mut host, .Some(dino), .Some("PrimalDinoCharacter"), "GetDinoVelocity", [])?
     assert vel == .Some(.Vector(Vec3 { x: 100.0f32, y: 50.0f32, z: 20.0f32 }))

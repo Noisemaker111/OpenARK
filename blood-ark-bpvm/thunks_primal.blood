@@ -216,19 +216,29 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(dead))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0)
-        // @runs APrimalCharacter::BP_OnSetDeath
+        // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0), PlayDying (0x4c5600)
+        // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BP_OnSetDeath APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying
         "die" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             if host.held_flag(id, "bIsDead") { return .Some(.Some(.Bool(false))) }
             let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
             if role != 3i32 { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bUseBPOnLethalDamage") {
+                let prevent = match host.raise_whole(id, "BPOnLethalDamage", [arg_at(args, 0), arg_at(args, 1), arg_at(args, 2), arg_at(args, 3), .Bool(false)]) {
+                    .Some(r) => (r.out_params.lookup("bPreventDeath") ?? .Bool(false)).as_bool()
+                    .None => false
+                }
+                if prevent { return .Some(.Some(.Bool(false))) }
+            }
             host_set_prop_quiet(mut host, id, "bIsDead", .Bool(true))
             if host.statuses.remove(id.id) is .Some(st) {
                 st.current_values[STAT_HEALTH] = 0.0f32
                 host.statuses.insert(id.id, move st)
             }
             host.creature_dies(id)
+            let _ = host.raise(id, "BPPlayDying", [arg_at(args, 0), arg_at(args, 1), .Object(.None), arg_at(args, 3)])
+            let _ = host.raise(id, "BlueprintPlayDying", [arg_at(args, 0), arg_at(args, 1), .Object(.None), arg_at(args, 3)])
+            if host.is_a(id, "PrimalDinoCharacter") { let _ = host.try_native(id, "ClearCarriedCharacter", []) }
             .Some(.Bool(true))
         }
         "iswildslow" => {
@@ -248,7 +258,33 @@ pub fn call_primal_thunk(
             let running = match target { .Some(id) => host.get_actor_velocity(id).len_sq() > 100.0f32, .None => false }
             .Some(.Bool(running))
         }
-        "forceclearrider" => .None
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ForceClearRider (0x627070)
+        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider
+        "forceclearrider" => {
+            if target is .Some(id) {
+                let allow = !host.held_flag(id, "bPreventForceClearRider")
+                if !allow {
+                    if host.held(id, "MyCharacterStatusComponent").as_object() is .Some(sc) {
+                        let cur = host.held_at(sc, "CurrentStatusValues", 1i32).as_f32()
+                        let add = host.held_at(sc, "AdditionalStatusValues", 1i32).as_f32()
+                        if cur + add < 1.0f32 { allow = true }
+                    }
+                }
+                if allow {
+                    if !host.held_flag(id, "bIsDead") && (host.raise(id, "BP_PreventUnmounting", []) ?? .Bool(false)).as_bool() {
+                        return .Some(.None)
+                    }
+                    let had = host.held_flag(id, "bHasRider")
+                    let prev = host.held(id, "Rider").as_object()
+                    let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
+                    host_set_prop_quiet(mut host, id, "bHasRider", .Bool(false))
+                    if prev is .Some(_) || had {
+                        let _ = host.raise(id, "BPNotifyClearRider", [.Object(prev)])
+                    }
+                }
+            }
+            .None
+        }
         "getpassengers" => .Some(.Array([]))
         "playweaponanimation" => .Some(.Float(0.0f32))
         "getinstigatorplayercontroller" => {
@@ -278,11 +314,29 @@ pub fn call_primal_thunk(
             .Some(.Str(host.lookup_ini_str(sec, opt) ?? ""))
         }
         "spawndino" => {
-            // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino (UWorld, TSubclassOf<APrimalDinoCharacter>, FVector, FRotator, ...)
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino (0x6b9d10)
+            if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Object(.None))) }
             let cls = class_arg_name(arg_at(args, 1))
-            if cls.is_empty() || eq_ignore_ascii_case(cls, "None") { return .Some(.Some(.Object(.None))) }
-            let dino = host.spawn_actor_at(cls, arg_at(args, 2).as_vector(), .None)
+            if cls.is_empty() || eq_ignore_ascii_case(cls, "None") || !host.class_is_child_of(cls, "PrimalDinoCharacter") {
+                return .Some(.Some(.Object(.None)))
+            }
+            let loc = arg_at(args, 2).as_vector()
+            let no_capsule_offset = if args.len() > 12u64 { arg_at(args, 12).as_bool() } else { false }
+            if !no_capsule_offset {
+                let cdo = host.default_object(cls)
+                let z_off = match host.held(cdo, "CapsuleComponent").as_object() {
+                    .Some(cap) => host.held_or(cap, "CapsuleHalfHeight", 88.0f32)
+                    .None => host.held_or(cdo, "CapsuleHalfHeight", 88.0f32)
+                }
+                loc = Vec3.new(loc.x, loc.y, loc.z + z_off)
+            }
+            let dino = host.spawn_actor_at(cls, loc, .None)
             host.set_actor_rotation(dino, arg_at(args, 3).as_rotator())
+            if args.len() > 4u64 { host_set_prop_quiet(mut host, dino, "NPCSpawnerLevelMultiplier", .Float(arg_at(args, 4).as_f32())) }
+            if args.len() > 5u64 { host_set_prop_quiet(mut host, dino, "NPCSpawnerExtraLevelOffset", .Int(arg_at(args, 5).as_i32())) }
+            if args.len() > 9u64 && arg_at(args, 9).as_bool() { host_set_prop_quiet(mut host, dino, "bNPCDontWander", .Bool(true)) }
+            if args.len() > 10u64 { host_set_prop_quiet(mut host, dino, "AIRangeMultiplier", .Float(arg_at(args, 10).as_f32())) }
+            if args.len() > 11u64 { host_set_prop_quiet(mut host, dino, "AbsoluteBaseLevel", .Int(arg_at(args, 11).as_i32())) }
             .Some(.Object(.Some(dino)))
         }
         "setvalueasbool" => {
@@ -362,12 +416,30 @@ pub fn call_primal_thunk(
         }
         "getdinovelocity" => .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
         "getdefaultmovementspeed" => .Some(.Float(match target { .Some(id) => host.speed_by_nature(id), .None => 0.0f32 }))
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPNetSetCharacterMovementVelocity (0x541120)
         "bpnetsetcharactermovementvelocity" => {
-            let vel = arg_at(args, 0).as_vector()
             if target is .Some(id) {
-                let mv = host.take_or_init_movement(id)
-                mv.velocity = vel
-                host.movement.insert(id.id, mv)
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role > 2i32 {
+                    let set_vel = arg_at(args, 0).as_bool()
+                    let vel = arg_at(args, 1).as_vector()
+                    let set_mode = arg_at(args, 2).as_bool()
+                    let new_mode = arg_at(args, 3).as_u8()
+                    let mv = host.take_or_init_movement(id)
+                    if set_vel {
+                        mv.velocity = vel
+                        if host.held(id, "CharacterMovement").as_object() is .Some(cm) {
+                            host_set_prop_quiet(mut host, cm, "Velocity", .Vector(vel))
+                        }
+                    }
+                    if set_mode {
+                        mv.movement_mode = new_mode
+                        if host.held(id, "CharacterMovement").as_object() is .Some(cm) {
+                            host_set_prop_quiet(mut host, cm, "MovementMode", .Byte(new_mode))
+                        }
+                    }
+                    host.movement.insert(id.id, mv)
+                }
             }
             .None
         }

@@ -153,7 +153,7 @@ priv fn ArkNativeHost.adjusted_change(mut host: ArkNativeHost, part: ObjectId, s
 
 /// Changes one of somebody's stats and gives what it is then.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue bFreezeStatusValues, bInfiniteFood
-/// @runs UPrimalCharacterStatusComponent::BPAdjustStatusValueModification
+/// @runs UPrimalCharacterStatusComponent::BPAdjustStatusValueModification APrimalCharacter::BPHandlePoop
 priv fn ArkNativeHost.move_stat(mut host: ArkNativeHost, part: ObjectId, stat: i32, args: Vec<Value>) -> Option<f32> {
     let now = host.stat_of(part, "CurrentStatusValues", stat) ?? return .None
     let most = host.stat_of(part, "MaxStatusValues", stat) ?? return .None
@@ -172,16 +172,58 @@ priv fn ArkNativeHost.move_stat(mut host: ArkNativeHost, part: ObjectId, stat: i
         left = (host.raise(part, "BPAdjustStatusValueModification", [.Byte(stat.to_u8()), .Float(left), kind.clone(), .Bool(manual)]) ?? .Float(0.0f32)).as_f32()
         if left == 0.0f32 && !sets { return .Some(0.0f32) }
     }
+    let delta = 0.0f32
     if sets {
         let _ = host.put_row(part, if now <= left { "LastIncreasedStatusValuesTimes" } else { "LastDecreasedStatusValuesTimes" }, stat, when.clone())
         let _ = host.put_row(part, "CurrentStatusValues", stat, .Float(left))
+        delta = left
     } else {
         if arg_at(args, 2).as_bool() { left = left * most } else if arg_at(args, 3).as_bool() { left = left * now }
-        left = f32_max_val(now + left, 0.0f32)
-        if left > most { left = most }
+        let clamped = f32_max_val(now + left, 0.0f32)
+        if clamped > most { clamped = most }
+        delta = clamped - now
+        left = clamped
         let _ = host.put_row(part, "CurrentStatusValues", stat, .Float(left))
         if left == 0.0f32 { let _ = host.put_row(part, "LastDepletedStatusValuesTimes", stat, when.clone()) }
         else if left == most { let _ = host.put_row(part, "LastMaxedStatusValuesTimes", stat, when.clone()) }
+    }
+    // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue Stamina -> Food/Water -> Poop
+    if delta != 0.0f32 {
+        if stat == 1i32 && !manual {
+            let extra = host.held_mult(part, "StaminaRecoveryExtraResourceDecreaseMultiplier")
+            let food_d = if delta <= 0.0f32 {
+                delta * host.held_num(part, "StaminaConsumptionDecreaseFoodMultiplier") * extra
+            } else {
+                -delta * host.held_num(part, "StaminaRecoveryDecreaseFoodMultiplier") * extra
+            }
+            if food_d != 0.0f32 {
+                let _ = host.move_stat(part, 4i32, [.Byte(4u8), .Float(food_d), .Bool(false), .Bool(false), .Bool(false), .Bool(false), .Class(.None), .Bool(false), .Bool(false)])
+            }
+            let water_d = if delta <= 0.0f32 {
+                delta * host.held_num(part, "StaminaConsumptionDecreaseWaterMultiplier") * extra
+            } else {
+                -delta * host.held_num(part, "StaminaRecoveryDecreaseWaterMultiplier") * extra
+            }
+            if water_d != 0.0f32 {
+                let _ = host.move_stat(part, 5i32, [.Byte(5u8), .Float(water_d), .Bool(false), .Bool(false), .Bool(false), .Bool(false), .Class(.None), .Bool(false), .Bool(false)])
+            }
+        } else if stat == 4i32 && delta < 0.0f32 {
+            let poop_mult = match host.memory.resolve_object("GameMode") {
+                .Some(gm) => host.held_mult(gm, "PoopIntervalMultiplier")
+                .None => 1.0f32
+            }
+            let div = if poop_mult > 0.0f32 { poop_mult } else { 1.0f32 }
+            let cache = host.held_num(part, "PoopItemFoodConsumptionCache") + delta / div
+            host.keep(part, "PoopItemFoodConsumptionCache", .Float(cache))
+            if cache < 0.0f32 {
+                let who: Option<ObjectId> = match host.get_owner(part) { .Some(o) => .Some(o), .None => host.held(part, "Owner").as_object() }
+                if who is .Some(w) { let _ = host.raise(w, "BPHandlePoop", []) }
+                let lo = host.held_num(part, "PoopItemMinFoodConsumptionInterval")
+                let hi = host.held_num(part, "PoopItemMaxFoodConsumptionInterval")
+                let next_cache = lo + (hi - lo) * host.roll()
+                host.keep(part, "PoopItemFoodConsumptionCache", .Float(next_cache))
+            }
+        }
     }
     // One with no health left dies of it, which is more than a number.
     if stat == 0i32 && left <= 0.0f32 && !arg_at(args, 7).as_bool() { return .None }

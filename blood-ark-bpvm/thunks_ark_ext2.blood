@@ -587,10 +587,10 @@ priv fn call_ark_ext2_game_ai_ui(
 
         // --- VictoryCore / JsonObject / UMG / HUD / Canvas ---
         "getscreenpercentage" => .Some(.Float(100.0f32))
-        // @derived ShooterGameServer.pdb UShooterGameUserSettings::BPGetScreenResolution (0xdabf10)
+        // @derived ShooterGameServer.pdb UShooterGameUserSettings::BPGetScreenResolution (0xdabf10), UGameUserSettings::GetScreenResolution
         "bpgetscreenresolution" => {
-            let rx = 1280i32
-            let ry = 720i32
+            let rx = 0i32
+            let ry = 0i32
             if target is .Some(id) {
                 if host_get_prop_opt(host, id, "ResolutionSizeX") is .Some(v) { rx = v.as_i32() }
                 if host_get_prop_opt(host, id, "ResolutionSizeY") is .Some(v) { ry = v.as_i32() }

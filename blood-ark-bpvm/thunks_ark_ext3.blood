@@ -101,14 +101,19 @@ pub fn call_ark_ext3_thunk(
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearRider
-        // @runs APrimalDinoCharacter::BPNotifyClearRider
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearRider (0x627720)
+        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider
         "clearrider" => {
             if target is .Some(id) {
+                if !host.held_flag(id, "bIsDead") && (host.raise(id, "BP_PreventUnmounting", []) ?? .Bool(false)).as_bool() {
+                    return .Some(.None)
+                }
+                let had = host.held_flag(id, "bHasRider")
                 let prev = host.held(id, "Rider").as_object()
                 let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
-                if prev is .Some(r) {
-                    let _ = host.raise(id, "BPNotifyClearRider", [.Object(.Some(r))])
+                host_set_prop_quiet(mut host, id, "bHasRider", .Bool(false))
+                if prev is .Some(_) || had {
+                    let _ = host.raise(id, "BPNotifyClearRider", [.Object(prev)])
                 }
             }
             .None
@@ -123,9 +128,24 @@ pub fn call_ark_ext3_thunk(
             .Some(.Bool(shield is .Some(_)))
         }
         "getusersettings" => .Some(.Object(.Some(host.singleton_user_settings)))
+        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetCameraAimViewPoint (0xe22570)
         "getcameraaimviewpoint" => {
-            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.new(0.0f32, 0.0f32, 0.0f32) }
-            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            let loc = Vec3.zero()
+            let rot = Rotator.zero()
+            if target is .Some(id) {
+                let pov = host.held(id, "CameraCache").get_struct_field("POV")
+                if !(pov is .None) {
+                    loc = pov.get_struct_field("Location").as_vector()
+                    let base_rot = pov.get_struct_field("Rotation").as_rotator()
+                    rot = base_rot
+                    if pov.get_struct_field("bUseAimRotation").as_bool() {
+                        let aim_rot = pov.get_struct_field("AimRotation").as_rotator()
+                        let av = rotator_axes(aim_rot).0
+                        let rv = rotator_axes(base_rot).0
+                        if av.x * rv.x + av.y * rv.y + av.z * rv.z > 0.2f32 { rot = aim_rot }
+                    }
+                }
+            }
             if args.len() > 0 { args[0] = .Vector(loc) }
             if args.len() > 1 { args[1] = .Rotator(rot) }
             .None

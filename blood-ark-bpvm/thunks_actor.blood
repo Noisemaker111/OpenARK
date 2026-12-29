@@ -74,7 +74,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "setbrushfromtexture" | "setbrushcolor" | "setischecked" | "setcheckedstate"
         | "ischecked" | "setvalue" | "getvalue" | "setisenabled" | "getchildat" | "ongraphicspresetvaluechanged"
         | "getchildrencount" | "addchild" | "clearchildren" | "removefromparent"
-        | "removefromviewport" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport" | "getowningplayerpawn" | "getpawn" | "getviewportscale" | "ishudvisible" | "drawtext" | "setmorphtarget" | "sethudelementlabelnumeric" | "playanimation"
+        | "removefromviewport" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport" | "getowningplayerpawn" | "getpawn" | "getviewportscale" | "ishudvisible" | "drawtext" | "setmorphtarget" | "playanimation"
         | "setpercent" | "setselectedoption" | "setselectedindex" | "getselectedindex"
         | "getoptionatindex" | "addoption" | "setscrolloffset" | "create" | "slotascanvasslot"
         | "setoffsets" | "setposition_canvas" | "setsize" | "getsize" | "setanchors"
@@ -83,8 +83,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "setverticalalignment" | "sethorizontalalignment" | "setstring" | "getparent"
         | "getvisibility" | "setinputmode_gameonly" | "setinputmode_uionly"
         | "setinputmode_gameandui" | "makebrushfromtexture" | "getactivewidgetindex"
-        | "setactivewidgetindex" | "setsliderbarcolor" | "sethudelementprogress"
-        | "sethudelementprogresscolor" | "sethudelementtitle" => true
+        | "setactivewidgetindex" | "setsliderbarcolor" => true
         _ => false
     }
 }
@@ -820,9 +819,19 @@ pub fn call_actor_thunk(
         "setskeletalmesh" | "setmasterposecomponent"
         | "settextureparametervalue" | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
         | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
-        | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"
+        | "setsound" | "setlightcolor" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
         | "bpdrawtextcentered" | "setdrawcolor" => .None
+        // @derived ShooterGameServer.pdb ULightComponent::SetIntensity (0x25daee0)
+        "setintensity" => {
+            if target is .Some(id) {
+                let mobility = host.held(id, "Mobility").as_u8()
+                if !(host.held_flag(id, "bRegistered") && mobility == 0u8) {
+                    host_set_prop_quiet(mut host, id, "Intensity", .Float(arg_at(args, 0).as_f32()))
+                }
+            }
+            .None
+        }
         "getmaterial" => .Some(.Object(match target { .Some(id) => host.material_at(id, arg_at(args, 0).as_i32()), .None => .None }))
         "getbasematerial" => .Some(.Object(target))
         // Its own where the part tells of one, and otherwise one made when first asked for.
@@ -846,11 +855,12 @@ pub fn call_actor_thunk(
         "isplaying" => .Some(.Bool(false))
 
         // --- Headless UMG Widget thunks ---
+        // @derived ShooterGameServer.pdb UUserWidget::GetOwningPlayer
         "getowningplayer" => {
             let from_owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
             let pc: Option<ObjectId> = match from_owner {
                 .Some(o) => .Some(o)
-                .None => {
+                .None => if host.lists_nobody { .None } else {
                     let pcs = host.find_actors_by_class("PlayerController")
                     if !pcs.is_empty() { .Some(pcs[0]) } else { .None }
                 }
@@ -880,8 +890,7 @@ pub fn call_actor_thunk(
         | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
         | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"
         | "setinputmode_gameonly" | "setinputmode_uionly" | "setinputmode_gameandui"
-        | "setsliderbarcolor" | "sethudelementprogress" | "sethudelementprogresscolor"
-        | "sethudelementtitle" | "sethudelementlabelnumeric" | "drawtext" | "setmorphtarget" => .None
+        | "setsliderbarcolor" | "drawtext" | "setmorphtarget" => .None
         // @derived ShooterGameServer.pdb AController::K2_GetPawn, UWidgetLayoutLibrary::GetViewportScale
         "getpawn" => {
             let pawn: Option<ObjectId> = match target {

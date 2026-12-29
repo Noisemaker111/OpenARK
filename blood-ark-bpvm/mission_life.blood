@@ -238,9 +238,7 @@ fn ArkNativeHost.send_back(mut host: ArkNativeHost, mission: ObjectId, who: Obje
 fn ArkNativeHost.mission_tag(host: ArkNativeHost, mission: ObjectId) -> str {
     let kept = host.held(mission, "CachedMissionTag").as_str_value()
     if !kept.is_empty() && !eq_ignore_ascii_case(kept, "None") { return kept }
-    let name = host.memory.get_class_name(mission) ?? return ""
-    if host.memory.classes.get_view(ascii_lower(name)) is .Some(def) && !def.path.is_empty() { return def.path.clone() }
-    name
+    host.memory.get_class_name(mission) ?? ""
 }
 
 /// @derived ShooterGameServer.pdb UVictoryCore::IsMissionActiveAnywhere GetAllMissionActors
