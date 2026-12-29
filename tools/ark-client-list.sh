@@ -59,7 +59,9 @@ PYTHON
   # Keep a binding only on the package that defines the listed event. Inherited listeners appear on
   # many classes, and two properties on one class can name the same listener.
   awk -F '\t' '/^@/ { print substr($1,2) }' ark-client-list/scripts.tsv | LC_ALL=C sort -u >"$work/bound-packages"
-  blood run blood-ark-client -- script-actor-events "$work/bound-packages" "$@" >"$work/script-actor-events.tsv"
+  cp "$work/bound-packages" "$work/actor-packages"
+  awk -F '\t' '$1=="item" && $5=="" {print "item\t"$2}' ark-server-list/content.tsv | LC_ALL=C sort -u >>"$work/actor-packages"
+  blood run blood-ark-client -- script-actor-events "$work/actor-packages" "$@" >"$work/script-actor-events.tsv"
   test -s "$work/script-actor-events.tsv"
   mv "$work/script-actor-events.tsv" ark-client-list/script-actor-events.tsv
   blood run blood-ark-client -- script-calls "$work/bound-packages" "$@" >"$work/script-calls.tsv"

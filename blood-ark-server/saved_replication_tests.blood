@@ -71,3 +71,42 @@ test "a saved ballista sends its inherited fields and own scalars in handle orde
     let count = layout.send_properties(mut again, live, mut shadow, flags, mut pm, cache) catch { NetError { .. } => { assert false; return } }
     assert count == 0u64 && again.num_bits == 0u64
 }
+
+test "saved Boolean lists keep false slots and send only on the initial structure update" {
+    let save = build_synthetic_save(1u64)
+    let idx = SavePatchIndex.from_save(save)
+    let elem = ws_intern_name_idx(mut save, mut idx, "BoolProperty")
+    ws_upsert_prop(mut save, mut idx, 0u64, "PortholeOpen", "ArrayProperty", 0i32,
+        .Array { elem_type: elem }, [3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8])
+    // A truncated array cannot supply a partial value for the second property.
+    ws_upsert_prop(mut save, mut idx, 0u64, "PortholeLocked", "ArrayProperty", 0i32,
+        .Array { elem_type: elem }, [3u8, 0u8, 0u8, 0u8, 1u8, 0u8])
+    let bytes = write_ark_save(save)
+    let parsed = parse_ark_save(bytes.view_of()) catch { SaveError { .. } => { assert false; return } }
+    let native = "PrimalStructureUnderwaterBase"
+    let layout = piece_layout(native)
+    let names = saved_native_names(saved_name_indices(parsed), layout, native)
+    let live = layout.default_values()
+    layout.apply_restored(mut live, restored_native_fields(parsed, parsed.objects[0], names))
+    let .Some(.Array { items }) = layout.get_by_name(live, "PortholeOpen") else { assert false; return }
+    assert items.len() == 3u64 && items[0] is .Bool { v: true } && items[1] is .Bool { v: false } && items[2] is .Bool { v: true }
+    let .Some(.Array { items: locked }) = layout.get_by_name(live, "PortholeLocked") else { assert false; return }
+    assert locked.is_empty()
+    let pm = PackageMapClient.new()
+    let cache = NetGuidCache.new()
+    let shadow = RepState.new(layout)
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    let w = BitWriter.new()
+    let _ = layout.send_properties(mut w, live, mut shadow, flags, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    let .Some(.Array { items: prior }) = layout.get_by_name(shadow.values, "PortholeOpen") else { assert false; return }
+    assert prior.is_empty()
+    flags.net_initial = true
+    let packet = BitWriter.new()
+    let _ = layout.send_properties(mut packet, live, mut shadow, flags, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    let r = BitReader.new(packet.buf.len(), packet.num_bits) catch { NetError { .. } => { assert false; return } }
+    let recv = layout.client_values()
+    let changed = layout.receive_properties(mut r, packet.buf.view_of(), mut recv, PackageMapClient.new()) catch { NetError { .. } => { assert false; return } }
+    assert r.at_end() && changed.contains("PortholeOpen") && !changed.contains("PortholeLocked")
+    let .Some(i) = layout.property_index("PortholeOpen") else { assert false; return }
+    assert prop_value_net_eq(live[i], recv[i])
+}

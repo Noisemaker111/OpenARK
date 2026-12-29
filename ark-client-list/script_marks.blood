@@ -94,7 +94,7 @@ fn mark_scripts(runs: Set<str>, missing: bool, mut lines: std.bytes.Bytes, mut m
     client.bases = ark_server_list.read_bases(CLIENT_LIST)?
     let actor_runs = runs.clone()
     for root in network_starts(client, runs, script_text(SCRIPT_CALLS)?).items_view() { let _ = actor_runs.insert(root.clone()) }
-    for root in actor_starts(client, runs, script_text(SCRIPT_ACTOR_EVENTS)?).items_view() { let _ = actor_runs.insert(root.clone()) }
+    for root in actor_starts(client, runs, script_text(SCRIPT_ACTOR_EVENTS)?, script_text("$SERVER_LIST/content.tsv")?).items_view() { let _ = actor_runs.insert(root.clone()) }
     let starts = client_starts(client, actor_runs, script_text(SCRIPT_TARGETS)?, rep_bindings(script_text(SCRIPT_BINDINGS)?), script_text(SCRIPT_MESHES)?,
         script_text(SCRIPT_INPUTS)?, script_text(SCRIPT_WIDGETS)?, script_text(SCRIPT_GRAPH_INPUTS)?)
     let exact = client_exact(optional_script_file(MOVING_BODY_VERDICTS), optional_script_file(CLIENT_SCRIPT_VERDICTS))

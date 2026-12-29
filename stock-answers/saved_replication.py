@@ -19,14 +19,16 @@ def fields():
     names = defaultdict(list)
     for prop in props.values():
         base, _, name = prop["name"].partition("::")
-        if prop["kind"].removesuffix("Property") not in SCALARS:
+        if prop["kind"] != "ArrayProperty" and prop["kind"].removesuffix("Property") not in SCALARS:
             continue
         if (prop["PropertyFlags"] & (NET | SAVE_GAME)) != (NET | SAVE_GAME) or prop["ArrayDim"] != 1:
             continue
         if base not in ancestors and base not in roots and not (
                 a.layouts.known(base) and (0, "APrimalStructure") in a.layouts.of(base)[2]):
             continue
-        member, _ = checked_field(a.layouts, base, prop)
+        member, layout = checked_field(a.layouts, base, prop)
+        if prop["kind"] == "ArrayProperty" and not layout[-1].startswith("TArray<bool,"):
+            continue
         if member.lower() != name.lower():
             raise ValueError(prop["name"])
         names[base[1:], prop["kind"]].append(name)
@@ -42,12 +44,13 @@ def main():
     lines = []
     for (base, kind), names in sorted(fields().items()):
         ty = kind.removesuffix("Property")
+        wire = {"Int": ".Int32", "Array": ".DynamicArray { elem: .Bool }"}.get(ty, "." + ty)
         for name in sorted(names):
-            lines.append(f'        ("{base}", "{name}") => .Some(("{kind}", .{"Int32" if ty == "Int" else ty}))\n')
+            lines.append(f'        ("{base}", "{name}") => .Some(("{kind}", {wire}))\n')
     if not lines:
         raise ValueError("no reflected native save fields")
     TARGET.write_text(before + "    // Begin reflected types\n" + "".join(lines) + end + after)
-    print(len(lines), "saved network scalars")
+    print(len(lines), "saved network fields")
 
 
 if __name__ == "__main__":

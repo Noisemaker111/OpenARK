@@ -152,9 +152,19 @@ fn widget_bindings(text: str) -> Set<str> {
 
 /// A class with a clock interval but no enable flag supplies no start. Require the actual actor
 /// class, the event it resolves through its parents, and the matching dispatch in the client.
-fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<str> {
+fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str, content: str) -> Set<str> {
     let roots: Set<str> = Set.new()
     if !runs.contains("AActor::UserConstructionScript") { return roots }
+    // A placed child can inherit every script, so it need not have its own script entry.
+    let items: Set<str> = Set.new()
+    let structures: Map<str, str> = Map.new()
+    for line in content.lines() {
+        if !line.starts_with("item\t") && !line.starts_with("structure\t") { continue }
+        let part = line.split("\t")
+        if part.len() < 5u64 || !part[1].starts_with("/Game/") || !part[4].is_empty() { continue }
+        if part[0] == "item" { let _ = items.insert(part[1].clone()) }
+        else { structures.insert(part[1].clone(), part[2].clone()) }
+    }
     let classes: Map<str, str> = Map.new()
     let events: Map<str, str> = Map.new()
     for e in client.entries {
@@ -166,13 +176,16 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
     for row in text.lines() {
         let fields = row.split("\t")
         let aimed = fields.len() == 4u64 && fields[3] == "aimed"
-        if !aimed && fields.len() != 3u64 { continue }
-        let actor = classes.lookup(fields[0]) ?? continue
+        let building = fields.len() == 4u64 && fields[1] == "StructureToBuild" && items.contains(fields[3])
+        if !building && !aimed && fields.len() != 3u64 { continue }
+        let actor = if building { structures.lookup(fields[0]) ?? continue } else { classes.lookup(fields[0]) ?? continue }
+        if building && classes.lookup(fields[0]) is .Some(native) && native != actor { continue }
         let owner = events.lookup(fields[2]) ?? continue
         let key = fields[2].split("::")
         if key.len() != 2u64 { continue }
         let event = key[1]
         let flag = fields[1]
+        if building && event != "BPIsAllowedToBuild" && event != "BPIsAllowedToBuildEx" { continue }
         if aimed && (event != "BPGetMultiUseEntries" || flag != "bBlueprintMultiUseEntries"
             || !runs.contains("AActor::GetMultiUseEntries")) { continue }
         let clock = event == "BuffTickClient" || event == "BPTimerNonDedicated"
@@ -210,6 +223,7 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
                 && flag == "bAllowRiding" { ("APrimalDinoCharacter", "OnControllerInitiatedAttack") }
             else if (event == "BPOnStartJump" || event == "BPOnStopJump") && flag == "bAllowRiding" { ("APrimalDinoCharacter", flag.clone()) }
             else if (event == "BP_OnJumpPressed" || event == "BP_OnJumpReleased") && flag == "bUseBlueprintJumpInputEvents" { ("APrimalCharacter", flag.clone()) }
+            else if building { ("APrimalStructure", "IsAllowedToBuild") }
             else if event == "BPClientDoMultiUse" && flag == "bBlueprintMultiUseEntries"
                 && runs.contains("AShooterPlayerController::ClientDoMultiUse") { ("AActor", "ClientMultiUse") }
             else if event == "BPGetMultiUseEntries" && flag == "bBlueprintMultiUseEntries" { ("AActor", "bBlueprintMultiUseEntries") }

@@ -4,6 +4,7 @@ namespace blood_ark_server
 /// Inner element type for replicated dynamic arrays.
 @derive(Copy, Eq, Show)
 pub enum ArrayElemType {
+    Bool
     Byte
     Int32
     UInt32
@@ -86,6 +87,7 @@ fn cooked_field_code(ty: RepPropType) -> Option<u64> {
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
     match e {
+        .Bool => .Bool
         .Byte => .Byte
         .Int32 => .Int32
         .UInt32 => .UInt32

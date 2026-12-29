@@ -40,11 +40,19 @@ pub fn ArkNativeHost.minds_placing(host: ArkNativeHost, class: str) -> bool {
 /// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984
 /// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx
 pub fn ArkNativeHost.piece_may_stand(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32, by: Option<ObjectId>) -> i32 {
+    let choosing = host.held_flag(piece, "bFinalPlacementDontAdjustForMaxRange")
+    host.placement_reply(piece, where, so_far, by, true, choosing) ?? so_far
+}
+
+/// The client can ask while previewing. No answer leaves the previous decision in force.
+/// @derived ShooterGame.pdb and ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild
+pub fn ArkNativeHost.placement_reply(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32,
+                                      by: Option<ObjectId>, final_placement: bool, choosing: bool) -> Option<i32> {
     let said = if host.held_flag(piece, "bUseBPIsAllowedToBuildEx") {
-        let settled = host.held_flag(piece, "bFinalPlacementDontAdjustForMaxRange")
-        host.raise(piece, "BPIsAllowedToBuildEx", [where.told(), .Int(so_far), .Object(by), .Bool(true), .Bool(settled)])
+        host.raise(piece, "BPIsAllowedToBuildEx", [where.told(), .Int(so_far), .Object(by), .Bool(final_placement), .Bool(choosing)])
     } else { host.raise(piece, "BPIsAllowedToBuild", [where.told(), .Int(so_far)]) }
-    match said { .Some(v) => v.as_i32(), .None => so_far }
+    if said is .Some(v) { return .Some(v.as_i32()) }
+    .None
 }
 
 /// Whether snap point `theirs` of a standing piece takes the new one, by the standing piece's own script.
