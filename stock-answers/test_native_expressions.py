@@ -411,3 +411,13 @@ class Wave6Simplifications(TestCase):
         leaves = r.globe(8 * 0x120, 8 * 0x128)
         r.private_global.assert_called_once()
         self.assertEqual(leaves[0].paths, (".PrivateBig",))
+
+    def test_ext_low_bits_const_folding_for_aligned_strides(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            x = nm.node("named", 61, "idx")
+            aligned = nm.cat(nm.const(0, 3), x)
+            stepped = nm.add(aligned, nm.const(-8, 64))
+            self.assertIs(nm.ext(stepped, 0, 3), nm.const(0, 3))
+            c = nm.node("named", 1, "c")
+            cond_step = nm.ite(c, stepped, aligned)
+            self.assertIs(nm.ext(cond_step, 0, 3), nm.const(0, 3))

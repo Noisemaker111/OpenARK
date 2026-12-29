@@ -4,7 +4,7 @@ namespace blood_ark_functions
 
 /// @derived ShooterGame.exe APlayerController::GetSplitscreenPlayerCount
 /// Holds where a `APlayerController` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, program: ArkProgram, this_outer: ULevel, this_player: UChildConnection, this_player_package_map: UPackageMap, this_player_package_map_outer: UEngine, this_player_package_map_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_parent: UNetConnection, this_player_u_local_player: ULocalPlayer, this_player_u_local_player_outer: UEngine, this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_u_local_player_viewport_client: UGameViewportClient, this_player_u_local_player_viewport_client_outer: UEngine, this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, mut heard: Heard) -> i32 {
+pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, program: ArkProgram, this_outer: ULevel, this_player: ULocalPlayer, this_player_outer: UEngine, this_player_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_viewport_client: UGameViewportClient, this_player_viewport_client_outer: UEngine, this_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_u_child_connection: UChildConnection, this_player_u_child_connection_parent: UNetConnection, this_player_u_net_connection: UNetConnection, this_player_u_net_connection_package_map: UPackageMap, this_player_u_net_connection_package_map_outer: UEngine, this_player_u_net_connection_package_map_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_net_connection_package_map_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, mut heard: Heard) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -15,92 +15,96 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
     let way4: u8 = 0
     let v1 = this.player == 0u64
     let v2 = v1 || (!heard.is_a(this_player.class, "ULocalPlayer") || v1)
-    let v3 = 0i32 < this_player.children_count
-    let v4 = heard.is_a(this_player.class, "UNetConnection")
-    let v5 = v1 || (!v4 || v1)
-    let v6 = this_player.class == 0u64
-    let v7 = v5 || (v6 || (!heard.is_a(this_player.class, "UChildConnection") || v5))
-    let v8 = if v5 { (if v1 { 0u32 } else { (if v4 { this.player.to_u32() } else { 0u32 }) }) } else { (if v7 { this_player.children_count.to_u32() } else { this_player_parent.children_count.to_u32() }).wrapping_add(1u32) }
-    let v9 = v1 || (!heard.is_a(this_player_u_local_player.class, "ULocalPlayer") || v1)
-    let v10 = heard.is_a(this_player_u_local_player.class, "UNetConnection")
-    let v11 = v1 || (!v10 || v1)
-    let v12 = v11 || (v6 || (!heard.is_a(this_player.class, "UChildConnection") || v11))
-    let v13 = if v1 { 0u64 } else { (if v4 { this.player } else { 0u64 }) }
-    let v14 = if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }
-    let v15 = if v1 { 0u64 } else { (if v10 { this.player } else { 0u64 }) }
+    let v3 = 0i32 < this_player_u_net_connection.children_count
+    let v4 = v1 || (!heard.is_a(this_player_u_net_connection.class, "ULocalPlayer") || v1)
+    let v5 = heard.is_a(this_player_u_net_connection.class, "UNetConnection")
+    let v6 = v1 || (!v5 || v1)
+    let v7 = this_player_u_net_connection.class == 0u64
+    let v8 = v6 || (v7 || (!heard.is_a(this_player_u_net_connection.class, "UChildConnection") || v6))
+    let v9 = heard.is_a(this_player.class, "UNetConnection")
+    let v10 = v1 || (!v9 || v1)
+    let v11 = v10 || (v7 || (!heard.is_a(this_player_u_net_connection.class, "UChildConnection") || v10))
+    let v12 = v1 || (!heard.is_a(this_player_u_child_connection.class, "ULocalPlayer") || v1)
+    let v13 = heard.is_a(this_player_u_child_connection.class, "UNetConnection")
+    let v14 = v1 || (!v13 || v1)
+    let v15 = v14 || ((this_player_u_child_connection.class == 0u64) || (!heard.is_a(this_player_u_child_connection.class, "UChildConnection") || v14))
+    let v16 = if v1 { 0u64 } else { (if v5 { this.player } else { 0u64 }) }
+    let v17 = if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }
+    let v18 = if v1 { 0u64 } else { (if v9 { this.player } else { 0u64 }) }
+    let v19 = if v1 { 0u64 } else { (if v13 { this.player } else { 0u64 }) }
     if this.player != 0u64 {
         heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
         if this.player != 0u64 {
             heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 9))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 11))})")
         }
         if v2 {
             heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
             if this.player != 0u64 {
                 heard.call(">one of several functions with the same code()")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 10))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 12))})")
             }
             if v3 {
                 if this.player != 0u64 {
                     heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
                         heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 9))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 11))})")
                     }
                     heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
                         heard.call(">one of several functions with the same code()")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 10))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 12))})")
                     }
-                    if v2 {
-                        if !v5 {
-                            heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
-                            if !v7 {
-                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                    if v4 {
+                        if !v6 {
+                            heard.call(">Cast<UChildConnection%3e(${heard.thing(v16)})")
+                            if !v8 {
+                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v16)})")
                             }
                         }
                     } else {
                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
-                        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                        heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_viewport_client.outer)},${heard.thing(v17)})")
+                        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_viewport_client.outer)},${heard.thing(v17)})")
                         round1 = 0u64
                         loop {
-                            let v16 = round1.to_u32().to_i32() == this_player_u_local_player_viewport_client_outer.world_list_array_count
-                            way1 = if v16 { 1u8 } else if (round1.to_u32().to_i32() != this_player_u_local_player_viewport_client_outer.world_list_array_count) && ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                            let v20 = round1.to_u32().to_i32() == this_player_viewport_client_outer.world_list_array_count
+                            way1 = if v20 { 1u8 } else if (round1.to_u32().to_i32() != this_player_viewport_client_outer.world_list_array_count) && ((this_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v17) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             round1 = round1.wrapping_add(1u64)
                         }
                     }
                 }
             } else {
-                heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
-                if !v7 {
+                heard.call(">Cast<UChildConnection%3e(${heard.thing(v18)})")
+                if !v11 {
                     if this.player != 0u64 {
                         heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                         if this.player != 0u64 {
                             heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 9))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 11))})")
                         }
                         heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                         if this.player != 0u64 {
                             heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 10))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 12))})")
                         }
-                        if v2 {
-                            if !v5 {
-                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
-                                if !v7 {
-                                    heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                        if v12 {
+                            if !v14 {
+                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v19)})")
+                                if !v15 {
+                                    heard.call(">Cast<UChildConnection%3e(${heard.thing(v19)})")
                                 }
                             }
                         } else {
                             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_package_map.outer)},${heard.thing(v14)})")
-                            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_package_map.outer)},${heard.thing(v14)})")
+                            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_viewport_client.outer)},${heard.thing(v17)})")
+                            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_viewport_client.outer)},${heard.thing(v17)})")
                             round2 = 0u64
                             loop {
-                                let v17 = round2.to_u32().to_i32() == this_player_package_map_outer.world_list_array_count
-                                way2 = if v17 { 1u8 } else if (round2.to_u32().to_i32() != this_player_package_map_outer.world_list_array_count) && ((this_player_package_map_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                                let v21 = round2.to_u32().to_i32() == this_player_viewport_client_outer.world_list_array_count
+                                way2 = if v21 { 1u8 } else if (round2.to_u32().to_i32() != this_player_viewport_client_outer.world_list_array_count) && ((this_player_viewport_client_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v17) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 round2 = round2.wrapping_add(1u64)
                             }
@@ -110,43 +114,43 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
             }
         } else {
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player.outer)},${heard.thing(v14)})")
-            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player.outer)},${heard.thing(v14)})")
+            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player.outer)},${heard.thing(v17)})")
+            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player.outer)},${heard.thing(v17)})")
             round3 = 0u64
             loop {
-                let v18 = round3.to_u32().to_i32() == this_player_u_local_player_outer.world_list_array_count
-                way3 = if v18 { 1u8 } else if (round3.to_u32().to_i32() != this_player_u_local_player_outer.world_list_array_count) && ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                let v22 = round3.to_u32().to_i32() == this_player_outer.world_list_array_count
+                way3 = if v22 { 1u8 } else if (round3.to_u32().to_i32() != this_player_outer.world_list_array_count) && ((this_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v17) { 2u8 } else { 0u8 }
                 if way3 != 0u8 { break }
                 round3 = round3.wrapping_add(1u64)
             }
-            let v19 = 1i32 < (if ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
-            if v19 {
+            let v23 = 1i32 < (if ((this_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
+            if v23 {
                 if this.player != 0u64 {
                     heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
                         heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 9))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 11))})")
                     }
                     heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
                         heard.call(">one of several functions with the same code()")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 10))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 12))})")
                     }
-                    if v9 {
-                        if !v11 {
-                            heard.call(">Cast<UChildConnection%3e(${heard.thing(v15)})")
-                            if !v12 {
-                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v15)})")
+                    if v2 {
+                        if !v10 {
+                            heard.call(">Cast<UChildConnection%3e(${heard.thing(v18)})")
+                            if !v11 {
+                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v18)})")
                             }
                         }
                     } else {
                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
-                        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                        heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_net_connection_package_map.outer)},${heard.thing(v17)})")
+                        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_net_connection_package_map.outer)},${heard.thing(v17)})")
                         round4 = 0u64
                         loop {
-                            let v20 = round4.to_u32().to_i32() == this_player_u_local_player_viewport_client_outer.world_list_array_count
-                            way4 = if v20 { 1u8 } else if (round4.to_u32().to_i32() != this_player_u_local_player_viewport_client_outer.world_list_array_count) && ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                            let v24 = round4.to_u32().to_i32() == this_player_u_net_connection_package_map_outer.world_list_array_count
+                            way4 = if v24 { 1u8 } else if (round4.to_u32().to_i32() != this_player_u_net_connection_package_map_outer.world_list_array_count) && ((this_player_u_net_connection_package_map_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v17) { 2u8 } else { 0u8 }
                             if way4 != 0u8 { break }
                             round4 = round4.wrapping_add(1u64)
                         }
@@ -155,8 +159,8 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
             }
         }
     }
-    let v21 = 1i32 < (if ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
-    (if v1 { 0i32 } else { (if v2 { (if v3 { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { (if v7 { 0i32 } else { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_package_map_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) }) }) } else { (if v21 { (if v1 { 0i32 } else { (if v9 { (if v11 { (if v1 { 0i32 } else { (if v10 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v12 { this_player.children_count } else { this_player_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { 0i32 }) }) })
+    let v25 = 1i32 < (if ((this_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
+    (if v1 { 0i32 } else { (if v2 { (if v3 { (if v1 { 0i32 } else { (if v4 { (if v6 { (if v1 { 0i32 } else { (if v5 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v8 { this_player_u_child_connection.children_count } else { this_player_u_child_connection_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { (if v11 { 0i32 } else { (if v1 { 0i32 } else { (if v12 { (if v14 { (if v1 { 0i32 } else { (if v13 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v15 { this_player_u_child_connection.children_count } else { this_player_u_child_connection_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_viewport_client_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) }) }) } else { (if v25 { (if v1 { 0i32 } else { (if v2 { (if v10 { (if v1 { 0i32 } else { (if v9 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v11 { this_player_u_child_connection.children_count } else { this_player_u_child_connection_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_u_net_connection_package_map_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_net_connection_package_map_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { 0i32 }) }) })
 }
 
 /// @derived ShooterGame.exe FArrangedChildren::Append
@@ -457,7 +461,7 @@ pub fn FPrimalImageDecorator.supports(this: FPrimalImageDecorator, arg0: FTextRu
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x8000023bu64
+    0x8000024du64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -1086,7 +1090,7 @@ pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) -> u64 {
     if this.font_object != 0u64 {
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 119))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 121))})")
     }
     0u64
 }
@@ -1592,7 +1596,7 @@ pub fn FString.append(mut this: FString, arg0: u64, arg1: i32, mut heard: Heard)
     let v28 = !v17 && ((v16 & 0x7fffffffu32) == 0u32)
     let v29 = if v5 { (if v7 { (if v9 { v27 } else { (v26 && !(was_room < 0i32)) }) } else { v27 }) } else { ((v13 || (if v14 { (if v15 { v28 } else { ((v19 & 0x7fffffffu32) == 0u32) }) } else { v28 })) && (v13 || !(if v14 { (if v15 { ((v16 & 0x80000000u32) != 0u32) } else { ((v19 & 0x80000000u32) != 0u32) }) } else { ((v16 & 0x80000000u32) != 0u32) }))) }
     let v30 = if ((v20 | ((if v23 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.data }
-    let v31 = this.items_.get_cloned(v3.to_i32().wrapping_add((-1i32)).to_i64().to_u64()) ?? 0u16
+    let v31 = this.items____.get_cloned(v3.to_i32().wrapping_add((-1i32)).to_i64().to_u64()) ?? 0u16
     let v32 = v4 && v25
     let v33 = v32 && !v29
     let v34 = v32 && v29
@@ -1629,8 +1633,8 @@ pub fn FString.append(mut this: FString, arg0: u64, arg1: i32, mut heard: Heard)
         }
     }
     let given = ark_place(1, 0)
-    while this.items_.len() <= which1 && which1 < 65536u64 { this.items_.push(0u16) }
-    if which1 < this.items_.len() { this.items_[which1] = left1 }
+    while this.items____.len() <= which1 && which1 < 65536u64 { this.items____.push(0u16) }
+    if which1 < this.items____.len() { this.items____[which1] = left1 }
     given
 }
 
@@ -2533,7 +2537,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 120))},${heard.name(0x8000023cu64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 122))},${heard.name(0x8000024eu64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -3988,7 +3992,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this.parent)})")
         if this.parent != 0u64 {
             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 109))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 111))})")
         }
         if v3 {
             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
@@ -4093,9 +4097,9 @@ pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, t
             let v2 = ark_row_FString(this_options_each_object_at, round1).count.to_u32() == 0u32
             round2 = 0u64
             loop {
-                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items___, round2)
+                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items_____, round2)
                 let v4 = if v2 { 0u16 } else { v3 }
-                let v5 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items, round2) }
+                let v5 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items__, round2) }
                 let v6 = (if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }) == (if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 })
                 let v7 = v2 || (v3 == 0u16)
                 let v8 = v5 == v4
@@ -4125,9 +4129,9 @@ pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, t
                 round2 = round2.wrapping_add(1u64)
             }
             let v11 = way1 == 1u8
-            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items___, round2)
+            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items_____, round2)
             let v13 = if v2 { 0u16 } else { v12 }
-            let v14 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items, round2) }
+            let v14 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items__, round2) }
             let v15 = (if (!(v13 < 65u16) && !(90u16 < v13)) { v13.wrapping_add(32u16) } else { v13 }) == (if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 })
             way2 = if (way1 != 1u8) || v15 { 1u8 } else if v11 && (((if (!(v13 < 65u16) && !(90u16 < v13)) { v13.wrapping_add(32u16) } else { v13 }) != (if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 })) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.options_count)) { 2u8 } else { 0u8 }
             if way2 != 0u8 { break }
@@ -4255,7 +4259,7 @@ pub fn UMovieSceneBindings.set_root_movie_scene(mut this: UMovieSceneBindings, a
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 121))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 123))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
 
@@ -6568,7 +6572,7 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 122)
+    ark_place(5, 124)
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::SetActiveWidget

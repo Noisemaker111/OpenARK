@@ -21,10 +21,14 @@ pub struct AActor {
     pub internal_index: i32 = 0
     pub class: u64 = 0
     pub outer: u64 = 0
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
     pub b_hidden: bool = false
     pub b_only_relevant_to_owner: bool = false
     pub b_tear_off: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_use_bp_get_multi_use_center_text: bool = false
     pub b_use_network_spatialization: bool = false
     pub b_replicates: bool = false
     pub b_actor_enable_collision: bool = false
@@ -371,16 +375,23 @@ pub struct APartyBeaconHost {
 pub struct APawn {
     pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub role: u8 = 0
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
     pub default_actor_location_x: f32 = 0.0
     pub default_actor_location_y: f32 = 0.0
     pub default_actor_location_z: f32 = 0.0
     pub owned_components: Vec<u64> = []
+    pub owned_components_: Vec<u64> = []
+    pub owned_components__: Vec<u64> = []
     pub owned_components_count: i32 = 0
     pub base_eye_height: f32 = 0.0
     pub remote_view_pitch: u8 = 0
     pub controller: u64 = 0
+    pub tether_actor_object_index: i32 = 0
+    pub tether_actor_object_serial_number: i32 = 0
+    pub tether_radius: f32 = 0.0
+    pub tether_height: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb APhysicsVolume
@@ -448,12 +459,10 @@ pub struct APlayerController {
 
 /// @derived ShooterGame.pdb APlayerState
 pub struct APlayerState {
-    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub ping: u8 = 0
     pub b_is_spectator: bool = false
     pub exact_ping: f32 = 0.0
-    pub unique_id_unique_net_id_object: u64 = 0
     pub ping_bucket_0_ping_sum: u16 = 0
     pub ping_bucket_0_ping_count: u8 = 0
     pub ping_bucket_1_ping_sum: u16 = 0
@@ -727,6 +736,11 @@ pub struct APrimalDinoCharacter {
     pub b_use_player_mounted_carrying_dino_animation: bool = false
     pub tribe_group_pet_ordering_rank: u8 = 0
     pub tribe_group_pet_riding_rank: u8 = 0
+    pub imprinter_name_data: u64 = 0
+    pub imprinter_name: Vec<u16> = []
+    pub imprinter_name_count: i32 = 0
+    pub imprinter_name_room: i32 = 0
+    pub imprinter_player_data_id: u64 = 0
     pub b_use_bp_override_based_characters_camera_interp_speed: bool = false
     pub b_force_allow_mounted_carry_running: bool = false
     pub b_use_bp_fed_waking_tame_event: bool = false
@@ -1748,10 +1762,12 @@ pub struct AShooterPlayerController {
 /// @derived ShooterGame.pdb AShooterPlayerState
 pub struct AShooterPlayerState {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub unique_id_unique_net_id_object: u64 = 0
     pub my_player_data: u64 = 0
     pub my_player_data_struct_player_data_id: u64 = 0
     pub my_player_data_struct_my_persistent_character_stats_per_map_explorer_note_unlocks: Vec<u32> = []
@@ -1819,6 +1835,7 @@ pub struct AShooterPlayerState {
 /// @derived ShooterGame.pdb AShooterProjectile
 pub struct AShooterProjectile {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub movement_comp_object: u64 = 0
     pub last_velocity_x: f32 = 0.0
     pub last_velocity_y: f32 = 0.0
@@ -2086,6 +2103,7 @@ pub struct ArkProgram {
     pub g_max_rhi_feature_level: u32 = 3
     pub g_max_csm_radius_to_allow_per_object_shadows: f32 = 8000.0f32
     pub fx_console_variables_b_allow_culling: i32 = 1
+    pub g_light_shafts: i32 = 1
     pub g_single_sample_transition_speed: f32 = 400.0f32
     pub linker_annotation_annotation_array: Vec<FLinkerIndexPair> = []
     pub linker_annotation_annotation_array_count: i32 = 0
@@ -2110,6 +2128,7 @@ pub struct ArkProgram {
     pub u_victory_core_b_force_return_is_ps4_build_on_pc: bool = false
     pub f_generic_platform_time_seconds_per_cycle: f64 = 0.0000001f64
     pub g_is_official_server: bool = false
+    pub g_disable_light_shafts: bool = false
     pub g_frame_counter: u64 = 30000
     pub g_is_client: bool = false
     pub f_app_current_time: f64 = 0.0
@@ -2128,6 +2147,8 @@ pub struct ArkProgram {
     pub b_is_overriden: bool = false
     pub g_world_is_save_game: bool = false
     pub g_slate_shader_color_vision_deficiency_type: u32 = 0
+    pub f_dino_key_invalid_dino_id1: u32 = 0
+    pub f_dino_key_invalid_dino_id2: u32 = 0
     pub g_obj_async_packages_list_array_count: i32 = 0
     pub f_package_name_total_conversion_mod_id: u64 = 0
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
@@ -2158,7 +2179,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000250u64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000262u64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2191,7 +2212,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000251u64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000263u64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -2749,6 +2770,15 @@ pub struct FBPMapCheckEntry {
 
 /// @derived ShooterGame.pdb FBPNetExecParams
 pub struct FBPNetExecParams {
+    pub int_param1: i32 = 0
+    pub int_param2: i32 = 0
+    pub int_param3: i32 = 0
+    pub float_param1: f32 = 0.0
+    pub float_param2: f32 = 0.0
+    pub float_param3: f32 = 0.0
+    pub obj_param1: u64 = 0
+    pub obj_param2: u64 = 0
+    pub obj_param3: u64 = 0
     pub string_param1_data: u64 = 0
     pub string_param1_count: i32 = 0
     pub string_param1_room: i32 = 0
@@ -5028,7 +5058,17 @@ pub struct FDefaultTextureParamOverride {
 }
 
 /// @derived ShooterGame.pdb FDeferredShadingSceneRenderer
-pub struct FDeferredShadingSceneRenderer {}
+pub struct FDeferredShadingSceneRenderer {
+    pub scene: u64 = 0
+    pub view_family_engine_show_flags_visualize_hdr: bool = false
+    pub view_family_engine_show_flags_visualize_buffer: bool = false
+    pub view_family_engine_show_flags_visualize_dof: bool = false
+    pub view_family_engine_show_flags_visualize_adaptive_dof: bool = false
+    pub view_family_engine_show_flags_visualize_motion_blur: bool = false
+    pub view_family_engine_show_flags_shader_complexity: bool = false
+    pub view_family_engine_show_flags_lighting: bool = false
+    pub view_family_engine_show_flags_light_shafts: bool = false
+}
 
 /// @derived ShooterGame.pdb FDelegateBase<FWeakObjectPtr>
 pub struct FDelegateBase_FWeakObjectPtr {
@@ -5068,6 +5108,12 @@ pub struct FDinoFoodEffectivenessMultipliers {
     pub affinity_effectiveness_multiplier: f32 = 0.0
     pub food_item_category: i32 = 0
     pub food_item_parent_class: u64 = 0
+}
+
+/// @derived ShooterGame.pdb FDinoKey
+pub struct FDinoKey {
+    pub dino_id1: u32 = 0
+    pub dino_id2: u32 = 0
 }
 
 /// @derived ShooterGame.pdb FDinoOrderID
@@ -6632,12 +6678,32 @@ pub struct FIndexedCurve {
 
 /// @derived ShooterGame.pdb FIndirectLightingCache
 pub struct FIndirectLightingCache {
+    pub b_update_all_cache_entries: bool = false
     pub cache_size: i32 = 0
     pub texture0_reference: u64 = 0
     pub texture1_reference: u64 = 0
     pub texture2_reference: u64 = 0
     pub primitive_allocations_pairs_elements_data: Vec<TSetElement_TPair_FPrimitiveComponentId_FIndirectLightingCacheAllocation> = []
     pub primitive_allocations_pairs_elements_data_data: u64 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub primitive_allocations_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub primitive_allocations_pairs_elements_allocation_flags_num_bits: i32 = 0
     pub primitive_allocations_pairs_hash_inline_data_0: i32 = 0
     pub primitive_allocations_pairs_hash_secondary_data_data: u64 = 0
     pub primitive_allocations_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
@@ -6686,6 +6752,7 @@ pub struct FIndirectLightingCacheAllocation {
     pub current_sky_bent_normal_y: f32 = 0.0
     pub current_sky_bent_normal_z: f32 = 0.0
     pub current_sky_bent_normal_w: f32 = 0.0
+    pub b_is_dirty: bool = false
 }
 
 /// @derived ShooterGame.pdb FInitializeHeightfieldsPS
@@ -7131,7 +7198,24 @@ pub struct FKeyHandleMap {
     pub key_handles_to_indices_pairs_elements_data_data: u64 = 0
     pub key_handles_to_indices_pairs_elements_data_count: i32 = 0
     pub key_handles_to_indices_pairs_elements_data_room: i32 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
     pub key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
     pub key_handles_to_indices_pairs_elements_allocation_flags_num_bits: i32 = 0
     pub key_handles_to_indices_pairs_elements_allocation_flags_max_bits: i32 = 0
     pub key_handles_to_indices_pairs_elements_first_free_index: i32 = 0
@@ -7528,6 +7612,7 @@ pub struct FLightPrimitiveInteraction {
 
 /// @derived ShooterGame.pdb FLightSceneInfo
 pub struct FLightSceneInfo {
+    pub proxy: u64 = 0
     pub id: i32 = 0
     pub b_visible: bool = false
 }
@@ -7572,6 +7657,12 @@ pub struct FLightSceneProxy {
     pub position_w: f32 = 0.0
     pub b_static_lighting: bool = false
     pub b_static_shadowing: bool = false
+}
+
+/// @derived ShooterGame.pdb FLightShaftsOutput
+pub struct FLightShaftsOutput {
+    pub b_rendered: bool = false
+    pub light_shaft_occlusion_reference: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FLightVPLsCS
@@ -8079,12 +8170,44 @@ pub struct FMissionMetaData {
 pub struct FMissionWorldIndicator {
     pub description_tag_string: u64 = 0
     pub icon: u64 = 0
+    pub item_type_class: u64 = 0
     pub world_position_x: f32 = 0.0
     pub world_position_y: f32 = 0.0
     pub world_position_z: f32 = 0.0
     pub target_actor: u64 = 0
     pub priority: i32 = 0
     pub custom_data_class: u64 = 0
+    pub b_use_target_actor_name: bool = false
+    pub b_use_target_actor_icon: bool = false
+    pub b_use_item_name: bool = false
+    pub b_use_item_icon: bool = false
+    pub b_only_visible_off_screen: bool = false
+    pub b_only_visible_on_screen: bool = false
+    pub b_always_visible: bool = false
+    pub b_companion_indicator: bool = false
+    pub b_show_distance: bool = false
+    pub indicator_color_r: f32 = 0.0
+    pub indicator_color_g: f32 = 0.0
+    pub indicator_color_b: f32 = 0.0
+    pub indicator_color_a: f32 = 0.0
+    pub icon_color_r: f32 = 0.0
+    pub icon_color_g: f32 = 0.0
+    pub icon_color_b: f32 = 0.0
+    pub icon_color_a: f32 = 0.0
+    pub b_use_pulse_animation: bool = false
+    pub b_show_progress: bool = false
+    pub progress_value: f32 = 0.0
+    pub progress_label_text_data: u64 = 0
+    pub progress_label_text_count: i32 = 0
+    pub progress_bar_color_r: f32 = 0.0
+    pub progress_bar_color_g: f32 = 0.0
+    pub progress_bar_color_b: f32 = 0.0
+    pub progress_bar_color_a: f32 = 0.0
+    pub progress_label_color_r: f32 = 0.0
+    pub progress_label_color_g: f32 = 0.0
+    pub progress_label_color_b: f32 = 0.0
+    pub progress_label_color_a: f32 = 0.0
+    pub b_show_progress_label_when_off_screen: bool = false
 }
 
 /// @derived ShooterGame.pdb FModelSceneProxy
@@ -8162,6 +8285,25 @@ pub struct FMotionBlurInfo {
 pub struct FMotionBlurInfoData {
     pub motion_blur_infos_pairs_elements_data: Vec<TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo> = []
     pub motion_blur_infos_pairs_elements_data_data: u64 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub motion_blur_infos_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub motion_blur_infos_pairs_elements_allocation_flags_num_bits: i32 = 0
     pub motion_blur_infos_pairs_hash_inline_data_0: i32 = 0
     pub motion_blur_infos_pairs_hash_secondary_data_data: u64 = 0
     pub motion_blur_infos_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
@@ -8210,6 +8352,7 @@ pub struct FMultiUseEntry {
 
 /// @derived ShooterGame.pdb FMulticastDelegateBase<FWeakObjectPtr>
 pub struct FMulticastDelegateBase_FWeakObjectPtr {
+    pub compaction_threshold: i32 = 0
     pub invocation_list_data: u64 = 0
     pub invocation_list: Vec<u64> = []
     pub invocation_list_count: i32 = 0
@@ -8267,6 +8410,45 @@ pub struct FNavTestSceneProxy {
     pub b_is_component_level_visible: bool = false
     pub owners: Vec<u64> = []
     pub owners_count: i32 = 0
+    pub owners_room: i32 = 0
+    pub cylinders_room: i32 = 0
+    pub arrow_lines_room: i32 = 0
+    pub stars_room: i32 = 0
+    pub dashed_lines_room: i32 = 0
+    pub lines_room: i32 = 0
+    pub wire_boxes_room: i32 = 0
+    pub solid_spheres_room: i32 = 0
+    pub texts_room: i32 = 0
+    pub path_points_room: i32 = 0
+    pub path_point_flags_room: i32 = 0
+    pub open_set_verts_room: i32 = 0
+    pub open_set_indices_room: i32 = 0
+    pub closed_set_verts_room: i32 = 0
+    pub closed_set_indices_room: i32 = 0
+    pub node_debug_elements_data: Vec<TSetElement_FNavTestSceneProxy_FNodeDebugData> = []
+    pub node_debug_elements_data_data: u64 = 0
+    pub node_debug_elements_data_room: i32 = 0
+    pub node_debug_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub node_debug_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub node_debug_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub node_debug_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub node_debug_elements_allocation_flags_num_bits: i32 = 0
+    pub node_debug_elements_allocation_flags_max_bits: i32 = 0
+    pub node_debug_hash_size: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FNetExecParams
@@ -9027,6 +9209,14 @@ pub struct FPartyReservation {
 
 /// @derived ShooterGame.pdb FPaths
 pub struct FPaths {}
+
+/// @derived ShooterGame.pdb FPawnActionEvent
+pub struct FPawnActionEvent {
+    pub action: u64 = 0
+    pub event_type: u32 = 0
+    pub priority: u32 = 0
+    pub index: u32 = 0
+}
 
 /// @derived ShooterGame.pdb FPerBoneInterpolation
 pub struct FPerBoneInterpolation {
@@ -13545,6 +13735,20 @@ pub struct FRawStaticIndexBuffer {
     pub b32_bit: bool = false
 }
 
+/// @derived ShooterGame.pdb FRawStaticIndexBuffer16or32<unsigned_int>
+pub struct FRawStaticIndexBuffer16or32_unsigned_int {
+    pub indices_allocator_instance_data: u64 = 0
+    pub indices_array_num: i32 = 0
+    pub indices_array_max: i32 = 0
+}
+
+/// @derived ShooterGame.pdb FRawStaticIndexBuffer16or32<unsigned_short>
+pub struct FRawStaticIndexBuffer16or32_unsigned_short {
+    pub indices_allocator_instance_data: u64 = 0
+    pub indices_array_num: i32 = 0
+    pub indices_array_max: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FRayTracedShadowHeightfieldsPS
 pub struct FRayTracedShadowHeightfieldsPS {
     pub heightfield_description_parameters_heightfield_descriptions_base_index: u16 = 0
@@ -13972,7 +14176,28 @@ pub struct FRenderResource {
 pub struct FRenderTargetPool {}
 
 /// @derived ShooterGame.pdb FRendererModule
-pub struct FRendererModule {}
+pub struct FRendererModule {
+    pub allocated_scenes_elements_data: Vec<TSetElement_FSceneInterface> = []
+    pub allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub allocated_scenes_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub allocated_scenes_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub allocated_scenes_elements_allocation_flags_num_bits: i32 = 0
+}
 
 /// @derived ShooterGame.pdb FRenderingCompositePassContext
 pub struct FRenderingCompositePassContext {}
@@ -14734,6 +14959,25 @@ pub struct FScaleTrack {
 /// @derived ShooterGame.pdb FScene
 pub struct FScene {
     pub fx_system: u64 = 0
+    pub lights_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub lights_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub lights_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub lights_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub lights_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub lights_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub lights_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub lights_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub lights_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub lights_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub lights_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub lights_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub lights_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub lights_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub lights_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub lights_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub lights_allocation_flags_secondary_data_data: u64 = 0
+    pub lights_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub lights_allocation_flags_num_bits: i32 = 0
     pub atmospheric_fog: u64 = 0
     pub wind_sources: Vec<u64> = []
     pub wind_sources_count: i32 = 0
@@ -15623,6 +15867,26 @@ pub struct FSkeletalMeshSceneProxy {
     pub owners_room: i32 = 0
     pub material_relevance_b_disable_depth_test: bool = false
     pub lod_sections_room: i32 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub materials_in_use_game_thread_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub materials_in_use_game_thread_elements_allocation_flags_num_bits: i32 = 0
+    pub b_materials_need_morph_usage_game_thread: bool = false
 }
 
 /// @derived ShooterGame.pdb FSkeletalMeshVertexAPEXClothBuffer
@@ -16395,6 +16659,8 @@ pub struct FString {
     pub items_: Vec<u16> = []
     pub items__: Vec<u16> = []
     pub items___: Vec<u16> = []
+    pub items____: Vec<u16> = []
+    pub items_____: Vec<u16> = []
     pub count: i32 = 0
     pub room: i32 = 0
 }
@@ -16803,6 +17069,9 @@ pub struct FTimerManager {
 pub struct FTimespan {
     pub ticks: i64 = 0
 }
+
+/// @derived ShooterGame.pdb FTimingSeries
+pub struct FTimingSeries {}
 
 /// @derived ShooterGame.pdb FTrackToSkeletonMap
 pub struct FTrackToSkeletonMap {
@@ -18251,6 +18520,9 @@ pub struct TArray_FLayoutGeometry_TSizedDefaultAllocator_32 {
     pub count: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TArray<FMaterial *,TSizedDefaultAllocator<32>>
+pub struct TArray_FMaterial_TSizedDefaultAllocator_32 {}
+
 /// @derived ShooterGame.pdb TArray<FMatrix,TSizedDefaultAllocator<32>>
 pub struct TArray_FMatrix_TSizedDefaultAllocator_32 {
     pub data: u64 = 0
@@ -18685,6 +18957,45 @@ pub struct TIndexedContainerIterator_TArray_ULocalPlayer_TSizedDefaultAllocator_
     pub index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TMapBase<FKeyHandle,int,0,FDefaultSetAllocator,TDefaultMapKeyFuncs<FKeyHandle,int,0>>::TIterator
+pub struct TMapBase_FKeyHandle_int_0_FDefaultSetAllocator_TDefaultMapKeyFuncs_FKeyHandle_int_0_TIterator {
+    pub pair_it_element_it_array: u64 = 0
+    pub pair_it_element_it_bit_array_it_dword_index: i32 = 0
+    pub pair_it_element_it_bit_array_it_mask: u32 = 0
+    pub pair_it_element_it_bit_array_it_array: u64 = 0
+    pub pair_it_element_it_bit_array_it_unvisited_bit_mask: u32 = 0
+    pub pair_it_element_it_bit_array_it_current_bit_index: i32 = 0
+    pub pair_it_element_it_bit_array_it_base_bit_index: i32 = 0
+    pub pair_it_set: u64 = 0
+    pub map: u64 = 0
+    pub b_elements_have_been_removed: bool = false
+    pub b_requires_rehash_on_removal: bool = false
+}
+
+/// @derived ShooterGame.pdb TMap<int,FSaveLoadDyePaintingItem,FDefaultSetAllocator,TDefaultMapKeyFuncs<int,FSaveLoadDyePaintingItem,0>>
+pub struct TMap_int_FSaveLoadDyePaintingItem_FDefaultSetAllocator_TDefaultMapKeyFuncs_int_FSaveLoadDyePaintingItem_0 {
+    pub pairs_elements_data: Vec<TSetElement_TPair_int_FSaveLoadDyePaintingItem> = []
+    pub pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub pairs_elements_allocation_flags_num_bits: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TOptional<float>
 pub struct TOptional_float {
     pub b_is_set: bool = false
@@ -18715,6 +19026,16 @@ pub struct TSetElement_FKey {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TSetElement<FNavTestSceneProxy::FNodeDebugData>
+pub struct TSetElement_FNavTestSceneProxy_FNodeDebugData {
+    pub value_desc_room: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<FSceneInterface *>
+pub struct TSetElement_FSceneInterface {
+    pub value: u64 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<TPair<AActor const *,FActorChannelData> >
 pub struct TSetElement_TPair_AActor_const_FActorChannelData {
     pub value_key: u64 = 0
@@ -18722,6 +19043,13 @@ pub struct TSetElement_TPair_AActor_const_FActorChannelData {
     pub value_value_channel_soft_object_index: i32 = 0
     pub value_value_channel_soft_object_serial_number: i32 = 0
     pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<FDinoKey,UDinoListButtonWidget *> >
+pub struct TSetElement_TPair_FDinoKey_UDinoListButtonWidget {
+    pub value_key_dino_id1: u32 = 0
+    pub value_key_dino_id2: u32 = 0
+    pub value_value: u64 = 0
 }
 
 /// @derived ShooterGame.pdb TSetElement<TPair<FKey,FKeyState> >
@@ -18814,6 +19142,13 @@ pub struct TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TSetElement<TPair<FNetworkGUID,int> >
+pub struct TSetElement_TPair_FNetworkGUID_int {
+    pub value_key_value: u32 = 0
+    pub value_value: i32 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<TPair<FPrimitiveComponentId,FIndirectLightingCacheAllocation *> >
 pub struct TSetElement_TPair_FPrimitiveComponentId_FIndirectLightingCacheAllocation {
     pub value_key_prim_id_value: u32 = 0
@@ -18840,6 +19175,22 @@ pub struct TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo {
     pub value_value_previous_local_to_world_m_13: f32 = 0.0
     pub value_value_previous_local_to_world_m_14: f32 = 0.0
     pub value_value_previous_local_to_world_m_15: f32 = 0.0
+    pub value_value_paused_local_to_world_m_0: f32 = 0.0
+    pub value_value_paused_local_to_world_m_1: f32 = 0.0
+    pub value_value_paused_local_to_world_m_2: f32 = 0.0
+    pub value_value_paused_local_to_world_m_3: f32 = 0.0
+    pub value_value_paused_local_to_world_m_4: f32 = 0.0
+    pub value_value_paused_local_to_world_m_5: f32 = 0.0
+    pub value_value_paused_local_to_world_m_6: f32 = 0.0
+    pub value_value_paused_local_to_world_m_7: f32 = 0.0
+    pub value_value_paused_local_to_world_m_8: f32 = 0.0
+    pub value_value_paused_local_to_world_m_9: f32 = 0.0
+    pub value_value_paused_local_to_world_m_10: f32 = 0.0
+    pub value_value_paused_local_to_world_m_11: f32 = 0.0
+    pub value_value_paused_local_to_world_m_12: f32 = 0.0
+    pub value_value_paused_local_to_world_m_13: f32 = 0.0
+    pub value_value_paused_local_to_world_m_14: f32 = 0.0
+    pub value_value_paused_local_to_world_m_15: f32 = 0.0
     pub hash_next_id_index: i32 = 0
 }
 
@@ -18931,6 +19282,13 @@ pub struct TSetElement_TPair_enum_EHubSubMenu_Type_int {
     pub value_key: u32 = 0
     pub value_value: i32 = 0
     pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<int,FSaveLoadDyePaintingItem> >
+pub struct TSetElement_TPair_int_FSaveLoadDyePaintingItem {
+    pub value_key: i32 = 0
+    pub value_value_color_pixels: Vec<i32> = []
+    pub value_value_color_pixels_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb TSetElement<TPair<int,TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator> > >
@@ -19197,6 +19555,12 @@ pub struct TSubclassOf_UUserWidget {
     pub class: u64 = 0
 }
 
+/// @derived ShooterGame.pdb TWeakObjectPtr<APawn,FWeakObjectPtr,FIndexToObject>
+pub struct TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject {
+    pub object_index: i32 = 0
+    pub object_serial_number: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TWeakObjectPtr<APrimalCharacter,FWeakObjectPtr,FIndexToObject>
 pub struct TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
     pub object_index: i32 = 0
@@ -19325,6 +19689,25 @@ pub struct UAnimInstance {
     pub morph_target_curves_pairs_elements_num_free_indices: i32 = 0
     pub active_slot_weights_pairs_elements_data: Vec<TSetElement_TPair_FName_float> = []
     pub active_slot_weights_pairs_elements_data_data: u64 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub active_slot_weights_pairs_elements_allocation_flags_num_bits: i32 = 0
     pub active_slot_weights_pairs_hash_inline_data_0: i32 = 0
     pub active_slot_weights_pairs_hash_secondary_data_data: u64 = 0
     pub active_slot_weights_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
@@ -20526,6 +20909,46 @@ pub struct UInterpTrackVectorMaterialParam {
 /// @derived ShooterGame.pdb UInventoryArkCreaturesPanel
 pub struct UInventoryArkCreaturesPanel {
     pub inventory_ui: u64 = 0
+    pub local_entry_widgets_pairs_elements_data: Vec<TSetElement_TPair_FDinoKey_UDinoListButtonWidget> = []
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub local_entry_widgets_pairs_elements_allocation_flags_num_bits: i32 = 0
+    pub uploaded_entry_widgets_pairs_elements_data: Vec<TSetElement_TPair_FDinoKey_UDinoListButtonWidget> = []
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub uploaded_entry_widgets_pairs_elements_allocation_flags_num_bits: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UInventoryPanelWidget
@@ -20574,6 +20997,7 @@ pub struct UKismetSystemLibrary {}
 /// @derived ShooterGame.pdb ULevel
 pub struct ULevel {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
     pub actors_items_data: Vec<u64> = []
     pub actors_items_data_: Vec<u64> = []
     pub actors_items_data__: Vec<u64> = []
@@ -21079,6 +21503,11 @@ pub struct UMissionObjectiveEntryWidget {
     pub objective_progress_bar: u64 = 0
 }
 
+/// @derived ShooterGame.pdb UMissionPrerequisite
+pub struct UMissionPrerequisite {
+    pub object_flags: u32 = 0
+}
+
 /// @derived ShooterGame.pdb UMissionRequirementEntryWidget
 pub struct UMissionRequirementEntryWidget {
     pub class: u64 = 0
@@ -21131,6 +21560,7 @@ pub struct UNavigationSystem {
 
 /// @derived ShooterGame.pdb UNetConnection
 pub struct UNetConnection {
+    pub class: u64 = 0
     pub player_controller: u64 = 0
     pub children: Vec<u64> = []
     pub children_data: u64 = 0
@@ -21224,6 +21654,55 @@ pub struct UPackageMap {
 /// @derived ShooterGame.pdb UPackageMapClient
 pub struct UPackageMapClient {
     pub connection: u64 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub current_export_net_gui_ds_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub current_export_net_gui_ds_elements_allocation_flags_num_bits: i32 = 0
+    pub net_guid_ack_status_pairs_elements_data: Vec<TSetElement_TPair_FNetworkGUID_int> = []
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
+    pub net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
+    pub net_guid_ack_status_pairs_elements_allocation_flags_num_bits: i32 = 0
+    pub net_guid_ack_status_pairs_hash_inline_data_0: i32 = 0
+    pub net_guid_ack_status_pairs_hash_secondary_data_data: u64 = 0
+    pub net_guid_ack_status_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub net_guid_ack_status_pairs_hash_size: i32 = 0
+    pub pending_ack_gui_ds_data: u64 = 0
+    pub pending_ack_gui_ds: Vec<FNetworkGUID> = []
+    pub pending_ack_gui_ds_count: i32 = 0
+    pub pending_ack_gui_ds_room: i32 = 0
+    pub current_export_bunch: u64 = 0
+    pub export_net_guid_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UPaintingCache
@@ -21258,6 +21737,7 @@ pub struct UPaintingTexture {
     pub b_needs_saving: bool = false
     pub color_buffer_data: u64 = 0
     pub color_buffer: Vec<u8> = []
+    pub color_buffer_: Vec<u8> = []
     pub color_buffer_count: i32 = 0
     pub color_buffer_room: i32 = 0
 }
@@ -21665,12 +22145,39 @@ pub struct UPartyBeaconState {
     pub players_pending_join_room: i32 = 0
 }
 
+/// @derived ShooterGame.pdb UPawnAction
+pub struct UPawnAction {
+    pub owner_component: u64 = 0
+    pub execution_priority: u32 = 0
+}
+
 /// @derived ShooterGame.pdb UPawnActionsComponent
 pub struct UPawnActionsComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub controlled_pawn: u64 = 0
+    pub action_events_data: u64 = 0
+    pub action_events: Vec<FPawnActionEvent> = []
+    pub action_events_count: i32 = 0
+    pub action_events_room: i32 = 0
+    pub action_event_index: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UPawnMovementComponent
+pub struct UPawnMovementComponent {
+    pub class: u64 = 0
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub velocity_x: f32 = 0.0
+    pub velocity_y: f32 = 0.0
+    pub velocity_z: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb UPhysicalMaterial
@@ -23130,6 +23637,9 @@ pub struct USkeletalMesh {
 pub struct USkeletalMeshComponent {
     pub class: u64 = 0
     pub outer: u64 = 0
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
     pub b_registered: bool = false
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
@@ -23187,6 +23697,14 @@ pub struct USkeletalMeshComponent {
     pub current_bone_modifiers: Vec<FBoneModifier> = []
     pub current_bone_modifiers_count: i32 = 0
     pub current_bone_modifiers_room: i32 = 0
+    pub based_pawns_data: u64 = 0
+    pub based_pawns: Vec<TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject> = []
+    pub based_pawns_count: i32 = 0
+    pub based_pawns_room: i32 = 0
+    pub true_based_pawns_data: u64 = 0
+    pub true_based_pawns: Vec<TWeakObjectPtr_APawn_FWeakObjectPtr_FIndexToObject> = []
+    pub true_based_pawns_count: i32 = 0
+    pub true_based_pawns_room: i32 = 0
     pub anim_script_instance: u64 = 0
     pub local_atoms_data: u64 = 0
     pub local_atoms: Vec<FTransform> = []
@@ -23846,6 +24364,11 @@ pub struct UUI_MissionList_FMissionWidgetInfo {
     pub b_is_selected: bool = false
 }
 
+/// @derived ShooterGame.pdb UUI_PaintingsList
+pub struct UUI_PaintingsList {
+    pub preview: u64 = 0
+}
+
 /// @derived ShooterGame.pdb UUI_PreviewWidget
 pub struct UUI_PreviewWidget {
     pub b_auto_rotate_widget: bool = false
@@ -24243,6 +24766,8 @@ priv fn ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(items: Vec<T
 
 priv fn ark_row_TSetElement_TPair_UParticleModule_unsigned_int(items: Vec<TSetElement_TPair_UParticleModule_unsigned_int>, i: u64) -> TSetElement_TPair_UParticleModule_unsigned_int { items.get_cloned(i) ?? TSetElement_TPair_UParticleModule_unsigned_int {} }
 
+priv fn ark_row_TSetElement_TPair_int_FSaveLoadDyePaintingItem(items: Vec<TSetElement_TPair_int_FSaveLoadDyePaintingItem>, i: u64) -> TSetElement_TPair_int_FSaveLoadDyePaintingItem { items.get_cloned(i) ?? TSetElement_TPair_int_FSaveLoadDyePaintingItem {} }
+
 priv fn ark_row_TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator(items: Vec<TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator>, i: u64) -> TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { items.get_cloned(i) ?? TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator {} }
 
 priv fn ark_row_TSetElement_TPair_unsigned_int64_UPrimalPlayerData(items: Vec<TSetElement_TPair_unsigned_int64_UPrimalPlayerData>, i: u64) -> TSetElement_TPair_unsigned_int64_UPrimalPlayerData { items.get_cloned(i) ?? TSetElement_TPair_unsigned_int64_UPrimalPlayerData {} }
@@ -24300,6 +24825,8 @@ priv fn ark_row_UPrimalLocalProfile(items: Vec<UPrimalLocalProfile>, i: u64) -> 
 priv fn ark_row_UWorld(items: Vec<UWorld>, i: u64) -> UWorld { items.get_cloned(i) ?? UWorld {} }
 
 priv fn ark_row_f32(items: Vec<f32>, i: u64) -> f32 { items.get_cloned(i) ?? 0.0f32 }
+
+priv fn ark_row_i32(items: Vec<i32>, i: u64) -> i32 { items.get_cloned(i) ?? 0i32 }
 
 priv fn ark_row_u16(items: Vec<u16>, i: u64) -> u16 { items.get_cloned(i) ?? 0u16 }
 
