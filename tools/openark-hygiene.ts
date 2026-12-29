@@ -143,12 +143,31 @@ function walkFs(dir: string): string[] {
 /** Pure per-text rails counter: line-by-line, skipping lines whose trimmed text starts with `//`. */
 export function countRailPatterns(text: string): RailCounts {
   const counts: RailCounts = { transmute: 0, ptr_cast: 0, validity_literal: 0 };
+  const hasTransmute = text.includes("transmute");
+  const hasPtrCast = text.includes("as *");
+  const hasValidity = text.includes("0x10000");
+  if (!hasTransmute && !hasPtrCast && !hasValidity) return counts;
+  const reTransmute = /\btransmute(?:_copy)?\b/g;
+  const rePtrCast = /\bas \*(?:const|mut)\b/g;
+  const reValLt = /<\s*0x10000\b/g;
+  const reValGe = />=?\s*0x10000\b/g;
   for (const line of text.split(/\r?\n/)) {
-    if (line.trim().startsWith("//")) continue;
-    counts.transmute += [...line.matchAll(/\btransmute(_copy)?\b/g)].length;
-    counts.ptr_cast += [...line.matchAll(/\bas \*(?:const|mut)\b/g)].length;
-    counts.validity_literal += [...line.matchAll(/<\s*0x10000\b/g)].length;
-    counts.validity_literal += [...line.matchAll(/>=?\s*0x10000\b/g)].length;
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith("//")) continue;
+    if (hasTransmute && line.includes("transmute")) {
+      reTransmute.lastIndex = 0;
+      while (reTransmute.exec(line) !== null) counts.transmute++;
+    }
+    if (hasPtrCast && line.includes("as *")) {
+      rePtrCast.lastIndex = 0;
+      while (rePtrCast.exec(line) !== null) counts.ptr_cast++;
+    }
+    if (hasValidity && line.includes("0x10000")) {
+      reValLt.lastIndex = 0;
+      while (reValLt.exec(line) !== null) counts.validity_literal++;
+      reValGe.lastIndex = 0;
+      while (reValGe.exec(line) !== null) counts.validity_literal++;
+    }
   }
   return counts;
 }
@@ -300,6 +319,7 @@ export function stripCfgTestModules(text: string): string {
  *  Strips `#[cfg(test)] mod tests` blocks, comment lines, and excludes path/char/punctuation checks
  *  (`.contains('/')`, `.contains('\\')`, `.contains("::")`, `.contains(".")`). */
 export function countStringHeuristicContains(text: string): number {
+  if (!text.includes(".contains(")) return 0;
   const stripped = stripCfgTestModules(text);
   let count = 0;
   const re = /\.contains\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g;
@@ -363,6 +383,7 @@ export const FSTRING_FIX =
 
 /** `FString { data: <non-null>, .. }` literals in Rust source: 1-based line + the data expression. */
 export function findHandBuiltFStrings(text: string): { line: number; data: string }[] {
+  if (!text.includes("FString")) return [];
   const out: { line: number; data: string }[] = [];
   for (const m of text.matchAll(FSTRING_LITERAL)) {
     const data = /(?:^|,)\s*data\s*:\s*([^,]+)/.exec(m[1] ?? "")?.[1]?.trim();
@@ -388,8 +409,25 @@ export function checkHygiene(root: string, opts: {
   addedLines?: AddedLine[];
 } = {}): HygieneReport {
   const exists = opts.exists ?? existsSync;
-  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
-  const walk = opts.walk ?? walkFiles;
+  const rawReadFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const readCache = opts.readFile ? null : new Map<string, string>();
+  const readFile = readCache
+    ? (p: string) => {
+        const hit = readCache.get(p);
+        if (hit !== undefined) return hit;
+        const data = rawReadFile(p);
+        readCache.set(p, data);
+        return data;
+      }
+    : rawReadFile;
+  const rootFiles = opts.walk ? null : walkFiles(root);
+  const walk = opts.walk ?? ((dir: string) => {
+    const absRoot = path.resolve(root);
+    const absDir = path.resolve(dir);
+    if (absDir === absRoot) return rootFiles!;
+    const prefix = absDir.endsWith(path.sep) ? absDir : absDir + path.sep;
+    return rootFiles!.filter((f) => f.startsWith(prefix));
+  });
   const checks: HygieneCheck[] = [];
   const add = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail });
   const rel = (p: string) => path.relative(root, p).replace(/\\/g, "/");

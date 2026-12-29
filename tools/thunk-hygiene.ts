@@ -66,11 +66,25 @@ export function checkThunks(root: string, add: (id: string, ok: boolean, detail:
   if (!files.length) return;
   const git = (...args: string[]) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
   const base = git("merge-base", "HEAD", "origin/main").stdout?.trim();
+  const changed = new Set<string>();
+  if (base) {
+    const diff = git("diff", "--name-only", base, "--", ...files.map(f => "blood-ark-bpvm/" + f));
+    if (diff.status === 0) {
+      for (const line of diff.stdout.split(/\r?\n/)) if (line) changed.add(line.trim());
+    } else {
+      for (const f of files) changed.add("blood-ark-bpvm/" + f);
+    }
+  } else {
+    for (const f of files) changed.add("blood-ark-bpvm/" + f);
+  }
   for (const file of files) {
     const rel = "blood-ark-bpvm/" + file;
     const source = readFileSync(path.join(dir, file), "utf8");
-    const prior = base ? git("show", base + ":" + rel) : undefined;
-    const added = newConstants(source, prior?.status === 0 ? prior.stdout : "");
+    let added: ConstantArm[] = [];
+    if (changed.has(rel)) {
+      const prior = base ? git("show", base + ":" + rel) : undefined;
+      added = newConstants(source, prior?.status === 0 ? prior.stdout : "");
+    }
     const all = constantArms(source);
     const flagged = added.map(a => a.name + " at line " + a.line);
     add("constant-thunk:" + rel, !added.length,

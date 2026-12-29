@@ -8430,6 +8430,27 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             let given = UEnum.get_enum(this, arg0)
             f.give("${f.heard.name(given)}")
         }
+        "UFont::CacheCharacterCountAndMaxCharHeight" => {
+            let row1: Vec<FFontCharacter> = []
+            for i in 0..f.count("this.Characters") {
+                row1.push(FFontCharacter { v_size: f.number(["this.Characters.$i.VSize"]).to_i32() })
+            }
+            let row2: Vec<i32> = []
+            for i in 0..f.count("this.MaxCharHeight") {
+                row2.push(f.number(["this.MaxCharHeight.$i"]).to_i32())
+            }
+            let this = UFont { characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row2, max_char_height_data: f.thing(["this.MaxCharHeight#data"]), max_char_height_count: f.number(["this.MaxCharHeight#num"]).to_i32(), max_char_height_room: f.number(["this.MaxCharHeight#max"]).to_i32() }
+            UFont.cache_character_count_and_max_char_height(mut this, mut f.heard)
+            f.grow_list("this.MaxCharHeight", this.max_char_height.len())
+            for i in 0..this.max_char_height.len() {
+                f.put(["this.MaxCharHeight.$i"], "${this.max_char_height[i]}")
+            }
+            f.put(["this.NumCharacters"], "${this.num_characters}")
+            f.put(["this.MaxCharHeight#data"], f.heard.thing(this.max_char_height_data))
+            f.put(["this.MaxCharHeight#num"], "${this.max_char_height_count}")
+            f.put(["this.MaxCharHeight#max"], "${this.max_char_height_room}")
+            f.give("-")
+        }
         "UFont::GetCharSize" => {
             let row1: Vec<FFontCharacter> = []
             for i in 0..f.count("this.Characters") {
@@ -8580,6 +8601,13 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             let given = UObjectBaseUtility.get_typed_outer_u_class(this, every_u_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FDateTime>::Serialize" => {
             let this = UScriptStruct_TCppStructOps_FDateTime {  }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -8589,13 +8617,6 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg1*.Ticks"], "${arg1_at.ticks}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FIndexedCurve>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FIndexedCurve {  }
             let arg0 = f.thing(["arg0"])

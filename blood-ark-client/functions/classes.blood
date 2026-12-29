@@ -40,6 +40,7 @@ pub struct AActor {
     pub b_can_be_damaged: bool = false
     pub b_pending_kill_pending: bool = false
     pub b_use_bp_force_allows_inventory_use: bool = false
+    pub b_use_bp_get_bones_to_hide_on_allocation: bool = false
     pub targeting_team: i32 = 0
     pub instigator: u64 = 0
     pub anim_update_rate_shift_tag: u32 = 0
@@ -2143,7 +2144,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000024fu64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000250u64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2176,7 +2177,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000250u64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000251u64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -3929,6 +3930,7 @@ pub struct FCompositeHeightfieldsIntoGlobalDistanceFieldCS {
 pub struct FCompositeSection {
     pub section_name: u64 = 0
     pub start_time: f32 = 0.0
+    pub next_section_name: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FCompressedOffsetData
@@ -8256,8 +8258,33 @@ pub struct FParticleBeam2EmitterInstance {
     pub position_offset_this_tick_x: f32 = 0.0
     pub position_offset_this_tick_y: f32 = 0.0
     pub position_offset_this_tick_z: f32 = 0.0
+    pub beam_type_data: u64 = 0
     pub beam_module_source: u64 = 0
     pub beam_module_target: u64 = 0
+    pub lod_beam_type_data_data: u64 = 0
+    pub lod_beam_type_data: Vec<u64> = []
+    pub lod_beam_type_data_count: i32 = 0
+    pub lod_beam_type_data_room: i32 = 0
+    pub lod_beam_module_source_data: u64 = 0
+    pub lod_beam_module_source: Vec<u64> = []
+    pub lod_beam_module_source_count: i32 = 0
+    pub lod_beam_module_source_room: i32 = 0
+    pub lod_beam_module_target_data: u64 = 0
+    pub lod_beam_module_target: Vec<u64> = []
+    pub lod_beam_module_target_count: i32 = 0
+    pub lod_beam_module_target_room: i32 = 0
+    pub lod_beam_module_noise_data: u64 = 0
+    pub lod_beam_module_noise: Vec<u64> = []
+    pub lod_beam_module_noise_count: i32 = 0
+    pub lod_beam_module_noise_room: i32 = 0
+    pub lod_beam_module_source_modifier_data: u64 = 0
+    pub lod_beam_module_source_modifier: Vec<u64> = []
+    pub lod_beam_module_source_modifier_count: i32 = 0
+    pub lod_beam_module_source_modifier_room: i32 = 0
+    pub lod_beam_module_target_modifier_data: u64 = 0
+    pub lod_beam_module_target_modifier: Vec<u64> = []
+    pub lod_beam_module_target_modifier_count: i32 = 0
+    pub lod_beam_module_target_modifier_room: i32 = 0
     pub source_actor: u64 = 0
     pub source_emitter: u64 = 0
     pub user_set_source_array: Vec<FVector> = []
@@ -14136,6 +14163,11 @@ pub struct FSavingTaskInfo {
     pub unique_painting_id: i32 = 0
 }
 
+/// @derived ShooterGame.pdb FScalarParameterValue
+pub struct FScalarParameterValue {
+    pub parameter_name: u64 = 0
+}
+
 /// @derived ShooterGame.pdb FScale2D
 pub struct FScale2D {
     pub scale_x: f32 = 0.0
@@ -15007,6 +15039,11 @@ pub struct FSkeletalMeshObject {
 /// @derived ShooterGame.pdb FSkeletalMeshObjectCPUSkin
 pub struct FSkeletalMeshObjectCPUSkin {
     pub dynamic_data: u64 = 0
+    pub bones_of_interest_data: u64 = 0
+    pub bones_of_interest: Vec<i32> = []
+    pub bones_of_interest_count: i32 = 0
+    pub bones_of_interest_room: i32 = 0
+    pub b_render_bone_weight: bool = false
 }
 
 /// @derived ShooterGame.pdb FSkeletalMeshObjectGPUSkin::FVertexFactoryData
@@ -17736,6 +17773,7 @@ pub struct TArray_float_TSizedDefaultAllocator_32 {
 pub struct TArray_int_TSizedDefaultAllocator_32 {
     pub items: Vec<i32> = []
     pub data: u64 = 0
+    pub items_: Vec<i32> = []
     pub count: i32 = 0
 }
 
@@ -19452,8 +19490,10 @@ pub struct UFont {
     pub font_data_object: u64 = 0
     pub is_remapped: i32 = 0
     pub num_characters: i32 = 0
+    pub max_char_height_data: u64 = 0
     pub max_char_height: Vec<i32> = []
     pub max_char_height_count: i32 = 0
+    pub max_char_height_room: i32 = 0
     pub scaling_factor: f32 = 0.0
     pub char_remap_pairs_elements_data: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
     pub char_remap_pairs_elements_data_data: u64 = 0
@@ -19667,8 +19707,15 @@ pub struct UInterpTrackAudioMaster {
     pub b_disable_track: bool = false
 }
 
+/// @derived ShooterGame.pdb UInterpTrackFloatMaterialParam
+pub struct UInterpTrackFloatMaterialParam {
+    pub class: u64 = 0
+    pub param_name: u64 = 0
+}
+
 /// @derived ShooterGame.pdb UInterpTrackInstFloatMaterialParam
 pub struct UInterpTrackInstFloatMaterialParam {
+    pub material_instances: Vec<u64> = []
     pub material_instances_data: u64 = 0
     pub material_instances_count: i32 = 0
     pub material_instances_room: i32 = 0
@@ -19688,6 +19735,7 @@ pub struct UInterpTrackInstProperty {
 
 /// @derived ShooterGame.pdb UInterpTrackInstVectorMaterialParam
 pub struct UInterpTrackInstVectorMaterialParam {
+    pub material_instances: Vec<u64> = []
     pub material_instances_data: u64 = 0
     pub material_instances_count: i32 = 0
     pub material_instances_room: i32 = 0
@@ -19697,6 +19745,12 @@ pub struct UInterpTrackInstVectorMaterialParam {
     pub primitive_material_refs_data: u64 = 0
     pub primitive_material_refs_count: i32 = 0
     pub primitive_material_refs_room: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UInterpTrackVectorMaterialParam
+pub struct UInterpTrackVectorMaterialParam {
+    pub class: u64 = 0
+    pub param_name: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UInventoryArkCreaturesPanel
@@ -20152,6 +20206,20 @@ pub struct UMaterialInstance {
     pub static_permutation_material_resources_15: u64 = 0
 }
 
+/// @derived ShooterGame.pdb UMaterialInstanceDynamic
+pub struct UMaterialInstanceDynamic {
+    pub parent: u64 = 0
+    pub b_has_static_permutation_resource: bool = false
+    pub reentrant_flag: bool = false
+    pub b_override_subsurface_profile: bool = false
+    pub scalar_parameter_values_data: u64 = 0
+    pub scalar_parameter_values: Vec<FScalarParameterValue> = []
+    pub scalar_parameter_values_count: i32 = 0
+    pub vector_parameter_values_data: u64 = 0
+    pub vector_parameter_values: Vec<FVectorParameterValue> = []
+    pub vector_parameter_values_count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb UMaterialInterface
 pub struct UMaterialInterface {
     pub lightmass_settings_b_cast_shadow_as_masked: bool = false
@@ -20402,7 +20470,12 @@ pub struct UPaintingTexture {
     pub texture: u64 = 0
     pub size_x: i32 = 0
     pub size_y: i32 = 0
+    pub b_is_dirty: bool = false
     pub b_needs_saving: bool = false
+    pub color_buffer_data: u64 = 0
+    pub color_buffer: Vec<u8> = []
+    pub color_buffer_count: i32 = 0
+    pub color_buffer_room: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UPanelSlot
@@ -20447,6 +20520,7 @@ pub struct UParticleLODLevel {
     pub modules_: Vec<u64> = []
     pub modules__: Vec<u64> = []
     pub modules___: Vec<u64> = []
+    pub modules____: Vec<u64> = []
     pub modules_count: i32 = 0
     pub type_data_module: u64 = 0
     pub spawn_module: u64 = 0
@@ -22215,6 +22289,7 @@ pub struct USkeletalMesh {
     pub ref_skeleton_name_to_index_map_pairs_elements_data: Vec<TSetElement_TPair_FName_int> = []
     pub ref_skeleton_name_to_index_map_pairs_elements_data_data: u64 = 0
     pub ref_skeleton_name_to_index_map_pairs_elements_data_: Vec<TSetElement_TPair_FName_int> = []
+    pub ref_skeleton_name_to_index_map_pairs_elements_data__: Vec<TSetElement_TPair_FName_int> = []
     pub ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: i32 = 0
     pub ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: u64 = 0
     pub ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
@@ -22268,16 +22343,20 @@ pub struct USkeletalMeshComponent {
     pub attach_children_count: i32 = 0
     pub b_owner_no_see: bool = false
     pub skeletal_mesh: u64 = 0
+    pub space_bases_data: u64 = 0
     pub space_bases: Vec<FTransform> = []
     pub space_bases_count: i32 = 0
+    pub space_bases_room: i32 = 0
     pub master_pose_component_object_index: i32 = 0
     pub master_pose_component_object_serial_number: i32 = 0
     pub master_bone_map: Vec<i32> = []
     pub master_bone_map_count: i32 = 0
     pub physics_asset_override: u64 = 0
     pub forced_lod_model: i32 = 0
+    pub bone_visibility_states_data: u64 = 0
     pub bone_visibility_states: Vec<u8> = []
     pub bone_visibility_states_count: i32 = 0
+    pub bone_visibility_states_room: i32 = 0
     pub mesh_component_update_flag: u8 = 0
     pub b_force_update_mesh: bool = false
     pub b_force_tick_pose: bool = false
@@ -22384,13 +22463,17 @@ pub struct USkinnedMeshComponent {
     pub materials: Vec<u64> = []
     pub materials_count: i32 = 0
     pub skeletal_mesh: u64 = 0
+    pub space_bases_data: u64 = 0
     pub space_bases: Vec<FTransform> = []
     pub space_bases_: Vec<FTransform> = []
     pub space_bases_count: i32 = 0
+    pub space_bases_room: i32 = 0
     pub master_pose_component_object_index: i32 = 0
     pub master_pose_component_object_serial_number: i32 = 0
     pub master_bone_map: Vec<i32> = []
+    pub master_bone_map_data: u64 = 0
     pub master_bone_map_count: i32 = 0
+    pub master_bone_map_room: i32 = 0
     pub physics_asset_override: u64 = 0
     pub forced_lod_model: i32 = 0
     pub min_lod_model: i32 = 0
@@ -22399,8 +22482,10 @@ pub struct USkinnedMeshComponent {
     pub max_distance_factor: f32 = 0.0
     pub force_tick_pose_within_range_squared: f32 = 0.0
     pub b_force_tick_pose_within_range: bool = false
+    pub bone_visibility_states_data: u64 = 0
     pub bone_visibility_states: Vec<u8> = []
     pub bone_visibility_states_count: i32 = 0
+    pub bone_visibility_states_room: i32 = 0
     pub mesh_component_update_flag: u8 = 0
     pub b_force_update_mesh: bool = false
     pub b_force_tick_pose: bool = false
@@ -23288,6 +23373,8 @@ priv fn ark_row_FRawAnimSequenceTrack(items: Vec<FRawAnimSequenceTrack>, i: u64)
 
 priv fn ark_row_FRichCurveKey(items: Vec<FRichCurveKey>, i: u64) -> FRichCurveKey { items.get_cloned(i) ?? FRichCurveKey {} }
 
+priv fn ark_row_FScalarParameterValue(items: Vec<FScalarParameterValue>, i: u64) -> FScalarParameterValue { items.get_cloned(i) ?? FScalarParameterValue {} }
+
 priv fn ark_row_FScene(items: Vec<FScene>, i: u64) -> FScene { items.get_cloned(i) ?? FScene {} }
 
 priv fn ark_row_FSetElementId(items: Vec<FSetElementId>, i: u64) -> FSetElementId { items.get_cloned(i) ?? FSetElementId {} }
@@ -23315,6 +23402,8 @@ priv fn ark_row_FTimelineVectorTrack(items: Vec<FTimelineVectorTrack>, i: u64) -
 priv fn ark_row_FTribeAlliance(items: Vec<FTribeAlliance>, i: u64) -> FTribeAlliance { items.get_cloned(i) ?? FTribeAlliance {} }
 
 priv fn ark_row_FVector(items: Vec<FVector>, i: u64) -> FVector { items.get_cloned(i) ?? FVector {} }
+
+priv fn ark_row_FVectorParameterValue(items: Vec<FVectorParameterValue>, i: u64) -> FVectorParameterValue { items.get_cloned(i) ?? FVectorParameterValue {} }
 
 priv fn ark_row_FWorldContext(items: Vec<FWorldContext>, i: u64) -> FWorldContext { items.get_cloned(i) ?? FWorldContext {} }
 
@@ -23363,6 +23452,8 @@ priv fn ark_row_UInterpTrack(items: Vec<UInterpTrack>, i: u64) -> UInterpTrack {
 priv fn ark_row_ULevel(items: Vec<ULevel>, i: u64) -> ULevel { items.get_cloned(i) ?? ULevel {} }
 
 priv fn ark_row_ULocalPlayer(items: Vec<ULocalPlayer>, i: u64) -> ULocalPlayer { items.get_cloned(i) ?? ULocalPlayer {} }
+
+priv fn ark_row_UMaterialInstanceDynamic(items: Vec<UMaterialInstanceDynamic>, i: u64) -> UMaterialInstanceDynamic { items.get_cloned(i) ?? UMaterialInstanceDynamic {} }
 
 priv fn ark_row_UNetDriver(items: Vec<UNetDriver>, i: u64) -> UNetDriver { items.get_cloned(i) ?? UNetDriver {} }
 

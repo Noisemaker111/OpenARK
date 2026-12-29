@@ -149,6 +149,25 @@ if [ -n "$ask" ]; then
     done
   fi
   rm -f "$out"/*.gz
+  bpvm_pid=""
+  if [ -z "$number" ] && [ -z "$bpvm_bin" ]; then
+    bpvm_profile=release bpvm_flag=--release
+    if [ -n "$part" ] && [ "$part" != "moving bodies" ]; then
+      bpvm_profile=dev bpvm_flag=--dev
+    fi
+    bpvm_bin=$cache/bin/bpvm-$bpvm_profile-$(bpvm_build_key "$bpvm_profile")
+    if [ ! -x "$bpvm_bin" ]; then
+      (
+        tmp=$bpvm_bin.$$.part
+        if ! (cd blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2); then
+          blood pkg fetch >&2
+          (cd blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2)
+        fi
+        mv "$tmp" "$bpvm_bin"
+      ) &
+      bpvm_pid=$!
+    fi
+  fi
   # What is worked out from ARK's program once is kept, so the first process does it alone.
   [ -e "$cache/worked-out" ] || { "$venv/bin/python" stock-answers/script_questions.py prime && touch "$cache/worked-out"; }
   asked=() cores=$(nproc)
@@ -157,6 +176,7 @@ if [ -n "$ask" ]; then
     asked+=($!)
   done
   for each in "${asked[@]}"; do wait "$each"; done
+  [ -z "$bpvm_pid" ] || wait "$bpvm_pid"
 fi
 if [ -n "$number" ]; then
   for k in $(seq 0 $((cores - 1))); do mv "$out/$k.gz" "$folder/part-$number-$k.gz"; done
@@ -225,9 +245,15 @@ if [ -n "$run_kept" ]; then
 fi
 ensure_bpvm
 content=${ARK_CONTENT:-$cache/content/ShooterGame/Content}
+: >"$out/now.txt"
 for each in "$out"/*.gz; do
-  gunzip -c "$each" >"$out/now.txt"
-  "$bpvm_bin" script-answers "$content" "$out/now.txt"
-done >stock-answers/script-verdicts.tsv
+  [ -e "$each" ] || continue
+  gunzip -c "$each" >>"$out/now.txt"
+done
+if [ -s "$out/now.txt" ]; then
+  "$bpvm_bin" script-answers "$content" "$out/now.txt" >stock-answers/script-verdicts.tsv
+else
+  : >stock-answers/script-verdicts.tsv
+fi
 rm -f "$out/now.txt"
 "$bpvm_bin" script-verdicts stock-answers/script-verdicts.tsv
