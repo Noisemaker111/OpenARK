@@ -79,4 +79,29 @@ test "client started-script missing natives" {
     host.lists_nobody = true
     let cam_null: Vec<Value> = [.Object(.None)]
     assert (host.call_native(.None, .None, "GetAllLocalPlayerCameraManagers", mut cam_null) catch { _ => .None }) == .Some(.Array([]))
+
+    // FRotationMatrix::MakeFromY / MakeFromZ (3D axis rotation)
+    let mry: Vec<Value> = [.Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32))]
+    let r_y = host.call_native(.None, .None, "MakeRotFromY", mut mry) catch { _ => .None }
+    assert r_y is .Some(.Rotator(ry)) && std.f32.abs(ry.pitch - 90.0f32) < 0.01f32
+
+    // UKismetMathLibrary::RLerp defaults bShortestPath to false
+    let rl_a: Vec<Value> = [.Rotator(Rotator.new(0.0f32, 10.0f32, 0.0f32)), .Rotator(Rotator.new(0.0f32, 350.0f32, 0.0f32)), .Float(0.5f32)]
+    let rl_res = host.call_native(.None, .None, "RLerp", mut rl_a) catch { _ => .None }
+    assert rl_res is .Some(.Rotator(rr)) && std.f32.abs(rr.yaw - 180.0f32) < 0.01f32
+
+    // APrimalCharacter::IsAlive / IsDead honor bIsDead
+    let ch = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, ch, "bIsDead", .Bool(true))
+    assert (host.call_native(.Some(ch), .None, "IsAlive", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+    assert (host.call_native(.Some(ch), .None, "IsDead", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+
+    // APrimalBuff_Companion::CanPlayCompanionReaction recognizes FStringAssetReference.AssetLongPathname
+    let sfx_ref = Value.Struct { type_name: "StringAssetReference", fields: [StructFieldEntry { name: "AssetLongPathname", val: .Str("/Game/Genesis/Sounds/HLNA_React.HLNA_React") }] }
+    let react = Value.Struct { type_name: "CompanionReactionData", fields: [
+        StructFieldEntry { name: "ReactionSFXArray", val: .Array([sfx_ref]) },
+        StructFieldEntry { name: "ChanceToOccur", val: .Float(1.0f32) },
+    ] }
+    let cr_a: Vec<Value> = [react]
+    assert (host.call_native(.Some(ch), .None, "CanPlayCompanionReaction", mut cr_a) catch { _ => .None }) == .Some(.Bool(true))
 }

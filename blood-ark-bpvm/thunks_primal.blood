@@ -196,9 +196,10 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(conscious))
         }
+        // @derived ShooterGame.pdb APrimalCharacter::IsAlive (0x14050b430), IsDead (0x1404c6dd0)
         "isalive" => {
             let alive = match target {
-                .Some(id) => host.memory.has_object(id) && match host.statuses.get_view(id.id) {
+                .Some(id) => host.memory.has_object(id) && !host.held_flag(id, "bIsDead") && match host.statuses.get_view(id.id) {
                     .Some(st) => st.current_values[STAT_HEALTH] > 0.0f32
                     .None => true
                 }
@@ -208,7 +209,7 @@ pub fn call_primal_thunk(
         }
         "isdead" => {
             let dead = match target {
-                .Some(id) => !host.memory.has_object(id) || match host.statuses.get_view(id.id) {
+                .Some(id) => !host.memory.has_object(id) || host.held_flag(id, "bIsDead") || match host.statuses.get_view(id.id) {
                     .Some(st) => st.current_values[STAT_HEALTH] <= 0.0f32
                     .None => false
                 }
@@ -1459,20 +1460,28 @@ pub fn call_primal_thunk(
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x45b6f0)
+        // @derived ShooterGame.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x140451700), FCompanionReactionData::IsValidCompanionReaction (0x140461f20)
         "canplaycompanionreaction" => {
             let reaction = arg_at(args, 0)
             let has_anim = reaction.get_struct_field("ReactionAnim").as_object().is_some()
             let has_vfx = reaction.get_struct_field("ReactionVFX").as_object().is_some()
             let has_sfx = false
             if reaction.get_struct_field("ReactionSFXArray") is .Array(arr) {
-                if !arr.is_empty() && !arr[0].as_str_value().is_empty() { has_sfx = true }
+                if !arr.is_empty() {
+                    let s0 = arr[0].as_str_value()
+                    let p0 = if s0.is_empty() { arr[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                    if !p0.is_empty() { has_sfx = true }
+                }
             }
             if !has_sfx {
                 if reaction.get_struct_field("LocalizedSoundWaves") is .Array(arr) {
                     if !arr.is_empty() {
                         if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) {
-                            if !paths.is_empty() && !paths[0].as_str_value().is_empty() { has_sfx = true }
+                            if !paths.is_empty() {
+                                let s0 = paths[0].as_str_value()
+                                let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                                if !p0.is_empty() { has_sfx = true }
+                            }
                         }
                     }
                 }
