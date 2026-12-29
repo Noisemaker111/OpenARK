@@ -3314,6 +3314,22 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UPrimalUI.get_top_level_parent_primal_ui(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UPrimalUI::GetWidgetParentScrollBox" => {
+            let this = UPrimalUI {  }
+            let arg0 = f.thing(["arg0"])
+            let every_u_panel_slot: Map<u64, UPanelSlot> = Map.new()
+            for who in f.holders() {
+                every_u_panel_slot.insert(f.holder(who), UPanelSlot { parent: f.thing(["$who.Parent"]) })
+            }
+            let every_u_panel_widget: Map<u64, UPanelWidget> = Map.new()
+            for who in f.holders() {
+                every_u_panel_widget.insert(f.holder(who), UPanelWidget { class: f.thing(["$who.Class"]), slot: f.thing(["$who.Slot"]) })
+            }
+            let arg0_at = UWidget { slot: f.thing(["arg0*.Slot"]) }
+            let arg0_at_slot = UPanelSlot { parent: f.thing(["arg0*.Slot.Parent"]) }
+            let given = UPrimalUI.get_widget_parent_scroll_box(this, arg0, every_u_panel_slot, every_u_panel_widget, arg0_at, arg0_at_slot, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UPrimalUI::InitForObjects" => {
             let this = UPrimalUI {  }
             let arg0 = f.thing(["arg0"])
@@ -3322,6 +3338,84 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let arg3 = f.number(["arg3"]).to_u32()
             UPrimalUI.init_for_objects(this, arg0, arg1, arg2, arg3)
             f.give("-")
+        }
+        "UPrimalUI::InitializeButtonNameWithClick" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Components") {
+                row1.push(f.thing(["this.Components.$i"]))
+            }
+            let this = UPrimalUI { internal_index: f.number(["this.InternalIndex"]).to_i32(), components: row1, components_count: f.number(["this.Components#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_primal_ui: Map<u64, UPrimalUI> = Map.new()
+            for who in f.holders() {
+                every_u_primal_ui.insert(f.holder(who), UPrimalUI { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_components_each_at: Vec<UButton> = []
+            for i in 0..f.count("this.Components") {
+                let row2: Vec<TScriptDelegate_FWeakObjectPtr> = []
+                for i2 in 0..f.count("this.Components.$i*.OnClickedObject.InvocationList") {
+                    row2.push(TScriptDelegate_FWeakObjectPtr { object_object_index: f.number(["this.Components.$i*.OnClickedObject.InvocationList.$i2.Object.ObjectIndex"]).to_i32(), object_object_serial_number: f.number(["this.Components.$i*.OnClickedObject.InvocationList.$i2.Object.ObjectSerialNumber"]).to_i32(), function_name: f.name(["this.Components.$i*.OnClickedObject.InvocationList.$i2.FunctionName"]) })
+                }
+                let row3: Vec<TScriptDelegate_FWeakObjectPtr> = []
+                for i2 in 0..f.count("this.Components.$i*.OnSecondaryClickedObject.InvocationList") {
+                    row3.push(TScriptDelegate_FWeakObjectPtr { object_object_index: f.number(["this.Components.$i*.OnSecondaryClickedObject.InvocationList.$i2.Object.ObjectIndex"]).to_i32(), object_object_serial_number: f.number(["this.Components.$i*.OnSecondaryClickedObject.InvocationList.$i2.Object.ObjectSerialNumber"]).to_i32(), function_name: f.name(["this.Components.$i*.OnSecondaryClickedObject.InvocationList.$i2.FunctionName"]) })
+                }
+                this_components_each_at.push(UButton { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]), on_clicked_object_invocation_list: row2, on_clicked_object_invocation_list_data: f.thing(["this.Components.$i*.OnClickedObject.InvocationList#data"]), on_clicked_object_invocation_list_count: f.number(["this.Components.$i*.OnClickedObject.InvocationList#num"]).to_i32(), on_clicked_object_invocation_list_room: f.number(["this.Components.$i*.OnClickedObject.InvocationList#max"]).to_i32(), on_secondary_clicked_object_invocation_list: row3, on_secondary_clicked_object_invocation_list_data: f.thing(["this.Components.$i*.OnSecondaryClickedObject.InvocationList#data"]), on_secondary_clicked_object_invocation_list_count: f.number(["this.Components.$i*.OnSecondaryClickedObject.InvocationList#num"]).to_i32(), on_secondary_clicked_object_invocation_list_room: f.number(["this.Components.$i*.OnSecondaryClickedObject.InvocationList#max"]).to_i32() })
+            }
+            let given = UPrimalUI.initialize_button_name_with_click(this, arg0, mut every_fu_object_item, every_u_primal_ui, mut program, mut this_components_each_at, mut f.heard)
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            for i in 0..this_components_each_at.len() {
+                f.put(["this.Components.$i*.OnClickedObject.InvocationList#num"], "${this_components_each_at[i].on_clicked_object_invocation_list_count}")
+            }
+            for i in 0..this_components_each_at.len() {
+                f.put(["this.Components.$i*.OnClickedObject.InvocationList#max"], "${this_components_each_at[i].on_clicked_object_invocation_list_room}")
+            }
+            for i in 0..this_components_each_at.len() {
+                for j in 0..this_components_each_at[i].on_clicked_object_invocation_list.len() {
+                    f.put(["this.Components.$i*.OnClickedObject.InvocationList.$j.Object.ObjectIndex"], "${this_components_each_at[i].on_clicked_object_invocation_list[j].object_object_index}")
+                }
+            }
+            for i in 0..this_components_each_at.len() {
+                for j in 0..this_components_each_at[i].on_clicked_object_invocation_list.len() {
+                    f.put(["this.Components.$i*.OnClickedObject.InvocationList.$j.Object.ObjectSerialNumber"], "${this_components_each_at[i].on_clicked_object_invocation_list[j].object_object_serial_number}")
+                }
+            }
+            for i in 0..this_components_each_at.len() {
+                for j in 0..this_components_each_at[i].on_clicked_object_invocation_list.len() {
+                    f.put(["this.Components.$i*.OnClickedObject.InvocationList.$j.FunctionName"], f.heard.name(this_components_each_at[i].on_clicked_object_invocation_list[j].function_name))
+                }
+            }
+            for i in 0..this_components_each_at.len() {
+                f.put(["this.Components.$i*.OnSecondaryClickedObject.InvocationList#num"], "${this_components_each_at[i].on_secondary_clicked_object_invocation_list_count}")
+            }
+            for i in 0..this_components_each_at.len() {
+                f.put(["this.Components.$i*.OnSecondaryClickedObject.InvocationList#max"], "${this_components_each_at[i].on_secondary_clicked_object_invocation_list_room}")
+            }
+            for i in 0..this_components_each_at.len() {
+                for j in 0..this_components_each_at[i].on_secondary_clicked_object_invocation_list.len() {
+                    f.put(["this.Components.$i*.OnSecondaryClickedObject.InvocationList.$j.Object.ObjectIndex"], "${this_components_each_at[i].on_secondary_clicked_object_invocation_list[j].object_object_index}")
+                }
+            }
+            for i in 0..this_components_each_at.len() {
+                for j in 0..this_components_each_at[i].on_secondary_clicked_object_invocation_list.len() {
+                    f.put(["this.Components.$i*.OnSecondaryClickedObject.InvocationList.$j.Object.ObjectSerialNumber"], "${this_components_each_at[i].on_secondary_clicked_object_invocation_list[j].object_object_serial_number}")
+                }
+            }
+            for i in 0..this_components_each_at.len() {
+                for j in 0..this_components_each_at[i].on_secondary_clicked_object_invocation_list.len() {
+                    f.put(["this.Components.$i*.OnSecondaryClickedObject.InvocationList.$j.FunctionName"], f.heard.name(this_components_each_at[i].on_secondary_clicked_object_invocation_list[j].function_name))
+                }
+            }
+            f.give(f.heard.thing(given))
         }
         "UPrimalUI::NotifyInventoryFolderAdded" => {
             let this = UPrimalUI {  }
@@ -3353,6 +3447,10 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
         "UPrimalUI::RemoveWidget" => {
             let this = UPrimalUI {  }
             let arg0 = f.thing(["arg0"])
+            let every_u_panel_widget: Map<u64, UPanelWidget> = Map.new()
+            for who in f.holders() {
+                every_u_panel_widget.insert(f.holder(who), UPanelWidget { slots_data: f.thing(["$who.Slots#data"]), slots_count: f.number(["$who.Slots#num"]).to_i32(), slots_room: f.number(["$who.Slots#max"]).to_i32() })
+            }
             let arg0_at = UWidget { slot: f.thing(["arg0*.Slot"]) }
             let arg0_at_slot = UPanelSlot { parent: f.thing(["arg0*.Slot.Parent"]) }
             let row1: Vec<u64> = []
@@ -3368,14 +3466,26 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.Slot.Parent.Slots") {
                 arg0_at_slot_parent_slots_each_at_content_at.push(UWidget { slot: f.thing(["arg0*.Slot.Parent.Slots.$i*.Content*.Slot"]) })
             }
-            UPrimalUI.remove_widget(this, arg0, arg0_at, arg0_at_slot, mut arg0_at_slot_parent, mut arg0_at_slot_parent_slots_each_at, mut arg0_at_slot_parent_slots_each_at_content_at, mut f.heard)
+            UPrimalUI.remove_widget(this, arg0, mut every_u_panel_widget, arg0_at, arg0_at_slot, mut arg0_at_slot_parent, mut arg0_at_slot_parent_slots_each_at, mut arg0_at_slot_parent_slots_each_at_content_at, mut f.heard)
+            for who in f.holders() {
+                if every_u_panel_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Slots#num"], "${left.slots_count}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_panel_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Slots#max"], "${left.slots_room}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_panel_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Slots#data"], f.heard.thing(left.slots_data))
+                }
+            }
             f.grow_list("arg0*.Slot.Parent.Slots", arg0_at_slot_parent.slots_.len())
             for i in 0..arg0_at_slot_parent.slots_.len() {
                 f.put(["arg0*.Slot.Parent.Slots.$i"], f.heard.thing(arg0_at_slot_parent.slots_[i]))
             }
-            f.put(["arg0*.Slot.Parent.Slots#data"], f.heard.thing(arg0_at_slot_parent.slots_data))
-            f.put(["arg0*.Slot.Parent.Slots#num"], "${arg0_at_slot_parent.slots_count}")
-            f.put(["arg0*.Slot.Parent.Slots#max"], "${arg0_at_slot_parent.slots_room}")
             for i in 0..arg0_at_slot_parent_slots_each_at.len() {
                 f.put(["arg0*.Slot.Parent.Slots.$i*.Parent"], f.heard.thing(arg0_at_slot_parent_slots_each_at[i].parent))
             }
@@ -3485,6 +3595,45 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let this = UPrimalUI { b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]) }
             UPrimalUI.stadia_determine_if_button_should_trigger_held_activation(mut this, mut f.heard)
             f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalUI::StopHighlightedWidgets" => {
+            let row1: Vec<TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.HighlightedWidgets") {
+                row1.push(TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.HighlightedWidgets.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.HighlightedWidgets.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this = UPrimalUI { highlighted_widgets: row1, highlighted_widgets_data: f.thing(["this.HighlightedWidgets#data"]), highlighted_widgets_count: f.number(["this.HighlightedWidgets#num"]).to_i32(), highlighted_widgets_room: f.number(["this.HighlightedWidgets#max"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { is_highlighted: f.bool(["$who.IsHighlighted"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let every_u_widget: Map<u64, UWidget> = Map.new()
+            for who in f.holders() {
+                every_u_widget.insert(f.holder(who), UWidget { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_dont_render_highlight: f.bool(["$who.bDontRenderHighlight"]), my_widget_object: f.thing(["$who.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["$who.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["$who.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["$who.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let program = ArkProgram {}
+            UPrimalUI.stop_highlighted_widgets(mut this, every_fu_object_item, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, every_u_widget, program, mut f.heard)
+            f.put(["this.HighlightedWidgets#data"], f.heard.thing(this.highlighted_widgets_data))
+            f.put(["this.HighlightedWidgets#num"], "${this.highlighted_widgets_count}")
+            f.put(["this.HighlightedWidgets#max"], "${this.highlighted_widgets_room}")
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.IsHighlighted"], if left.is_highlighted { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
             f.give("-")
         }
         "UPrimalUI::UpdateHighlightedWidgets" => {
@@ -3642,6 +3791,13 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPrimalFolderIcons {  }
             let arg0 = f.thing(["arg0"])
@@ -3665,13 +3821,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             if this_my_scroll_box_object.desired_scroll_offset.to_bits() != was_1.to_bits() { f.put(["this.MyScrollBox.Object.DesiredScrollOffset"], f.heard.f32(this_my_scroll_box_object.desired_scroll_offset)) }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UShooterGameUserSettings::BPGetScreenResolution" => {
             let this = UShooterGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
             let given = UShooterGameUserSettings.bp_get_screen_resolution(this, mut f.heard)
@@ -3823,6 +3972,57 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let this = UStatsPanelWidget_Character { equipment_data_list_panel: f.thing(["this.EquipmentDataListPanel"]) }
             let given = UStatsPanelWidget_Character.get_equipment_data_list(this)
             f.give(f.heard.thing(given))
+        }
+        "UStatsPanelWidget_Character::OnEquipmentSlotDoubleClicked" => {
+            let this = UStatsPanelWidget_Character { inventory_ui: f.thing(["this.InventoryUI"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { pawn: f.thing(["$who.Pawn"]), last_controlled_player_character_object_index: f.number(["$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            for who in f.holders() {
+                every_u_data_list_panel.insert(f.holder(who), UDataListPanel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), my_data_list_type: f.number(["$who.MyDataListType"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["$who.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]) })
+            }
+            let arg0_at = UDataListEntryButton { my_data_list_entry_widget: f.thing(["arg0*.MyDataListEntryWidget"]) }
+            let arg0_at_my_data_list_entry_widget = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["arg0*.MyDataListEntryWidget.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["arg0*.MyDataListEntryWidget.MyDataListPanel.ObjectSerialNumber"]).to_i32(), my_data_list_entry_object_object_index: f.number(["arg0*.MyDataListEntryWidget.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0*.MyDataListEntryWidget.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let this_inventory_ui = UUI_Inventory { player_context_local_player_object_index: f.number(["this.InventoryUI.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.InventoryUI.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), viewing_inventory_comp_object_index: f.number(["this.InventoryUI.ViewingInventoryComp.ObjectIndex"]).to_i32(), viewing_inventory_comp_object_serial_number: f.number(["this.InventoryUI.ViewingInventoryComp.ObjectSerialNumber"]).to_i32() }
+            UStatsPanelWidget_Character.on_equipment_slot_double_clicked(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_object, mut every_u_primal_inventory_component, arg0_at, arg0_at_my_data_list_entry_widget, program, this_inventory_ui, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give("-")
         }
         "UStatsPanelWidget_Character::SetupSpecialWidgetAdjacents" => {
             let this = UStatsPanelWidget_Character { stats_0: f.thing(["this.Stats.0"]), equipment_widgets_2: f.thing(["this.EquipmentWidgets.2"]) }
@@ -4412,6 +4612,141 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_Cooking.get_note_to_consume(this, every_a_primal_structure_item_container, every_fu_object_item, every_u_class, every_u_primal_inventory_component, every_u_primal_item, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UUI_Cooking::OnGamepadActiveChanged" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                row1.push(f.thing(["this.ConsoleImageWidgets.$i"]))
+            }
+            let this = UUI_Cooking { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), console_image_widgets: row1, console_image_widgets_count: f.number(["this.ConsoleImageWidgets#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at.push(UWidget { visiblity: f.number(["this.ConsoleImageWidgets.$i*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            UUI_Cooking.on_gamepad_active_changed(mut this, arg0, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, mut this_console_image_widgets_each_at, this_console_image_widgets_each_at_my_gc_widget_object_at, mut this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at, this_console_image_widgets_each_at_my_widget_object_at, mut this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at, mut f.heard)
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            for i in 0..this_console_image_widgets_each_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.Visiblity"], "${this_console_image_widgets_each_at[i].visiblity}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            f.give("-")
+        }
+        "UUI_Cooking::SetConsoleImageVisibility" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                row1.push(f.thing(["this.ConsoleImageWidgets.$i"]))
+            }
+            let this = UUI_Cooking { console_image_widgets: row1, console_image_widgets_count: f.number(["this.ConsoleImageWidgets#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at.push(UWidget { visiblity: f.number(["this.ConsoleImageWidgets.$i*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            UUI_Cooking.set_console_image_visibility(this, arg0, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, mut this_console_image_widgets_each_at, this_console_image_widgets_each_at_my_gc_widget_object_at, mut this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at, this_console_image_widgets_each_at_my_widget_object_at, mut this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            for i in 0..this_console_image_widgets_each_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.Visiblity"], "${this_console_image_widgets_each_at[i].visiblity}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            f.give("-")
+        }
         "UUI_DepthOfFieldMenu::SetCurrentUsedIndex" => {
             let this = UUI_DepthOfFieldMenu {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -4491,6 +4826,48 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.can_paint(this, every_fu_object_item, every_u_primal_item, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UUI_DyeItem::DraggingStopped" => {
+            let row1: Vec<TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.HighlightedWidgets") {
+                row1.push(TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.HighlightedWidgets.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.HighlightedWidgets.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this = UUI_DyeItem { highlighted_widgets: row1, highlighted_widgets_data: f.thing(["this.HighlightedWidgets#data"]), highlighted_widgets_count: f.number(["this.HighlightedWidgets#num"]).to_i32(), highlighted_widgets_room: f.number(["this.HighlightedWidgets#max"]).to_i32(), b_is_dragging_widget: f.bool(["this.bIsDraggingWidget"]), dragged_widget_object_index: f.number(["this.DraggedWidget.ObjectIndex"]).to_i32(), dragged_widget_object_serial_number: f.number(["this.DraggedWidget.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { is_highlighted: f.bool(["$who.IsHighlighted"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let every_u_widget: Map<u64, UWidget> = Map.new()
+            for who in f.holders() {
+                every_u_widget.insert(f.holder(who), UWidget { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_dont_render_highlight: f.bool(["$who.bDontRenderHighlight"]), my_widget_object: f.thing(["$who.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["$who.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["$who.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["$who.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let program = ArkProgram {}
+            UUI_DyeItem.dragging_stopped(mut this, every_fu_object_item, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, every_u_widget, program, mut f.heard)
+            f.put(["this.HighlightedWidgets#data"], f.heard.thing(this.highlighted_widgets_data))
+            f.put(["this.HighlightedWidgets#num"], "${this.highlighted_widgets_count}")
+            f.put(["this.HighlightedWidgets#max"], "${this.highlighted_widgets_room}")
+            f.put(["this.bIsDraggingWidget"], if this.b_is_dragging_widget { "T" } else { "F" })
+            f.put(["this.DraggedWidget.ObjectIndex"], "${this.dragged_widget_object_index}")
+            f.put(["this.DraggedWidget.ObjectSerialNumber"], "${this.dragged_widget_object_serial_number}")
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.IsHighlighted"], if left.is_highlighted { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            f.give("-")
+        }
         "UUI_DyeItem::GetSelectedDyeRegionButton" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.DyeRegionButtons") {
@@ -4512,6 +4889,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.get_selected_dye_region_button(this, this_dye_region_buttons_each_at, this_dye_region_buttons_each_at_button_at, this_dye_region_buttons_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_DyeItem::GetTargetCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4603,13 +4987,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.is_target_character(this, every_a_actor, every_fu_object_item, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_DyeItem::IsTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4775,6 +5152,74 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_Hairstyle.get_selected_head_hair_style_index(this, this_head_hair_style_entries_each_at, this_head_hair_style_entries_each_at_button_at, this_head_hair_style_entries_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        "UUI_Hairstyle::OnGamepadActiveChanged" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                row1.push(f.thing(["this.ConsoleImageWidgets.$i"]))
+            }
+            let this = UUI_Hairstyle { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), console_image_widgets: row1, console_image_widgets_count: f.number(["this.ConsoleImageWidgets#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at.push(UWidget { visiblity: f.number(["this.ConsoleImageWidgets.$i*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            UUI_Hairstyle.on_gamepad_active_changed(mut this, arg0, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, mut this_console_image_widgets_each_at, this_console_image_widgets_each_at_my_gc_widget_object_at, mut this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at, this_console_image_widgets_each_at_my_widget_object_at, mut this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at, mut f.heard)
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            for i in 0..this_console_image_widgets_each_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.Visiblity"], "${this_console_image_widgets_each_at[i].visiblity}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            f.give("-")
+        }
         "UUI_Hairstyle::ResetCamera" => {
             let this = UUI_Hairstyle { preview_widget: f.thing(["this.PreviewWidget"]) }
             let this_preview_widget = UUI_PreviewWidget { b_auto_rotate_widget: f.bool(["this.PreviewWidget.bAutoRotateWidget"]), zoom_multiplier: f.f32(["this.PreviewWidget.ZoomMultiplier"]), target_zoom_multiplier: f.f32(["this.PreviewWidget.TargetZoomMultiplier"]), pan_x: f.f32(["this.PreviewWidget.Pan.X"]), pan_y: f.f32(["this.PreviewWidget.Pan.Y"]), orbit_rotation_pitch: f.f32(["this.PreviewWidget.OrbitRotation.Pitch"]), orbit_rotation_yaw: f.f32(["this.PreviewWidget.OrbitRotation.Yaw"]), orbit_rotation_roll: f.f32(["this.PreviewWidget.OrbitRotation.Roll"]) }
@@ -4787,6 +5232,73 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.PreviewWidget.OrbitRotation.Pitch"], f.heard.f32(this_preview_widget.orbit_rotation_pitch))
             f.put(["this.PreviewWidget.OrbitRotation.Yaw"], f.heard.f32(this_preview_widget.orbit_rotation_yaw))
             f.put(["this.PreviewWidget.OrbitRotation.Roll"], f.heard.f32(this_preview_widget.orbit_rotation_roll))
+            f.give("-")
+        }
+        "UUI_Hairstyle::SetConsoleImageVisibility" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                row1.push(f.thing(["this.ConsoleImageWidgets.$i"]))
+            }
+            let this = UUI_Hairstyle { console_image_widgets: row1, console_image_widgets_count: f.number(["this.ConsoleImageWidgets#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at.push(UWidget { visiblity: f.number(["this.ConsoleImageWidgets.$i*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_console_image_widgets_each_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ConsoleImageWidgets.$i*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ConsoleImageWidgets") {
+                this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            UUI_Hairstyle.set_console_image_visibility(this, arg0, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, mut this_console_image_widgets_each_at, this_console_image_widgets_each_at_my_gc_widget_object_at, mut this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at, this_console_image_widgets_each_at_my_widget_object_at, mut this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            for i in 0..this_console_image_widgets_each_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.Visiblity"], "${this_console_image_widgets_each_at[i].visiblity}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ConsoleImageWidgets.$i*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_console_image_widgets_each_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
             f.give("-")
         }
         "UUI_HexagonConversion::GetCurrentlySelectedTradeItemWidgetIndex" => {
@@ -4973,6 +5485,120 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${arg0_at_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        "UUI_HostSession::ActiveModSelected" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                row1.push(f.thing(["this.ActiveModEntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { active_mod_entry_widgets: row1, active_mod_entry_widgets_count: f.number(["this.ActiveModEntryWidgets#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let this_active_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.ActiveModEntryWidgets.$i*.Button"]), b_has_save_data: f.bool(["this.ActiveModEntryWidgets.$i*.bHasSaveData"]), b_has_server_data: f.bool(["this.ActiveModEntryWidgets.$i*.bHasServerData"]), save_data_icon: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon"]), server_data_icon: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.ActiveModEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_save_data_icon_at: Vec<USizeBox> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_save_data_icon_at.push(USizeBox { visiblity: f.number(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_active_mod_entry_widgets_each_at_server_data_icon_at: Vec<USizeBox> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_server_data_icon_at.push(USizeBox { visiblity: f.number(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            UUI_HostSession.active_mod_selected(this, arg0, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, this_active_mod_entry_widgets_each_at, mut this_active_mod_entry_widgets_each_at_button_at, mut this_active_mod_entry_widgets_each_at_button_at_my_button_object_at, mut this_active_mod_entry_widgets_each_at_save_data_icon_at, this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_object_at, mut this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at, this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_object_at, mut this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at, mut this_active_mod_entry_widgets_each_at_server_data_icon_at, this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_object_at, mut this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at, this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_object_at, mut this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_button_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.Button*.IsToggledOn"], if this_active_mod_entry_widgets_each_at_button_at[i].is_toggled_on { "T" } else { "F" })
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_button_at_my_button_object_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"], if this_active_mod_entry_widgets_each_at_button_at_my_button_object_at[i].b_is_toggled_on { "T" } else { "F" })
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_save_data_icon_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.Visiblity"], "${this_active_mod_entry_widgets_each_at_save_data_icon_at[i].visiblity}")
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_active_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.SaveDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_active_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_server_data_icon_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.Visiblity"], "${this_active_mod_entry_widgets_each_at_server_data_icon_at[i].visiblity}")
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_active_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ActiveModEntryWidgets.$i*.ServerDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_active_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            f.give("-")
+        }
         "UUI_HostSession::EngramDoubleClicked" => {
             let this = UUI_HostSession {  }
             let arg0 = f.thing(["arg0"])
@@ -5074,6 +5700,120 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.put(["this.SessionsPanel.Visiblity"], "${this_sessions_panel.visiblity}")
             f.put(["this.SessionsPanel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_sessions_panel_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UUI_HostSession::ModSelected" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                row1.push(f.thing(["this.ModEntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { mod_entry_widgets: row1, mod_entry_widgets_count: f.number(["this.ModEntryWidgets#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["$who.SharedReferenceCount"]).to_i32() })
+            }
+            let this_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.ModEntryWidgets.$i*.Button"]), b_has_save_data: f.bool(["this.ModEntryWidgets.$i*.bHasSaveData"]), b_has_server_data: f.bool(["this.ModEntryWidgets.$i*.bHasServerData"]), save_data_icon: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon"]), server_data_icon: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon"]) })
+            }
+            let this_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.ModEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.ModEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let this_mod_entry_widgets_each_at_save_data_icon_at: Vec<USizeBox> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_save_data_icon_at.push(USizeBox { visiblity: f.number(["this.ModEntryWidgets.$i*.SaveDataIcon*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_mod_entry_widgets_each_at_server_data_icon_at: Vec<USizeBox> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_server_data_icon_at.push(USizeBox { visiblity: f.number(["this.ModEntryWidgets.$i*.ServerDataIcon*.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            let this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_object_at.push(SWidget { visibility_getter_delegate_instance: f.thing(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyWidget.Object*.Visibility.Getter.DelegateInstance"]) })
+            }
+            let this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            UUI_HostSession.mod_selected(this, arg0, mut every_s_widget, mut every_shared_pointer_internals_f_reference_controller_state, this_mod_entry_widgets_each_at, mut this_mod_entry_widgets_each_at_button_at, mut this_mod_entry_widgets_each_at_button_at_my_button_object_at, mut this_mod_entry_widgets_each_at_save_data_icon_at, this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_object_at, mut this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at, this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_object_at, mut this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at, mut this_mod_entry_widgets_each_at_server_data_icon_at, this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_object_at, mut this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at, this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_object_at, mut this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SharedReferenceCount"], "${left.shared_reference_count}")
+                }
+            }
+            for i in 0..this_mod_entry_widgets_each_at_button_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.Button*.IsToggledOn"], if this_mod_entry_widgets_each_at_button_at[i].is_toggled_on { "T" } else { "F" })
+            }
+            for i in 0..this_mod_entry_widgets_each_at_button_at_my_button_object_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"], if this_mod_entry_widgets_each_at_button_at_my_button_object_at[i].b_is_toggled_on { "T" } else { "F" })
+            }
+            for i in 0..this_mod_entry_widgets_each_at_save_data_icon_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.SaveDataIcon*.Visiblity"], "${this_mod_entry_widgets_each_at_save_data_icon_at[i].visiblity}")
+            }
+            for i in 0..this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_mod_entry_widgets_each_at_save_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.SaveDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_mod_entry_widgets_each_at_save_data_icon_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_mod_entry_widgets_each_at_server_data_icon_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.ServerDataIcon*.Visiblity"], "${this_mod_entry_widgets_each_at_server_data_icon_at[i].visiblity}")
+            }
+            for i in 0..this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyGCWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_mod_entry_widgets_each_at_server_data_icon_at_my_gc_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            for i in 0..this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.ModEntryWidgets.$i*.ServerDataIcon*.MyWidget.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_mod_entry_widgets_each_at_server_data_icon_at_my_widget_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
             f.give("-")
         }
         "UUI_HostSession::ShowRightColumnSubPanel" => {
@@ -5310,6 +6050,54 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let arg0_at = UDataListEntryWidget { my_data_list_entry_object_object_index: f.number(["arg0*.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0*.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
             let given = UUI_Inventory.can_split_item(this, arg0, every_fu_object_item, every_u_object, every_u_primal_item, arg0_at, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Inventory::CanUnequipItem" => {
+            let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), viewing_inventory_comp_object_index: f.number(["this.ViewingInventoryComp.ObjectIndex"]).to_i32(), viewing_inventory_comp_object_serial_number: f.number(["this.ViewingInventoryComp.ObjectSerialNumber"]).to_i32() }
+            let arg0 = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["arg0.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["arg0.MyDataListPanel.ObjectSerialNumber"]).to_i32(), my_data_list_entry_object_object_index: f.number(["arg0.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { pawn: f.thing(["$who.Pawn"]), last_controlled_player_character_object_index: f.number(["$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            for who in f.holders() {
+                every_u_data_list_panel.insert(f.holder(who), UDataListPanel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), my_data_list_type: f.number(["$who.MyDataListType"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["$who.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]) })
+            }
+            let program = ArkProgram {}
+            let given = UUI_Inventory.can_unequip_item(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_object, mut every_u_primal_inventory_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
             f.give(if given { "T" } else { "F" })
         }
         "UUI_Inventory::EnableRefreshButton" => {
@@ -5581,6 +6369,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_Inventory.is_tribute_inventory(this, every_fu_object_item, every_u_primal_inventory_component, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_Inventory::IsWeaponItemActive" => {
             let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
             let arg0 = UPrimalItem { item_id_item_id1: f.number(["arg0.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0.ItemID.ItemID2"]).to_u32() }
@@ -5802,6 +6597,54 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UUI_Inventory::UnequipItem" => {
+            let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), viewing_inventory_comp_object_index: f.number(["this.ViewingInventoryComp.ObjectIndex"]).to_i32(), viewing_inventory_comp_object_serial_number: f.number(["this.ViewingInventoryComp.ObjectSerialNumber"]).to_i32() }
+            let arg0 = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["arg0.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["arg0.MyDataListPanel.ObjectSerialNumber"]).to_i32(), my_data_list_entry_object_object_index: f.number(["arg0.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { pawn: f.thing(["$who.Pawn"]), last_controlled_player_character_object_index: f.number(["$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            for who in f.holders() {
+                every_u_data_list_panel.insert(f.holder(who), UDataListPanel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), my_data_list_type: f.number(["$who.MyDataListType"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["$who.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]) })
+            }
+            let program = ArkProgram {}
+            UUI_Inventory.unequip_item(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_object, mut every_u_primal_inventory_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give("-")
+        }
         "UUI_LeaderboardWidget::ClickedButton" => {
             let this = UUI_LeaderboardWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), b_leaderboard_widget_visible: f.bool(["this.bLeaderboardWidgetVisible"]), close_button: f.thing(["this.CloseButton"]) }
             let arg0 = f.thing(["arg0"])
@@ -5981,13 +6824,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_ListSessions::GetCurrentDLCSearchType" => {
             let row1: Vec<u32> = []
             for i in 0..f.count("this.ShowServerMapComboBox_Mapping") {
@@ -6612,6 +7448,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        "UUI_Subtitles::IsCurrentIconEqualToGivenIcon" => {
+            let this = UUI_Subtitles { currently_loaded_icon_name: f.name(["this.CurrentlyLoadedIconName"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UMaterialInterface { name: f.name(["arg0*.Name"]) }
+            let given = UUI_Subtitles.is_current_icon_equal_to_given_icon(this, arg0, arg0_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UUI_Subtitles::IsIconVisible" => {
             let this = UUI_Subtitles {  }
             let this_dialogue_icon_image = UImage { visiblity: f.number(["this.DialogueIconImage.Visiblity"]).to_u8() }
@@ -6628,6 +7471,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             UUI_Subtitles.on_show_subtitles(this, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_SurvivorProfile::CategoryMatchesExplorerNote" => {
             let arg0 = f.number(["arg0"]).to_u8()
             let arg1 = FExplorerNoteEntry { b_is_island: f.bool(["arg1.bIsIsland"]), b_is_scorched_earth: f.bool(["arg1.bIsScorchedEarth"]), b_is_aberration: f.bool(["arg1.bIsAberration"]), b_is_extinction: f.bool(["arg1.bIsExtinction"]), b_is_genesis1: f.bool(["arg1.bIsGenesis1"]), b_is_genesis2: f.bool(["arg1.bIsGenesis2"]), b_is_aquatica: f.bool(["arg1.bIsAquatica"]) }
@@ -6840,6 +7690,77 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
             f.give("-")
         }
+        "UUI_SurvivorProfile::UnloadAsyncLoadedDinoTexture" => {
+            let row1: Vec<FStringAssetReference> = []
+            for i in 0..f.count("this.StreamedAssets") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamedAssets.$i.AssetLongPathname") {
+                    row2.push(f.number(["this.StreamedAssets.$i.AssetLongPathname.$i2"]).to_u16())
+                }
+                row1.push(FStringAssetReference { asset_long_pathname: row2, asset_long_pathname_data: f.thing(["this.StreamedAssets.$i.AssetLongPathname#data"]), asset_long_pathname_count: f.number(["this.StreamedAssets.$i.AssetLongPathname#num"]).to_i32() })
+            }
+            let this = UUI_SurvivorProfile { dossier_image: f.thing(["this.DossierImage"]), async_loaded_sound_wave: f.thing(["this.AsyncLoadedSoundWave"]), async_loaded_sound_cue: f.thing(["this.AsyncLoadedSoundCue"]), streamed_assets: row1, streamed_assets_data: f.thing(["this.StreamedAssets#data"]), streamed_assets_count: f.number(["this.StreamedAssets#num"]).to_i32(), streamed_assets_room: f.number(["this.StreamedAssets#max"]).to_i32(), async_loading_dino_entry: f.thing(["this.AsyncLoadingDinoEntry"]), async_loaded_dino_texture: f.thing(["this.AsyncLoadedDinoTexture"]), async_loaded_dialogue_anim_texture: f.thing(["this.AsyncLoadedDialogueAnimTexture"]) }
+            let program = ArkProgram { g_world_world: f.thing(["program.GWorld.World"]) }
+            let program_g_engine = UEngine { game_singleton: f.thing(["program.GEngine.GameSingleton"]), time_between_purging_pending_kill_objects: f.f32(["program.GEngine.TimeBetweenPurgingPendingKillObjects"]) }
+            let row3: Vec<TSetElement_TPair_FStringAssetReference_FStreamable> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data") {
+                let row4: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row4.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                row3.push(TSetElement_TPair_FStringAssetReference_FStreamable { value_key_asset_long_pathname: row4, value_key_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row5: Vec<FSetElementId> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data") {
+                row5.push(FSetElementId { index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let row6: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data") {
+                let row7: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row7.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                let row8: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname") {
+                    row8.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname.$i2"]).to_u16())
+                }
+                row6.push(TSetElement_TPair_FStringAssetReference_FStringAssetReference { value_key_asset_long_pathname: row7, value_key_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value_asset_long_pathname: row8, value_value_asset_long_pathname_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#data"]), value_value_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#num"]).to_i32(), hash_next_id_index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row9: Vec<FSetElementId> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data") {
+                row9.push(FSetElementId { index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let program_g_engine_game_singleton = UPrimalGlobals { streamable_manager_streamable_items_pairs_elements_data: row3, streamable_manager_streamable_items_pairs_elements_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data#data"]), streamable_manager_streamable_items_pairs_hash_inline_data_0: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.InlineData.0"]).to_i32(), streamable_manager_streamable_items_pairs_hash_secondary_data_data_: row5, streamable_manager_streamable_items_pairs_hash_secondary_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data"]), streamable_manager_streamable_items_pairs_hash_size: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.HashSize"]).to_i32(), streamable_manager_streamable_redirects_pairs_elements_data: row6, streamable_manager_streamable_redirects_pairs_elements_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data#data"]), streamable_manager_streamable_redirects_pairs_hash_inline_data_0: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.InlineData.0"]).to_i32(), streamable_manager_streamable_redirects_pairs_hash_secondary_data_data_: row9, streamable_manager_streamable_redirects_pairs_hash_secondary_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data"]), streamable_manager_streamable_redirects_pairs_hash_size: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.HashSize"]).to_i32() }
+            let program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at: Vec<FStreamable> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data") {
+                program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.push(FStreamable { b_async_load_request_outstanding: f.bool(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"]), b_async_unload_request_outstanding: f.bool(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"]) })
+            }
+            let program_g_world_world = UWorld { time_since_last_pending_kill_purge: f.f32(["program.GWorld.World.TimeSinceLastPendingKillPurge"]), full_purge_triggered: f.bool(["program.GWorld.World.FullPurgeTriggered"]) }
+            let this_dossier_image = UImage { brush_resource_object: f.thing(["this.DossierImage.Brush.ResourceObject"]), my_image_object: f.thing(["this.DossierImage.MyImage.Object"]) }
+            let this_dossier_image_my_image_object = SImage { image_value: f.thing(["this.DossierImage.MyImage.Object.Image.Value"]), image_getter_delegate_instance: f.thing(["this.DossierImage.MyImage.Object.Image.Getter.DelegateInstance"]), image_b_is_set: f.bool(["this.DossierImage.MyImage.Object.Image.bIsSet"]) }
+            UUI_SurvivorProfile.unload_async_loaded_dino_texture(mut this, program, program_g_engine, program_g_engine_game_singleton, mut program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at, mut program_g_world_world, mut this_dossier_image, mut this_dossier_image_my_image_object, mut f.heard)
+            f.put(["this.AsyncLoadedSoundWave"], f.heard.thing(this.async_loaded_sound_wave))
+            f.put(["this.AsyncLoadedSoundCue"], f.heard.thing(this.async_loaded_sound_cue))
+            f.put(["this.StreamedAssets#data"], f.heard.thing(this.streamed_assets_data))
+            f.put(["this.StreamedAssets#num"], "${this.streamed_assets_count}")
+            f.put(["this.StreamedAssets#max"], "${this.streamed_assets_room}")
+            f.put(["this.AsyncLoadingDinoEntry"], f.heard.thing(this.async_loading_dino_entry))
+            f.put(["this.AsyncLoadedDinoTexture"], f.heard.thing(this.async_loaded_dino_texture))
+            f.put(["this.AsyncLoadedDialogueAnimTexture"], f.heard.thing(this.async_loaded_dialogue_anim_texture))
+            for i in 0..program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"], if program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_load_request_outstanding { "T" } else { "F" })
+            }
+            for i in 0..program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"], if program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_unload_request_outstanding { "T" } else { "F" })
+            }
+            f.put(["program.GWorld.World.TimeSinceLastPendingKillPurge"], f.heard.f32(program_g_world_world.time_since_last_pending_kill_purge))
+            f.put(["program.GWorld.World.FullPurgeTriggered"], if program_g_world_world.full_purge_triggered { "T" } else { "F" })
+            f.put(["this.DossierImage.Brush.ResourceObject"], f.heard.thing(this_dossier_image.brush_resource_object))
+            f.put(["this.DossierImage.MyImage.Object.Image.Value"], f.heard.thing(this_dossier_image_my_image_object.image_value))
+            f.put(["this.DossierImage.MyImage.Object.Image.Getter.DelegateInstance"], f.heard.thing(this_dossier_image_my_image_object.image_getter_delegate_instance))
+            f.put(["this.DossierImage.MyImage.Object.Image.bIsSet"], if this_dossier_image_my_image_object.image_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UUI_TribeManager::GetSelectedAllianceButtonIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.TribeAllianceEntryWidgets") {
@@ -6903,13 +7824,6 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let given = UUI_TribeManager.get_selected_group_ranks_button_index(this, this_group_rank_widgets_each_at, this_group_rank_widgets_each_at_button_at, this_group_rank_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_TribeManager::GetSelectedMemberRankButtonIndex" => {
             let this = UUI_TribeManager { member_rank_widgets_count: f.number(["this.MemberRankWidgets#num"]).to_i32() }
             let this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -7087,6 +8001,12 @@ priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
             let arg1 = f.f32(["arg1"])
             let given = UVictoryCore.change_saturation(arg0, arg1, mut f.heard)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "UVictoryCore::GetClassFName" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UClass { name: f.name(["arg0*.Name"]) }
+            let given = UVictoryCore.get_class_f_name(arg0, arg0_at, mut f.heard)
+            f.give("${f.heard.name(given)}")
         }
         "UVictoryCore::GetMissionActorOfType" => {
             let arg0 = f.thing(["arg0"])

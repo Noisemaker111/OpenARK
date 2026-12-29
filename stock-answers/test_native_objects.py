@@ -1031,6 +1031,43 @@ class Objects(TestCase):
         self.assertTrue(dead_ptr(ite(c2, ite(c1, const(0, 64), h0), const(0, 64)), freed))
         self.assertFalse(dead_ptr(ite(c2, ite(c1, const(0, 64), h0), h1), freed))
 
+    def test_ite_preserves_defined_arm_with_unk_until_given_facts(self):
+        from native_meaning import add_fact, const, given_facts, ite, no, node
+        c = node("leaf", 1, "flag")
+        v = node("ptr", 64, "heap0", 0)
+        u = node("unk", 64)
+        merged = ite(c, v, u)
+        self.assertEqual(merged.op, "ite")
+        self.assertTrue(merged.hole)
+        self.assertIs(given_facts(merged, add_fact(frozenset(), c)), v)
+        self.assertEqual(given_facts(merged, add_fact(frozenset(), no(c))).op, "unk")
+        self.assertEqual(ite(c, u, u).op, "unk")
+
+    def test_pointee_ptr_and_common_ancestor(self):
+        from native_meaning import ite, node, pointee
+        c = node("leaf", 1, "c")
+        p_this = node("ptr", 64, "this", 0)
+        p_other = node("ptr", 64, "arg0", 0)
+        kinds = {"this": "APrimalCharacter", "arg0": "APrimalStructure"}
+        ancestors = {
+            "APrimalCharacter": frozenset({"APrimalCharacter", "AActor", "UObject"}),
+            "APrimalStructure": frozenset({"APrimalStructure", "AActor", "UObject"}),
+            "AActor": frozenset({"AActor", "UObject"}),
+            "UObject": frozenset({"UObject"}),
+        }
+        self.assertEqual(pointee(p_this, kinds_map=kinds, above=ancestors.__getitem__), "APrimalCharacter")
+        self.assertEqual(pointee(ite(c, p_this, p_other), kinds_map=kinds, above=ancestors.__getitem__), "AActor")
+
+    def test_both_and_given_facts_interval_implications(self):
+        from native_meaning import ONE, ZERO, add_fact, both, const, given_facts, less, no, node
+        x = node("leaf", 32, "ver")
+        lt260 = less("slt", x, const(260, 32))
+        lt405 = less("slt", x, const(405, 32))
+        ge405 = no(lt405)
+        self.assertIs(both(lt260, ge405), ZERO)
+        self.assertIs(given_facts(lt405, add_fact(frozenset(), lt260)), ONE)
+        self.assertIs(given_facts(lt260, add_fact(frozenset(), ge405)), ZERO)
+
 
 if __name__ == "__main__":
     main()

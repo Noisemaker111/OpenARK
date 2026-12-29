@@ -316,8 +316,7 @@ def ite(c, a, b):
         if ca[1].op == "const" and a is ca[0] and a.w <= 32:
             a = ca[1]
     aop, bop = a.op, b.op
-    if aop == "unk" or bop == "unk" or cop == "unk":
-        # What one side leaves undefined nobody may read.
+    if cop == "unk" or (aop == "unk" and bop == "unk"):
         return node("unk", a.w)
     if aop == "ite" and a.a[0] is c:
         a = a.a[1]
@@ -328,7 +327,7 @@ def ite(c, a, b):
     if a is b:
         return a
     aw = a.w
-    if aw == 1:
+    if aw == 1 and aop != "unk" and bop != "unk":
         if aop == "const":
             return either(c, b) if a.a[0] else both(no(c), b)
         if bop == "const":
@@ -379,6 +378,45 @@ def no(c):
     return node("not", 1, c)
 
 
+def _bound(p, signed):
+    """`(var, lo, hi)` inclusive interval for a constant comparison `p` (or `None`)."""
+    neg = p.op == "not"
+    q = p.a[0] if neg else p
+    op = q.op
+    if op == "eq" and not neg and q.a[1].op == "const" and not q.hole:
+        v = q.a[1].a[0]
+        if signed:
+            s = 1 << (q.a[0].w - 1)
+            v = (v + s) % (2 * s) - s
+        return q.a[0], v, v
+    if op != ("slt" if signed else "ult") or q.hole:
+        return None
+    w = q.a[0].w
+    lo, hi = (-(1 << (w - 1)), (1 << (w - 1)) - 1) if signed else (0, (1 << w) - 1)
+    def val(c):
+        v = c.a[0]
+        return v - (1 << w) if signed and (v >> (w - 1)) else v
+    if q.a[1].op == "const":
+        c = val(q.a[1])
+        return (q.a[0], c, hi) if neg else (q.a[0], lo, c - 1)
+    if q.a[0].op == "const":
+        c = val(q.a[0])
+        return (q.a[1], lo, c) if neg else (q.a[1], c + 1, hi)
+    return None
+
+
+def _disjoint_bounds(a, b):
+    """True when `a && b` is unsatisfiable by single-variable constant interval bounds (no Node allocation)."""
+    ao = a.a[0].op if a.op == "not" and a.a[0].op in ("slt", "ult") else a.op
+    bo = b.a[0].op if b.op == "not" and b.a[0].op in ("slt", "ult") else b.op
+    if ao in ("slt", "ult", "eq") and bo in ("slt", "ult", "eq") and (ao != "eq" or bo != "eq"):
+        if not ("slt" in (ao, bo) and "ult" in (ao, bo)):
+            signed = "slt" in (ao, bo)
+            ba, bb = _bound(a, signed), _bound(b, signed)
+            return ba is not None and bb is not None and ba[0] is bb[0] and max(ba[1], bb[1]) > min(ba[2], bb[2])
+    return False
+
+
 def both(a, b):
     if is_const(a, 0) or is_const(b, 0) or a is no(b) and not a.hole:
         return ZERO
@@ -393,14 +431,8 @@ def both(a, b):
             return both(y, x.a[1] if y is x.a[0] else x.a[2])
         if x.op == "eq" and is_const(x.a[1], 0) and y.op == "eq" and is_const(y.a[1], 0) and y.a[0].op == "ext" and y.a[0].a[0] is x.a[0]:
             return x
-        if x.op == "eq" and x.a[1].op == "const" and y.op in ("slt", "ult") and y.a[0].op == "const" and y.a[1] is x.a[0] and not x.hole:
-            xv, yv = x.a[1].a[0], y.a[0].a[0]
-            if y.op == "ult" and xv <= yv:
-                return ZERO
-            if y.op == "slt":
-                s = 1 << (x.a[0].w - 1)
-                if ((xv + s) % (2 * s) - s) <= ((yv + s) % (2 * s) - s):
-                    return ZERO
+    if _disjoint_bounds(a, b):
+        return ZERO
     return node("both", 1, a, b)
 
 
@@ -545,13 +577,13 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
             return ONE
         if no(n) in facts:
             return ZERO
-        if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("eq", "slt", "ult")) and not n.hole:
+        if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("slt", "ult")) and not n.hole:
             nn = no(n)
             for f in facts:
-                if f.op in ("eq", "slt", "ult") and not f.hole:
-                    if is_const(both(n, f), 0):
+                if (f.op in ("eq", "slt", "ult") or f.op == "not" and f.a[0].op in ("slt", "ult")) and not f.hole:
+                    if _disjoint_bounds(n, f):
                         return ZERO
-                    if is_const(both(nn, f), 0):
+                    if _disjoint_bounds(nn, f):
                         return ONE
             # Bidirectional unsigned/zero-extended interval check across mixed bit-widths (e.g. u8 Role vs zext32(Role)).
             def _uatom(expr):
@@ -744,8 +776,10 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
 def bitwise(op, a, b):
     # One of two without a jump: `-(c)` is all ones or none, and `a | (b & -(a == 0))` is `a`, or `b` where `a` is nothing.
     for x, y in ((a, b), (b, a)):
-        if op == "and" and y.op == "sext" and y.a[0].w == 1 and x.op != "const" and x.w >= 32:
+        if op == "and" and y.op == "sext" and y.a[0].w == 1 and (x.op != "const" or (x.w == 64 and BASE <= x.a[0] < image.TRAPS)) and x.w >= 32:
             return ite(y.a[0], x, const(0, x.w))
+        if x.op == "ite" and a.w > 1 and all(k.op == "const" and k.a[0] in (0, (1 << a.w) - 1) for k in x.a[1:]):
+            return ite(x.a[0], bitwise(op, y, x.a[1]), bitwise(op, y, x.a[2]))
         if op == "or" and y.op == "ite" and is_const(y.a[2], 0) and y.a[0] is same(x, const(0, x.w)):
             return ite(y.a[0], y.a[1], x)
         if op == "or" and x.op == "ite" and y.op == "ite":
@@ -1855,7 +1889,7 @@ def has_put(told, base, idx, leaf):
         if len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy") and c[1] == base:
             return True
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
-            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+            if not is_const(same(c[2], idx), 0):
                 return True
         if len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
             return True
@@ -1871,7 +1905,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
         c = told[i]
         lc = len(c)
         if lc == 4 and c[0] == "zero" and c[1] == base:
-            if fallback is None or depth >= 4:
+            if fallback is None or depth >= 8:
                 return None
             before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
@@ -1879,7 +1913,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[3])))
             return ite(in_range, const(0, before.w), before)
         if lc == 6 and c[0] == "copy" and c[1] == base:
-            if fallback is None or depth >= 4 or idx.op == "pair":
+            if fallback is None or depth >= 8 or idx.op == "pair":
                 return None
             before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
@@ -1889,7 +1923,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             src_elem = cat(src_elem, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_elem
             return ite(in_range, src_elem, before)
         if lc == 5 and c[0] == "move" and c[1] == base:
-            if fallback is None or depth >= 4 or idx.op == "pair":
+            if fallback is None or depth >= 8 or idx.op == "pair":
                 return None
             before_dst = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before_dst is None:
@@ -1905,9 +1939,9 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
         if lc == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
-            if c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]:
+            if is_const(same(c[2], idx), 0):
                 continue
-            if fallback is None or depth >= 4:
+            if fallback is None or depth >= 8:
                 return None
             before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
@@ -1917,7 +1951,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             hp1 = has_put(c[1], base, idx, leaf)
             hp2 = has_put(c[2], base, idx, leaf)
             if hp1 or hp2:
-                if depth >= 4:
+                if depth >= 8:
                     return None
                 before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
                 va = latest_put(c[1], base, idx, leaf, before, depth + 1) if hp1 else before
@@ -2163,12 +2197,21 @@ class State:
         return s
 
 
-def pointee(n, seen=None, resolve=None):
+def pointee(n, seen=None, resolve=None, kinds_map=None, above=None, receivers=None):
     """The kind of thing a pointer worked out by the function points at."""
     seen = set() if seen is None else seen
     if n in seen:
         return None
     seen.add(n)
+    if n.op == "ptr":
+        if kinds_map and n.a[0] in kinds_map and n.a[0] != "program":
+            if n.a[1] == 0:
+                return kinds_map[n.a[0]]
+            if n.a[1] > 0 and receivers is not None:
+                rec = receivers(kinds_map[n.a[0]], n.a[1])
+                if len(rec) == 1:
+                    return next(iter(rec))
+        return None
     if n.op in ("leaf", "elem"):
         leaf = n.a[-1]
         if leaf.kind == "obj":
@@ -2178,8 +2221,16 @@ def pointee(n, seen=None, resolve=None):
     if n.op == "class":
         return "UClass"
     some = n.a[1:] if n.op == "ite" else (n.a[0].first.get(n), n.a[0].next.get(n)) if n.op == "var" else ()
-    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve))}
-    return kinds.pop() if len(kinds) == 1 else None
+    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve, kinds_map, above, receivers))}
+    if len(kinds) == 1:
+        return kinds.pop()
+    if len(kinds) > 1 and above is not None:
+        common = frozenset.intersection(*(above(k) for k in kinds))
+        if common:
+            best = [k for k in common if all(o in above(k) for o in common)]
+            if len(best) == 1:
+                return best[0]
+    return None
 
 
 class Reader:
@@ -2457,6 +2508,8 @@ class Reader:
             gives = ext(s.regs["xmm0" if result in ("float", "double") else "rax"], 0, 8 * n)
         writes, guards = {}, {}
         for (base, leaf), v in s.mem.items():
+            if v.hole and s.facts:
+                v = given_facts(v, s.facts)
             init = self.initial(base, leaf)
             if v is not init and v.op == "ite" and same_as(v, init):
                 v = init
@@ -3120,11 +3173,11 @@ class Reader:
         return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
 
     def copy_into_heap(self, s, to, what, count):
-        """Record a symbolic-length copy of a caller TArray/FString/literal into fresh temporary heap block(s)."""
+        """Record a symbolic-length copy of a caller TArray/FString/literal/inline buffer into fresh temporary heap block(s)."""
         def dst_heaps(v, depth=0):
             if depth > 12:
                 return None
-            if is_const(v, 0):
+            if dead_ptr(v, s.freed):
                 return set()
             if v.op == "ptr" and v.a[1] == 0:
                 if v.a[0] in s.heap and not s.heap[v.a[0]]:
@@ -3149,7 +3202,7 @@ class Reader:
                 return v
             if v.op in ("leaf", "elem") and v.a[-1].kind in ("data", "obj"):
                 return v
-            if v.op == "ptr" and v.a[0] == "stack":
+            if v.op == "ptr" and (v.a[0] == "stack" or v.a[0] in self.kinds):
                 return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
@@ -4426,7 +4479,12 @@ class Reader:
                 continue
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
-            out.append((t, ext(v, 0, 8 * n)))
+            ev = ext(v, 0, 8 * n)
+            if ev.hole and s.facts:
+                ev = given_facts(ev, s.facts)
+            if ev.hole:
+                ev = node("unk", ev.w)
+            out.append((t, ev))
         return tuple(out)
 
     def control(self, rva, size):
@@ -4769,12 +4827,12 @@ class Reader:
                     c = ONE
                 elif no(c) in s.facts:
                     c = ZERO
-                elif c.op in ("ite", "eq", "slt", "ult", "both", "either") or c.op == "not" and c.a[0].op in ("ite", "eq", "slt", "ult", "both", "either"):
+                elif c.hole or c.op in ("ite", "eq", "slt", "ult", "both", "either") or c.op == "not" and c.a[0].op in ("ite", "eq", "slt", "ult", "both", "either"):
                     c = given_facts(c, s.facts)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue
-            if c.op == "unk":
+            if c.op == "unk" or c.hole:
                 raise NotPlain("a jump on something undefined in " + self.p.names[self.inside[-1]][0])
             other = s.copy()
             other.facts, s.facts = add_fact(s.facts, c), add_fact(s.facts, no(c))
@@ -4985,7 +5043,8 @@ class Reader:
         loop.calls = told
         loop.next = {v: self.held(back, place) for v, place in loop.vars.items()}
         for v, n in loop.next.items():
-            loop.next[v] = n if v.a[1] == "round" else ext(n, v.a[2], v.w)
+            nv = n if v.a[1] == "round" else ext(n, v.a[2], v.w)
+            loop.next[v] = given_facts(nv, back.facts) if nv.hole and back.facts else nv
         way, mark = node("var", 8, loop, "way", 0), (loop,)
         out = {}
         for k, (to, (e, after)) in enumerate(ends.items()):
@@ -5029,7 +5088,9 @@ class Reader:
             cuts = [c for c in cuts if not any(at == place and lo < c < hi for at, lo, hi in loop.steps)]
             for lo, hi in zip(cuts, cuts[1:]):
                 now = ext(was, lo, hi - lo)
-                if (place, lo, hi) not in loop.pieces and not any(p == place and a < hi and lo < b for p, a, b in loop.pieces) or now.op == "unk":
+                if now.hole and s.facts:
+                    now = given_facts(now, s.facts)
+                if (place, lo, hi) not in loop.pieces and not any(p == place and a < hi and lo < b for p, a, b in loop.pieces) or now.hole:
                     parts.append(now)
                     continue
                 step = loop.steps.get((place, lo, hi))
@@ -5457,7 +5518,7 @@ class Reader:
                 for leaf, lo, hi in self.pieces(base[0], off, n):
                     piece = ext(v, lo - start, hi - lo)
                     if leaf is None:
-                        if piece.op == "unk":
+                        if piece.op == "unk" or piece.hole:
                             continue
                         if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
                                 and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
@@ -5484,7 +5545,7 @@ class Reader:
         for leaf, lo, hi in self.pieces(base[0] if isinstance(base, tuple) else base, off, n):
             piece = ext(v, lo - start, hi - lo)
             if leaf is None:
-                if piece.op == "unk" or base == "result":
+                if piece.op == "unk" or piece.hole or base == "result":
                     continue
                 if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
                         and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
@@ -5805,9 +5866,17 @@ class Reader:
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
+            if not holders and BASE <= off < image.TRAPS:
+                try:
+                    bit = 8 * (off - BASE)
+                    leaves = self.globe(bit, bit + 32)
+                except NotPlain:
+                    leaves = ()
+                if any(l.at == bit and l.paths[0].endswith(".Hash.InlineData.0") for l in leaves):
+                    return "program", off - BASE
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
-                if kind := self.to_level(p, pointee(p, resolve=self.to_level)):
+                if kind := self.to_level(p, pointee(p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above, receivers=self.p.receivers)):
                     kind = self.really(p, kind, held, s)
                     return self.is_of(("*" + kind, p), kind, p), off
                 if p.op == "ite" and p is not whole:
@@ -5876,11 +5945,23 @@ class Reader:
         self.kinds[at] = leaf.to
         self.lists[at] = base, leaf
         size = self.places.size(leaf.to)
-        if any(k % size for k in rest.values()):
-            raise NotPlain("a step that is not one of the list's")
         n = const(off // size, 64)
         for x, k in sorted(rest.items(), key=lambda t: t[0].n):
-            n = add(mul(x, const(k // size, 64)), n)
+            if k % size == 0:
+                n = add(mul(x, const(k // size, 64)), n)
+                continue
+            step = size // abs(k) if k and size % abs(k) == 0 else 0
+            if (x.op == "var" and x.w == 64 and step > 1 and (step & (step - 1)) == 0
+                    and (first := x.a[0].first.get(x)) is not None and first.op == "const" and first.a[0] % step == 0):
+                nxt = x.a[0].next.get(x)
+                if nxt is not None:
+                    n_terms, n_off = linear(nxt)
+                    if n_terms != {x: 1} or n_off % step != 0:
+                        raise NotPlain("a step that is not one of the list's")
+                q = zext(ext(x, step.bit_length() - 1, 64 - (step.bit_length() - 1)), 64)
+                n = add(q if k > 0 else sub(const(0, 64), q), n)
+                continue
+            raise NotPlain("a step that is not one of the list's")
         # A list that a thing out of a list or a table holds: which thing, and which of its list.
         return (at, n if index is None else node("pair", 64, index, n)), off % size
 
@@ -6185,7 +6266,7 @@ class Reader:
                 if is_const(resolved_c, 0):
                     self.write_at(add(right, more), v, s, guard)
                     return
-                pt = pointee(base_p, resolve=self.to_level)
+                pt = pointee(base_p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above)
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
                     s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))
