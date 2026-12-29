@@ -50,7 +50,7 @@
     },
     {
       "name": "OpenARK client",
-      "matched": 4386,
+      "matched": 4407,
       "total": 11987,
       "of": "truth-pack/score.ts: "
     }
@@ -2186,6 +2186,7 @@
     "truth-pack/score.ts: functions.UParticleModuleLocationPrimitiveBase::DetermineUnitDirection",
     "truth-pack/score.ts: functions.FUObjectArray::IsValid",
     "truth-pack/score.ts: functions.APrimalBotCharacter::CanRideDino",
+    "truth-pack/score.ts: functions.AShooterHUD::ShowSpawnUI",
     "truth-pack/score.ts: functions.AShooterHUD::DrawCrosshairOnScreen",
     "truth-pack/score.ts: functions.AShooterHUD::AddChatLine",
     "truth-pack/score.ts: functions.UArrayProperty::AddCppProperty",
@@ -2836,6 +2837,7 @@
     "truth-pack/score.ts: functions.UAnimMontage::GetSectionIndex",
     "truth-pack/score.ts: functions.AShooterCharacter::HasAnyOtherBuffsUsingConsolidatedMultiUse",
     "truth-pack/score.ts: functions.AShooterPlayerController::HasRadio",
+    "truth-pack/score.ts: functions.AShooterPlayerController::UnlockEmote",
     "truth-pack/score.ts: functions.AShooterWeapon_Activated::ActivateWeapon",
     "truth-pack/score.ts: functions.FPingData::GetPingWorldLocation",
     "truth-pack/score.ts: functions.APrimalDinoCharacter::GetSeatIndexForPassenger",
@@ -3514,6 +3516,7 @@
     "truth-pack/score.ts: functions.AActor::IsInGameplayWorld",
     "truth-pack/score.ts: functions.UMaterialInterface::GetRelevance_Internal",
     "truth-pack/score.ts: functions.UTextureRenderTarget::GameThread_GetRenderTargetResource",
+    "truth-pack/score.ts: functions.AActor::ForceReplicateNow",
     "truth-pack/score.ts: functions.AActor::GetNetDriver",
     "truth-pack/score.ts: functions.APrimalRift::RefreshActiveTime",
     "truth-pack/score.ts: functions.FLightMap::AddRef",
@@ -3546,6 +3549,7 @@
     "truth-pack/score.ts: functions.UMaterialInstance::GetEmissiveBoost",
     "truth-pack/score.ts: functions.UMaterialInstance::NeedsSetMaterialUsage_Concurrent",
     "truth-pack/score.ts: functions.AShooterCharacter::ClientNotifyLevelUp_Implementation",
+    "truth-pack/score.ts: functions.AActor::ForceDestroy",
     "truth-pack/score.ts: functions.UMaterial::GetShadingModel_Internal",
     "truth-pack/score.ts: functions.UMaterial::NeedsSetMaterialUsage_Concurrent",
     "truth-pack/score.ts: functions.UMaterialInstance::GetExportResolutionScale",
@@ -3637,10 +3641,13 @@
     "truth-pack/score.ts: functions.UEngine::GetWorldContexts",
     "truth-pack/score.ts: functions.UMaterial::GetPhysicalMaterial",
     "truth-pack/score.ts: functions.AShooterGameMode::IsLoginLockDisabled",
+    "truth-pack/score.ts: functions.AShooterWeapon_Climb::ReleaseClimbingAnchor",
     "truth-pack/score.ts: functions.FProjectileArc::GetGravityZ",
     "truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove",
     "truth-pack/score.ts: functions.AActor::GetWorldTimerManager",
     "truth-pack/score.ts: functions.UShooterGameViewportClient::GetViewportClient",
+    "truth-pack/score.ts: functions.AShooterGameMode::AddToTribeLog",
+    "truth-pack/score.ts: functions.AShooterGameMode::AreTribesAllied",
     "truth-pack/score.ts: functions.UShooterGameViewportClient::GetGameWorld",
     "truth-pack/score.ts: functions.UEngine::GetFirstGamePlayer",
     "truth-pack/score.ts: functions.UVictoryCore::GetPrimaryWorld",
@@ -3847,6 +3854,12 @@
     "truth-pack/score.ts: functions.AMissionDispatcher::BPCanSpawnMission",
     "truth-pack/score.ts: functions.APrimalBuff::BPCustomAllowAddBuff",
     "truth-pack/score.ts: functions.APrimalDinoCharacter::BPCanTakePassenger",
+    "truth-pack/score.ts: functions.UCharacterMovementComponent::PackNetworkMovementMode",
+    "truth-pack/score.ts: functions.UCharacterMovementComponent::GetMaxSpeed",
+    "truth-pack/score.ts: functions.AShooterWeapon_MeleeLock::PreMeleeAttackCheck",
+    "truth-pack/score.ts: functions.UShooterCharacterMovement::GetDefaultMaxSpeed",
+    "truth-pack/score.ts: functions.UTexture::CleanupCachedRunningPlatformData",
+    "truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames",
     "truth-pack/score.ts: functions.FStreamingManagerCollection::IsTextureStreamingEnabled",
     "truth-pack/score.ts: functions.FStreamingManagerCollection::NotifyPrimitiveDetached",
     "truth-pack/score.ts: functions.FStreamingManagerCollection::NotifyPrimitiveUpdated",
@@ -4764,11 +4777,14 @@
     "truth-pack/score.ts: functions.APrimalStructureElevatorPlatform::BPElevatorStopped",
     "truth-pack/score.ts: functions.APrimalCharacter::BPGetOverrideCameraInterpSpeed",
     "truth-pack/score.ts: functions.APrimalCharacter::BPOverrideHurtAnim",
+    "truth-pack/score.ts: functions.UCharacterMovementComponent::AddImpulse",
     "truth-pack/score.ts: functions.UCharacterMovementComponent::IsFlyingOrControlledFalling",
+    "truth-pack/score.ts: functions.UCharacterMovementComponent::SetMovementMode",
     "truth-pack/score.ts: functions.FSlateColor::GetColor",
     "truth-pack/score.ts: functions.UUI_Hub::IsSubMenuLoaded",
     "truth-pack/score.ts: functions.UCharacterMovementComponent::ConstrainInputAcceleration",
     "truth-pack/score.ts: functions.FSlateBrush::GetTint",
+    "truth-pack/score.ts: functions.AActor::MulticastProperty",
     "truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerSelectedCustomItemAction",
     "truth-pack/score.ts: functions.AActor::HasAuthority",
     "truth-pack/score.ts: functions.UUI_Hub::IsSubMenuActive",
@@ -4779,15 +4795,20 @@
     "truth-pack/score.ts: functions.UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform",
     "truth-pack/score.ts: functions.UStaticMeshComponent::HasValidSettingsForStaticLighting",
     "truth-pack/score.ts: functions.UStaticMeshComponent::GetStaticLightingType",
+    "truth-pack/score.ts: functions.UPrimalItem::AddNewItem",
     "truth-pack/score.ts: functions.UPrimalCharacterStatusComponent::AddExperience",
+    "truth-pack/score.ts: functions.APrimalDinoAIController::AddToAggro",
+    "truth-pack/score.ts: functions.UPrimalInventoryComponent::RemoteInventoryAllowViewing",
     "truth-pack/score.ts: functions.UPrimalCharacterStatusComponent::RescaleAllStats",
     "truth-pack/score.ts: functions.ANavigationData::GetGenerator",
     "truth-pack/score.ts: functions.UPrimalItem::CanItemPreviewBePlaced",
     "truth-pack/score.ts: functions.APrimalStructureTurret::GetTargetAltAimSocket",
     "truth-pack/score.ts: functions.UCollisionProfile::ReturnChannelNameFromContainerIndex",
+    "truth-pack/score.ts: functions.UPrimalInventoryComponent::StaticDropNewItem",
     "truth-pack/score.ts: functions.USceneComponent::CalcNewComponentToWorld",
     "truth-pack/score.ts: functions.APrimalStructureUnderwaterBase::IsInsideBase",
     "truth-pack/score.ts: functions.AShooterPlayerController::DoPingTrace",
+    "truth-pack/score.ts: functions.UPrimalInventoryComponent::AddItemObjectEx",
     "truth-pack/score.ts: functions.UBeamWeaponComponent::DoDamageToActor",
     "truth-pack/score.ts: functions.APrimalCharacter::GetNearestBoneIndexForDrag",
     "truth-pack/score.ts: functions.APrimalBuff::ProcessStaticPathing",
@@ -5155,80 +5176,6 @@
   "missing": [
     {
       "ids": [
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
-        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
-        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
-        "truth-pack/score.ts: functions.USpacer::SetSize",
-        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
-      ],
-      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
-      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
-      "by": "1e66b615c31b",
-      "why": {},
-      "job": "client",
-      "deaf": true
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
-        "LOST truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "LOST truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "LOST truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
-        "LOST truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
-      ],
-      "job": "client"
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
-        "truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
-        "truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
-        "truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
-        "truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
-        "LOST truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
-        "LOST truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
-        "LOST truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
-        "LOST truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo",
-        "LOST truth-pack/score.ts: functions.UCharacterMovementComponent::RequestDirectMove"
-      ],
-      "job": "client",
-      "commit": "fe6d7f06d6be1cb7ae1727318c409100329ed5a7",
-      "pr": 1007
-    },
-    {
-      "broken": true,
-      "tracing": true,
-      "from": "33ed620b237f22692de4a7431cd774b503fdd5b6",
-      "to": "17f14b1eaee4ede22e89794ba0467397d81f6edb",
-      "tip": "17f14b1eaee4ede22e89794ba0467397d81f6edb",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "truth-pack: blood build ended with SIGTERM: SystemError: spawnSync blood ETIMEDOUT"
-      ],
-      "job": "client"
-    },
-    {
-      "ids": [
         "walks (building)"
       ],
       "tracing": true,
@@ -5380,17 +5327,6 @@
       ]
     },
     {
-      "broken": true,
-      "tracing": true,
-      "from": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
-      "to": "d329205e1ee2a3b116e3cd822603b53bb26ff7a7",
-      "tip": "d329205e1ee2a3b116e3cd822603b53bb26ff7a7",
-      "lines": [
-        "tool failure: the scorer was still going after 5 minutes"
-      ],
-      "job": "client"
-    },
-    {
       "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
       "pr": 542,
       "ids": [
@@ -5401,14 +5337,76 @@
         "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
       ],
       "job": "game-files"
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
+        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
+        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
+        "truth-pack/score.ts: functions.USpacer::SetSize",
+        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
+      ],
+      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
+      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
+      "by": "1e66b615c31b",
+      "why": {},
+      "job": "client",
+      "deaf": true
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
+        "LOST truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "LOST truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "LOST truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
+        "LOST truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
+      ],
+      "job": "client"
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
+        "truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
+        "truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
+        "truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
+        "truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
+        "LOST truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
+        "LOST truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
+        "LOST truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
+        "LOST truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo",
+        "LOST truth-pack/score.ts: functions.UCharacterMovementComponent::RequestDirectMove"
+      ],
+      "job": "client",
+      "commit": "fe6d7f06d6be1cb7ae1727318c409100329ed5a7",
+      "pr": 1007
     }
   ],
   "judged": {
-    "client": "33ed620b237f22692de4a7431cd774b503fdd5b6",
+    "client": "9af546beeaca0734da6d1bc82e69b19ba5c54e99",
     "server": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
     "rust": "59e218c10914a7933f4c7a3d658721f40a1b4079",
     "game-files": "819b1f24f106a0fea9964064019c344daa267467"
   },
   "commit": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
-  "at": "2026-12-29T00:50:07.821Z"
+  "at": "2026-12-29T00:52:45.041Z"
 }
