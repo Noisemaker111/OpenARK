@@ -273,6 +273,7 @@ exact	animation	FAnimationRuntime::GetPoseFromBlendSpace
 exact	animation	FAnimationRuntime::GetPoseFromSequence
 exact	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
+exact	animation	FAnimationRuntime::UpdateDesiredBoneWeight
 exact	animation	FBoneContainer::Contains
 there	animation	FBoneReference::Initialize
 exact	animation	FComponentSpacePoseLink::EvaluateComponentSpace
@@ -2125,6 +2126,7 @@ exact	drawing	FBoneContainer::GetAsset
 exact	drawing	FBoneContainer::IsValid
 exact	drawing	FBoxSphereBounds::ContainsNaN
 exact	drawing	FBrushSceneProxy::GetMemoryFootprint
+exact	drawing	FCPUUpdatedBuffer::Initialize
 exact	drawing	FCableSceneProxy::GetMemoryFootprint
 exact	drawing	FCustomMeshSceneProxy::CanBeOccluded
 exact	drawing	FCustomMeshSceneProxy::GetMemoryFootprint
@@ -2148,6 +2150,8 @@ exact	drawing	FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange
 there	drawing	FDirectionalLightSceneProxy::GetSplitDistance
 exact	drawing	FDirectionalLightSceneProxy::InvalidatePrecomputedLighting
 exact	drawing	FDirectionalLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects
+exact	drawing	FDistanceFieldCulledObjectBuffers::Initialize
+exact	drawing	FDistanceFieldObjectBuffers::Initialize
 exact	drawing	FDistanceFieldSceneData::HasPendingRemovePrimitive
 exact	drawing	FDistanceFieldSceneData::VerifyIntegrity
 exact	drawing	FDrawFrustumSceneProxy::GetMemoryFootprint
@@ -2295,6 +2299,7 @@ exact	drawing	FRCPassPostProcessSubsurfaceSetup::Process
 exact	drawing	FRCPassPostProcessTonemap::Process
 exact	drawing	FRCPassPostProcessUpscale::Process
 there	drawing	FRCPassPostProcessWeightedSampleSum::Process
+exact	drawing	FRefinementLevelResources::InitDynamicRHI
 exact	drawing	FReflectionCaptureProxy::SetTransform
 there	drawing	FReflectionEnvironmentCubemapArray::InitDynamicRHI
 exact	drawing	FReflectionEnvironmentCubemapArray::ReleaseDynamicRHI
@@ -2326,6 +2331,7 @@ there	drawing	FScene::UpdateReflectionCaptureContents
 exact	drawing	FSceneInterface::GetFeatureLevel
 there	drawing	FSceneRenderTargets::Allocate
 exact	drawing	FSceneRenderTargets::GetSceneColorForCurrentShadingPath
+exact	drawing	FSceneRenderTargets::GetSceneRenderTargetSize
 there	drawing	FSceneRenderTargets::ReleaseDynamicRHI
 exact	drawing	FSceneRenderer::ShouldRenderTranslucency
 exact	drawing	FScopedMovementUpdate::IsTransformDirty
@@ -2368,6 +2374,7 @@ exact	drawing	FStaticMeshStaticLightingMesh::IsUniformShadowCaster
 exact	drawing	FStaticMeshStaticLightingMesh::SetLocalToWorld
 exact	drawing	FSubsurfaceProfileTexture::FindAllocationId
 exact	drawing	FSurfelBufferAllocator::FindAllocation
+exact	drawing	FSurfelBuffers::Initialize
 exact	drawing	FTextRenderSceneProxy::CanBeOccluded
 exact	drawing	FTextRenderSceneProxy::GetMemoryFootprint
 exact	drawing	FTexture2DDynamicResource::GetSizeX
@@ -2378,6 +2385,7 @@ there	drawing	FTranslucencyDrawingPolicyFactory::CopySceneColor
 there	drawing	FTranslucentLightingParameters::Set
 there	drawing	FUniformExpressionSet::CreateUniformBuffer
 exact	drawing	FUniformExpressionSet::GetAllocatedSize
+exact	drawing	FUniformMeshBuffers::Initialize
 exact	drawing	FVectorFieldSceneProxy::GetMemoryFootprint
 exact	drawing	FVectorFieldSceneProxy::GetViewRelevance
 exact	drawing	FViewInfo::GetEffectiveViewState
@@ -3610,9 +3618,10 @@ exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerI
 exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::Spawn
 exact	particles	UParticleModuleLocationPrimitiveTriangle::Spawn
 exact	particles	UParticleModuleLocationPrimitiveTriangle::SpawnEx
+exact	particles	UParticleModuleLocationSkelVertSurface::FinalUpdate
 exact	particles	UParticleModuleLocationSkelVertSurface::RequiredBytesPerInstance
 there	particles	UParticleModuleLocationSkelVertSurface::Spawn
-there	particles	UParticleModuleLocationSkelVertSurface::Update
+exact	particles	UParticleModuleLocationSkelVertSurface::Update
 exact	particles	UParticleModuleLocationWorldOffset::SpawnEx
 exact	particles	UParticleModuleMeshMaterial::RequiredBytesPerInstance
 exact	particles	UParticleModuleMeshRotation::Spawn
@@ -3814,6 +3823,7 @@ exact	player	APrimalStructurePlacer::CanStartPlacingItem
 exact	player	APrimalStructurePlacer::CanStartPlacingStructure
 there	player	APrimalStructurePlacer::CancelPlacingStructure
 there	player	APrimalStructurePlacer::ConfirmPlacingStructure
+exact	player	APrimalStructurePlacer::DrawItemPreviewHUD
 exact	player	APrimalStructurePlacer::GetLastPlacementProperties
 exact	player	APrimalStructurePlacer::IsItemFlippable
 exact	player	APrimalStructurePlacer::IsPlacingActive
@@ -4394,6 +4404,10 @@ exact	reading	FArchiveFileWriterDummy::Serialize
 exact	reading	FAsyncTask<FAsyncTextureStreaming>::CheckIdle
 exact	reading	FAsyncTask<FAsyncTextureStreaming>::SyncCompletion
 exact	reading	FAtmosphereDayCycleBlendPS::Serialize
+exact	reading	FAtmosphereTextureResource::InitRHI
+exact	reading	FBlackArrayTexture::InitRHI
+exact	reading	FBlackCubeArrayTexture::InitRHI
+exact	reading	FBlackVolumeTexture::InitRHI
 exact	reading	FBlendLandscapeLayers::Serialize
 exact	reading	FBlurLightShaftsPixelShader::Serialize
 exact	reading	FBuildTileConesCS::Serialize
@@ -4439,6 +4453,7 @@ exact	reading	FFillTextureCS::Serialize
 exact	reading	FFinishOcclusionPixelShader::Serialize
 exact	reading	FFloatCurve::Serialize
 exact	reading	FForwardCopySceneAlphaPS::Serialize
+exact	reading	FGPUParticleVertexBuffer::InitRHI
 exact	reading	FGPUSkinCacheCS<1>::Serialize
 exact	reading	FGPUSkinVertexFactoryShaderParameters::Serialize
 exact	reading	FGPUSkinVertexPassthroughFactoryShaderParameters::Serialize
@@ -4457,6 +4472,7 @@ exact	reading	FLUTBlenderPS<2>::Serialize
 exact	reading	FLUTBlenderPS<3>::Serialize
 exact	reading	FLUTBlenderPS<4>::Serialize
 exact	reading	FLUTBlenderPS<5>::Serialize
+exact	reading	FLandscapeMaskBuffer::InitRHI
 exact	reading	FLandscapeMaskCS::Serialize
 there	reading	FLandscapeNoiseTexture::InitRHI
 there	reading	FLandscapeVertexBuffer::InitRHI
@@ -4563,8 +4579,10 @@ exact	reading	FPakInfo::Serialize
 there	reading	FParticleAttributesTexture::InitRHI
 exact	reading	FParticleBoundsCS::Serialize
 there	reading	FParticleCurveTexture::InitRHI
+exact	reading	FParticleSortBuffers::InitRHI
 exact	reading	FParticleSortKeyGenCS::Serialize
 there	reading	FParticleStateTextures::InitRHI
+exact	reading	FParticleTileVertexBuffer::InitRHI
 there	reading	FPaths::GameSeekFreeContentDir
 exact	reading	FPopulateCacheCS::Serialize
 there	reading	FPositionVertexBuffer::Serialize
@@ -4595,13 +4613,18 @@ exact	reading	FPrepareClutterCS::Serialize
 exact	reading	FProjectManager::IsRestartRequired
 there	reading	FPropertyTag::SerializeTaggedProperty
 exact	reading	FRadixSortDownsweepCS::Serialize
+exact	reading	FRadixSortParametersBuffer::InitRHI
 exact	reading	FRadixSortSpineCS::Serialize
 exact	reading	FRadixSortUpsweepCS::Serialize
 there	reading	FRandomClutterTexture::InitRHI
 exact	reading	FRawCurveTracks::Serialize
 exact	reading	FRawCurveTracks::UpdateLastObservedNames
+exact	reading	FRawIndexBuffer16or32::InitRHI
 exact	reading	FRawStaticIndexBuffer16or32<unsigned_int>::Empty
+exact	reading	FRawStaticIndexBuffer16or32<unsigned_int>::InitRHI
 exact	reading	FRawStaticIndexBuffer16or32<unsigned_short>::Empty
+exact	reading	FRawStaticIndexBuffer16or32<unsigned_short>::InitRHI
+exact	reading	FRawStaticIndexBuffer::InitRHI
 there	reading	FRawStaticIndexBuffer::Serialize
 exact	reading	FRayTracedShadowHeightfieldsPS::Serialize
 exact	reading	FReflectionApplyPS<1,1,1>::Serialize
@@ -4679,6 +4702,7 @@ exact	reading	FSkeletalMeshResource::RequiresCPUSkinning
 there	reading	FSkeletalMeshResource::Serialize
 exact	reading	FSlateElementVS::Serialize
 exact	reading	FSmartNameMapping::GetName
+exact	reading	FSortOffsetBuffers::InitRHI
 exact	reading	FSplineMeshVertexFactoryShaderParameters::Serialize
 exact	reading	FStaticLODModel::DoChunksNeedExtraBoneInfluences
 there	reading	FStaticLODModel::Serialize
@@ -4686,6 +4710,7 @@ exact	reading	FStaticMeshFullVertex::Serialize
 exact	reading	FStaticMeshLODResources::Serialize
 there	reading	FStaticMeshRenderData::Serialize
 there	reading	FStaticMeshVertexBuffer::Serialize
+exact	reading	FStaticShadowDepthMap::InitRHI
 exact	reading	FStreamingManagerCollection::IsTextureStreamingEnabled
 exact	reading	FStreamingManagerCollection::NotifyPrimitiveAttached
 exact	reading	FStreamingManagerCollection::NotifyPrimitiveDetached
@@ -4711,6 +4736,8 @@ exact	reading	FUntypedBulkData::StoreCompressedOnDisk
 exact	reading	FUpdateTexture2DSubresouceCS::Serialize
 exact	reading	FUploadObjectsToBufferCS::Serialize
 exact	reading	FVPLPlacementCS::Serialize
+exact	reading	FVectorFieldAnimatedResource::InitRHI
+exact	reading	FVectorFieldStaticResource::InitRHI
 exact	reading	FVectorFieldVisualizationVertexFactoryShaderParameters::Serialize
 exact	reading	FVoicePacket::Serialize
 exact	reading	FWindowsApplication::IsMouseAttached
@@ -5796,6 +5823,7 @@ there	shared	AActor::DispatchBlockingHit
 there	shared	AActor::EndPlay
 there	shared	AActor::ExecuteConstruction
 exact	shared	AActor::FindComponentByClass
+exact	shared	AActor::FinishSpawning
 exact	shared	AActor::ForceReplicateNow
 exact	shared	AActor::GetActorForwardVector
 exact	shared	AActor::GetActorRightVector
@@ -6376,6 +6404,7 @@ exact	shared	FPropertyWrapper::DeserializeFromString
 exact	shared	FQuat::FindBetween
 exact	shared	FQuat::Rotator
 exact	shared	FQuat::Slerp
+exact	shared	FRHIDepthRenderTargetView::Validate
 exact	shared	FRHITexture2D::GetSizeX
 exact	shared	FRadialDamageEvent::IsOfType
 exact	shared	FRandomStream::GetFraction
@@ -6624,6 +6653,7 @@ exact	shared	UGameInstance::GetFirstGamePlayer
 exact	shared	UGameInstance::GetFirstLocalPlayerController
 exact	shared	UGameUserSettings::SetToDefaults
 exact	shared	UGameViewportClient::GetViewportSize
+exact	shared	UGameplayStatics::FinishSpawningActor
 exact	shared	UGameplayStatics::GetGameState
 exact	shared	UGameplayStatics::GetPlayerController
 exact	shared	UGameplayStatics::PlaySoundAtLocation
@@ -44038,10 +44068,10 @@ there	script	/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_SweetVeggie
 19532 exact	material	proven of the content
 12585 exact	mesh	proven of the content
 15691 exact	moving picture	proven of the content
-3021 exact	particle system	proven of the content
+3305 exact	particle system	proven of the content
 17633 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
 1603 partly	mesh	partly proven of the content
 343 partly	moving picture	partly proven of the content
-403 partly	particle system	partly proven of the content
+119 partly	particle system	partly proven of the content
 868 partly	sound	partly proven of the content
