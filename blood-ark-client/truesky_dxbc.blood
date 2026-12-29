@@ -1,0 +1,254 @@
+/// Extended DXBC-to-WGSL translation for TrueSKY compute shaders that use 2D texture-array UAVs
+/// (`rain/make_rain_texture_array/p0`) or structured SRV/UAV buffers (`clouds/point_queries/p0`,
+/// `clouds/line_queries/p0`, `sky/lighting_queries/p0`).
+/// Rewrites those declarations/operands onto `dxbc_to_wgsl`'s existing typed-3D and TGSM-structured
+/// paths in a temporary copy of the bytecode, then restores the exact WGSL `texture_storage_2d_array`
+/// and `var<storage>` bindings.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (SM5 DXBC)
+namespace blood_ark_client
+
+priv const TS_OP_DCL_TGSM_RAW: u32 = DXBC_OP_DCL_TGSM_RAW
+priv const TS_OP_DCL_TGSM_STRUCTURED: u32 = DXBC_OP_DCL_TGSM_STRUCTURED
+priv const TS_OP_DCL_UAV_TYPED: u32 = 156u32
+priv const TS_OP_DCL_UAV_STRUCTURED: u32 = 158u32
+priv const TS_OP_DCL_RESOURCE_STRUCTURED: u32 = 162u32
+priv const TS_OP_LD_STRUCTURED: u32 = 167u32
+priv const TS_OP_STORE_STRUCTURED: u32 = 168u32
+priv const TS_OP_CUSTOMDATA: u32 = 254u32
+
+priv struct TsStructuredMap {
+    g_slot: u32
+    is_uav: bool
+    orig_slot: u32
+    stride: u32
+}
+
+/// Rebuilds a DXBC container replacing its `SHEX`/`SHDR` chunk payload with `new_words`.
+priv fn ts_dxbc_replace_shex(dxbc: [u8], new_words: [u32]) -> Option<Vec<u8>> {
+    let .Some(total) = dxbc_container_len(dxbc) else { return .None }
+    let slice = dxbc[0u64..total]
+    let nchunks = std.bytes.load_u32_le(slice, 28u64).to_u64()
+    if 32u64 + nchunks * 4u64 > slice.len() { return .None }
+    let chunks: Vec<(Vec<u8>, Vec<u8>)> = []
+    for i in 0u64..nchunks {
+        let off = std.bytes.load_u32_le(slice, 32u64 + i * 4u64).to_u64()
+        if off + 8u64 > slice.len() { return .None }
+        let tag = slice[off..off + 4u64].to_vec()
+        let sz = std.bytes.load_u32_le(slice, off + 4u64).to_u64()
+        if off + 8u64 + sz > slice.len() { return .None }
+        let is_shex = tag[0u64] == 83u8 && tag[1u64] == 72u8 && ((tag[2u64] == 69u8 && tag[3u64] == 88u8) || (tag[2u64] == 68u8 && tag[3u64] == 82u8))
+        if is_shex {
+            let b = std.bytes.Bytes.with_capacity(new_words.len() * 4u64)
+            for w in 0u64..new_words.len() { b.push_u32_le(new_words[w]) }
+            chunks.push((tag, b.into_vec()))
+        } else {
+            chunks.push((tag, slice[off + 8u64..off + 8u64 + sz].to_vec()))
+        }
+    }
+    let header_len = 32u64 + nchunks * 4u64
+    let cur = header_len
+    let offs: Vec<u32> = []
+    for i in 0u64..nchunks {
+        offs.push(cur.to_u32())
+        cur += 8u64 + chunks[i].1.len()
+    }
+    let out = std.bytes.Bytes.with_capacity(cur)
+    out.push_bytes(slice[0u64..24u64])
+    out.push_u32_le(cur.to_u32())
+    out.push_u32_le(nchunks.to_u32())
+    for i in 0u64..nchunks { out.push_u32_le(offs[i]) }
+    for i in 0u64..nchunks {
+        out.push_bytes(chunks[i].0.view_of())
+        out.push_u32_le(chunks[i].1.len().to_u32())
+        out.push_bytes(chunks[i].1.view_of())
+    }
+    .Some(out.into_vec())
+}
+
+/// Allocates the next unused TGSM slot in `0..32`, marking it used.
+priv fn ts_alloc_tgsm(mut used_tgsm: u32) -> Option<u32> {
+    for g in 0u32..32u32 {
+        if (used_tgsm & (1u32 << g)) == 0u32 {
+            used_tgsm = used_tgsm | (1u32 << g)
+            return .Some(g)
+        }
+    }
+    .None
+}
+
+/// Translates any TrueSKY DXBC shader (including `texture2darray` UAVs and structured SRV/UAV
+/// buffers) to WGSL. Falls through directly to `dxbc_to_wgsl` when no extended features are needed.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (SM5 DXBC)
+pub fn ts_dxbc_to_wgsl(dxbc: [u8], bind_map: DxbcBindMap) -> Option<(str, DxbcInfo)> {
+    if dxbc_to_wgsl(dxbc, bind_map) is .Some(res) { return .Some(res) }
+    let .Some(total) = dxbc_container_len(dxbc) else { return .None }
+    let slice = dxbc[0u64..total]
+    let sh_loc = match dxbc_find_chunk(slice, 83u8, 72u8, 69u8, 88u8) {
+        .Some(v) => v
+        .None => match dxbc_find_chunk(slice, 83u8, 72u8, 68u8, 82u8) {
+            .Some(v2) => v2
+            .None => return .None
+        }
+    }
+    if sh_loc.1 < 8u64 { return .None }
+    let nwords = sh_loc.1 / 4u64
+    let words = Vec.with_capacity<u32>(nwords)
+    for i in 0u64..nwords { words.push(std.bytes.load_u32_le(slice, sh_loc.0 + i * 4u64)) }
+
+    // Pass 1: find existing TGSM slots and detect whether any 2d_array UAV or structured buffer is present.
+    let used_tgsm = 0u32
+    let needs_patch = false
+    let pos = 2u64
+    while pos < nwords {
+        let tok = words[pos]
+        let op = tok & 0x7ffu32
+        let ilen = if op == TS_OP_CUSTOMDATA && pos + 1u64 < nwords { words[pos + 1u64].to_u64() } else { ((tok >> 24u32) & 0x7fu32).to_u64() }
+        if ilen == 0u64 { ilen = 1u64 }
+        if pos + ilen > nwords { break }
+        if (op == TS_OP_DCL_TGSM_RAW || op == TS_OP_DCL_TGSM_STRUCTURED) && ilen >= 4u64 {
+            let at = 1u64
+            if dxbc_decode_operand(words.view_of(), pos, ilen, mut at) is .Some(d) {
+                if d.n_idx >= 1u32 && d.idx0.imm < 32u32 { used_tgsm = used_tgsm | (1u32 << d.idx0.imm) }
+            }
+        } else if op == TS_OP_DCL_UAV_TYPED && ((tok >> 11u32) & 0x1fu32) == 8u32 {
+            needs_patch = true
+        } else if op == TS_OP_DCL_RESOURCE_STRUCTURED || op == TS_OP_DCL_UAV_STRUCTURED {
+            needs_patch = true
+        }
+        pos += ilen
+    }
+    if !needs_patch { return .None }
+
+    // Pass 2: rewrite SHEX words into `out_words`.
+    let out_words = Vec.with_capacity<u32>(nwords + 16u64)
+    out_words.push(words[0u64])
+    out_words.push(0u32) // patched with final length below
+
+    let res_to_g = Vec.filled(64u64, 0xffffffffu32)
+    let uav_to_g = Vec.filled(16u64, 0xffffffffu32)
+    let mapped: Vec<TsStructuredMap> = []
+    let uav_2da_mask = 0u32
+    let uav_2da_kind = Vec.filled(16u64, 5u32)
+
+    pos = 2u64
+    while pos < nwords {
+        let tok = words[pos]
+        let op = tok & 0x7ffu32
+        let ilen = if op == TS_OP_CUSTOMDATA && pos + 1u64 < nwords { words[pos + 1u64].to_u64() } else { ((tok >> 24u32) & 0x7fu32).to_u64() }
+        if ilen == 0u64 { ilen = 1u64 }
+        if pos + ilen > nwords { break }
+
+        if op == TS_OP_DCL_UAV_TYPED && ((tok >> 11u32) & 0x1fu32) == 8u32 && ilen >= 3u64 {
+            let at = 1u64
+            if dxbc_decode_operand(words.view_of(), pos, ilen, mut at) is .Some(d) {
+                if d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
+                    uav_2da_mask = uav_2da_mask | (1u32 << d.idx0.imm)
+                    if at < ilen { uav_2da_kind[d.idx0.imm.to_u64()] = words[pos + at] & 15u32 }
+                }
+            }
+            // Rewrite dim=8 (texture2darray) -> dim=5 (texture3d).
+            let new_tok = (tok & ~(0x1fu32 << 11u32)) | (5u32 << 11u32)
+            out_words.push(new_tok)
+            for k in 1u64..ilen { out_words.push(words[pos + k]) }
+        } else if (op == TS_OP_DCL_RESOURCE_STRUCTURED || op == TS_OP_DCL_UAV_STRUCTURED) && ilen >= 4u64 {
+            let at = 1u64
+            let .Some(d) = dxbc_decode_operand(words.view_of(), pos, ilen, mut at) else { return .None }
+            if d.n_idx < 1u32 || at >= ilen { return .None }
+            let stride = words[pos + at]
+            let .Some(g) = ts_alloc_tgsm(mut used_tgsm) else { return .None }
+            let is_uav = op == TS_OP_DCL_UAV_STRUCTURED
+            if is_uav {
+                if d.idx0.imm >= 16u32 { return .None }
+                uav_to_g[d.idx0.imm.to_u64()] = g
+            } else {
+                if d.idx0.imm >= 64u32 { return .None }
+                res_to_g[d.idx0.imm.to_u64()] = g
+            }
+            mapped.push(TsStructuredMap { g_slot: g, is_uav, orig_slot: d.idx0.imm, stride })
+            // Emit dcl_tgsm_structured g<g>, <stride>, 1
+            out_words.push((5u32 << 24u32) | TS_OP_DCL_TGSM_STRUCTURED)
+            out_words.push(0x0011f000u32) // 1D imm index, DXBC_OTY_TGSM (31)
+            out_words.push(g)
+            out_words.push(stride)
+            out_words.push(1u32)
+        } else if op == TS_OP_LD_STRUCTURED || op == TS_OP_STORE_STRUCTURED {
+            let inst = Vec.with_capacity<u32>(ilen)
+            for k in 0u64..ilen { inst.push(words[pos + k]) }
+            let at = 1u64
+            let ext = tok >> 31u32
+            while ext != 0u32 && at < ilen {
+                ext = inst[at] >> 31u32
+                at += 1u64
+            }
+            while at < ilen {
+                let op_start = at
+                let .Some(d) = dxbc_decode_operand(inst.view_of(), 0u64, ilen, mut at) else { break }
+                let rep_g = 0xffffffffu32
+                if d.ty == DXBC_OTY_RESOURCE && d.n_idx >= 1u32 && d.idx0.imm < 64u32 {
+                    rep_g = res_to_g[d.idx0.imm.to_u64()]
+                } else if d.ty == DXBC_OTY_UAV && d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
+                    rep_g = uav_to_g[d.idx0.imm.to_u64()]
+                }
+                if rep_g != 0xffffffffu32 {
+                    let otok = inst[op_start]
+                    inst[op_start] = (otok & ~(0xffu32 << 12u32)) | (DXBC_OTY_TGSM << 12u32)
+                    let idx_pos = op_start + 1u64
+                    if (otok >> 31u32) != 0u32 { idx_pos += 1u64 }
+                    if idx_pos < ilen { inst[idx_pos] = rep_g }
+                }
+            }
+            for k in 0u64..ilen { out_words.push(inst[k]) }
+        } else {
+            for k in 0u64..ilen { out_words.push(words[pos + k]) }
+        }
+        pos += ilen
+    }
+    out_words[1u64] = out_words.len().to_u32()
+
+    let .Some(patched) = ts_dxbc_replace_shex(dxbc, out_words.view_of()) else { return .None }
+    let .Some((wgsl_raw, info)) = dxbc_to_wgsl(patched.view_of(), bind_map) else { return .None }
+    let wgsl = wgsl_raw
+
+    // Post-pass 1: restore structured SRV/UAV storage buffers from temporary TGSM declarations.
+    for i in 0u64..mapped.len() {
+        let m = mapped[i]
+        let numbers = m.stride / 4u32
+        let decl_from = "var<workgroup> g${m.g_slot}: array<u32, $numbers>;"
+        let decl_to = if m.is_uav {
+            "@group(${bind_map.tex_group}) @binding(${48u32 + m.orig_slot}) var<storage, read_write> u${m.orig_slot}: array<u32>;"
+        } else {
+            "@group(${bind_map.tex_group}) @binding(${bind_map.tex_binding_base + m.orig_slot}) var<storage, read> t${m.orig_slot}: array<u32>;"
+        }
+        wgsl = wgsl.replace(decl_from, decl_to)
+        let prefix_to = if m.is_uav { "u${m.orig_slot}[" } else { "t${m.orig_slot}[" }
+        wgsl = wgsl.replace("g${m.g_slot}[", prefix_to)
+    }
+
+    // Post-pass 2: restore texture_storage_2d_array UAVs and 2D-array store/load helpers.
+    if uav_2da_mask != 0u32 {
+        let helpers = std.bytes.Bytes.new()
+        for slot in 0u32..16u32 {
+            if (uav_2da_mask & (1u32 << slot)) == 0u32 { continue }
+            let k = uav_2da_kind[slot.to_u64()]
+            let fmt = if k == 3u32 { "rgba32sint" } else if k == 4u32 { "rgba32uint" } else { "rgba16float" }
+            let vty = if k == 3u32 { "i32" } else if k == 4u32 { "u32" } else { "f32" }
+            wgsl = wgsl.replace("var u$slot: texture_storage_3d<", "var u$slot: texture_storage_2d_array<")
+            wgsl = wgsl.replace("vec3<f32>(textureDimensions(u$slot))", "vec3<f32>(vec2<f32>(textureDimensions(u$slot)), f32(textureNumLayers(u$slot)))")
+            wgsl = wgsl.replace("vec3<u32>(textureDimensions(u$slot))", "vec3<u32>(textureDimensions(u$slot), textureNumLayers(u$slot))")
+            if wgsl.contains("textureStore(u$slot, ") {
+                wgsl = wgsl.replace("textureStore(u$slot, ", "_ts_store_2da_$slot(")
+                helpers.push_str("fn _ts_store_2da_$slot(p: vec3<i32>, v: vec4<$vty>) { textureStore(u$slot, p.xy, p.z, v); }\n")
+            }
+            if wgsl.contains("textureLoad(u$slot, ") {
+                wgsl = wgsl.replace("textureLoad(u$slot, ", "_ts_load_2da_$slot(")
+                helpers.push_str("fn _ts_load_2da_$slot(p: vec3<i32>) -> vec4<$vty> { return textureLoad(u$slot, p.xy, p.z); }\n")
+            }
+        }
+        let h = try { helpers.to_str()? } catch { std.Malformed { .. } => "" }
+        if !h.is_empty() {
+            wgsl = wgsl.replace("@compute ", "$h@compute ")
+        }
+    }
+
+    .Some((wgsl, info))
+}

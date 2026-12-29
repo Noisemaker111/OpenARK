@@ -68,6 +68,7 @@ class Level:
         a.set(level + offset, decl.removesuffix(" Actors"), "Owner", level)
         a.set(world, "UWorld", "bActorsInitialized", 1)
         a.set(world, "UWorld", "bBegunPlay", 1)
+        a.set(world, "UWorld", "StructuresDecayedThisFrame", 0)
         state = construct(a, "AShooterGameState", before=place)
         a.set(state, "AShooterGameState", "NetworkTime", a.get(world, "UWorld", "TimeSeconds"))
         a.set(world, "UWorld", "GameState", state)

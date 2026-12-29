@@ -25,7 +25,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getitemstatstring"
         // ShooterGameMode / ShooterGameState / ShooterPlayerController / PrimalCharacter
         | "printtoservergamelog" | "addtotribelog" | "basegetallshootercontrollers"
-        | "unlockemote" | "isemoteunlocked" | "isintribe" | "isoutside"
+        | "unlockemote" | "isemoteunlocked" | "isintribe" | "istribeid" | "baseistribeid" | "isoutside"
         | "startweaponswitch" | "characteriscarriedaspassenger"
         | "isprimalcharfriendly" | "iswalking" | "isflying" | "setsleeping"
         | "getpincode" | "clientsenditemnetexeccommandtoserver"
@@ -42,7 +42,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getallscenecomponents" | "setrelativelocationandrotation"
         | "setabsolute" | "getlocalbounds" | "setlightfalloffexponent"
         | "actorplaysound" | "netplaysoundoncharacter" | "setanimationmode"
-        | "getcurrentactivemontage" | "getstringarrayfield"
+        | "getcurrentactivemontage" | "getstringarrayfield" | "formatrichtextwithcolor" | "togglehud"
         | "setpadding" | "setshadowcolorandopacity" | "setrenderangle"
         | "getselectedcustomwheelentry" | "showspawnui"
         | "startcustomwheelradialselector" | "getbrush"
@@ -1613,11 +1613,55 @@ priv fn call_ark_ext4_world_math_ui(
             let d: Value = match target { .Some(id) => host.held(id, "MyPointOfInterestData"), .None => .None }
             .Some(if d is .Struct { .. } { d } else { .Struct { type_name: "PointOfInterestData", fields: [] } })
         }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::MakeGrappleTether (0x48b8c0)
         "makegrappletether" => {
-            .Some(.Struct { type_name: "GrappleTether", fields: [
-                StructFieldEntry { name: "TetherTag", val: arg_at(args, 0) },
-                StructFieldEntry { name: "GrappleOwner", val: arg_at(args, 1) },
-            ] })
+            let from = arg_at(args, 0)
+            let master_opt = arg_at(args, 1).as_object()
+            let empty_anchor = Value.Struct {
+                type_name: "GrappleAnchor",
+                fields: [
+                    StructFieldEntry { name: "AnchorWorldLocation", val: .Vector(Vec3.zero()) },
+                    StructFieldEntry { name: "AnchoredComponent", val: .Object(.None) },
+                    StructFieldEntry { name: "AnchoredItemIndex", val: .Int(-1i32) },
+                    StructFieldEntry { name: "AnchoredBoneName", val: .Str("NONE") },
+                    StructFieldEntry { name: "AnchorRelativeOffset", val: .Vector(Vec3.zero()) },
+                ],
+            }
+            let with_tag = from.get_struct_field("WithTag").as_str_value()
+            let tag = if with_tag.is_empty() { "NONE" } else { with_tag }
+            let start_a = match from.get_struct_field("WithTetherStartAnchor") { .None => empty_anchor.clone(), v => v }
+            let end_a = match from.get_struct_field("WithTetherEndAnchor") { .None => empty_anchor.clone(), v => v }
+            let owner_opt: Option<ObjectId> = match master_opt {
+                .Some(m) => host.held(m, "MyOwner").as_object()
+                .None => .None
+            }
+            let master_buff = from.get_struct_field("WithMasterGrappleBuff").as_object()
+            let lifetime = match from.get_struct_field("WithTetherLifetime") { .None => -1.0f32, v => v.as_f32() }
+            .Some(.Struct {
+                type_name: "GrappleTether",
+                fields: [
+                    StructFieldEntry { name: "TetherTag", val: .Str(tag) },
+                    StructFieldEntry { name: "TetherAnchor_Start", val: start_a },
+                    StructFieldEntry { name: "TetherAnchor_End", val: end_a },
+                    StructFieldEntry { name: "TetherAnchor_Visual_Start", val: empty_anchor.clone() },
+                    StructFieldEntry { name: "TetherAnchor_Visual_End", val: empty_anchor },
+                    StructFieldEntry { name: "GrappledParentPrimalChar", val: .Object(.None) },
+                    StructFieldEntry { name: "GrappleOwner", val: .Object(owner_opt) },
+                    StructFieldEntry { name: "MasterGrappleBuff", val: .Object(master_buff) },
+                    StructFieldEntry { name: "TetherLifetime", val: .Float(lifetime) },
+                    StructFieldEntry { name: "TetherCreationTime", val: .Double(host.world_time) },
+                    StructFieldEntry { name: "TetherMasterRef", val: .Object(.None) },
+                    StructFieldEntry { name: "bAnyoneCanControl", val: .Bool(from.get_struct_field("bAnyoneCanControl").as_bool()) },
+                    StructFieldEntry { name: "bUseVisualAnchor_Start", val: .Bool(from.get_struct_field("bUseVisualAnchor_Start").as_bool()) },
+                    StructFieldEntry { name: "bUseVisualAnchor_End", val: .Bool(from.get_struct_field("bUseVisualAnchor_End").as_bool()) },
+                    StructFieldEntry { name: "bTetherBroken", val: .Bool(false) },
+                    StructFieldEntry { name: "LastAboveBreakDistPastTetherLengthTime", val: .Double(0.0f64) },
+                    StructFieldEntry { name: "TetherLength_Current", val: .Float(-1.0f32) },
+                    StructFieldEntry { name: "DirFromOwner_Current", val: .Vector(Vec3.zero()) },
+                    StructFieldEntry { name: "DistToOwner_Current", val: .Float(-1.0f32) },
+                    StructFieldEntry { name: "OwnerDistFromTetherLimit_Current", val: .Float(-1.0f32) },
+                ],
+            })
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack: returns 255 (uint8 INDEX_NONE) when no attack matches
         "getwiegthedattack" => {
@@ -1683,12 +1727,65 @@ priv fn call_ark_ext4_world_math_ui(
             if max_lvl > 0i32 && lvl > max_lvl { lvl = max_lvl }
             .Some(setup.with_struct_field("DinoLevel", .Int(lvl)))
         }
+        // @derived ShooterGameServer.pdb APrimalCharacter::DinoMountOnMe (0x534dd0) -> SetMountCharacter, MountedBuff
+        // @runs APrimalDinoCharacter::BPOnSetMountedDino
+        "dinomountonme" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let .Some(dino) = arg_at(args, 0).as_object() else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "PreviousMountedDino").as_object() == .Some(dino) { return .Some(.Some(.Bool(false))) }
+            host.keep(id, "MountedDino", .Object(.Some(dino)))
+            host.keep(id, "PreviousMountedDino", .Object(.Some(dino)))
+            host.keep(dino, "MountCharacter", .Object(.Some(id)))
+            host.keep(dino, "MountedByCharacter", .Object(.Some(id)))
+            host.keep(dino, "AttachParent", .Object(.Some(id)))
+            let _ = host.raise(dino, "BPOnSetMountedDino", [.Object(.Some(id))])
+            let mbuff = class_arg_name(host.held(dino, "MountedBuff"))
+            if !mbuff.is_empty() && host.held(id, "MyCharacterStatusComponent").as_object().is_some() {
+                let _ = host.add_buff(mbuff, id, .None, .None)
+            }
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb ACustomGameState::IsTribeID (0x23a4d0), AShooterGameState::BaseIsTribeID
+        "istribeid" | "baseistribeid" => {
+            .Some(.Bool(arg_at(args, 0).as_i32() > 1_000_050_000i32))
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::FormatRichTextWithColor (0xdeac00)
+        "formatrichtextwithcolor" => {
+            let txt = arg_at(args, 0).as_str_value()
+            if txt.is_empty() {
+                return .Some(.Some(.Str("")))
+            }
+            let col = arg_at(args, 1)
+            let r = fmt_f32_6(col.get_struct_field("R").as_f32())
+            let g = fmt_f32_6(col.get_struct_field("G").as_f32())
+            let b = fmt_f32_6(col.get_struct_field("B").as_f32())
+            let a = fmt_f32_6(col.get_struct_field("A").as_f32())
+            let open_tag = "{RichColor Color=\"${r}, ${g}, ${b}, ${a}\"}"
+            let out = txt
+            if !out.starts_with("<") { out = "${open_tag}${out}" }
+            if !out.ends_with("/>") { out = "${out}</>" }
+            out = out.replace("/>", "/>${open_tag}")
+            out = out.replace("</}", "</>")
+            out = out.replace("<", "</><")
+            out = out.replace("{", "<")
+            out = out.replace("}", ">")
+            .Some(.Str(move out))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ToggleHud (0xe650f0), AShooterHUD::ToggleHudHidden
+        "togglehud" => {
+            if target is .Some(id) {
+                if host.held(id, "MyHUD").as_object() is .Some(hud) {
+                    host.keep(hud, "bShowHUD", .Bool(!host.held_flag(hud, "bShowHUD")))
+                }
+            }
+            .None
+        }
         "pause" | "setattackcoordinator" | "setphysmaterialoverride"
         | "setallbodiesphysicsblendweight" | "setforcedisplaymissionareastructurenobuildzones"
         | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
         | "clientnotifytameddino" | "pickupstructureanddependinglinkedstructures"
         | "startrepair" | "serverremoveitemskin" | "removetickprerequisitecomponent"
-        | "setitemstatinfo" | "dinomountonme" | "pickupstructure"
+        | "setitemstatinfo" | "pickupstructure"
         | "trytoforceuploadcharacter" | "applybodycolors"
         | "setdirectionalinscatteringstartdistance" | "setdirectionalinscatteringexponent"
         | "setdirectionalinscatteringcolor" | "setbrightness" | "incrementiklegmute"
@@ -1701,4 +1798,15 @@ priv fn call_ark_ext4_world_math_ui(
         _ => return .None
     }
     .Some(move v)
+}
+
+fn fmt_f32_6(x: f32) -> str {
+    let neg = x < 0.0f32
+    let ax = if neg { -x } else { x }
+    let scaled = (ax.to_f64() * 1000000.0f64 + 0.5f64).to_i64()
+    let whole = scaled / 1000000i64
+    let frac = scaled % 1000000i64
+    let fs = "${frac}"
+    let pad = if fs.len() == 1u64 { "00000" } else if fs.len() == 2u64 { "0000" } else if fs.len() == 3u64 { "000" } else if fs.len() == 4u64 { "00" } else if fs.len() == 5u64 { "0" } else { "" }
+    if neg { "-${whole}.${pad}${fs}" } else { "${whole}.${pad}${fs}" }
 }

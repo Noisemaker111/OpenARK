@@ -1812,7 +1812,7 @@ class Unread:
     def find(self, made, names):
         """Reads those nobody read yet, in parallel."""
         names = [n for n in names if n not in self.known]
-        if len(names) <= 40:
+        if len(names) <= 40 or not hasattr(os, "fork"):
             return  # the caller reads small sets inline
         # Workers only predict refusals. Building a successful function here
         # discards its entire translation and the ordered pass does it again.
@@ -1994,7 +1994,7 @@ def parallel_meanings(made, names, unread, with_state=False):
     caller still runs `Function()`/`bind()` sequentially in original order so
     emitted output is byte-for-byte identical.
     """
-    if len(names) <= 40:
+    if len(names) <= 40 or not hasattr(os, "fork"):
         return None
     import fcntl
     import gc
@@ -2157,9 +2157,13 @@ def main():
         if gc_was_enabled:
             gc.enable()
     if new_unread:
-        import fcntl
+        try:
+            import fcntl
+        except ImportError:
+            fcntl = None
         with unread.path.open("a") as out:
-            fcntl.flock(out, fcntl.LOCK_EX)
+            if fcntl is not None:
+                fcntl.flock(out, fcntl.LOCK_EX)
             for one, why in new_unread:
                 out.write(one + "\t" + re.sub(r"\s+", " ", why) + "\n")
         unread.read()

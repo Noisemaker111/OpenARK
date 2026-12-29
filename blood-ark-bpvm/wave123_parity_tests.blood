@@ -1,0 +1,17 @@
+namespace blood_ark_bpvm
+
+// Wave 123 parity test: APrimalDinoCharacter::DoAttack only raises BPDoAttack when
+// CurrentAttackIndex is a valid index into AttackInfos (e.g. skipped when bAllowSetAttackIndex=false
+// and CurrentAttackIndex is 255).
+
+test "wave123 do_attack_skips_bp_do_attack_when_current_index_invalid" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "AttackInfos", .Array([Value.Struct { type_name: "DinoAttackInfo", fields: [] }]))
+    host.keep(dino, "CurrentAttackIndex", .Byte(255u8))
+    host.keep(dino, "bUseBPDoAttack", .Bool(true))
+    let args: Vec<Value> = [.Int(0i32), .Bool(false), .Bool(false)]
+    let out = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "DoAttack", mut args) catch { _ => .None }
+    assert out == .Some(.Bool(true))
+    assert host.held(dino, "CurrentAttackIndex").as_u8() == 255u8
+}

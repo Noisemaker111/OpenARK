@@ -9,6 +9,7 @@ import os
 import re
 import struct
 import pickle
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -77,7 +78,8 @@ class KeepPart(Exception):
 
 def dump_packages(files):
     """Read the packages together, keyed by the exact file passed to the reader."""
-    run = subprocess.run(["openark", "asset", "dump", *(str(f) for _, f in files), "--json"], capture_output=True, text=True)
+    cli = shutil.which("openark-cli") or shutil.which("openark") or "openark"
+    run = subprocess.run([cli, "asset", "dump", *(str(f) for _, f in files), "--json"], capture_output=True, text=True)
     rows = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
     by_file = {r["path"]: r for r in rows}
     for package, file in files:
@@ -99,7 +101,8 @@ class Cooked:
                 if not f.exists():
                     self.packages[p] = None
             files = [(p, f) for p, f in files if f.exists()]
-            groups = [files[i:i + 100] for i in range(0, len(files), 100)]
+            step = 25 if os.name == "nt" else 100
+            groups = [files[i:i + step] for i in range(0, len(files), step)]
             with ThreadPoolExecutor(4) as pool:
                 for done in pool.map(self._dump, groups):
                     self.packages.update(done)
@@ -112,16 +115,22 @@ class Cooked:
             stamp = f.stat()
             at = KEEP / "cooked" / hashlib.sha256(f"{f} {stamp.st_size} {stamp.st_mtime_ns} {THIS_CODE}".encode()).hexdigest()
             if at.exists():
-                out[p] = pickle.loads(at.read_bytes())
-            else:
-                new.append((p, f, at))
+                try:
+                    out[p] = pickle.loads(at.read_bytes())
+                    continue
+                except (PermissionError, EOFError, OSError):
+                    pass
+            new.append((p, f, at))
         if new:
             (KEEP / "cooked").mkdir(parents=True, exist_ok=True)
             fresh = self._dump_new([(p, f) for p, f, _ in new])
             for p, _, at in new:
                 part = at.with_suffix(f".{os.getpid()}")
                 part.write_bytes(pickle.dumps(fresh[p]))
-                part.replace(at)
+                try:
+                    part.replace(at)
+                except PermissionError:
+                    part.unlink(missing_ok=True)
             out.update(fresh)
         return out
 

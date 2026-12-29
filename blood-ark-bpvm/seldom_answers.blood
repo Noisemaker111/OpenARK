@@ -695,15 +695,13 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                 .Some(v) => v.as_f32()
                 .None => host.held_num(c, "DragWeight")
             }
-            let limit = match host_get_prop_opt(host, id, "PullableWeightLimit") {
-                .Some(v) => v.as_f32()
-                .None => 550.0f32
-            }
+            let limit = host.held_or(id, "PullableWeightLimit", 200.0f32)
             .Some(.Bool(drags <= limit))
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0) ReservedTetherTags, CurrentGrappleTethers
         "addgrappletether" => {
-            if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
+            let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+            if role < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
                 return .Some(.Some(.Int(-1i32)))
             }
             let list: Vec<Value> = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
@@ -856,9 +854,10 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "getactorenablecollision" => .Some(.Bool(host.held_flag(id, "bActorEnableCollision")))
         "getactorrelativescale3d" => .Some(.Vector(match host.held(id, "RootComponent").as_object() { .Some(c) => match host.held(c, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() }, .None => Vec3.one() }))
         // @derived ShooterGameServer.pdb UVictoryCore::ConvertRotatorFromWorldToLocal
+        // @derived ShooterGameServer.pdb UVictoryCore::ConvertRotatorFromWorldToLocal (0x12dbf50): ToParentRotation * ConvertRot.Inverse()
         "convertrotatorfromworldtolocal" => {
-            let (on, of) = (rotator_to_quat(first.as_rotator()), rotator_to_quat(arg_at(args, 1).as_rotator()))
-            .Some(.Rotator(quat_to_rotator(quat_mul(turned_back(on), of))))
+            let (world_q, parent_q) = (rotator_to_quat(first.as_rotator()), rotator_to_quat(arg_at(args, 1).as_rotator()))
+            .Some(.Rotator(quat_to_rotator(quat_mul(parent_q, turned_back(world_q)))))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execConvertTransformToRelative (0x29c8dc0), FTransform::GetRelativeTransformReverse (0x1ef28e0)
         "converttransformtorelative" => {
@@ -938,7 +937,33 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                 }
                 return .Some(.Some(.Str(dname)))
             }
-            if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureItemContainer") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
+            if host.is_a(id, "PrimalStructureItemContainer") {
+                // @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetDescriptiveName (0x9b8f20)
+                if host.held_flag(id, "bUseBPOverrideDescriptiveName") {
+                    if host.raise(id, "BPOverrideDescriptiveName", []) is .Some(over) {
+                        let s = over.as_str_value()
+                        if !s.is_empty() { return .Some(.Some(.Str(s))) }
+                    }
+                }
+                let box_name = host.held(id, "BoxName").as_str_value()
+                let preface = host.held(id, "BoxNamePrefaceString").as_str_value()
+                if !box_name.is_empty() && !preface.is_empty() {
+                    return .Some(.Some(.Str("${preface} ${box_name}")))
+                }
+                let dname = host.held(id, "DescriptiveName").as_str_value()
+                let base_name = if !box_name.is_empty() { "${box_name} (${dname})" } else { dname }
+                let can_lock = host.held_flag(id, "bSupportsLocking")
+                let pin_coded = host.held_flag(id, "bIsPinLocked") || host.held_flag(id, "bIsPinCoded")
+                if !can_lock {
+                    if pin_coded { return .Some(.Some(.Str("${base_name} (Pin Coded)"))) }
+                    return .Some(.Some(.Str(base_name)))
+                }
+                let locked = host.held_flag(id, "bIsLocked")
+                let lock_str = if locked { " (Locked) " } else { " (Unlocked) " }
+                let pin_str = if pin_coded { " (Pin Locked)" } else { "" }
+                return .Some(.Some(.Str("${base_name}${lock_str}${pin_str}")))
+            }
+            if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
             if host.held(id, "MyBiomeZoneVolume").as_object().is_some() { return .None }
             .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))
         }

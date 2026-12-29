@@ -1,0 +1,25 @@
+namespace blood_ark_bpvm
+
+// Wave 125 parity test: AShooterProjectile::BPDestroyLikeDamage (0xf2f980) -> LifeSpanExpired (0xf22340)
+// computes ImpactNormal = -MovementComp.Velocity.GetSafeNormal() and explodes the projectile.
+
+test "wave125 bpdestroylikedamage_explodes_with_velocity_normal" {
+    let host = ArkNativeHost.new()
+    host.world_time = 12.5f64
+    let shot = host.spawn_actor_at("ShooterProjectile", Vec3.new(10.0f32, 20.0f32, 30.0f32), .None)
+    let mc = host.memory.spawn_object("ProjectileMovementComponent", "MovementComp")
+    host.keep(mc, "Velocity", .Vector(Vec3.new(500.0f32, 0.0f32, 0.0f32)))
+    host.keep(shot, "MovementComp", .Object(.Some(mc)))
+    host.keep(shot, "Role", .Byte(3u8))
+    host.keep(shot, "bCanBeDamaged", .Bool(true))
+    host.keep(shot, "bTornOff", .Bool(false))
+    host.keep(shot, "bDontFragmentOnDamage", .Bool(true))
+    host.keep(shot, "bFragmentate", .Bool(true))
+    host.keep(shot, "bStopOnExplode", .Bool(true))
+    let args: Vec<Value> = []
+    let _ = host.call_native(.Some(shot), .Some("ShooterProjectile"), "BPDestroyLikeDamage", mut args) catch { _ => .None }
+    assert host.held_flag(shot, "bDestroyedByDamage")
+    assert !host.held_flag(shot, "bFragmentate")
+    assert host.held_flag(shot, "bExploded")
+    assert host.held(shot, "ExplosionNetworkTime") == .Double(12.5f64)
+}

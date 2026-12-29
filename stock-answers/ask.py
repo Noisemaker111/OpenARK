@@ -50,7 +50,7 @@ def main():
     wanted = [a for a in sys.argv[1:] if a in FAMILIES] or list(FAMILIES)
     some = int(sys.argv[sys.argv.index("--some") + 1]) if "--some" in sys.argv else 1
     ANSWERS.mkdir(exist_ok=True)
-    shares = len(os.sched_getaffinity(0)) if some == 1 else 1
+    shares = len(os.sched_getaffinity(0)) if some == 1 and hasattr(os, "sched_getaffinity") else (min(16, os.cpu_count() or 4) if some == 1 else 1)
     reader()  # Built once here, or every process below would build it at the same time.
     with ProcessPoolExecutor(shares, get_context("spawn")) as pool:
         parts = list(pool.map(ask_share, *zip(*((wanted, some, k, shares) for k in range(shares)))))
@@ -62,7 +62,7 @@ def main():
         reached = [f"% {f}\t{len(set().union(*(part[name][5][f][0] for part, _ in parts)))}\t{len(blocks)}" for f, (_, blocks) in parts[0][0][name][5].items()]
         facts = {k: v for part, _ in parts for k, v in part[name][6].items()}
         text = "\n".join([*heads, *reached, *(f"@ {k}\t{facts[k]}" for k in sorted(facts)), *(line for _, line in missed), *(line for _, line in answers)]) + "\n"
-        (ANSWERS / f"{name}.tsv" if some == 1 else Path(f"/tmp/{name}.tsv")).write_text(text)
+        (ANSWERS / f"{name}.tsv" if some == 1 else Path(f"/tmp/{name}.tsv")).write_text(text, newline="\n")
         print(f"{name}: {len(answers)} answers in {max(part[name][3] for part, _ in parts):.1f} s")
         for why, n in unanswered.most_common(12):
             print(f"  {n} not answered: {why}")

@@ -2807,17 +2807,17 @@ priv fn particles_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.CachedOwner.Outer.OwningWorld.PlayerControllerList") {
                 row3.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_cached_owner_outer_owning_world = UWorld { player_controller_list__: row3, player_controller_list_data: f.thing(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
+            let this_cached_owner_outer_owning_world = UWorld { player_controller_list___: row3, player_controller_list_data: f.thing(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
             let row4: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.Outer.PlayerControllerList") {
                 row4.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.Outer.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.Outer.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), player_controller_list_: row4, player_controller_list_data: f.thing(["this.Outer.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), player_controller_list__: row4, player_controller_list_data: f.thing(["this.Outer.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
             let row5: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.World.PlayerControllerList") {
                 row5.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.World.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.World.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_world = UWorld { player_controller_list___: row5, player_controller_list_data: f.thing(["this.World.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.World.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.World.WorldType"]).to_u8() }
+            let this_world = UWorld { player_controller_list____: row5, player_controller_list_data: f.thing(["this.World.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.World.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.World.WorldType"]).to_u8() }
             let given = UParticleSystemComponent.should_compute_lod_from_game_thread(mut this, every_a_player_controller, every_fu_object_item, every_u_level, every_u_net_driver, every_u_object, every_u_world, program, program_g_engine, program_g_engine_world_list_array_each_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_outer, this_world, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
