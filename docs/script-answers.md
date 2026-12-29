@@ -174,8 +174,10 @@ start level scripts, and an unloaded class cannot dispatch an event.
 The client list joins `script-actor-events.tsv` to the shipped dispatch by package, native ancestry,
 enable flag and implementing event. Each timer also needs the frame hook. An inherited handler counts
 once, even when many classes enable it. A missing flag, interval alone, unrelated class or absent hook
-supplies no start. A use menu requires a character, buff or recognized structure with the matching
-client hook. A use reply requires both the controller receiver and the actor dispatch. Neither path
+supplies no start. A targeted use request requires a character, buff or recognized structure with the
+matching client hook. A fourth column of `aimed` requires the independent actor menu lookup, a
+non-character, non-buff actor, and the cooked flag on the class whose ancestry defines the handler.
+A use reply requires both the controller receiver and the actor dispatch. Neither path
 starts the server selection handler.
 
 Jump bindings require a default control the window can send and the pawn input dispatch. The generator
