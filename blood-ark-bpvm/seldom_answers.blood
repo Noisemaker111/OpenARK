@@ -127,9 +127,8 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "gettemperatureatlocation" => {
             if !alone || arg_at(args, 1).as_object().is_some() { return .None }
             let plain = host.plain_weather(id, "BaseTemperature")
-            let warm = match host.raise(id, "BPAdjustTemperature", [.Float(plain), .Object(.None), first.clone(), .Object(.None)]) { .Some(v) => v.as_f32(), .None => 0.0f32 }
-            if warm != 0.0f32 { return .None }
-            .Some(.Float(0.0f32))
+            let warm = match host.raise(id, "BPAdjustTemperature", [.Float(plain), .Object(.None), first.clone(), .Object(.None)]) { .Some(v) => v.as_f32(), .None => plain }
+            .Some(.Float(warm))
         }
         // @derived ShooterGameServer.pdb ADayCycleManager::GetWindAtLocation BaseWind
         "getwindatlocation" => { if !alone || arg_at(args, 1).as_object().is_some() { return .None }; .Some(.Float(host.plain_weather(id, "BaseWind"))) }
@@ -525,7 +524,19 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             }
             .None
         }
-        "cleardinoainavigationtargetactor" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::ClearDinoAINavigationTargetActor
+        "cleardinoainavigationtargetactor" => {
+            let .Some(w) = who else { return .Some(.Some(.Bool(false))) }
+            let mind: Option<ObjectId> = match host.held(w, "Controller").as_object() { .Some(c) => .Some(c), .None => host.get_controller_of(w) }
+            if mind is .Some(ai) {
+                if host.ai_controllers.remove(ai.id) is .Some(st) {
+                    st.target = .None
+                    host.ai_controllers.insert(ai.id, move st)
+                }
+                host.keep(ai, "TargetActor", .Object(.None))
+            }
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb AShooterGameState::CancelMassTeleport MassTeleportQueue, MassTeleportQueueToAdd
         "cancelmassteleport" => if who.is_none() || alone { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb UPrimalItem::CanSpoil bIsBlueprint, OwnerInventory, SpoilingTime
