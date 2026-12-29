@@ -14398,61 +14398,61 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
     let v11 = program_g_engine_game_singleton.primal_game_data_override == 0u64
     let v12 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_0_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_0_b_display_as_percent }
     let v13 = ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) || v9
-    let v14 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_0 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_0 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_0 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_0 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_0 }
+    let v14 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_0 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_0 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_0 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_0 }
     let v15 = this_my_character_status_component.base_level_max_status_values_0 + ((if ((v14 == 0.0f32) || std.f32.is_nan(v14)) { 1.0f32 } else { v14 }) * (this_my_character_status_component.number_of_level_up_points_applied_0.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_0 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_0 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_0 * (this_my_character_status_component.base_level_max_status_values_0 + std.f32.from_bits(((if v12 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v16 = 1.0f32 - 1.0f32
     let v17 = v15 + (v16 * (1.0f32 + v15))
     let v18 = if v12 { v17 } else { (1.0f32 * v15) }
     let v19 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_1_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_1_b_display_as_percent }
-    let v20 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_1 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_1 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_1 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_1 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_1 }
+    let v20 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_1 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_1 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_1 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_1 }
     let v21 = this_my_character_status_component.base_level_max_status_values_1 + ((if ((v20 == 0.0f32) || std.f32.is_nan(v20)) { 1.0f32 } else { v20 }) * (this_my_character_status_component.number_of_level_up_points_applied_1.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_1 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_1 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_1 * (this_my_character_status_component.base_level_max_status_values_1 + std.f32.from_bits(((if v19 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v22 = v21 + (v16 * (1.0f32 + v21))
     let v23 = if v19 { v22 } else { (1.0f32 * v21) }
     let v24 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_2_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_2_b_display_as_percent }
-    let v25 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_2 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_2 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_2 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_2 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_2 }
+    let v25 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_2 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_2 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_2 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_2 }
     let v26 = this_my_character_status_component.base_level_max_status_values_2 + ((if ((v25 == 0.0f32) || std.f32.is_nan(v25)) { 1.0f32 } else { v25 }) * (this_my_character_status_component.number_of_level_up_points_applied_2.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_2 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_2 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_2 * (this_my_character_status_component.base_level_max_status_values_2 + std.f32.from_bits(((if v24 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v27 = v26 + (v16 * (1.0f32 + v26))
     let v28 = if v24 { v27 } else { (1.0f32 * v26) }
     let v29 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_3_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_3_b_display_as_percent }
-    let v30 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_3 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_3 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_3 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_3 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_3 }
+    let v30 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_3 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_3 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_3 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_3 }
     let v31 = this_my_character_status_component.base_level_max_status_values_3 + ((if ((v30 == 0.0f32) || std.f32.is_nan(v30)) { 1.0f32 } else { v30 }) * (this_my_character_status_component.number_of_level_up_points_applied_3.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_3 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_3 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_3 * (this_my_character_status_component.base_level_max_status_values_3 + std.f32.from_bits(((if v29 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v32 = v31 + (v16 * (1.0f32 + v31))
     let v33 = if v29 { v32 } else { (1.0f32 * v31) }
     let v34 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_4_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_4_b_display_as_percent }
-    let v35 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_4 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_4 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_4 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_4 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_4 }
+    let v35 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_4 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_4 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_4 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_4 }
     let v36 = this_my_character_status_component.base_level_max_status_values_4 + ((if ((v35 == 0.0f32) || std.f32.is_nan(v35)) { 1.0f32 } else { v35 }) * (this_my_character_status_component.number_of_level_up_points_applied_4.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_4 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_4 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_4 * (this_my_character_status_component.base_level_max_status_values_4 + std.f32.from_bits(((if v34 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v37 = v36 + (v16 * (1.0f32 + v36))
     let v38 = if v34 { v37 } else { (1.0f32 * v36) }
     let v39 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_5_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_5_b_display_as_percent }
-    let v40 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_5 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_5 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_5 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_5 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_5 }
+    let v40 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_5 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_5 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_5 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_5 }
     let v41 = this_my_character_status_component.base_level_max_status_values_5 + ((if ((v40 == 0.0f32) || std.f32.is_nan(v40)) { 1.0f32 } else { v40 }) * (this_my_character_status_component.number_of_level_up_points_applied_5.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_5 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_5 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_5 * (this_my_character_status_component.base_level_max_status_values_5 + std.f32.from_bits(((if v39 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v42 = v41 + (v16 * (1.0f32 + v41))
     let v43 = if v39 { v42 } else { (1.0f32 * v41) }
     let v44 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_6_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_6_b_display_as_percent }
-    let v45 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_6 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_6 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_6 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_6 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_6 }
+    let v45 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_6 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_6 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_6 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_6 }
     let v46 = this_my_character_status_component.base_level_max_status_values_6 + ((if ((v45 == 0.0f32) || std.f32.is_nan(v45)) { 1.0f32 } else { v45 }) * (this_my_character_status_component.number_of_level_up_points_applied_6.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_6 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_6 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_6 * (this_my_character_status_component.base_level_max_status_values_6 + std.f32.from_bits(((if v44 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v47 = v46 + (v16 * (1.0f32 + v46))
     let v48 = if v44 { v47 } else { (1.0f32 * v46) }
     let v49 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_7_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_7_b_display_as_percent }
-    let v50 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_7 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_7 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_7 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_7 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_7 }
+    let v50 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_7 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_7 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_7 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_7 }
     let v51 = this_my_character_status_component.base_level_max_status_values_7 + ((if ((v50 == 0.0f32) || std.f32.is_nan(v50)) { 1.0f32 } else { v50 }) * (this_my_character_status_component.number_of_level_up_points_applied_7.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_7 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_7 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_7 * (this_my_character_status_component.base_level_max_status_values_7 + std.f32.from_bits(((if v49 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v52 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_8_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_8_b_display_as_percent }
-    let v53 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_8 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_8 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_8 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_8 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_8 }
+    let v53 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_8 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_8 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_8 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_8 }
     let v54 = this_my_character_status_component.base_level_max_status_values_8 + ((if ((v53 == 0.0f32) || std.f32.is_nan(v53)) { 1.0f32 } else { v53 }) * (this_my_character_status_component.number_of_level_up_points_applied_8.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_8 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_8 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_8 * (this_my_character_status_component.base_level_max_status_values_8 + std.f32.from_bits(((if v52 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v55 = v54 + (v16 * (1.0f32 + v54))
     let v56 = if v52 { v55 } else { (1.0f32 * v54) }
     let v57 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_9_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_9_b_display_as_percent }
-    let v58 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_9 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_9 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_9 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_9 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_9 }
+    let v58 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_9 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_9 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_9 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_9 }
     let v59 = this_my_character_status_component.base_level_max_status_values_9 + ((if ((v58 == 0.0f32) || std.f32.is_nan(v58)) { 1.0f32 } else { v58 }) * (this_my_character_status_component.number_of_level_up_points_applied_9.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_9 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_9 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_9 * (this_my_character_status_component.base_level_max_status_values_9 + std.f32.from_bits(((if v57 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v60 = v59 + (v16 * (1.0f32 + v59))
     let v61 = if v57 { v60 } else { (1.0f32 * v59) }
     let v62 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_10_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_10_b_display_as_percent }
-    let v63 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_10 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_10 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_10 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_10 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_10 }
+    let v63 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_10 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_10 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_10 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_10 }
     let v64 = this_my_character_status_component.base_level_max_status_values_10 + ((if ((v63 == 0.0f32) || std.f32.is_nan(v63)) { 1.0f32 } else { v63 }) * (this_my_character_status_component.number_of_level_up_points_applied_10.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_10 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_10 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_10 * (this_my_character_status_component.base_level_max_status_values_10 + std.f32.from_bits(((if v62 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v65 = v64 + (v16 * (1.0f32 + v64))
     let v66 = if v62 { v65 } else { (1.0f32 * v64) }
     let v67 = if v11 { program_g_engine_game_singleton_primal_game_data.status_value_definitions_11_b_display_as_percent } else { program_g_engine_game_singleton_primal_game_data_override.status_value_definitions_11_b_display_as_percent }
-    let v68 = if v8 { (if v6 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_11 } else { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_11 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_11 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_11 }) }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_11 }
+    let v68 = if v8 { (if ((this_my_character_status_component_cached_owner.object_flags & 0x10u32) != 0u32) { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_11 } else { (if v13 { this_my_character_status_component_outer_authority_game_mode.per_level_stats_multiplier_player_11 } else { this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode.per_level_stats_multiplier_player_11 }) }) } else { this_my_character_status_component_world_authority_game_mode.per_level_stats_multiplier_player_11 }
     let v69 = this_my_character_status_component.base_level_max_status_values_11 + ((if ((v68 == 0.0f32) || std.f32.is_nan(v68)) { 1.0f32 } else { v68 }) * (this_my_character_status_component.number_of_level_up_points_applied_11.to_u32().to_i32().to_f32() * (if (this_my_character_status_component.max_gained_per_level_up_value_is_percent_11 == 0u8) { this_my_character_status_component.amount_max_gained_per_level_up_value_11 } else { (this_my_character_status_component.amount_max_gained_per_level_up_value_11 * (this_my_character_status_component.base_level_max_status_values_11 + std.f32.from_bits(((if v67 { 16256u16 } else { 0u16 }).to_u32() << 16u32)))) })))
     let v70 = v69 + (v16 * (1.0f32 + v69))
     let v71 = if v67 { v70 } else { (1.0f32 * v69) }
@@ -26792,48 +26792,50 @@ pub fn FCompositeNavModifier.add_3(mut this: FCompositeNavModifier, arg0: FSimpl
     let v44 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).links_data
     let v45 = v36 || (v38 || (v39 || (v44 == 0u64)))
     let v46 = v2 && !v45
-    let v47 = if v2 { (if v36 { 0u64 } else { (if v38 { 0u64 } else { (if v39 { 0u64 } else { v44 }) }) }) } else { 0u64 }
-    let v48 = arg0.links_count.to_i64().to_u64().wrapping_mul(56u64)
-    let v49 = if (v48 == 0u64) { 0u64 } else { v44 }
+    let v47 = v24 && !v27
+    let v48 = v24 && v27
+    let v49 = if v2 { (if v36 { 0u64 } else { (if v38 { 0u64 } else { (if v39 { 0u64 } else { v44 }) }) }) } else { 0u64 }
     let v50 = arg0.links_count == 0i32
-    let v51 = if v46 { (if v2 { (if v36 { v44 } else { (if v38 { v44 } else { (if v39 { v44 } else { v47 }) }) }) } else { v49 }) } else { (if v50 { v47 } else { (if v2 { (if v36 { v49 } else { (if v38 { v49 } else { (if v39 { v49 } else { v47 }) }) }) } else { v49 }) }) }
-    let v52 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).links_room
-    let v53 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).links_count
-    let v54 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).segment_links_data
-    let v55 = v36 || (v38 || (v39 || (v54 == 0u64)))
-    let v56 = v2 && !v55
-    let v57 = if v2 { (if v36 { 0u64 } else { (if v38 { 0u64 } else { (if v39 { 0u64 } else { v54 }) }) }) } else { 0u64 }
-    let v58 = arg0.segment_links_count.to_i64().to_u64().wrapping_mul(80u64)
-    let v59 = if (v58 == 0u64) { 0u64 } else { v54 }
+    let v51 = arg0.links_count.to_i64().to_u64().wrapping_mul(56u64)
+    let v52 = if (v51 == 0u64) { 0u64 } else { v44 }
+    let v53 = if v46 { (if v24 { (if v47 { v44 } else { (if v48 { v44 } else { v49 }) }) } else { v44 }) } else { (if v50 { v49 } else { (if v2 { (if v36 { v52 } else { (if v38 { v52 } else { (if v39 { v52 } else { v49 }) }) }) } else { v52 }) }) }
+    let v54 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).links_room
+    let v55 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).links_count
+    let v56 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).segment_links_data
+    let v57 = v36 || (v38 || (v39 || (v56 == 0u64)))
+    let v58 = v2 && !v57
+    let v59 = if v2 { (if v36 { 0u64 } else { (if v38 { 0u64 } else { (if v39 { 0u64 } else { v56 }) }) }) } else { 0u64 }
     let v60 = arg0.segment_links_count == 0i32
-    let v61 = if v56 { (if v2 { (if v36 { v54 } else { (if v38 { v54 } else { (if v39 { v54 } else { v57 }) }) }) } else { v59 }) } else { (if v60 { v57 } else { (if v2 { (if v36 { v59 } else { (if v38 { v59 } else { (if v39 { v59 } else { v57 }) }) }) } else { v59 }) }) }
-    let v62 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).segment_links_room
-    let v63 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).segment_links_count
-    let v64 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_x
-    let v65 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_y
-    let v66 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_z
-    let v67 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_w
-    let v68 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_x
-    let v69 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_y
-    let v70 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_z
-    let v71 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_w
-    let v72 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_x
-    let v73 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_y
-    let v74 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_z
-    let v75 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_w
-    let v76 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).user_id
-    let v77 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).b_has_fall_down_links
-    let v78 = if v36 { arg0.b_has_fall_down_links } else { (if v38 { arg0.b_has_fall_down_links } else { (if v39 { arg0.b_has_fall_down_links } else { v77 }) }) }
-    let v79 = if v34 { v77 } else { (if v2 { v78 } else { arg0.b_has_fall_down_links }) }
-    let v80 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).b_has_meta_areas_point
-    let v81 = if v36 { arg0.b_has_meta_areas_point } else { (if v38 { arg0.b_has_meta_areas_point } else { (if v39 { arg0.b_has_meta_areas_point } else { v80 }) }) }
-    let v82 = if v36 { arg0.b_has_meta_areas_point } else { (if v38 { arg0.b_has_meta_areas_point } else { (if v39 { arg0.b_has_meta_areas_point } else { (if v2 { v81 } else { arg0.b_has_meta_areas_point }) }) }) }
-    let v83 = if v34 { v80 } else { (if v2 { v82 } else { arg0.b_has_meta_areas_point }) }
-    let v84 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).b_has_meta_areas_segment
-    let v85 = if v36 { arg0.b_has_meta_areas_segment } else { (if v38 { arg0.b_has_meta_areas_segment } else { (if v39 { arg0.b_has_meta_areas_segment } else { v84 }) }) }
-    let v86 = if v34 { v84 } else { (if v2 { v85 } else { arg0.b_has_meta_areas_segment }) }
-    let v87 = v33.wrapping_add(8u64)
-    let v88 = v33.wrapping_add(24u64)
+    let v61 = arg0.segment_links_count.to_i64().to_u64().wrapping_mul(80u64)
+    let v62 = if (v61 == 0u64) { 0u64 } else { v56 }
+    let v63 = if v58 { (if v24 { (if v47 { v56 } else { (if v48 { v56 } else { v59 }) }) } else { v56 }) } else { (if v60 { v59 } else { (if v2 { (if v36 { v62 } else { (if v38 { v62 } else { (if v39 { v62 } else { v59 }) }) }) } else { v62 }) }) }
+    let v64 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).segment_links_room
+    let v65 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).segment_links_count
+    let v66 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_x
+    let v67 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_y
+    let v68 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_z
+    let v69 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_rotation_w
+    let v70 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_x
+    let v71 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_y
+    let v72 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_z
+    let v73 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_translation_w
+    let v74 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_x
+    let v75 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_y
+    let v76 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_z
+    let v77 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).local_to_world_scale3_d_w
+    let v78 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).user_id
+    let v79 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).b_has_fall_down_links
+    let v80 = if v36 { arg0.b_has_fall_down_links } else { (if v38 { arg0.b_has_fall_down_links } else { (if v39 { arg0.b_has_fall_down_links } else { v79 }) }) }
+    let v81 = if v34 { v79 } else { (if v2 { v80 } else { arg0.b_has_fall_down_links }) }
+    let v82 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).b_has_meta_areas_point
+    let v83 = if v36 { arg0.b_has_meta_areas_point } else { (if v38 { arg0.b_has_meta_areas_point } else { (if v39 { arg0.b_has_meta_areas_point } else { v82 }) }) }
+    let v84 = if v36 { arg0.b_has_meta_areas_point } else { (if v38 { arg0.b_has_meta_areas_point } else { (if v39 { arg0.b_has_meta_areas_point } else { (if v2 { v83 } else { arg0.b_has_meta_areas_point }) }) }) }
+    let v85 = if v34 { v82 } else { (if v2 { v84 } else { arg0.b_has_meta_areas_point }) }
+    let v86 = ark_row_FSimpleLinkNavModifier(this.simple_links, was_simple_links_count.to_i64().to_u64()).b_has_meta_areas_segment
+    let v87 = if v36 { arg0.b_has_meta_areas_segment } else { (if v38 { arg0.b_has_meta_areas_segment } else { (if v39 { arg0.b_has_meta_areas_segment } else { v86 }) }) }
+    let v88 = if v34 { v86 } else { (if v2 { v87 } else { arg0.b_has_meta_areas_segment }) }
+    let v89 = v33.wrapping_add(8u64)
+    let v90 = v33.wrapping_add(24u64)
     if v2 {
         heard.call(">DefaultCalculateSlack<int%3e(${"${v1.to_i32()}"},${"${was_simple_links_room}"},${"${112u64}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 24))},${"${((if v3 { (if v5 { (v6.to_u8() & 0x7u8) } else { (was_simple_links_room.to_u32().to_u8() & 0x7u8) }) } else { (if v12 { (was_simple_links_room.to_u32().to_u8() & 0x7u8) } else { (if v13 { (if v14 { (if ((v6 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { (was_simple_links_room.to_u32().to_u8() & 0x7u8) }) } else { (if ((v6 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() }) }) }).to_u32() | ((if v3 { (if v5 { (v6 >> 3u32) } else { (was_simple_links_room.to_u32() >> 3u32) }) } else { (if v12 { (was_simple_links_room.to_u32() >> 3u32) } else { (if v13 { (if v14 { 0u32 } else { (was_simple_links_room.to_u32() >> 3u32) }) } else { 0u32 }) }) }) << 3u32)).to_i32()}"},${"${(v19 | ((if v23 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${112u64}"})")
@@ -26847,23 +26849,23 @@ pub fn FCompositeNavModifier.add_3(mut this: FCompositeNavModifier, arg0: FSimpl
     }
     if v33 != 0u64 {
         heard.call(">FSimpleLinkNavModifier::FSimpleLinkNavModifier(${heard.thing(v33)},${heard.thing(ark_place(16, 0))})")
-        heard.call(">TArray<FNavigationLink%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FNavigationLink%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v87)},${heard.thing(ark_place(16, 8))},${"~"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v87)},${"~"},${"${arg0.links_count}"},${"${56u64}"})")
+        heard.call(">TArray<FNavigationLink%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FNavigationLink%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v89)},${heard.thing(ark_place(16, 8))},${"~"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v89)},${"~"},${"${arg0.links_count}"},${"${56u64}"})")
         if v46 {
-            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v47)},${"${v48}"},${"${0u32}"})")
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v49)},${"${v51}"},${"${0u32}"})")
         } else {
             if arg0.links_count != 0i32 {
-                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v47)},${"${v48}"},${"${0u32}"})")
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v49)},${"${v51}"},${"${0u32}"})")
             }
         }
         if arg0.links_count != 0i32 {
             round1 = 0u64
             x1 = arg0.links_count.to_u32()
             loop {
-                let v89 = round1.wrapping_mul(56u64)
-                let v90 = v51.wrapping_add(v89)
-                if v90 != 0u64 {
-                    heard.call(">FNavigationLinkBase::FNavigationLinkBase(${heard.thing(v90)},${heard.thing((if v32 { v51 } else { arg0.links_data }).wrapping_add(v89))})")
+                let v91 = round1.wrapping_mul(56u64)
+                let v92 = v53.wrapping_add(v91)
+                if v92 != 0u64 {
+                    heard.call(">FNavigationLinkBase::FNavigationLinkBase(${heard.thing(v92)},${heard.thing((if v32 { v53 } else { arg0.links_data }).wrapping_add(v91))})")
                 }
                 if x1 == 1u32 { break }
                 let next_round1 = round1.wrapping_add(1u64)
@@ -26872,23 +26874,23 @@ pub fn FCompositeNavModifier.add_3(mut this: FCompositeNavModifier, arg0: FSimpl
                 x1 = next_x1
             }
         }
-        heard.call(">TArray<FNavigationSegmentLink%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FNavigationSegmentLink%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v88)},${heard.thing(ark_place(16, 24))},${"~"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v88)},${"~"},${"${arg0.segment_links_count}"},${"${80u64}"})")
-        if v56 {
-            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v57)},${"${v58}"},${"${0u32}"})")
+        heard.call(">TArray<FNavigationSegmentLink%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FNavigationSegmentLink%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v90)},${heard.thing(ark_place(16, 24))},${"~"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v90)},${"~"},${"${arg0.segment_links_count}"},${"${80u64}"})")
+        if v58 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v59)},${"${v61}"},${"${0u32}"})")
         } else {
             if arg0.segment_links_count != 0i32 {
-                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v57)},${"${v58}"},${"${0u32}"})")
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v59)},${"${v61}"},${"${0u32}"})")
             }
         }
         if arg0.segment_links_count != 0i32 {
             round2 = 0u64
             x2 = arg0.segment_links_count.to_u32()
             loop {
-                let v91 = round2.wrapping_mul(80u64)
-                let v92 = v61.wrapping_add(v91)
-                if v92 != 0u64 {
-                    heard.call(">FNavigationLinkBase::FNavigationLinkBase(${heard.thing(v92)},${heard.thing((if v32 { v61 } else { arg0.segment_links_data }).wrapping_add(v91))})")
+                let v93 = round2.wrapping_mul(80u64)
+                let v94 = v63.wrapping_add(v93)
+                if v94 != 0u64 {
+                    heard.call(">FNavigationLinkBase::FNavigationLinkBase(${heard.thing(v94)},${heard.thing((if v32 { v63 } else { arg0.segment_links_data }).wrapping_add(v93))})")
                 }
                 if x2 == 1u32 { break }
                 let next_round2 = round2.wrapping_add(1u64)
@@ -26901,49 +26903,49 @@ pub fn FCompositeNavModifier.add_3(mut this: FCompositeNavModifier, arg0: FSimpl
     let which1 = was_simple_links_count.to_i64().to_u64()
     let left1 = v43
     let which2 = was_simple_links_count.to_i64().to_u64()
-    let left2 = if v34 { v44 } else { v51 }
+    let left2 = if v34 { v44 } else { v53 }
     let which3 = was_simple_links_count.to_i64().to_u64()
-    let left3 = if v34 { v52 } else { (if v2 { (if v36 { arg0.links_count } else { (if v38 { arg0.links_count } else { (if v39 { arg0.links_count } else { v52 }) }) }) } else { arg0.links_count }) }
+    let left3 = if v34 { v54 } else { (if v2 { (if v36 { arg0.links_count } else { (if v38 { arg0.links_count } else { (if v39 { arg0.links_count } else { v54 }) }) }) } else { arg0.links_count }) }
     let which4 = was_simple_links_count.to_i64().to_u64()
-    let left4 = if v34 { v53 } else { (if v2 { (if v36 { arg0.links_count } else { (if v38 { arg0.links_count } else { (if v39 { arg0.links_count } else { v53 }) }) }) } else { arg0.links_count }) }
+    let left4 = if v34 { v55 } else { (if v2 { (if v36 { arg0.links_count } else { (if v38 { arg0.links_count } else { (if v39 { arg0.links_count } else { v55 }) }) }) } else { arg0.links_count }) }
     let which5 = was_simple_links_count.to_i64().to_u64()
-    let left5 = if v34 { v54 } else { v61 }
+    let left5 = if v34 { v56 } else { v63 }
     let which6 = was_simple_links_count.to_i64().to_u64()
-    let left6 = if v34 { v62 } else { (if v2 { (if v36 { arg0.segment_links_count } else { (if v38 { arg0.segment_links_count } else { (if v39 { arg0.segment_links_count } else { v62 }) }) }) } else { arg0.segment_links_count }) }
+    let left6 = if v34 { v64 } else { (if v2 { (if v36 { arg0.segment_links_count } else { (if v38 { arg0.segment_links_count } else { (if v39 { arg0.segment_links_count } else { v64 }) }) }) } else { arg0.segment_links_count }) }
     let which7 = was_simple_links_count.to_i64().to_u64()
-    let left7 = if v34 { v63 } else { (if v2 { (if v36 { arg0.segment_links_count } else { (if v38 { arg0.segment_links_count } else { (if v39 { arg0.segment_links_count } else { v63 }) }) }) } else { arg0.segment_links_count }) }
+    let left7 = if v34 { v65 } else { (if v2 { (if v36 { arg0.segment_links_count } else { (if v38 { arg0.segment_links_count } else { (if v39 { arg0.segment_links_count } else { v65 }) }) }) } else { arg0.segment_links_count }) }
     let which8 = was_simple_links_count.to_i64().to_u64()
-    let left8 = if v34 { v64 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_x } else { (if v38 { arg0.local_to_world_rotation_x } else { (if v39 { arg0.local_to_world_rotation_x } else { v64 }) }) }) } else { arg0.local_to_world_rotation_x }) }
+    let left8 = if v34 { v66 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_x } else { (if v38 { arg0.local_to_world_rotation_x } else { (if v39 { arg0.local_to_world_rotation_x } else { v66 }) }) }) } else { arg0.local_to_world_rotation_x }) }
     let which9 = was_simple_links_count.to_i64().to_u64()
-    let left9 = if v34 { v65 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_y } else { (if v38 { arg0.local_to_world_rotation_y } else { (if v39 { arg0.local_to_world_rotation_y } else { v65 }) }) }) } else { arg0.local_to_world_rotation_y }) }
+    let left9 = if v34 { v67 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_y } else { (if v38 { arg0.local_to_world_rotation_y } else { (if v39 { arg0.local_to_world_rotation_y } else { v67 }) }) }) } else { arg0.local_to_world_rotation_y }) }
     let which10 = was_simple_links_count.to_i64().to_u64()
-    let left10 = if v34 { v66 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_z } else { (if v38 { arg0.local_to_world_rotation_z } else { (if v39 { arg0.local_to_world_rotation_z } else { v66 }) }) }) } else { arg0.local_to_world_rotation_z }) }
+    let left10 = if v34 { v68 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_z } else { (if v38 { arg0.local_to_world_rotation_z } else { (if v39 { arg0.local_to_world_rotation_z } else { v68 }) }) }) } else { arg0.local_to_world_rotation_z }) }
     let which11 = was_simple_links_count.to_i64().to_u64()
-    let left11 = if v34 { v67 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_w } else { (if v38 { arg0.local_to_world_rotation_w } else { (if v39 { arg0.local_to_world_rotation_w } else { v67 }) }) }) } else { arg0.local_to_world_rotation_w }) }
+    let left11 = if v34 { v69 } else { (if v2 { (if v36 { arg0.local_to_world_rotation_w } else { (if v38 { arg0.local_to_world_rotation_w } else { (if v39 { arg0.local_to_world_rotation_w } else { v69 }) }) }) } else { arg0.local_to_world_rotation_w }) }
     let which12 = was_simple_links_count.to_i64().to_u64()
-    let left12 = if v34 { v68 } else { (if v2 { (if v36 { arg0.local_to_world_translation_x } else { (if v38 { arg0.local_to_world_translation_x } else { (if v39 { arg0.local_to_world_translation_x } else { v68 }) }) }) } else { arg0.local_to_world_translation_x }) }
+    let left12 = if v34 { v70 } else { (if v2 { (if v36 { arg0.local_to_world_translation_x } else { (if v38 { arg0.local_to_world_translation_x } else { (if v39 { arg0.local_to_world_translation_x } else { v70 }) }) }) } else { arg0.local_to_world_translation_x }) }
     let which13 = was_simple_links_count.to_i64().to_u64()
-    let left13 = if v34 { v69 } else { (if v2 { (if v36 { arg0.local_to_world_translation_y } else { (if v38 { arg0.local_to_world_translation_y } else { (if v39 { arg0.local_to_world_translation_y } else { v69 }) }) }) } else { arg0.local_to_world_translation_y }) }
+    let left13 = if v34 { v71 } else { (if v2 { (if v36 { arg0.local_to_world_translation_y } else { (if v38 { arg0.local_to_world_translation_y } else { (if v39 { arg0.local_to_world_translation_y } else { v71 }) }) }) } else { arg0.local_to_world_translation_y }) }
     let which14 = was_simple_links_count.to_i64().to_u64()
-    let left14 = if v34 { v70 } else { (if v2 { (if v36 { arg0.local_to_world_translation_z } else { (if v38 { arg0.local_to_world_translation_z } else { (if v39 { arg0.local_to_world_translation_z } else { v70 }) }) }) } else { arg0.local_to_world_translation_z }) }
+    let left14 = if v34 { v72 } else { (if v2 { (if v36 { arg0.local_to_world_translation_z } else { (if v38 { arg0.local_to_world_translation_z } else { (if v39 { arg0.local_to_world_translation_z } else { v72 }) }) }) } else { arg0.local_to_world_translation_z }) }
     let which15 = was_simple_links_count.to_i64().to_u64()
-    let left15 = if v34 { v71 } else { (if v2 { (if v36 { arg0.local_to_world_translation_w } else { (if v38 { arg0.local_to_world_translation_w } else { (if v39 { arg0.local_to_world_translation_w } else { v71 }) }) }) } else { arg0.local_to_world_translation_w }) }
+    let left15 = if v34 { v73 } else { (if v2 { (if v36 { arg0.local_to_world_translation_w } else { (if v38 { arg0.local_to_world_translation_w } else { (if v39 { arg0.local_to_world_translation_w } else { v73 }) }) }) } else { arg0.local_to_world_translation_w }) }
     let which16 = was_simple_links_count.to_i64().to_u64()
-    let left16 = if v34 { v72 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_x } else { (if v38 { arg0.local_to_world_scale3_d_x } else { (if v39 { arg0.local_to_world_scale3_d_x } else { v72 }) }) }) } else { arg0.local_to_world_scale3_d_x }) }
+    let left16 = if v34 { v74 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_x } else { (if v38 { arg0.local_to_world_scale3_d_x } else { (if v39 { arg0.local_to_world_scale3_d_x } else { v74 }) }) }) } else { arg0.local_to_world_scale3_d_x }) }
     let which17 = was_simple_links_count.to_i64().to_u64()
-    let left17 = if v34 { v73 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_y } else { (if v38 { arg0.local_to_world_scale3_d_y } else { (if v39 { arg0.local_to_world_scale3_d_y } else { v73 }) }) }) } else { arg0.local_to_world_scale3_d_y }) }
+    let left17 = if v34 { v75 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_y } else { (if v38 { arg0.local_to_world_scale3_d_y } else { (if v39 { arg0.local_to_world_scale3_d_y } else { v75 }) }) }) } else { arg0.local_to_world_scale3_d_y }) }
     let which18 = was_simple_links_count.to_i64().to_u64()
-    let left18 = if v34 { v74 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_z } else { (if v38 { arg0.local_to_world_scale3_d_z } else { (if v39 { arg0.local_to_world_scale3_d_z } else { v74 }) }) }) } else { arg0.local_to_world_scale3_d_z }) }
+    let left18 = if v34 { v76 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_z } else { (if v38 { arg0.local_to_world_scale3_d_z } else { (if v39 { arg0.local_to_world_scale3_d_z } else { v76 }) }) }) } else { arg0.local_to_world_scale3_d_z }) }
     let which19 = was_simple_links_count.to_i64().to_u64()
-    let left19 = if v34 { v75 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_w } else { (if v38 { arg0.local_to_world_scale3_d_w } else { (if v39 { arg0.local_to_world_scale3_d_w } else { v75 }) }) }) } else { arg0.local_to_world_scale3_d_w }) }
+    let left19 = if v34 { v77 } else { (if v2 { (if v36 { arg0.local_to_world_scale3_d_w } else { (if v38 { arg0.local_to_world_scale3_d_w } else { (if v39 { arg0.local_to_world_scale3_d_w } else { v77 }) }) }) } else { arg0.local_to_world_scale3_d_w }) }
     let which20 = was_simple_links_count.to_i64().to_u64()
-    let left20 = if v34 { v76 } else { (if v2 { (if v36 { arg0.user_id } else { (if v38 { arg0.user_id } else { (if v39 { arg0.user_id } else { v76 }) }) }) } else { arg0.user_id }) }
+    let left20 = if v34 { v78 } else { (if v2 { (if v36 { arg0.user_id } else { (if v38 { arg0.user_id } else { (if v39 { arg0.user_id } else { v78 }) }) }) } else { arg0.user_id }) }
     let which21 = was_simple_links_count.to_i64().to_u64()
-    let left21 = v79
+    let left21 = v81
     let which22 = was_simple_links_count.to_i64().to_u64()
-    let left22 = v83
+    let left22 = v85
     let which23 = was_simple_links_count.to_i64().to_u64()
-    let left23 = v86
+    let left23 = v88
     this.b_has_meta_areas = ((if v35 { v42 } else { arg0.b_has_meta_areas }) || this.b_has_meta_areas)
     this.simple_links_count = v1.to_i32()
     this.simple_links_room = ((if v2 { v19 } else { (was_simple_links_room.to_u32() & 0x7fffffffu32) }) | ((if (if v2 { v23 } else { (was_simple_links_room < 0i32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
@@ -29377,6 +29379,144 @@ pub fn FItemStatInfo.get_item_stat_modifier(this: FItemStatInfo, arg0: u16) -> f
     let v1 = (if this.b_display_as_percent { 1.0f32 } else { (if this.b_calculate_as_percent { 1.0f32 } else { 0.0f32 }) }) + this.initial_value_constant
     let v2 = (((v1 * this.randomizer_range_multiplier) * this.state_modifier_scale) * arg0.to_u32().to_i32().to_f32()) + v1
     (if ((this.absolute_max_value == 0.0f32) || std.f32.is_nan(this.absolute_max_value)) { v2 } else { (if (this.absolute_max_value < v2) { this.absolute_max_value } else { v2 }) })
+}
+
+/// @derived ShooterGame.exe FJsonObject::HasField
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FJsonObject.has_field(this: FJsonObject, arg0: FString, mut heard: Heard) -> bool {
+    let x1: u16 = 0
+    let x2: u8 = 0
+    let round1: u64 = 0
+    let x3: u8 = 0
+    let x4: u8 = 0
+    let x5: u8 = 0
+    let x6: u32 = 0
+    let round2: u64 = 0
+    let way1: u8 = 0
+    let way2: u8 = 0
+    let v1 = this.values_pairs_hash_size == 0i32
+    let v2 = arg0.count == 0i32
+    let v3 = ark_row_u16(arg0.items__, 0u64)
+    let v4 = v2 || (v3 == 0u16)
+    let v5 = this.values_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    heard.call(">TSet<TPair<FString%2cTSharedPtr<FJsonValue%2c0%3e %3e%2cTDefaultMapKeyFuncs<FString%2cTSharedPtr<FJsonValue%2c0%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(16, 0))})")
+    if this.values_pairs_hash_size != 0i32 {
+        heard.call(">FCrc::Strihash_DEPRECATED<wchar_t%3e(${heard.thing((if v2 { ark_place(3, 0) } else { arg0.data }))})")
+        if !v4 {
+            x1 = if v2 { 0u16 } else { v3 }
+            x2 = 0u8
+            round1 = 0u64
+            x3 = 0u8
+            x4 = 0u8
+            x5 = 0u8
+            loop {
+                let v6 = round1.wrapping_add(1u64)
+                let v7 = ark_row_u16(arg0.items__, v6)
+                let v8 = !(x1 < 97u16) && !(122u16 < x1)
+                let v9 = x1.wrapping_add(65504u16)
+                let v10 = ark_table_42c43f0_4_256_32((x3 ^ (if v8 { v9.to_u8() } else { x1.to_u8() })).to_u64())
+                let v11 = ark_table_42c43f0_4_256_32(((if v8 { (v9 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v10.to_u8())).to_u64())
+                let v12 = (x5 ^ (v10 >> 8u32).to_u8()) ^ v11.to_u8()
+                let v13 = (x2 ^ (v10 >> 16u32).to_u8()) ^ (v11 >> 8u32).to_u8()
+                let v14 = (v10 >> 24u32).to_u8() ^ (v11 >> 16u32).to_u8()
+                heard.call(">MSVCR120%21towupper(${"${x1}"})")
+                if v7 == 0u16 { break }
+                let next_x1 = v7
+                let next_x2 = (v11 >> 24u32).to_u8()
+                let next_round1 = v6
+                let next_x3 = v12
+                let next_x4 = v13
+                let next_x5 = v14
+                x1 = next_x1
+                x2 = next_x2
+                round1 = next_round1
+                x3 = next_x3
+                x4 = next_x4
+                x5 = next_x5
+            }
+        }
+        let v15 = !(x1 < 97u16) && !(122u16 < x1)
+        let v16 = x1.wrapping_add(65504u16)
+        let v17 = ark_table_42c43f0_4_256_32((x3 ^ (if v15 { v16.to_u8() } else { x1.to_u8() })).to_u64())
+        let v18 = ark_table_42c43f0_4_256_32(((if v15 { (v16 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v17.to_u8())).to_u64())
+        let v19 = (x5 ^ (v17 >> 8u32).to_u8()) ^ v18.to_u8()
+        let v20 = (x2 ^ (v17 >> 16u32).to_u8()) ^ (v18 >> 8u32).to_u8()
+        let v21 = (v17 >> 24u32).to_u8() ^ (v18 >> 16u32).to_u8()
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(ark_place(1, 56))})")
+        x6 = if (this.values_pairs_hash_secondary_data_data == 0u64) { this.values_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.values_pairs_hash_secondary_data_data_, (((if v4 { 0u8 } else { v19 }) & v5.to_u8()).to_u32() | (((if v4 { 0u8 } else { v20 }) & (v5 >> 8u32).to_u8()).to_u32() << 8u32) | (((if v4 { 0u8 } else { v21 }) & (v5 >> 16u32).to_u8()).to_u32() << 16u32) | (((if v4 { 0u8 } else { (v18 >> 24u32).to_u8() }) & (v5 >> 24u32).to_u8()).to_u32() << 24u32)).to_i32().to_i64().to_u64()).index.to_u32() }
+        loop {
+            let v22 = x6 == 0xffffffffu32
+            let v23 = ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(this.values_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key_count.to_u32() == 0u32
+            if x6 != 0xffffffffu32 {
+                round2 = 0u64
+                loop {
+                    let v24 = ark_row_u16(ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(this.values_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key, round2)
+                    let v25 = v23 || (v24 == 0u16)
+                    let v26 = if v23 { 0u16 } else { v24 }
+                    let v27 = if (!(v26 < 65u16) && !(90u16 < v26)) { v26.wrapping_add(32u16) } else { v26 }
+                    let v28 = if (!(v24 < 65u16) && !(90u16 < v24)) { v24.wrapping_add(32u16) } else { v24 }
+                    let v29 = ark_row_u16(arg0.items__, round2)
+                    let v30 = if (!(v29 < 65u16) && !(90u16 < v29)) { v29.wrapping_add(32u16) } else { v29 }
+                    let v31 = if v2 { 0u16 } else { v29 }
+                    let v32 = if (!(v31 < 65u16) && !(90u16 < v31)) { v31.wrapping_add(32u16) } else { v31 }
+                    let v33 = v2 || (v29 == 0u16)
+                    let v34 = if v25 { (!v33 && (v27 != v30)) } else { (v28 != v32) }
+                    let v35 = v25 && v33
+                    if v34 {
+                        if !v25 {
+                            heard.call(">TChar<wchar_t%3e::ToLower(${"${v24}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v24}"})")
+                            heard.call(">TChar<wchar_t%3e::ToLower(${"${v31}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v31}"})")
+                        } else {
+                            heard.call(">TChar<wchar_t%3e::ToLower(${"${v26}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v26}"})")
+                            heard.call(">TChar<wchar_t%3e::ToLower(${"${v29}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v29}"})")
+                        }
+                    } else {
+                        if !v35 {
+                            if !v25 {
+                                heard.call(">TChar<wchar_t%3e::ToLower(${"${v24}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v24}"})")
+                                heard.call(">TChar<wchar_t%3e::ToLower(${"${v31}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v31}"})")
+                            } else {
+                                heard.call(">TChar<wchar_t%3e::ToLower(${"${v26}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v26}"})")
+                                heard.call(">TChar<wchar_t%3e::ToLower(${"${v29}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v29}"})")
+                            }
+                        }
+                    }
+                    way1 = if v34 { 1u8 } else if v35 { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    round2 = round2.wrapping_add(1u64)
+                }
+            }
+            let v36 = ark_row_u16(ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(this.values_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key, round2)
+            let v37 = v23 || (v36 == 0u16)
+            let v38 = if v23 { 0u16 } else { v36 }
+            let v39 = if (!(v38 < 65u16) && !(90u16 < v38)) { v38.wrapping_add(32u16) } else { v38 }
+            let v40 = if (!(v36 < 65u16) && !(90u16 < v36)) { v36.wrapping_add(32u16) } else { v36 }
+            let v41 = ark_row_u16(arg0.items__, round2)
+            let v42 = if (!(v41 < 65u16) && !(90u16 < v41)) { v41.wrapping_add(32u16) } else { v41 }
+            let v43 = if v2 { 0u16 } else { v41 }
+            let v44 = if (!(v43 < 65u16) && !(90u16 < v43)) { v43.wrapping_add(32u16) } else { v43 }
+            way2 = if v22 { 1u8 } else if (x6 != 0xffffffffu32) && ((way1 != 1u8) || ((if v37 { v39 } else { v40 }).to_u32().wrapping_sub((if v37 { v42 } else { v44 }).to_u32()) == 0u32)) { 2u8 } else { 0u8 }
+            if way2 != 0u8 { break }
+            x6 = ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(this.values_pairs_elements_data, x6.to_i32().to_i64().to_u64()).hash_next_id_index.to_u32()
+        }
+    }
+    let v45 = way2 == 1u8
+    let v46 = x6 == 0xffffffffu32
+    let v47 = v1 || (v45 || v46)
+    let v48 = if v1 { 0xffffffffu32 } else { (if v45 { 0xffffffffu32 } else { x6 }) }
+    let v49 = this.values_pairs_elements_data_data.wrapping_add(v48.to_i32().to_i64().to_u64().wrapping_mul(40u64))
+    if !v47 {
+        heard.call(">folded%5bTArray<FItemCount%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+31%5d(${heard.thing(ark_place(1, 0))},${"${v48.to_i32()}"})")
+    }
+    !(v47 || ((v49 == 0u64) || ((v49 == 0xfffffffffffffff0u64) || (ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(this.values_pairs_elements_data, v48.to_i32().to_i64().to_u64()).value_value_object == 0u64))))
 }
 
 /// @derived ShooterGame.exe FKAggregateGeom::CalcAABB
@@ -32617,6 +32757,32 @@ pub fn FNULLSceneInterface.set_fx_system(mut this: FNULLSceneInterface, arg0: u6
     this.fx_system = arg0
 }
 
+/// @derived ShooterGame.exe FName::GetNames
+/// Holds where it runs on the game's own thread.
+pub fn FName.get_names(mut program: ArkProgram, mut heard: Heard) -> u64 {
+    let was_names = program.names
+    let v1 = was_names == 0u64
+    if v1 {
+        if (program.g_is_game_thread_id_initialized != ((was_names & 0x1u64) != 0u64)) || (((was_names >> 1u64).to_u8() & 0x7fu8) != 0u8) {
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+        }
+        heard.call(">folded%5boperator new/operator new%5b%5d%5d(${"${2056u64}"})")
+        heard.call(">FMemory::Malloc(${"${2056u64}"},${"${0u32}"})")
+        heard.call(">MSVCR120%21memset(${"@heap;"},${"${0i32}"},${"${2048u64}"})")
+    }
+    if v1 {
+        program.names = ark_place(6, 0)
+    }
+    (if v1 { ark_place(6, 0) } else { was_names })
+}
+
+/// @derived ShooterGame.exe FName::ToString#1
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #num, #max.
+pub fn FName.to_string_1(this: u64, mut heard: Heard) -> FString {
+    heard.call(">FName::ToString(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))})")
+    FString { data: this }
+}
+
 /// @derived ShooterGame.exe FNoopCounter::Add
 pub fn FNoopCounter.add(this: FNoopCounter, arg0: i32) -> i32 {
     0i32
@@ -34222,6 +34388,13 @@ pub fn FQuat.slerp(arg0: FQuat, arg1: FQuat, arg2: f32, mut heard: Heard) -> FQu
     FQuat { x: ((arg1.x * v12) + (arg0.x * v15)), y: ((arg1.y * v12) + (arg0.y * v15)), z: ((arg1.z * v12) + (arg0.z * v15)), w: ((arg1.w * v12) + (arg0.w * v15)) }
 }
 
+/// @derived ShooterGame.exe FQueuedThreadPool::Allocate
+pub fn FQueuedThreadPool.allocate(mut heard: Heard) -> u64 {
+    heard.call(">folded%5boperator new/operator new%5b%5d%5d(${"${72u64}"})")
+    heard.call(">FMemory::Malloc(${"${72u64}"},${"${0u32}"})")
+    ark_place(6, 0)
+}
+
 /// @derived ShooterGame.exe FRHITexture2D::GetSizeX
 pub fn FRHITexture2D.get_size_x(this: FRHITexture2D) -> u32 {
     this.size_x
@@ -35769,12 +35942,78 @@ pub fn FTextBlockStyle.get_type_name(this: FTextBlockStyle) -> u64 {
     0x80000089u64
 }
 
+/// @derived ShooterGame.exe FTextHistory::IsOutOfDate
+pub fn FTextHistory.is_out_of_date(this: FTextHistory, mut program: ArkProgram, program_g_text_localization_manager: FTextLocalizationManager, mut heard: Heard) -> bool {
+    let was_g_text_localization_manager = program.g_text_localization_manager
+    let v1 = was_g_text_localization_manager == 0u64
+    if v1 {
+        heard.call(">folded%5boperator new/operator new%5b%5d%5d(${"${216u64}"})")
+        heard.call(">FMemory::Malloc(${"${216u64}"},${"${0u32}"})")
+        heard.call(">FTextLocalizationManager::FTextLocalizationManager(${"@heap;"})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<104%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<104%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<56%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<56%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">KERNEL32%21InitializeCriticalSection(${"@heap;"})")
+        heard.call(">KERNEL32%21SetCriticalSectionSpinCount(${"@heap;"},${"${4000u32}"})")
+    }
+    if v1 {
+        program.g_text_localization_manager = ark_place(6, 0)
+    }
+    (this.revision < (if v1 { 0i32 } else { program_g_text_localization_manager.head_culture_revision_index }))
+}
+
 /// @derived ShooterGame.exe FTextHistory_Base::GetSourceString
 pub fn FTextHistory_Base.get_source_string(this: FTextHistory_Base, mut this_source_string_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> TSharedPtr_FString_1 {
     if this.source_string_shared_reference_count_reference_controller != 0u64 {
         this_source_string_shared_reference_count_reference_controller.shared_reference_count = this_source_string_shared_reference_count_reference_controller.shared_reference_count.wrapping_add(1i32)
     }
     TSharedPtr_FString_1 { object: this.source_string_object, shared_reference_count_reference_controller: this.source_string_shared_reference_count_reference_controller }
+}
+
+/// @derived ShooterGame.exe FTextLocalizationManager::Get
+pub fn FTextLocalizationManager.get(mut program: ArkProgram, mut heard: Heard) -> u64 {
+    let was_g_text_localization_manager = program.g_text_localization_manager
+    let v1 = was_g_text_localization_manager == 0u64
+    if v1 {
+        heard.call(">folded%5boperator new/operator new%5b%5d%5d(${"${216u64}"})")
+        heard.call(">FMemory::Malloc(${"${216u64}"},${"${0u32}"})")
+        heard.call(">FTextLocalizationManager::FTextLocalizationManager(${"@heap;"})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<104%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<104%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<56%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<56%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${"@heap;"},${(if false { "T" } else { "F" })},${"${0i32}"})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${"@heap;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@heap;"})")
+        heard.call(">KERNEL32%21InitializeCriticalSection(${"@heap;"})")
+        heard.call(">KERNEL32%21SetCriticalSectionSpinCount(${"@heap;"},${"${4000u32}"})")
+    }
+    if v1 {
+        program.g_text_localization_manager = ark_place(6, 0)
+    }
+    (if v1 { ark_place(6, 0) } else { was_g_text_localization_manager })
 }
 
 /// @derived ShooterGame.exe FTextLocalizationManager::IsEnglish
@@ -36250,7 +36489,6 @@ pub fn FTickFunction.set_tick_function_enable(mut this: FTickFunction, arg0: boo
 }
 
 /// @derived ShooterGame.exe FTickFunction::UnRegisterTickFunction
-/// Holds where a number that picks one of a row of a known length picks one that is there.
 /// Holds where its statics are taken as set up, as they are from the second call on.
 /// Holds where the allocator is initialized.
 pub fn FTickFunction.un_register_tick_function(mut this: FTickFunction, mut heard: Heard) {
@@ -36745,6 +36983,18 @@ pub fn FUniformBufferStruct.get_layout(this: FUniformBufferStruct) -> u64 {
 /// Holds where its statics are taken as set up, as they are from the second call on.
 pub fn FUniformBufferStruct.get_name_struct_map() -> u64 {
     ark_place(3, 14)
+}
+
+/// @derived ShooterGame.exe FUniqueNetId::GetVivoxUsername#1
+/// Holds where the allocator is initialized.
+pub fn FUniqueNetId.get_vivox_username_1(arg0: FString, mut heard: Heard) -> FString {
+    let v1 = arg0.count == 0i32
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"~"},${"${arg0.count}"},${"${2u64}"})")
+    if arg0.count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+    }
+    heard.call(">MSVCR120%21memcpy(${(if v1 { heard.thing(0u64) } else { (if arg0.count.to_i64().to_u64() == 0u64 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.data)},${"${arg0.count.to_i64().to_u64().wrapping_add(arg0.count.to_i64().to_u64())}"})")
+    FString { data: (if v1 { 0u64 } else { (if (arg0.count.to_i64().to_u64() == 0u64) { 0u64 } else { ark_place(6, 0) }) }), count: arg0.count, room: arg0.count }
 }
 
 /// @derived ShooterGame.exe FUniqueNetIdString::GetBytes
@@ -37720,6 +37970,13 @@ pub fn SWidget.can_be_highlighted(this: SWidget, mut heard: Heard) -> bool {
     heard.call(">TAttribute<bool%3e::Get(${heard.thing(ark_place(1, 304))})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(ark_place(1, 312))})")
     this.is_highlightable_value
+}
+
+/// @derived ShooterGame.exe SWidget::GetCreatedInFile
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #num, #max.
+pub fn SWidget.get_created_in_file(this: SWidget, mut heard: Heard) -> FString {
+    heard.call(">FName::ToString(${heard.thing(ark_place(1, 64))},${heard.thing(ark_place(2, 0))})")
+    FString { data: this.created_in_file_full_path }
 }
 
 /// @derived ShooterGame.exe SWidget::GetDesiredSize
@@ -46685,6 +46942,68 @@ pub fn UVictoryCore.disable_gcm(arg0: u64, mut heard: Heard) {
     if arg0 != 0u64 {
         heard.call(">AActor::IsShooterCharacter(${heard.thing(arg0)})")
     }
+}
+
+/// @derived ShooterGame.exe UVictoryCore::GetAllMissionActors
+/// Holds where the allocator is initialized.
+pub fn UVictoryCore.get_all_mission_actors(arg0: u64, arg0_at: UWorld, arg0_at_persistent_level: ULevel, arg0_at_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>, mut heard: Heard) -> TArray_AActor_TSizedDefaultAllocator_32 {
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.persistent_level == 0u64
+    let v3 = arg0_at_persistent_level.actors_items_data_.get_cloned(0u64) ?? 0u64
+    let v4 = v1 || (v2 || (v3 == 0u64))
+    let v5 = (arg0_at_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).actor_lists_26_count
+    let v6 = v5.to_u32() == 0u32
+    let v7 = if v4 { 0u32 } else { v5.to_u32() }
+    if arg0 != 0u64 {
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(arg0)},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
+    }
+    if v4 {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65560;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65560;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65560;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(ark_place(2, 0))})")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65560;"})")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${"@stack65560;"},${"${0i32}"})")
+    } else {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(ark_place(2, 0))})")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+45%5d(${heard.thing(ark_place(2, 0))},${heard.thing((if v1 { 0u64 } else { (if v2 { 0u64 } else { v3 }) }).wrapping_add(1816u64))},${"${0i32}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${v5}"},${"${8u64}"})")
+        if v5.to_u32() != 0u32 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(v5.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+        }
+    }
+    TArray_AActor_TSizedDefaultAllocator_32 { data: (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if (v5.to_i64().to_u64() == 0u64) { 0u64 } else { ark_place(6, 0) }) }) }), count: v7.to_i32(), room: v7.to_i32() }
+}
+
+/// @derived ShooterGame.exe UVictoryCore::GetAllMissionDispatchers
+/// Holds where the allocator is initialized.
+pub fn UVictoryCore.get_all_mission_dispatchers(arg0: u64, arg0_at: UWorld, arg0_at_persistent_level: ULevel, arg0_at_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>, mut heard: Heard) -> TArray_AActor_TSizedDefaultAllocator_32 {
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.persistent_level == 0u64
+    let v3 = arg0_at_persistent_level.actors_items_data_.get_cloned(0u64) ?? 0u64
+    let v4 = v1 || (v2 || (v3 == 0u64))
+    let v5 = (arg0_at_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).actor_lists_27_count
+    let v6 = v5.to_u32() == 0u32
+    let v7 = if v4 { 0u32 } else { v5.to_u32() }
+    if arg0 != 0u64 {
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(arg0)},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
+    }
+    if v4 {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65560;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65560;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65560;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(ark_place(2, 0))})")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65560;"})")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${"@stack65560;"},${"${0i32}"})")
+    } else {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(ark_place(2, 0))})")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+45%5d(${heard.thing(ark_place(2, 0))},${heard.thing((if v1 { 0u64 } else { (if v2 { 0u64 } else { v3 }) }).wrapping_add(1832u64))},${"${0i32}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${v5}"},${"${8u64}"})")
+        if v5.to_u32() != 0u32 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(v5.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+        }
+    }
+    TArray_AActor_TSizedDefaultAllocator_32 { data: (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if (v5.to_i64().to_u64() == 0u64) { 0u64 } else { ark_place(6, 0) }) }) }), count: v7.to_i32(), room: v7.to_i32() }
 }
 
 /// @derived ShooterGame.exe UVictoryCore::GetPrimaryWorld

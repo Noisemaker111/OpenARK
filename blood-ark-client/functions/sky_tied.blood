@@ -159,6 +159,11 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.get_deep_water_start_z_implementation(this, arg0, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        "ADayCycleManager::GetPreventBuffClassesInDayCycleLevel" => {
+            let this = ADayCycleManager { prevent_buff_classes_in_day_cycle_level_count: f.number(["this.PreventBuffClassesInDayCycleLevel#num"]).to_i32() }
+            let given = ADayCycleManager.get_prevent_buff_classes_in_day_cycle_level(this, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
         "ADayCycleManager::GetWaterLineStartZ_Implementation" => {
             let this = ADayCycleManager {  }
             let arg0 = FVector {  }

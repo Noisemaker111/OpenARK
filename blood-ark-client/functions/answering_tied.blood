@@ -432,6 +432,28 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = AInstancedFoliageActor.try_multi_use(this, arg0, arg1, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AMissionDispatcher::BPOverrideMultiUseMissionList" => {
+            let this = AMissionDispatcher { object_flags: f.number(["this.ObjectFlags"]).to_u32(), mission_types_count: f.number(["this.MissionTypes#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionDispatcher.bp_override_multi_use_mission_list(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
+        "AMissionDispatcher::GetMultiUseMissionTypes" => {
+            let this = AMissionDispatcher { object_flags: f.number(["this.ObjectFlags"]).to_u32(), mission_types_count: f.number(["this.MissionTypes#num"]).to_i32(), b_use_bp_override_multi_use_mission_list: f.bool(["this.bUseBPOverrideMultiUseMissionList"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionDispatcher.get_multi_use_mission_types(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
         "AMissionDispatcher::GetMultiUseSelectedMissionCDO" => {
             let this = AMissionDispatcher { multi_use_selected_mission_cdo: f.thing(["this.MultiUseSelectedMissionCDO"]) }
             let given = AMissionDispatcher.get_multi_use_selected_mission_cdo(this)
@@ -771,6 +793,13 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.IgnoreMoveInput"], "${this.ignore_move_input}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APlayerController::ClientProcessNetExecCommandBP_Implementation" => {
             let this = APlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -792,13 +821,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             APlayerController.client_process_net_exec_command_unreliable_implementation(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation" => {
             let this = APlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -1479,6 +1501,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.bp_force_turret_fast_targeting(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::BPNotifyClaimed" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -1497,13 +1526,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_on_rep_is_charging(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::BPSentKilledNotification" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -2326,6 +2348,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = ASOTFNotification.is_any_victory_notification_in_queue(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "ASOTFNotification::IsNotificationActive" => {
             let this = ASOTFNotification { current_notification_b_is_active: f.bool(["this.CurrentNotification.bIsActive"]) }
             let given = ASOTFNotification.is_notification_active(this)
@@ -2337,13 +2366,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.LastRequestedTribeTime"], f.heard.f64(this.last_requested_tribe_time))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterCharacter::ClientNotifyLevelUp_Implementation" => {
             let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
@@ -3249,6 +3271,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FBoid.get_max_force(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FBoid::GetMaxSpeed" => {
             let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_speed: f.f32(["this.MaxSpeed"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
             let arg0 = FBoidBehavior { max_speed_multiplier: f.f32(["arg0.MaxSpeedMultiplier"]) }
@@ -3260,13 +3289,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FCollisionObjectQueryParams.is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FCurrentLoginAuthCheck::IsFinished" => {
             let this = FCurrentLoginAuthCheck { b_login_lock_finished: f.bool(["this.bLoginLock_Finished"]), b_auth_check_finished: f.bool(["this.bAuthCheck_Finished"]) }
             let given = FCurrentLoginAuthCheck.is_finished(this)
@@ -4029,6 +4051,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPartyBeaconState.is_beacon_full(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPawnAction::SendEvent" => {
             let this = UPawnAction { owner_component: f.thing(["this.OwnerComponent"]), execution_priority: f.number(["this.ExecutionPriority"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -4074,13 +4103,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.ControlledPawn"], f.heard.thing(this.controlled_pawn))
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPreviewImage::GetPreviewMesh" => {
             let this = UPreviewImage { preview_mesh: f.thing(["this.PreviewMesh"]) }
             let given = UPreviewImage.get_preview_mesh(this)
@@ -4450,6 +4472,37 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             let arg0_at = FSlideData { points_data: f.thing(["arg0*.Points#data"]), tangents_data: f.thing(["arg0*.Tangents#data"]) }
             UScriptStruct_TCppStructOps_FSlideData.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
+        }
+        "UShooterGameInstance::GetCharacterFromVivoxUsername" => {
+            let row1: Vec<TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.VivoxUserMap.Pairs.Elements.Data") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.VivoxUserMap.Pairs.Elements.Data.$i.Value.Key") {
+                    row2.push(f.number(["this.VivoxUserMap.Pairs.Elements.Data.$i.Value.Key.$i2"]).to_u16())
+                }
+                row1.push(TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject { value_key: row2, value_key_count: f.number(["this.VivoxUserMap.Pairs.Elements.Data.$i.Value.Key#num"]).to_i32(), value_value_object_index: f.number(["this.VivoxUserMap.Pairs.Elements.Data.$i.Value.Value.ObjectIndex"]).to_i32(), value_value_object_serial_number: f.number(["this.VivoxUserMap.Pairs.Elements.Data.$i.Value.Value.ObjectSerialNumber"]).to_i32(), hash_next_id_index: f.number(["this.VivoxUserMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.VivoxUserMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.VivoxUserMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = UShooterGameInstance { vivox_user_map_pairs_elements_data: row1, vivox_user_map_pairs_elements_data_data: f.thing(["this.VivoxUserMap.Pairs.Elements.Data#data"]), vivox_user_map_pairs_hash_inline_data_0: f.number(["this.VivoxUserMap.Pairs.Hash.InlineData.0"]).to_i32(), vivox_user_map_pairs_hash_secondary_data_data_: row3, vivox_user_map_pairs_hash_secondary_data_data: f.thing(["this.VivoxUserMap.Pairs.Hash.SecondaryData.Data"]), vivox_user_map_pairs_hash_size: f.number(["this.VivoxUserMap.Pairs.HashSize"]).to_i32() }
+            let row4: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row4.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items__: row4, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = UShooterGameInstance.get_character_from_vivox_username(this, arg0, every_a_shooter_character, every_fu_object_item, program, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UStructurePaintingComponent::InitForDinos" => {
             let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }

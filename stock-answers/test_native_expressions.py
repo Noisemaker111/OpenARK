@@ -504,3 +504,13 @@ class Wave6Simplifications(TestCase):
             self.assertGreaterEqual(nm.Reader._min_size(sz, frozenset()), 32)
             facts = frozenset({nm.no(nm.less("ult", n, nm.const(3, 32)))})
             self.assertEqual(nm.Reader._min_size(nm.cat(n, nm.const(0, 32)), facts), 3)
+
+    def test_heap_name_resolves_to_name_text_and_name_len_nonzero(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            raw = nm.node("leaf", 64, "this", nm.Leaf(0, 64, (".Name",), "name", None))
+            ptr = nm.node("ptr", 64, "heap0", 0)
+            nlen = nm.node("name_len", 32, raw)
+            self.assertIs(nm.same(nlen, nm.const(0, 32)), nm.ZERO)
+            tv = nm.heap_text(ptr, nlen, {"heap0": {}}, heap_name={"heap0": raw})
+            self.assertEqual(tv.op, "name_text")
+            self.assertIs(tv.a[0], raw)

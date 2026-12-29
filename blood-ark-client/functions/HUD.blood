@@ -9,7 +9,7 @@ pub fn AActor.draw_basic_floating_hud(this: AActor, arg0: u64, program: ArkProgr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000258u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000259u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65560;,nDrawBasicFloatingHUD;)")
     heard.call(">folded-low32(nDrawBasicFloatingHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -35,7 +35,7 @@ pub fn AActor.modify_hud_multi_use_loc(this: AActor, arg0: FVector2D, arg1: u64,
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000259u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x8000025au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nModifyHudMultiUseLoc;)")
     heard.call(">folded-low32(nModifyHudMultiUseLoc;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -99,8 +99,8 @@ pub fn ACustomGameState.on_draw_hud(this: ACustomGameState, arg0: u64, program: 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 127))},${heard.name(0x8000025au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 127))},${heard.name(0x8000025bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACustomGameState;,@stack65640;,nOnDrawHUD;)")
     heard.call(">folded-low32(nOnDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACustomGameState+56;)")
@@ -130,8 +130,8 @@ pub fn AMissionType.bp_override_mission_timer_color(this: AMissionType, arg0: u6
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">MissionType_eventBPOverrideMissionTimerColor_Parms::MissionType_eventBPOverrideMissionTimerColor_Parms(${"@stack65624;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x8000025bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x8000025cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65704;,nBPOverrideMissionTimerColor;)")
     heard.call(">folded-low32(nBPOverrideMissionTimerColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -204,8 +204,8 @@ pub fn APrimalBuff.bp_get_crosshair_color(this: APrimalBuff, program: ArkProgram
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000025cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000025du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPGetCrosshairColor;)")
     heard.call(">folded-low32(nBPGetCrosshairColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -232,8 +232,8 @@ pub fn APrimalBuff.get_enabled_gestation_monitoring_targets(this: APrimalBuff, p
     heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000025du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000025eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65640;,nGetEnabledGestationMonitoringTargets;)")
     heard.call(">folded-low32(nGetEnabledGestationMonitoringTargets;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -266,8 +266,8 @@ pub fn APrimalBuff.get_hud_progress_bar_percent(this: APrimalBuff, program: ArkP
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000025eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000025fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nGetHUDProgressBarPercent;)")
     heard.call(">folded-low32(nGetHUDProgressBarPercent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -325,8 +325,8 @@ pub fn APrimalCharacter.bp_get_hud_override_buff_progress_bar_percent(this: APri
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000025fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000260u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000260u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPGetHUDOverrideBuffProgressBarPercent;)")
     heard.call(">folded-low32(nBPGetHUDOverrideBuffProgressBarPercent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -350,8 +350,8 @@ pub fn APrimalCharacter.bp_new_door_interaction_draw_hud(this: APrimalCharacter,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000260u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000260u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000261u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000261u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65640;,nBPNewDoorInteractionDrawHUD;)")
     heard.call(">folded-low32(nBPNewDoorInteractionDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -374,8 +374,8 @@ pub fn APrimalCharacter.bp_notify_toggle_hud(this: APrimalCharacter, arg0: bool,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000261u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000261u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000262u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000262u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPNotifyToggleHUD;)")
     heard.call(">folded-low32(nBPNotifyToggleHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -398,8 +398,8 @@ pub fn APrimalCharacter.bp_override_held_item_slot(this: APrimalCharacter, arg0:
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000262u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000262u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000263u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000263u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPOverrideHeldItemSlot;)")
     heard.call(">folded-low32(nBPOverrideHeldItemSlot;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -448,8 +448,8 @@ pub fn APrimalDinoCharacter.bp_draw_to_rider_hud(this: APrimalDinoCharacter, arg
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000263u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000263u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000264u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000264u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPDrawToRiderHUD;)")
     heard.call(">folded-low32(nBPDrawToRiderHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -473,8 +473,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_alpha(this: APrimalDinoCharacter, p
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000264u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000264u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000265u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000265u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPGetCrosshairAlpha;)")
     heard.call(">folded-low32(nBPGetCrosshairAlpha;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -499,8 +499,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_color(this: APrimalDinoCharacter, p
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65584;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x8000025cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x8000025du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65656;,nBPGetCrosshairColor;)")
     heard.call(">folded-low32(nBPGetCrosshairColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -524,8 +524,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_location(this: APrimalDinoCharacter
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000265u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000265u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000266u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000266u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65640;,nBPGetCrosshairLocation;)")
     heard.call(">folded-low32(nBPGetCrosshairLocation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -550,8 +550,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_spread(this: APrimalDinoCharacter, 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000266u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000266u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000267u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000267u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPGetCrosshairSpread;)")
     heard.call(">folded-low32(nBPGetCrosshairSpread;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -579,8 +579,8 @@ pub fn APrimalDinoCharacter.prevent_showing_dino_tooltip(this: APrimalDinoCharac
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000267u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000267u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000268u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000268u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nPreventShowingDinoTooltip;)")
     heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -637,8 +637,8 @@ pub fn APrimalStructure.blueprint_draw_hud(this: APrimalStructure, arg0: u64, ar
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000268u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x80000268u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000269u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x80000269u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65640;,nBlueprintDrawHUD;)")
     heard.call(">folded-low32(nBlueprintDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -806,8 +806,8 @@ pub fn AShooterGameState.bp_draw_game_state_hud(this: AShooterGameState, arg0: u
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000269u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000269u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000026au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x8000026au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterGameState;,@stack65624;,nBPDrawGameStateHUD;)")
     heard.call(">folded-low32(nBPDrawGameStateHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterGameState+56;)")
@@ -2517,6 +2517,516 @@ pub fn UCanvas.set_linear_draw_color(mut this: UCanvas, arg0: FLinearColor, arg1
     }
 }
 
+/// @derived ShooterGame.exe UCanvas::StrLen
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, mut arg3: f32, arg0_at: UFont, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let round2: u64 = 0
+    let x5: f32 = 0.0
+    let x6: f32 = 0.0
+    let x7: u32 = 0
+    let way5: u8 = 0
+    let x8: u32 = 0
+    let way6: u8 = 0
+    let way7: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg1.count == 0i32
+    let v3 = v2 || ((arg1.items___.get_cloned(0u64) ?? 0u16) == 0u16)
+    let v4 = arg0_at.font_cache_type == 0u8
+    let v5 = arg0_at.is_remapped == 0i32
+    let v6 = arg0_at.char_remap_pairs_hash_size == 0i32
+    let v7 = arg0_at.char_remap_pairs_hash_secondary_data_data == 0u64
+    let v8 = arg0_at.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v9 = arg0_at.font_cache_type == 1u8
+    let v10 = if (48i32 < arg0_at.num_characters) { (if (48i32 < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(48u64) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
+    let v11 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned((((v8 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)) ?? FSetElementId {}).index.to_u32() }
+    let v12 = v11 == 0xffffffffu32
+    let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(65u64) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
+    let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned(((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))) ?? FSetElementId {}).index.to_u32() }
+    let v15 = v14 == 0xffffffffu32
+    let v16 = if v2 { ark_place(3, 0) } else { arg1.data }
+    if arg0 != 0u64 {
+        round1 = 0u64
+        loop {
+            if v2 || ((arg1.items___.get_cloned(round1) ?? 0u16) == 0u16) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+        heard.call(">UCanvas::MeasureStringInternal(${"@stack65592;"},${heard.thing(v16)},${"${round1.to_u32().to_i32()}"},${"${0i32}"},${"${2u32}"},${"@stack65528;"})")
+        heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${48u16}"},${"@stack65640;"},${"@stack65632;"})")
+        if v4 {
+            if arg0_at.is_remapped != 0i32 {
+                if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                    if v11 != 0xffffffffu32 {
+                        x1 = v11
+                        loop {
+                            let v17 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 48u16
+                            let v18 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                            way1 = if v17 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x1 = v18.to_u32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if v9 {
+                if arg0_at.is_remapped != 0i32 {
+                    if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                        if v11 != 0xffffffffu32 {
+                            x2 = v11
+                            loop {
+                                let v19 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 48u16
+                                let v20 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                way2 = if v19 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 48u16) && (v20.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                x2 = v20.to_u32()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v21 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v22 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v21 == 0u64) { 127u16 } else { (if (v21 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v23 = v22.to_u32().to_i32() < arg0_at.characters_count
+        let v24 = (arg0_at.characters_.get_cloned(v22.to_u64()) ?? FFontCharacter {}).texture_index
+        let v25 = v24.to_u32().to_i32() < arg0_at.textures_count
+        let v26 = (arg0_at.textures___.get_cloned(v24.to_u64()) ?? 0u64) == 0u64
+        let v27 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v28 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v27 == 0u64) { 127u16 } else { (if (v27 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v29 = v28.to_u32().to_i32() < arg0_at.characters_count
+        let v30 = if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v22.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { (arg0_at.characters_.get_cloned(v28.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+        let v31 = (v30 == 0.0f32) || std.f32.is_nan(v30)
+        if v31 {
+            heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${65u16}"},${"@stack65640;"},${"@stack65632;"})")
+            if v4 {
+                if arg0_at.is_remapped != 0i32 {
+                    if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                        if v14 != 0xffffffffu32 {
+                            x3 = v14
+                            loop {
+                                let v32 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 65u16
+                                let v33 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                way3 = if v32 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                if way3 != 0u8 { break }
+                                x3 = v33.to_u32()
+                            }
+                        }
+                    }
+                }
+            } else {
+                if v9 {
+                    if arg0_at.is_remapped != 0i32 {
+                        if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                            if v14 != 0xffffffffu32 {
+                                x4 = v14
+                                loop {
+                                    let v34 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 65u16
+                                    let v35 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                    way4 = if v34 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 65u16) && (v35.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    if way4 != 0u8 { break }
+                                    x4 = v35.to_u32()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v36 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v37 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v36 == 0u64) { 127u16 } else { (if (v36 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v38 = (arg0_at.characters_.get_cloned(v37.to_u64()) ?? FFontCharacter {}).texture_index
+        let v39 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        if !v3 {
+            round2 = 0u64
+            x5 = 0.0f32
+            x6 = 0.0f32
+            loop {
+                let v40 = round2.wrapping_add(1u64)
+                let v41 = arg1.items___.get_cloned(v40) ?? 0u16
+                let v42 = (((((v41 == 32u16) || (v41 == 9u16)) || (v41 == 10u16)) || (v41 == 11u16)) || (v41 == 12u16)) || (v41 == 13u16)
+                let v43 = arg1.items___.get_cloned(round2) ?? 0u16
+                let v44 = if (v43.to_u32().to_i32() < arg0_at.num_characters) { (if (v43.to_u32().to_i32() < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(v43.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (v43 < 32u16) { v43 } else { 127u16 }) } else { v43 }) } else { 127u16 }) } else { 127u16 }
+                let v45 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned((v8.to_u16() & v43).to_u64()) ?? FSetElementId {}).index.to_u32() }
+                let v46 = v45 == 0xffffffffu32
+                let v47 = v16.wrapping_add(((round2 & 0x7fffffffffffffffu64) << 1u64)) < v16.wrapping_add((round1.to_u32().to_i32().to_i64().to_u64() << 1u64))
+                if v47 {
+                    heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${v43}"},${"@stack65640;"},${"@stack65632;"})")
+                    if v4 {
+                        if arg0_at.is_remapped != 0i32 {
+                            if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                                if v45 != 0xffffffffu32 {
+                                    x7 = v45
+                                    loop {
+                                        let v48 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == v43
+                                        let v49 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                        way5 = if v48 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != v43) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                        if way5 != 0u8 { break }
+                                        x7 = v49.to_u32()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if v9 {
+                            if arg0_at.is_remapped != 0i32 {
+                                if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                                    if v45 != 0xffffffffu32 {
+                                        x8 = v45
+                                        loop {
+                                            let v50 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == v43
+                                            let v51 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                            way6 = if v50 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != v43) && (v51.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                            if way6 != 0u8 { break }
+                                            x8 = v51.to_u32()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    heard.call(">MSVCR120%21iswspace(${"${v41}"})")
+                }
+                let v52 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+                let v53 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v54 = v53.to_u32().to_i32() < arg0_at.characters_count
+                let v55 = (arg0_at.characters_.get_cloned(v53.to_u64()) ?? FFontCharacter {}).texture_index
+                let v56 = v55.to_u32().to_i32() < arg0_at.textures_count
+                let v57 = (arg0_at.textures___.get_cloned(v55.to_u64()) ?? 0u64) == 0u64
+                let v58 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+                let v59 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v58 == 0u64) { 127u16 } else { (if (v58 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v60 = v59.to_u32().to_i32() < arg0_at.characters_count
+                let v61 = (if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v53.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { (arg0_at.characters_.get_cloned(v59.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * 1.0f32
+                let v62 = (if v42 { v61 } else { (if (!(v42 != ((v41 & 0x1u16) != 0u16)) && ((v41 >> 1u16) == 0u16)) { v61 } else { (v61 + ((arg0_at.kerning.to_f32() + 0.0f32) * 1.0f32)) }) }) + x5
+                let v63 = if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v53.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v59.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+                let v64 = (v63 == 0.0f32) || std.f32.is_nan(v63)
+                let v65 = (1.0f32 * 0.0f32) + ((if v64 { (if (v43 == 10u16) { (if v31 { (if v4 { (if (v37.to_u32().to_i32() < arg0_at.characters_count) { (if (v38.to_u32().to_i32() < arg0_at.textures_count) { (if ((arg0_at.textures___.get_cloned(v38.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v37.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { (arg0_at.max_char_height_.get_cloned(ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v22.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v28.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v63 }) } else { v63 }) * 1.0f32)
+                let v66 = if (v65 <= x6) { x6 } else { v65 }
+                way7 = if !v47 { 1u8 } else if v47 && (v41 == 0u16) { 2u8 } else { 0u8 }
+                if way7 != 0u8 { break }
+                let next_round2 = v40
+                let next_x5 = v62
+                let next_x6 = v66
+                round2 = next_round2
+                x5 = next_x5
+                x6 = next_x6
+            }
+        }
+    }
+    let v67 = way7 == 1u8
+    let v68 = round2.wrapping_add(1u64)
+    let v69 = arg1.items___.get_cloned(v68) ?? 0u16
+    let v70 = (((((v69 == 32u16) || (v69 == 9u16)) || (v69 == 10u16)) || (v69 == 11u16)) || (v69 == 12u16)) || (v69 == 13u16)
+    let v71 = arg1.items___.get_cloned(round2) ?? 0u16
+    let v72 = if (v71.to_u32().to_i32() < arg0_at.num_characters) { (if (v71.to_u32().to_i32() < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(v71.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (v71 < 32u16) { v71 } else { 127u16 }) } else { v71 }) } else { 127u16 }) } else { 127u16 }
+    let v73 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned((v8.to_u16() & v71).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v74 = v73 == 0xffffffffu32
+    let v75 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v76 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v75 == 0u64) { 127u16 } else { (if (v75 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v77 = v76.to_u32().to_i32() < arg0_at.characters_count
+    let v78 = (arg0_at.characters_.get_cloned(v76.to_u64()) ?? FFontCharacter {}).texture_index
+    let v79 = v78.to_u32().to_i32() < arg0_at.textures_count
+    let v80 = (arg0_at.textures___.get_cloned(v78.to_u64()) ?? 0u64) == 0u64
+    let v81 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v82 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v81 == 0u64) { 127u16 } else { (if (v81 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v83 = v82.to_u32().to_i32() < arg0_at.characters_count
+    let v84 = (if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v76.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { (arg0_at.characters_.get_cloned(v82.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * 1.0f32
+    let v85 = (if v70 { v84 } else { (if (!(v70 != ((v69 & 0x1u16) != 0u16)) && ((v69 >> 1u16) == 0u16)) { v84 } else { (v84 + ((arg0_at.kerning.to_f32() + 0.0f32) * 1.0f32)) }) }) + x5
+    let v86 = if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v76.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v82.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v87 = (v86 == 0.0f32) || std.f32.is_nan(v86)
+    let v88 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v89 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v88 == 0u64) { 127u16 } else { (if (v88 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v90 = v89.to_u32().to_i32() < arg0_at.characters_count
+    let v91 = (arg0_at.characters_.get_cloned(v89.to_u64()) ?? FFontCharacter {}).texture_index
+    let v92 = v91.to_u32().to_i32() < arg0_at.textures_count
+    let v93 = (arg0_at.textures___.get_cloned(v91.to_u64()) ?? 0u64) == 0u64
+    let v94 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v95 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v94 == 0u64) { 127u16 } else { (if (v94 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v96 = v95.to_u32().to_i32() < arg0_at.characters_count
+    let v97 = if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v89.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { (arg0_at.characters_.get_cloned(v95.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v98 = (v97 == 0.0f32) || std.f32.is_nan(v97)
+    let v99 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v100 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v99 == 0u64) { 127u16 } else { (if (v99 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v101 = (arg0_at.characters_.get_cloned(v100.to_u64()) ?? FFontCharacter {}).texture_index
+    let v102 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v103 = (1.0f32 * 0.0f32) + ((if v87 { (if (v71 == 10u16) { (if v98 { (if v4 { (if (v100.to_u32().to_i32() < arg0_at.characters_count) { (if (v101.to_u32().to_i32() < arg0_at.textures_count) { (if ((arg0_at.textures___.get_cloned(v101.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v100.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { (arg0_at.max_char_height_.get_cloned(ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v89.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v95.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v86 }) } else { v86 }) * 1.0f32)
+    let v104 = if (v103 <= x6) { x6 } else { v103 }
+    if arg0 != 0u64 {
+        if v3 {
+            arg2 = 0.0f32
+            arg3 = 0.0f32
+        } else {
+            if v67 {
+                arg2 = x5
+                arg3 = x6
+            } else {
+                arg2 = v85
+                if v103 <= x6 {
+                    arg3 = x6
+                } else {
+                    arg3 = v103
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UCanvas::TextSize
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, mut arg3: f32, arg4: f32, arg5: f32, arg0_at: UFont, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let round2: u64 = 0
+    let x5: f32 = 0.0
+    let x6: f32 = 0.0
+    let x7: u32 = 0
+    let way5: u8 = 0
+    let x8: u32 = 0
+    let way6: u8 = 0
+    let way7: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg1.count == 0i32
+    let v3 = v2 || ((arg1.items___.get_cloned(0u64) ?? 0u16) == 0u16)
+    let v4 = arg0_at.font_cache_type == 0u8
+    let v5 = arg0_at.is_remapped == 0i32
+    let v6 = arg0_at.char_remap_pairs_hash_size == 0i32
+    let v7 = arg0_at.char_remap_pairs_hash_secondary_data_data == 0u64
+    let v8 = arg0_at.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v9 = arg0_at.font_cache_type == 1u8
+    let v10 = if (48i32 < arg0_at.num_characters) { (if (48i32 < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(48u64) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
+    let v11 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned((((v8 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)) ?? FSetElementId {}).index.to_u32() }
+    let v12 = v11 == 0xffffffffu32
+    let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(65u64) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
+    let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned(((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))) ?? FSetElementId {}).index.to_u32() }
+    let v15 = v14 == 0xffffffffu32
+    let v16 = if v2 { ark_place(3, 0) } else { arg1.data }
+    if arg0 != 0u64 {
+        round1 = 0u64
+        loop {
+            if v2 || ((arg1.items___.get_cloned(round1) ?? 0u16) == 0u16) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+        heard.call(">UCanvas::MeasureStringInternal(${"@stack65624;"},${heard.thing(v16)},${"${round1.to_u32().to_i32()}"},${"${0i32}"},${"${2u32}"},${"@stack65528;"})")
+        heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${48u16}"},${"@stack65672;"},${"@stack65664;"})")
+        if v4 {
+            if arg0_at.is_remapped != 0i32 {
+                if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                    if v11 != 0xffffffffu32 {
+                        x1 = v11
+                        loop {
+                            let v17 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 48u16
+                            let v18 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                            way1 = if v17 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x1 = v18.to_u32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if v9 {
+                if arg0_at.is_remapped != 0i32 {
+                    if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                        if v11 != 0xffffffffu32 {
+                            x2 = v11
+                            loop {
+                                let v19 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 48u16
+                                let v20 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                way2 = if v19 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 48u16) && (v20.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                x2 = v20.to_u32()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v21 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v22 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v21 == 0u64) { 127u16 } else { (if (v21 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v23 = v22.to_u32().to_i32() < arg0_at.characters_count
+        let v24 = (arg0_at.characters_.get_cloned(v22.to_u64()) ?? FFontCharacter {}).texture_index
+        let v25 = v24.to_u32().to_i32() < arg0_at.textures_count
+        let v26 = (arg0_at.textures___.get_cloned(v24.to_u64()) ?? 0u64) == 0u64
+        let v27 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v28 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v27 == 0u64) { 127u16 } else { (if (v27 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v29 = v28.to_u32().to_i32() < arg0_at.characters_count
+        let v30 = if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v22.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { (arg0_at.characters_.get_cloned(v28.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+        let v31 = (v30 == 0.0f32) || std.f32.is_nan(v30)
+        if v31 {
+            heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${65u16}"},${"@stack65672;"},${"@stack65664;"})")
+            if v4 {
+                if arg0_at.is_remapped != 0i32 {
+                    if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                        if v14 != 0xffffffffu32 {
+                            x3 = v14
+                            loop {
+                                let v32 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 65u16
+                                let v33 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                way3 = if v32 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                if way3 != 0u8 { break }
+                                x3 = v33.to_u32()
+                            }
+                        }
+                    }
+                }
+            } else {
+                if v9 {
+                    if arg0_at.is_remapped != 0i32 {
+                        if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                            if v14 != 0xffffffffu32 {
+                                x4 = v14
+                                loop {
+                                    let v34 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == 65u16
+                                    let v35 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                    way4 = if v34 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != 65u16) && (v35.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    if way4 != 0u8 { break }
+                                    x4 = v35.to_u32()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v36 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v37 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v36 == 0u64) { 127u16 } else { (if (v36 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v38 = (arg0_at.characters_.get_cloned(v37.to_u64()) ?? FFontCharacter {}).texture_index
+        let v39 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        if !v3 {
+            round2 = 0u64
+            x5 = 0.0f32
+            x6 = 0.0f32
+            loop {
+                let v40 = round2.wrapping_add(1u64)
+                let v41 = arg1.items___.get_cloned(v40) ?? 0u16
+                let v42 = (((((v41 == 32u16) || (v41 == 9u16)) || (v41 == 10u16)) || (v41 == 11u16)) || (v41 == 12u16)) || (v41 == 13u16)
+                let v43 = arg1.items___.get_cloned(round2) ?? 0u16
+                let v44 = if (v43.to_u32().to_i32() < arg0_at.num_characters) { (if (v43.to_u32().to_i32() < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(v43.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (v43 < 32u16) { v43 } else { 127u16 }) } else { v43 }) } else { 127u16 }) } else { 127u16 }
+                let v45 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned((v8.to_u16() & v43).to_u64()) ?? FSetElementId {}).index.to_u32() }
+                let v46 = v45 == 0xffffffffu32
+                let v47 = v16.wrapping_add(((round2 & 0x7fffffffffffffffu64) << 1u64)) < v16.wrapping_add((round1.to_u32().to_i32().to_i64().to_u64() << 1u64))
+                if v47 {
+                    heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${v43}"},${"@stack65672;"},${"@stack65664;"})")
+                    if v4 {
+                        if arg0_at.is_remapped != 0i32 {
+                            if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                                if v45 != 0xffffffffu32 {
+                                    x7 = v45
+                                    loop {
+                                        let v48 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == v43
+                                        let v49 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                        way5 = if v48 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != v43) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                        if way5 != 0u8 { break }
+                                        x7 = v49.to_u32()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if v9 {
+                            if arg0_at.is_remapped != 0i32 {
+                                if arg0_at.char_remap_pairs_hash_size != 0i32 {
+                                    if v45 != 0xffffffffu32 {
+                                        x8 = v45
+                                        loop {
+                                            let v50 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == v43
+                                            let v51 = (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                                            way6 = if v50 { 1u8 } else if ((arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != v43) && (v51.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                            if way6 != 0u8 { break }
+                                            x8 = v51.to_u32()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    heard.call(">MSVCR120%21iswspace(${"${v41}"})")
+                }
+                let v52 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+                let v53 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v54 = v53.to_u32().to_i32() < arg0_at.characters_count
+                let v55 = (arg0_at.characters_.get_cloned(v53.to_u64()) ?? FFontCharacter {}).texture_index
+                let v56 = v55.to_u32().to_i32() < arg0_at.textures_count
+                let v57 = (arg0_at.textures___.get_cloned(v55.to_u64()) ?? 0u64) == 0u64
+                let v58 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+                let v59 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v58 == 0u64) { 127u16 } else { (if (v58 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v60 = v59.to_u32().to_i32() < arg0_at.characters_count
+                let v61 = (if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v53.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { (arg0_at.characters_.get_cloned(v59.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg4
+                let v62 = (if v42 { v61 } else { (if (!(v42 != ((v41 & 0x1u16) != 0u16)) && ((v41 >> 1u16) == 0u16)) { v61 } else { (v61 + ((arg0_at.kerning.to_f32() + 0.0f32) * arg4)) }) }) + x5
+                let v63 = if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v53.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v59.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+                let v64 = (v63 == 0.0f32) || std.f32.is_nan(v63)
+                let v65 = (arg5 * 0.0f32) + ((if v64 { (if (v43 == 10u16) { (if v31 { (if v4 { (if (v37.to_u32().to_i32() < arg0_at.characters_count) { (if (v38.to_u32().to_i32() < arg0_at.textures_count) { (if ((arg0_at.textures___.get_cloned(v38.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v37.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { (arg0_at.max_char_height_.get_cloned(ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v22.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v28.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v63 }) } else { v63 }) * arg5)
+                let v66 = if (v65 <= x6) { x6 } else { v65 }
+                way7 = if !v47 { 1u8 } else if v47 && (v41 == 0u16) { 2u8 } else { 0u8 }
+                if way7 != 0u8 { break }
+                let next_round2 = v40
+                let next_x5 = v62
+                let next_x6 = v66
+                round2 = next_round2
+                x5 = next_x5
+                x6 = next_x6
+            }
+        }
+    }
+    let v67 = way7 == 1u8
+    let v68 = round2.wrapping_add(1u64)
+    let v69 = arg1.items___.get_cloned(v68) ?? 0u16
+    let v70 = (((((v69 == 32u16) || (v69 == 9u16)) || (v69 == 10u16)) || (v69 == 11u16)) || (v69 == 12u16)) || (v69 == 13u16)
+    let v71 = arg1.items___.get_cloned(round2) ?? 0u16
+    let v72 = if (v71.to_u32().to_i32() < arg0_at.num_characters) { (if (v71.to_u32().to_i32() < arg0_at.characters_count) { (if ((arg0_at.characters_.get_cloned(v71.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (v71 < 32u16) { v71 } else { 127u16 }) } else { v71 }) } else { 127u16 }) } else { 127u16 }
+    let v73 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.char_remap_pairs_hash_secondary_data_data__.get_cloned((v8.to_u16() & v71).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v74 = v73 == 0xffffffffu32
+    let v75 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v76 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v75 == 0u64) { 127u16 } else { (if (v75 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v77 = v76.to_u32().to_i32() < arg0_at.characters_count
+    let v78 = (arg0_at.characters_.get_cloned(v76.to_u64()) ?? FFontCharacter {}).texture_index
+    let v79 = v78.to_u32().to_i32() < arg0_at.textures_count
+    let v80 = (arg0_at.textures___.get_cloned(v78.to_u64()) ?? 0u64) == 0u64
+    let v81 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v82 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v81 == 0u64) { 127u16 } else { (if (v81 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v83 = v82.to_u32().to_i32() < arg0_at.characters_count
+    let v84 = (if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v76.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { (arg0_at.characters_.get_cloned(v82.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg4
+    let v85 = (if v70 { v84 } else { (if (!(v70 != ((v69 & 0x1u16) != 0u16)) && ((v69 >> 1u16) == 0u16)) { v84 } else { (v84 + ((arg0_at.kerning.to_f32() + 0.0f32) * arg4)) }) }) + x5
+    let v86 = if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v76.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v82.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v87 = (v86 == 0.0f32) || std.f32.is_nan(v86)
+    let v88 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v89 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v88 == 0u64) { 127u16 } else { (if (v88 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v90 = v89.to_u32().to_i32() < arg0_at.characters_count
+    let v91 = (arg0_at.characters_.get_cloned(v89.to_u64()) ?? FFontCharacter {}).texture_index
+    let v92 = v91.to_u32().to_i32() < arg0_at.textures_count
+    let v93 = (arg0_at.textures___.get_cloned(v91.to_u64()) ?? 0u64) == 0u64
+    let v94 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v95 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v94 == 0u64) { 127u16 } else { (if (v94 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v96 = v95.to_u32().to_i32() < arg0_at.characters_count
+    let v97 = if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { (arg0_at.characters_.get_cloned(v89.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { (arg0_at.characters_.get_cloned(v95.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v98 = (v97 == 0.0f32) || std.f32.is_nan(v97)
+    let v99 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v100 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v99 == 0u64) { 127u16 } else { (if (v99 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v101 = (arg0_at.characters_.get_cloned(v100.to_u64()) ?? FFontCharacter {}).texture_index
+    let v102 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v103 = (arg5 * 0.0f32) + ((if v87 { (if (v71 == 10u16) { (if v98 { (if v4 { (if (v100.to_u32().to_i32() < arg0_at.characters_count) { (if (v101.to_u32().to_i32() < arg0_at.textures_count) { (if ((arg0_at.textures___.get_cloned(v101.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v100.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { (arg0_at.max_char_height_.get_cloned(ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { (arg0_at.char_remap_pairs_elements_data_.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v89.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { (arg0_at.max_char_height_.get_cloned(ark_signed_divide(v95.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v86 }) } else { v86 }) * arg5)
+    let v104 = if (v103 <= x6) { x6 } else { v103 }
+    if arg0 != 0u64 {
+        arg2 = ark_whole_32_32((if v3 { 0.0f32 } else { (if v67 { x5 } else { v85 }) })).to_f32()
+        arg3 = ark_whole_32_32((if v3 { 0.0f32 } else { (if v67 { x6 } else { v104 }) })).to_f32()
+    }
+}
+
 /// @derived ShooterGame.exe UGameInstance::GetLocalPlayerIterator
 pub fn UGameInstance.get_local_player_iterator(this: UGameInstance, mut heard: Heard) -> TIndexedContainerIterator_TArray_ULocalPlayer_TSizedDefaultAllocator_32_ULocalPlayer_int {
     heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d(${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(1, 56))},${"${0i32}"})")
@@ -3594,8 +4104,8 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
 /// Holds where a `UHUDElementBarWidget` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UHUDElementBarWidget.update_boost_icon_visibility(this: UHUDElementBarWidget, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000026au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 132))},${heard.name(0x8000026au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000026bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 132))},${heard.name(0x8000026bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDElementBarWidget;,@stack65624;,nUpdateBoostIconVisibility;)")
     heard.call(">folded-low32(nUpdateBoostIconVisibility;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UHUDElementBarWidget+56;)")

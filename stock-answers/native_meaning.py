@@ -430,12 +430,14 @@ def write_guard(v, init, depth=0):
     return ONE
 
 
-def heap_text(v, n, heap, depth=0):
-    """Resolve a temporary heap FString (or ite of them) to `node('text', 64, ...)`."""
+def heap_text(v, n, heap, depth=0, heap_name=None):
+    """Resolve a temporary heap FString (or ite of them) to `node('text', 64, ...)` or `node('name_text', 64, ...)`."""
     if depth > 24:
         return None
     if is_const(v, 0) and is_const(n, 0):
         return node("text", 64, "")
+    if heap_name and v.op == "ptr" and v.a[0] in heap_name and v.a[1] == 0:
+        return node("name_text", 64, heap_name[v.a[0]])
     if v.op == "ptr" and v.a[0] in heap and v.a[1] == 0 and n.op == "const" and 1 <= n.a[0] <= 4096:
         block = heap[v.a[0]]
         if all(i in block and block[i].op == "const" for i in range(2 * n.a[0])):
@@ -449,9 +451,9 @@ def heap_text(v, n, heap, depth=0):
         c = v.a[0]
         n1 = n.a[1] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), c))
         n2 = n.a[2] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), no(c)))
-        a = heap_text(v.a[1], n1, heap, depth + 1)
-        b = heap_text(v.a[2], n2, heap, depth + 1)
-        if a is not None and b is not None:
+        a = heap_text(v.a[1], n1, heap, depth + 1, heap_name)
+        b = heap_text(v.a[2], n2, heap, depth + 1, heap_name)
+        if a is not None and b is not None and not (a.op == "text" and b.op == "name_text") and not (a.op == "name_text" and b.op == "text"):
             return ite(c, a, b)
     return None
 
@@ -654,6 +656,8 @@ def add(a, b):
         return const(a.a[0] + b.a[0], a.w)
     if a.op == "const":
         a, b = b, a
+    if a.op == "name_len" and b.op == "const" and b.a[0] < 2:
+        return ZERO
     if is_const(b, 0):
         return a
     if b.op == "const":
@@ -700,6 +704,8 @@ def sub(a, b):
 def mul(a, b):
     if a.op == "const":
         a, b = b, a
+    if a.op == "name_len" and b.op == "const" and b.a[0] < 2:
+        return ZERO
     if b.op == "const":
         v = b.a[0]
         if a.op == "const":
@@ -733,6 +739,8 @@ def same(a, b):
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
         a, b = b, a
+    if a.op == "name_len" and b.op == "const" and b.a[0] < 2:
+        return ZERO
     if a.op in REGISTERED and (b.op in REGISTERED or b.op == "const"):
         return ZERO
     if a.op == "ptr" or b.op == "ptr":
@@ -1845,6 +1853,8 @@ class Events:
                 looked.append((of, bool(names), slot != 0))
                 if (at := next((i for i, n in enumerate(names) if n.lower() == name.lower()), None)) is not None:
                     return looked, (of, at)
+            if owner == "UObject":
+                break
         return looked, None
 
     def values(self, of, at):
@@ -1936,7 +1946,7 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy", "tls")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy", "heap_name", "tls")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
@@ -1944,6 +1954,7 @@ class State:
         self.heap = {}
         self.freed = frozenset()
         self.heap_copy = {}
+        self.heap_name = {}
         self.tls = {}
 
     def copy(self):
@@ -1952,6 +1963,7 @@ class State:
         s.heap = {key: data.copy() for key, data in self.heap.items()}
         s.freed = self.freed
         s.heap_copy = dict(self.heap_copy)
+        s.heap_name = dict(self.heap_name)
         s.tls = dict(self.tls)
         s.facts = self.facts
         return s
@@ -2223,7 +2235,7 @@ class Reader:
             for path, (leaf, v) in list(by_path.items()):
                 if path.endswith("#data") and leaf.to == "wchar_t":
                     num_entry = by_path.get(path[:-5] + "#num")
-                    if num_entry and (tv := heap_text(v, num_entry[1], s.heap)) is not None:
+                    if num_entry and (tv := heap_text(v, num_entry[1], s.heap, heap_name=s.heap_name)) is not None:
                         writes["result", leaf] = tv
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
@@ -2413,6 +2425,24 @@ class Reader:
                         text = self.a.name_of_index[idx] + (f"_{num - 1}" if num else "")
                     else:
                         raise NotPlain("calls " + name)
+                elif raw_name.op != "unk":
+                    if name == "FName::AppendString":
+                        cur_num = self.fetch(add(out, const(8, 64)), 4, s)
+                        if not is_const(cur_num, 0):
+                            raise NotPlain("calls " + name)
+                    sig = self.p.prototype(rva, *self.p.names[rva])
+                    s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                    chars_base = f"heap{len(self.allocations)}"
+                    self.allocations[chars_base] = None
+                    s.heap[chars_base] = {}
+                    s.heap_name[chars_base] = raw_name
+                    chars_ptr = node("ptr", 64, chars_base, 0)
+                    n_chars = node("name_len", 32, raw_name)
+                    self.store(s, *self.deeper(*self.reach(out, s), 8), chars_ptr)
+                    self.store(s, *self.deeper(*self.reach(add(out, const(8, 64)), s), 4), n_chars)
+                    self.store(s, *self.deeper(*self.reach(add(out, const(12, 64)), s), 4), n_chars)
+                    self.forget(s)
+                    return s
                 else:
                     raise NotPlain("calls " + name)
                 if name == "FName::AppendString":
@@ -2625,6 +2655,7 @@ class Reader:
             for b in live_targets:
                 s.heap.pop(b)
                 s.heap_copy.pop(b, None)
+                s.heap_name.pop(b, None)
                 s.freed = s.freed | {b}
             return s
         if live_old.op == "ptr" and live_old.a[0] in self.allocations:
@@ -2632,6 +2663,7 @@ class Reader:
                 raise NotPlain("invalid temporary allocation base")
             prior = s.heap.pop(live_old.a[0])
             s.heap_copy.pop(live_old.a[0], None)
+            s.heap_name.pop(live_old.a[0], None)
             s.freed = s.freed | {live_old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
             if (resized := self.caller_realloc(old, size, s)) is not None:
@@ -3118,16 +3150,24 @@ class Reader:
         return s
 
     def wcsnicmp_call(self, s, name):
-        """`_wcsnicmp` / `wcsncmp` for constant `n <= 256` and constant wide strings."""
-        p1, p2, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
-        if count.op != "const" or count.a[0] > 256:
-            raise NotPlain(f"calls {name}")
-        n = count.a[0]
-        fold = name.endswith("_wcsnicmp")
-        def read_wide(p):
+        """`_wcsnicmp` / `wcsncmp` / `_wcsicmp` / `wcscmp` / `_stricmp` / `strcmp` on constant strings."""
+        short = name.rsplit("!", 1)[-1]
+        bounded = short in ("_wcsnicmp", "wcsncmp", "_strnicmp", "strncmp")
+        wide = "wcs" in short
+        fold = "icmp" in short
+        p1, p2 = self.reg(s, "rcx"), self.reg(s, "rdx")
+        if bounded:
+            count = self.reg(s, "r8")
+            if count.op != "const" or count.a[0] > 256:
+                raise NotPlain(f"calls {name}")
+            n = count.a[0]
+        else:
+            count, n = None, 4096
+        step = 2 if wide else 1
+        def read_str(p):
             chars = []
             while len(chars) < n:
-                v = self.fetch(add(p, const(2 * len(chars), 64)), 2, s)
+                v = self.fetch(add(p, const(step * len(chars), 64)), step, s)
                 if v.op != "const":
                     return None
                 c = v.a[0]
@@ -3135,10 +3175,12 @@ class Reader:
                     break
                 chars.append(chr(c + 32) if fold and 65 <= c <= 90 else chr(c))
             return "".join(chars)
-        x, y = read_wide(p1), read_wide(p2)
+        x, y = read_str(p1), read_str(p2)
         if x is None or y is None:
             raise NotPlain(f"calls {name}")
-        s.calls += ((">" + quoted(name), (("const wchar_t *", p1), ("const wchar_t *", p2), ("unsigned __int64", count))),)
+        pt = "const wchar_t *" if wide else "const char *"
+        args = ((pt, p1), (pt, p2), ("unsigned __int64", count)) if bounded else ((pt, p1), (pt, p2))
+        s.calls += ((">" + quoted(name), args),)
         self.forget(s)
         res = (x > y) - (x < y)
         s.regs["rax"] = const(res & 0xFFFFFFFF, 64)
@@ -3404,7 +3446,8 @@ class Reader:
                "LoadStringCacheProperty": string_cache,
                **{f"MSVCR120!{n}": f for n, f in dict(
                    memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, wcsncpy=strncpy_call,
-                   _wcsnicmp=wcsnicmp_call, wcsncmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
+                   _wcsnicmp=wcsnicmp_call, wcsncmp=wcsnicmp_call, _wcsicmp=wcsnicmp_call, wcscmp=wcsnicmp_call,
+                   _stricmp=wcsnicmp_call, strcmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
                    _vsnwprintf=vsnwprintf_call, _wtoi=wtoi_call, _wcstoi64=wcstoi64_call, _wcstoui64=wcstoi64_call, wcsstr=wcsstr_call,
                    free=no_op_outside, _onexit=no_op_outside,
                    _isnan=odd_number, _finite=odd_number,
@@ -3775,10 +3818,10 @@ class Reader:
                 if path.endswith("#data") and leaf.to == "wchar_t":
                     num_entry = by_path.get(path[:-5] + "#num")
                     if num_entry:
-                        if (tv := heap_text(v, num_entry[2], s.heap)) is not None:
+                        if (tv := heap_text(v, num_entry[2], s.heap, heap_name=s.heap_name)) is not None:
                             held[i] = tv
                         elif (rv := resolve_event_str(v)) is not None:
-                            held[i] = rv if rv.op == "text" else ite(same(num_entry[2], const(0, 32)), const(0, 64), rv)
+                            held[i] = rv if rv.op in ("text", "name_text") else ite(same(num_entry[2], const(0, 32)), const(0, 64), rv)
             given = node("block", 64, kind, given.a[1], *held)
         elif kind:
             raise NotPlain("hands an event what lies elsewhere")
@@ -4697,6 +4740,18 @@ class Reader:
             for key, right in b_hc.items():
                 if key not in a_hc and key not in a_freed:
                     s_hc[key] = right
+        a_hn, b_hn = a.heap_name, b.heap_name
+        if a_hn or b_hn:
+            s_hn = s.heap_name
+            for key, left in a_hn.items():
+                right = b_hn.get(key)
+                if right is not None:
+                    s_hn[key] = left if left is right else ite(c, left, right)
+                elif key not in b_freed:
+                    s_hn[key] = left
+            for key, right in b_hn.items():
+                if key not in a_hn and key not in a_freed:
+                    s_hn[key] = right
         a_tls, b_tls = a.tls, b.tls
         if a_tls or b_tls:
             zero64 = const(0, 64)
@@ -5416,9 +5471,14 @@ class Reader:
             check, left, right = base_p.a
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
-            null1 = base_p.a[1].op == "const" and 0 <= base_p.a[1].a[0] < 4096
-            null2 = base_p.a[2].op == "const" and 0 <= base_p.a[2].a[0] < 4096
+            null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
+            null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
             if not null1 and not null2:
+                resolved_c = given_facts(check, s.facts)
+                if is_const(resolved_c, 1):
+                    return self.fetch(add(left, more), n, s)
+                if is_const(resolved_c, 0):
+                    return self.fetch(add(right, more), n, s)
                 return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
             if null1 != null2:
                 live, fact = (base_p.a[2], no(base_p.a[0])) if null1 else (base_p.a[1], base_p.a[0])
@@ -5546,9 +5606,16 @@ class Reader:
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
-            null1 = base_p.a[1].op == "const" and 0 <= base_p.a[1].a[0] < 4096
-            null2 = base_p.a[2].op == "const" and 0 <= base_p.a[2].a[0] < 4096
+            null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
+            null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
             if not null1 and not null2:
+                resolved_c = given_facts(check, s.facts)
+                if is_const(resolved_c, 1):
+                    self.write_at(add(left, more), v, s, guard)
+                    return
+                if is_const(resolved_c, 0):
+                    self.write_at(add(right, more), v, s, guard)
+                    return
                 pt = pointee(base_p)
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:

@@ -110,6 +110,8 @@ class Writer:
             return self.fn.pointer(n)
         if op == "text":
             return f"{self.fn.text_id(n.a[0])}u64"
+        if op == "name_text":
+            return self.name(n.a[0])
         if op == "named":
             return self.fn.made.own_name(*n.a)
         if op == "class":
@@ -361,7 +363,7 @@ def a_place(n, seen=()):
     if n.op == "var":
         loop = n.a[0]
         return n.w == 64 and all(a_place(x, (*seen, n)) for x in (loop.first.get(n), loop.next.get(n)) if x is not None)
-    return n.op in ("ptr", "class", "text") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
+    return n.op in ("ptr", "class", "text", "name_text") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
 
 
 def simple(leaf):
@@ -459,6 +461,10 @@ class Function:
 
     def pointer(self, n):
         base, off = n.a
+        if base == "stack":
+            return f"ark_place(4, {off})"
+        if base.startswith("heap"):
+            return f"ark_place(6, {off})"
         if off < 0:
             raise NotPlain("gives a place before what it was handed")
         if base in ("this", "result") or re.fullmatch(r"arg\d+", base):
@@ -546,7 +552,7 @@ class Function:
         blank = {k for k, v in m.writes.items() if k[0] == "result" and v.op == "unk" and v.a and v.a[0] != "xor"} if m.result else set()
         writes = {k: v for k, v in m.writes.items() if k not in blank}
         for (base, leaf), v in list(writes.items()):
-            if base == "result" and v.op == "text":
+            if base == "result" and v.op in ("text", "name_len"):
                 del writes[base, leaf]
                 continue
             if v.op == "unk" or leaf.kind == "clash":
@@ -1141,6 +1147,8 @@ class Function:
                     dv = told[path + "#data"][1]
                     if dv.op == "text":
                         return "s" + quoted(dv.a[0]).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ";"
+                    if dv.op == "name_text":
+                        return "${heard.name_text(" + w.name(dv.a[0]) + ")}"
                     if dv.op != "unk" and not self.has_temp_ptr(dv):
                         return "${heard.text(" + w.u(dv) + ")}"
                 if is_const(told[path + "#num"][1], 0):
@@ -1642,6 +1650,9 @@ class Made:
                 tv = fn.m.writes.get(("result", leaves[path + "#data"]))
                 if tv is not None and tv.op == "text":
                     return "s" + quoted(tv.a[0]).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ";"
+                if tv is not None and tv.op == "name_text":
+                    data_f = "given." + self.field(fn.m.result, leaves[path + "#data"])
+                    return "${f.heard.name_text(" + data_f + ")}"
                 if tv is not None and fn.texts:
                     data_f = "given." + self.field(fn.m.result, leaves[path + "#data"])
                     arms = ", ".join(f'{i}u64 => "s' + quoted(s).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ';"' for i, s in enumerate(fn.texts))

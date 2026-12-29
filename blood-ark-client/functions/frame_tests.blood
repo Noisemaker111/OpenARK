@@ -125,4 +125,8 @@ test "a frame string's text is recovered from its #data handle" {
     assert f.heard.weak_ptr("TWeakObjectPtr<AActor>", 7i32, 42i32) == "(TWeakObjectPtr<AActor> ObjectIndex=7,ObjectSerialNumber=42)"
     assert f.weak_ptr("TWeakObjectPtr<AActor>", 0i32, 0i32) == "@;"
     assert f.weak_ptr("TWeakObjectPtr<AActor>", 7i32, 42i32) == "(TWeakObjectPtr<AActor> ObjectIndex=7,ObjectSerialNumber=42)"
+    assert f.heard.name_text(0u64) == "sNone;"
+    assert f.heard.thing(ark_place(4u64, -48i64)) == "@stack65584;"
+    assert f.heard.thing(ark_place(4u64, -48i64).wrapping_add(8u64)) == "@stack65576;"
+    assert f.heard.thing(ark_place(6u64, 0i64)) == "@heap;"
 }
