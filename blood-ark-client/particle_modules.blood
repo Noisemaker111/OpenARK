@@ -4,8 +4,16 @@ namespace blood_ark_client
 /// Whether what the module does is built. What it only tells the renderer, or the graphics card's particles, counts as done here.
 @budget(max_heap_allocs: 0)
 pub fn ParticleModuleKind.played(k: ParticleModuleKind) -> bool {
-    k != ParticleModuleKind.Collision && k != ParticleModuleKind.EventReceiverSpawn && k != ParticleModuleKind.LocationBoneSocket && k != ParticleModuleKind.LocationDirect
-        && k != ParticleModuleKind.LocationEmitter && k != ParticleModuleKind.LocationEmitterDirect && k != ParticleModuleKind.LocationSkelVertSurface
+    k != ParticleModuleKind.Collision && k != ParticleModuleKind.EventReceiverSpawn
+}
+
+priv fn find_sibling_emitter(e: ParticleEffect, siblings: [ParticleFlow], names: Vec<str>) -> Option<u64> {
+    if names.is_empty() || names[0u64].is_empty() { return .None }
+    let name = names[0u64]
+    for idx in 0u64..siblings.len() {
+        if siblings[idx].runs && e.emitters[siblings[idx].emitter].name == name { return .Some(idx) }
+    }
+    .None
 }
 
 @budget(max_heap_allocs: 0)
@@ -53,7 +61,7 @@ priv fn particle_long(v: ParticleVec) -> f32 { std.f32.sqrt(v.x * v.x + v.y * v.
 
 /// What a module gives a new particle.
 /// @derived ShooterGame.pdb UParticleModule::Spawn, UParticleModule::SpawnEx of each class
-pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModule, i: u64, mut s: ParticleStage, p: u64, since: f32) {
+pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModule, i: u64, mut s: ParticleStage, siblings: [ParticleFlow], p: u64, since: f32) {
     let d = f.dice[i]
     let r = e.emitters[f.emitter].lods[f.level].required
     let t = f.time
@@ -156,6 +164,72 @@ pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModu
             let lit = if s.own_roll(mut d) < m.num[2u64] { 1u32 } else { 0u32 }
             f.data[own + 5u64] = std.f32.from_bits(lit | (if m.num[1u64] != 0.0f32 { 0x100u32 } else { 0u32 }))
         }
+        .LocationDirect => {
+            // @derived ShooterGame.pdb UParticleModuleLocationDirect::Spawn (0x142fd08d0)
+            let loc = s.three(m.val[0u64], age)
+            let base = if r.local { loc } else { s.stand.place(loc) }
+            let off = s.three(m.val[1u64], t)
+            f.set(own, off)
+            f.set(p + PARTICLE_PLACE, base.plus(off))
+        }
+        .LocationEmitter => {
+            // @derived ShooterGame.pdb UParticleModuleLocationEmitter::Spawn (0x142fd1000)
+            if find_sibling_emitter(e, siblings, m.names) is .Some(si) {
+                let src = siblings[si]
+                if src.active > 0u64 {
+                    let sel = m.num[0u64].to_u8()
+                    let pick = 0i32
+                    if sel == 0u8 {
+                        pick = (s.roll() * src.active.to_f32()).to_i32()
+                        if pick >= src.active.to_i32() { pick = src.active.to_i32() - 1i32 }
+                        if pick < 0i32 { pick = 0i32 }
+                    } else if sel == 1u8 {
+                        let next = f.seq_index[i] + 1i32
+                        if next >= src.active.to_i32() || next < 0i32 { next = 0i32 }
+                        f.seq_index[i] = next
+                        pick = next
+                    }
+                    let sp = src.nth(pick.to_u64())
+                    let src_loc = src.vec(sp + PARTICLE_PLACE)
+                    let src_age = src.data[sp + PARTICLE_AGE]
+                    let src_local = e.emitters[src.emitter].lods[src.level].required.local
+                    let loc = if src_age == 0.0f32 && src_loc.x == 0.0f32 && src_loc.y == 0.0f32 && src_loc.z == 0.0f32 {
+                        if r.local { PARTICLE_ZERO } else { s.stand.at }
+                    } else if src_local == r.local {
+                        src_loc
+                    } else if src_local && !r.local {
+                        s.stand.place(src_loc)
+                    } else {
+                        s.stand.way_back(src_loc.minus(s.stand.at))
+                    }
+                    f.set(p + PARTICLE_PLACE, loc)
+                    if m.num[1u64] != 0.0f32 {
+                        f.push(p, src.vec(sp + PARTICLE_VELOCITY).times(m.num[2u64]))
+                    }
+                    if m.num[3u64] != 0.0f32 {
+                        f.data[p + PARTICLE_ROTATION] = src.data[sp + PARTICLE_ROTATION] * m.num[4u64] + f.data[p + PARTICLE_ROTATION]
+                    }
+                }
+            }
+        }
+        .LocationEmitterDirect => {
+            // @derived ShooterGame.pdb UParticleModuleLocationEmitterDirect::Spawn (0x142fd1720)
+            if find_sibling_emitter(e, siblings, m.names) is .Some(si) {
+                let src = siblings[si]
+                let idx = f.active - 1u64
+                if idx < src.active {
+                    let sp = src.nth(idx)
+                    f.set(p + PARTICLE_PLACE, src.vec(sp + PARTICLE_PLACE))
+                    f.set(p + PARTICLE_OLD, src.vec(sp + PARTICLE_OLD))
+                    f.set(p + PARTICLE_VELOCITY, src.vec(sp + PARTICLE_VELOCITY))
+                    f.data[p + PARTICLE_AGE] = src.data[sp + PARTICLE_AGE]
+                }
+            }
+        }
+        .LocationBoneSocket | .LocationSkelVertSurface => {
+            // @derived ShooterGame.pdb UParticleModuleLocationBoneSocket::Spawn (0x142fd4730), UParticleModuleLocationSkelVertSurface::Spawn (0x142fd6450)
+            // Returns early when no USkeletalMeshComponent instance parameter is bound.
+        }
         .MeshRotation => {
             if f.mesh_at == 0u64 { return }
             let v = s.own_three(m.val[0u64], t, mut d)
@@ -220,12 +294,12 @@ pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModu
 
 /// What every module that is on does on a tick, one after another.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Tick_ModuleUpdate
-pub fn ParticleFlow.change(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+pub fn ParticleFlow.change(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
     let lod = e.emitters[f.emitter].lods[f.level]
     for i in lod.at_update {
         let m = e.modules[lod.modules[i]]
         if m.on && m.updates {
-            f.changed(m, i, mut s, lod.required, dt)
+            f.changed(e, m, i, mut s, siblings, lod.required, dt)
             if s.heard.on { s.heard.step("${m.class()}::Update", f) }
         }
     }
@@ -233,7 +307,7 @@ pub fn ParticleFlow.change(mut f: ParticleFlow, e: ParticleEffect, mut s: Partic
 
 /// What a module does to the particles there are, the newest first.
 /// @derived ShooterGame.pdb UParticleModule::Update of each class
-priv fn ParticleFlow.changed(mut f: ParticleFlow, m: ParticleModule, i: u64, mut s: ParticleStage, r: ParticleRequired, dt: f32) {
+priv fn ParticleFlow.changed(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModule, i: u64, mut s: ParticleStage, siblings: [ParticleFlow], r: ParticleRequired, dt: f32) {
     // What holds for all particles of the tick is worked out, and rolled, once.
     let once = PARTICLE_ZERO
     let twice = PARTICLE_ZERO
@@ -353,6 +427,32 @@ priv fn ParticleFlow.changed(mut f: ParticleFlow, m: ParticleModule, i: u64, mut
                 let bright = s.one(m.val[1u64], age)
                 f.set(own, s.three(m.val[0u64], age).times(bright))
             }
+            .LocationDirect => {
+                // @derived ShooterGame.pdb UParticleModuleLocationDirect::Update (0x142fd0b80)
+                let loc = s.three(m.val[0u64], age)
+                let base = if r.local { loc } else { s.stand.place(loc) }
+                let sf = s.three(m.val[2u64], age)
+                let delta = base.plus(f.vec(own)).minus(f.vec(p + PARTICLE_PLACE))
+                let inv_dt = if dt > 0.0f32 { 1.0f32 / dt } else { 0.0f32 }
+                f.set(p + PARTICLE_VELOCITY, delta.times(sf.x * inv_dt))
+                f.set(p + PARTICLE_PLACE, delta.times(1.0f32 - sf.x).plus(f.vec(p + PARTICLE_PLACE)))
+            }
+            .LocationEmitterDirect => {
+                // @derived ShooterGame.pdb UParticleModuleLocationEmitterDirect::Update (0x142fd1890)
+                if find_sibling_emitter(e, siblings, m.names) is .Some(si) {
+                    let src = siblings[si]
+                    if n < src.active {
+                        let sp = src.nth(n)
+                        f.set(p + PARTICLE_PLACE, src.vec(sp + PARTICLE_PLACE))
+                        f.set(p + PARTICLE_OLD, src.vec(sp + PARTICLE_OLD))
+                        f.set(p + PARTICLE_VELOCITY, src.vec(sp + PARTICLE_VELOCITY))
+                        f.data[p + PARTICLE_AGE] = src.data[sp + PARTICLE_AGE]
+                    }
+                }
+            }
+            .LocationBoneSocket | .LocationSkelVertSurface => {
+                // @derived ShooterGame.pdb UParticleModuleLocationBoneSocket::Update (0x142fd4d90), UParticleModuleLocationSkelVertSurface::Update (0x142fd6fc0)
+            }
             .MeshRotationRateMultiplyLife => { f.spin_mesh(m, mut s, p) }
             .MeshRotationRateOverLife => { f.spin_mesh(m, mut s, p) }
             .Orbit => {
@@ -387,7 +487,16 @@ pub fn ParticleFlow.change_last(mut f: ParticleFlow, e: ParticleEffect, mut s: P
     let lod = e.emitters[f.emitter].lods[f.level]
     for i in lod.at_update {
         let m = e.modules[lod.modules[i]]
-        if !m.on || !m.finals || m.kind != ParticleModuleKind.SourceMovement { continue }
+        if !m.on || !m.finals { continue }
+        if m.kind == ParticleModuleKind.LocationBoneSocket {
+            s.heard.step("UParticleModuleLocationBoneSocket::FinalUpdate", f)
+            continue
+        }
+        if m.kind == ParticleModuleKind.LocationSkelVertSurface {
+            s.heard.step("UParticleModuleLocationSkelVertSurface::FinalUpdate", f)
+            continue
+        }
+        if m.kind != ParticleModuleKind.SourceMovement { continue }
         let gone = s.stand.at.minus(s.old)
         let n = f.active
         while n > 0u64 {

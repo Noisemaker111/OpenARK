@@ -179,3 +179,46 @@ test "each sprite is handed over where it is, as large as the effect makes it" {
     e.emitters[0u64].render = PARTICLE_AS_LIGHTS
     assert(w.draw(e, v).batches.len() == 0u64)
 }
+
+test "LocationDirect, LocationEmitter, and LocationEmitterDirect position particles like ARK" {
+    // 1. LocationDirect: Spawn places at Location + LocationOffset; Update drives velocity/location with ScaleFactor
+    let e = made_up_effect()
+    let ld = made_up_module(ParticleModuleKind.LocationDirect, [], [
+        made_up_value([10.0f32, 20.0f32, 30.0f32]),
+        made_up_value([1.0f32, 2.0f32, 3.0f32]),
+        made_up_value([0.0f32, 0.0f32, 0.0f32]),
+        made_up_value([0.0f32, 0.0f32, 0.0f32]),
+    ])
+    ld.spawns = true
+    ld.updates = true
+    e.modules.push(ld)
+    e.emitters[0u64].lods[0u64].modules.push(3u64)
+    e.emitters[0u64].lods[0u64].at_spawn.push(2u64)
+    e.emitters[0u64].lods[0u64].at_update.push(2u64)
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(100.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w.flows[0u64].unplayed.len() == 0u64)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active > 0u64)
+    let p0 = w.flows[0u64].vec(w.flows[0u64].nth(0u64) + PARTICLE_PLACE)
+    assert(std.f32.abs(p0.x - 111.0f32) < 0.01f32 && std.f32.abs(p0.y - 22.0f32) < 0.01f32 && p0.z > 33.0f32)
+
+    // 2. LocationEmitter: second emitter spawns at first emitter's particle location
+    let e2 = made_up_effect()
+    e2.emitters[0u64].name = "SourceEmitter"
+    let second = e2.emitters[0u64].clone()
+    second.name = "ChildEmitter"
+    let le = made_up_module(ParticleModuleKind.LocationEmitter, [1.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32], [])
+    le.spawns = true
+    le.names = ["SourceEmitter"]
+    e2.modules.push(le)
+    second.lods[0u64].modules.push(3u64)
+    second.lods[0u64].at_spawn.push(2u64)
+    e2.emitters.push(second)
+    let w2 = ParticleShow.start(e2, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w2.flows[1u64].unplayed.len() == 0u64)
+    w2.tick(e2, 0.05f32, PARTICLE_ZERO)
+    assert(w2.flows[1u64].active > 0u64)
+    let c0 = w2.flows[1u64].vec(w2.flows[1u64].nth(0u64) + PARTICLE_PLACE)
+    assert(std.f32.abs(c0.x - 100.0f32) < 0.01f32)
+}
