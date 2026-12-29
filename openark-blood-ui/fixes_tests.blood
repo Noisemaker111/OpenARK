@@ -60,12 +60,12 @@ priv fn payload_release_json(origin: str, code: u64, min_app: str, seed: [u8; 32
 }
 
 /// Serves the release list, then the three files of one payload release, in the order asked.
-priv fn serve_release(lfd: std.os.Fd, origin: str, code: u64, seed: [u8; 32]) needs { std.sys.Net } {
+priv fn serve_release(lfd: std.os.Fd, done: std.sync.Atomic<bool>, origin: str, code: u64, seed: [u8; 32]) needs { std.sys.Net, std.sys.Poll } {
     let dll = "PAYLOAD-${code}"
-    serve_one_http_response(lfd, std.bytes.of_str(payload_release_json(origin, code, "v0.1.20", seed)))
-    serve_one_http_response(lfd, std.bytes.of_str(signed_manifest(seed, code, dll)))
-    serve_one_http_response(lfd, std.bytes.of_str(dll))
-    serve_one_http_response(lfd, std.bytes.of_str("SYMBOLS-${code}"))
+    serve_one_http_response(lfd, done, std.bytes.of_str(payload_release_json(origin, code, "v0.1.20", seed)))
+    serve_one_http_response(lfd, done, std.bytes.of_str(signed_manifest(seed, code, dll)))
+    serve_one_http_response(lfd, done, std.bytes.of_str(dll))
+    serve_one_http_response(lfd, done, std.bytes.of_str("SYMBOLS-${code}"))
 }
 
 test "a released payload's real owner signature verifies, and any change is refused" {
@@ -129,9 +129,11 @@ test "a join installs, repairs, updates and live-swaps the patch, and refuses wh
         env.feed_url = "${origin}/releases"
         env.origin = origin.clone()
         env.ark_running = true
+        let live_done = std.sync.Atomic.new(false)
         let live: Result<str, str> = scope {
-            let srv = fork { serve_release(lfd, origin, 1043u64, TEST_SEED) }
+            let srv = fork { serve_release(lfd, live_done, origin, 1043u64, TEST_SEED) }
             let got = ensure_launch_ready(env, ark, .None)
+            live_done.store(true, std.sync.Ordering.Release)
             let _ = std.tasks.Task.join_ok(move srv)
             got
         }
@@ -146,9 +148,11 @@ test "a join installs, repairs, updates and live-swaps the patch, and refuses wh
 
         // A release signed by anyone else is never written anywhere.
         let forged: [u8; 32] = [9u8; 32]
+        let forged_done = std.sync.Atomic.new(false)
         let other: Result<Option<u64>, str> = scope {
-            let srv = fork { serve_release(lfd, origin, 1044u64, forged) }
+            let srv = fork { serve_release(lfd, forged_done, origin, 1044u64, forged) }
             let got = refresh_payload(env, 1043u64)
+            forged_done.store(true, std.sync.Ordering.Release)
             let _ = std.tasks.Task.join_ok(move srv)
             got
         }
@@ -264,9 +268,11 @@ test "self-update runs the download's version probe before replacing the exe" {
         put(exe, "MZ_OLD")
         for tag in ["v900.0.0", "v1.0.0"] {
             let update = SelfUpdate { url: "http://127.0.0.1:${port}/OpenARK.exe", sha256: sha.clone(), current_exe: exe.clone(), tag: tag.clone(), state_path: state.clone() }
+            let client_done = std.sync.Atomic.new(false)
             let got: Result<str, str> = scope {
-                let srv = fork { serve_one_http_response(lfd, bytes_of(build.view_of())) }
+                let srv = fork { serve_one_http_response(lfd, client_done, bytes_of(build.view_of())) }
                 let r = download_probe_and_stage(update)
+                client_done.store(true, std.sync.Ordering.Release)
                 let _ = std.tasks.Task.join_ok(move srv)
                 r
             }
