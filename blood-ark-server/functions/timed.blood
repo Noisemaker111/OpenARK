@@ -60,6 +60,117 @@ pub fn APrimalDinoCharacter.add_flyer_take_off_impulse(this: APrimalDinoCharacte
     this_character_movement_object.velocity_z = (this_character_movement_object.velocity_z + this.flyer_take_off_additional_velocity_z)
 }
 
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::InternalRemoveDinoFromTamingArray
+/// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalDinoCharacter.internal_remove_dino_from_taming_array(this: APrimalDinoCharacter, this_outer: ULevel, this_outer_owning_world: UWorld, mut this_outer_owning_world_authority_game_mode: AShooterGameMode, mut heard: Heard) {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let x1: u8 = 0
+    let x2: u32 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = this_outer_owning_world.authority_game_mode == 0u64
+    let v3 = this_outer_owning_world_authority_game_mode.actively_taming_dinos_count == 0i32
+    let v4 = this_outer_owning_world.authority_game_mode.wrapping_add(2528u64)
+    let v5 = this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(0u64) ?? 0u64
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v1 {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        if this_outer_owning_world.authority_game_mode != 0u64 {
+            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+            heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(v4)},${"@stack65584;"})")
+            round1 = 0u64
+            loop {
+                let v6 = round1 == this_outer_owning_world_authority_game_mode.actively_taming_dinos_count.to_i64().to_u64()
+                way1 = if v6 { 1u8 } else if (round1 != this_outer_owning_world_authority_game_mode.actively_taming_dinos_count.to_i64().to_u64()) && ((this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(round1) ?? 0u64) == ark_place(1, 0)) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v7 = (way1 == 1u8) || ((this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data) & 0x400000000u64) != 0u64)
+            if !v7 {
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+132%5d(${"@stack65560;"},${"@stack65576;"})")
+                heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_642f5935732812be575ce5b8939826bb%3e %3e(${heard.thing(v4)},${"@stack65560;"})")
+                if this_outer_owning_world_authority_game_mode.actively_taming_dinos_count != 0i32 {
+                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data)})")
+                    x1 = if (v5 == ark_place(1, 0)) { 0u8 } else { 1u8 }
+                    x2 = 0u32
+                    x3 = 0u32
+                    loop {
+                        let v8 = x1 == 0u8
+                        x4 = x2.wrapping_add(1u32)
+                        loop {
+                            let v9 = !(x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count) || (x1 != (if ((this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) == ark_place(1, 0)) { 0u8 } else { 1u8 }))
+                            let v10 = this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add((x4.to_i32().to_i64().to_u64() << 3u64))
+                            if v9 {
+                                if x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count {
+                                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(v10)})")
+                                }
+                            } else {
+                                heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(v10)})")
+                            }
+                            if v9 { break }
+                            x4 = x4.wrapping_add(1u32)
+                        }
+                        let v11 = x4.wrapping_sub(x2)
+                        let v12 = if v8 { x3 } else { x3.wrapping_add(v11) }
+                        if x1 != 0u8 {
+                            if x3 != x2 {
+                                heard.call(">MSVCR120%21memmove(${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add((x3.to_i32().to_i64().to_u64() << 3u64)))},${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add((x2.to_i32().to_i64().to_u64() << 3u64)))},${"${(v11.to_i32().to_i64().to_u64() << 3u64)}"})")
+                                let mm_dst_1 = x3.to_i32().to_i64().to_u64()
+                                let mm_src_1 = x2.to_i32().to_i64().to_u64()
+                                let mm_n_1 = v11.to_i32().to_i64().to_u64()
+                                if mm_dst_1 <= mm_src_1 {
+                                    let mm_i_1 = 0u64
+                                    while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() && mm_dst_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                                        this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_dst_1 + mm_i_1] = this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_src_1 + mm_i_1]
+                                        mm_i_1 += 1u64
+                                    }
+                                } else {
+                                    let mm_i_1 = mm_n_1
+                                    while mm_i_1 > 0u64 {
+                                        mm_i_1 -= 1u64
+                                        if mm_src_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() && mm_dst_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                                            this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_dst_1 + mm_i_1] = this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_src_1 + mm_i_1]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !(x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count) { break }
+                        let next_x1 = if v8 { 1u8 } else { 0u8 }
+                        let next_x2 = x4
+                        let next_x3 = v12
+                        x1 = next_x1
+                        x2 = next_x2
+                        x3 = next_x3
+                    }
+                }
+            }
+        }
+    }
+    let v13 = (way1 == 1u8) || ((this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data) & 0x400000000u64) != 0u64)
+    let v14 = x1 == 0u8
+    let v15 = x4.wrapping_sub(x2)
+    let v16 = if v14 { x3 } else { x3.wrapping_add(v15) }
+    if !v1 {
+        if this_outer_owning_world.authority_game_mode != 0u64 {
+            if !v13 {
+                if v3 {
+                    this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = 0i32
+                } else {
+                    if v14 {
+                        this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = x3.to_i32()
+                    } else {
+                        this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = x3.to_i32().wrapping_add(v15.to_i32())
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGameServer.exe APrimalDinoCharacter::ResetTakingOff
 pub fn APrimalDinoCharacter.reset_taking_off(mut this: APrimalDinoCharacter) {
     this.b_taking_off = false
@@ -524,11 +635,10 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
     let v2 = this.cached_owner == 0u64
     let v3 = !this.b_has_cached_owner || v2
     let v4 = this.outer == 0u64
-    let v5 = if v4 { 0u64 } else { (if (this_outer.class == 0u64) { 0u64 } else { (if heard.is_a(this_outer.class, "UWorld") { this.outer } else { 0u64 }) }) }
-    let v6 = ((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)
-    let v7 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v6 || (this_cached_owner_outer.owning_world == 0u64))
-    let v8 = (if v1 { (if v3 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v5 } else { (if v7 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v6 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) == 0u64
-    let v9 = v1 || this.b_has_cached_owner
+    let v5 = v4 || ((this_outer.class == 0u64) || !heard.is_a(this_outer.class, "UWorld"))
+    let v6 = (((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64)
+    let v7 = v1 && (if v3 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v5 } else { (v6 && v5) }) })
+    let v8 = v1 || this.b_has_cached_owner
     if this.b_is_extra_dino_saddle_canvas {
         heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
         if v1 {
@@ -537,10 +647,10 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
                 if this.outer != 0u64 {
                     x1 = this.outer
                     loop {
-                        let v10 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                        let v9 = (every_u_object.lookup(x1) ?? UObject {}).outer
                         heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                        if v10 == 0u64 { break }
-                        x1 = v10
+                        if v9 == 0u64 { break }
+                        x1 = v9
                     }
                 }
             }
@@ -551,35 +661,35 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
                     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                 } else {
                     heard.call(">AActor::GetWorld(${heard.thing((if this.b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
-                    if v7 {
+                    if ((this_cached_owner.object_flags & 0x10u32) != 0u32) || v6 {
                         heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                     }
                 }
             }
         }
-        if (if v1 { (if v3 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v5 } else { (if v7 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v6 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) != 0u64 {
+        if !v7 {
             heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
             if v1 {
                 heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                if !v9 {
+                if !v8 {
                     if this.outer != 0u64 {
                         x2 = this.outer
                         loop {
-                            let v11 = (every_u_object.lookup(x2) ?? UObject {}).outer
+                            let v10 = (every_u_object.lookup(x2) ?? UObject {}).outer
                             heard.call(">UObject::IsActor(${heard.thing(x2)})")
-                            if v11 == 0u64 { break }
-                            x2 = v11
+                            if v10 == 0u64 { break }
+                            x2 = v10
                         }
                     }
                 }
-                if !v9 || v2 {
+                if !v8 || v2 {
                     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                 } else {
                     if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
                         heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                     } else {
-                        heard.call(">AActor::GetWorld(${heard.thing((if v9 { this.cached_owner } else { 0u64 }))})")
-                        if v7 {
+                        heard.call(">AActor::GetWorld(${heard.thing((if v8 { this.cached_owner } else { 0u64 }))})")
+                        if ((this_cached_owner.object_flags & 0x10u32) != 0u32) || v6 {
                             heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                         }
                     }
@@ -589,10 +699,10 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
         }
     }
     if this.b_is_extra_dino_saddle_canvas {
-        if v8 {
-            this.b_has_cached_owner = v9
+        if v7 {
+            this.b_has_cached_owner = v8
         } else {
-            this.b_has_cached_owner = (v1 || v9)
+            this.b_has_cached_owner = (v1 || v8)
         }
     }
 }

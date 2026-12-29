@@ -202,6 +202,11 @@ def write_support(out, namespace=SERVER_NAMESPACE):
         src = (ROOT / "blood-ark-client/functions" / name).read_text()
         src = src.replace("namespace blood_ark_functions", f"namespace {namespace}", 1)
         if name == "frame.blood":
+            # The shared frame can handle array edits between finding a
+            # supplied field and deciding an absent field is an error.
+            absent = "    let was = f.find(paths)"
+            if src.count(absent) != 1:
+                raise ValueError("cannot locate Frame.put's absent-field check")
             maths = " | ".join(f'"MSVCR120%21{n}"' for n in sorted(Reader.MATHS))
             src = src.replace(
                 "    odd: bool\n}",
@@ -270,8 +275,8 @@ def write_support(out, namespace=SERVER_NAMESPACE):
     let changed: Vec<str> = []''',
                 1,
             ).replace(
-                "    if there { return }\n    let was = f.find(paths)",
-                '    if there { return }\n    if f.live && !paths.is_empty() {\n        let p = paths[0].clone()\n        let label = if p.starts_with("this.") { "${p[4u64..p.len()]}=" } else { "$p=" }\n        f.parts.push(Part { label, pieces: [Piece { path: p, text: text.clone() }].to_vec(), was: "" })\n        return\n    }\n    let was = f.find(paths)',
+                absent,
+                '    if f.live && !paths.is_empty() {\n        let p = paths[0].clone()\n        let label = if p.starts_with("this.") { "${p[4u64..p.len()]}=" } else { "$p=" }\n        f.parts.push(Part { label, pieces: [Piece { path: p, text: text.clone() }].to_vec(), was: "" })\n        return\n    }\n' + absent,
                 1,
             ).replace(
                 "pub fn answer(function: str, frame: str) -> Option<str> {\n",

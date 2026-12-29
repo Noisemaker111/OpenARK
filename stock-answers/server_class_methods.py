@@ -4,11 +4,11 @@ from functools import lru_cache
 import io
 import re
 
-from native_blood import ROOT, Unread, image
+from native_blood import ROOT, Function, NotPlain, Unread, compact_calls, image
 from setting_properties import checked_field, registered
 from server_queries import member_path
 from setting_readers import touched
-from setting_sites import direct
+from setting_sites import discover
 
 
 def inputs(fn, settings):
@@ -105,6 +105,27 @@ def bound_inputs(fn, settings):
     yield from struct_inputs(fn, settings)
 
 
+def emitted_method(fn):
+    """Keep the same binding, with repeated guarded call sequences emitted once.
+
+    The shared reader retries oversized methods this way. Even below that
+    limit a hierarchy can repeat the same trace on hundreds of branches.
+    Compare the full generated adapter, including the inputs and writes.
+    """
+    selected = fn.made.functions[-1]
+    calls = compact_calls(fn.m.calls)
+    if calls != fn.m.calls:
+        try:
+            small = Function(fn.made, fn.m._replace(calls=calls))
+            if (len(small.text) < len(fn.text) and not small.oversized()
+                    and small.row_types == fn.row_types and fn.made.bind(small) == fn.binding):
+                selected.text = small.text
+        except NotPlain:
+            # The unfactored body was already translated in full.
+            pass
+    return selected
+
+
 def extend(made, groups):
     """Keep RPC dispatch separate. Only the server's class API can select additional bodies."""
     settings = {key for line in (ROOT / "ark-server-list/stock.tsv").read_text().splitlines()
@@ -114,7 +135,7 @@ def extend(made, groups):
     methods, dependent = {}, {}
     stops = Counter()
     reader = made.reader
-    names = [name for name, _ in direct(reader.p, settings, io.StringIO())
+    names = [name for name, _ in discover(reader.p, settings, io.StringIO())
              if name not in existing and "#" not in name]
     # The same cache used by the client is keyed by executable and reader.
     # A successful translation is always regenerated in this package.
@@ -133,7 +154,7 @@ def extend(made, groups):
         fields = sorted(set(bound_inputs(fn, settings)))
         if not fields:
             continue
-        extra.append(made.functions[-1])
+        extra.append(emitted_method(fn))
         methods[name] = (fn.m.kind, fields, len(fn.m.sig.params))
         if reader.receiver_dependent:
             dependent[name] = fn.body
@@ -241,7 +262,7 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
                 continue
             if actual != fields:
                 methods[label] = kind, actual, len(fn.m.sig.params)
-            selected = made.functions[-1]
+            selected = emitted_method(fn)
             selected.m.name = label
             extra.append(selected)
             out.append(arm + f'.Some("{label}")')
