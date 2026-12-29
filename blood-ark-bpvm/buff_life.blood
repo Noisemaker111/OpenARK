@@ -79,33 +79,8 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         PropertyEntry { name: "DinoClientPositionErrorToleranceStopped", val: .Float(3600.0f32) },
     ]
     host.register_class(move scm)
-    // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter: multiplier fields default to 1.0f
-    let pc = ClassDef.new("PrimalCharacter", .Some("Character"))
-    let pc_ones: [str; 10] = [
-        "ExtraMeleeDamageMultiplier", "ExtraReceiveDamageMultiplier", "ExtraMaxSpeedModifier",
-        "ExtraRotationRateModifier", "ExtraMaxAccelerationModifier", "ExtraFrictionModifier",
-        "CharacterDamageImpulseMultiplier", "CustomTimeDilation", "BuffedDamageMult", "BuffedResistanceMult",
-    ]
-    for i in 0..pc_ones.len() { pc.defaults.push(PropertyEntry { name: pc_ones[i].clone(), val: .Float(1.0f32) }) }
-    pc.defaults.push(PropertyEntry { name: "BPTimerServerMin", val: .Float(2.5f32) })
-    pc.defaults.push(PropertyEntry { name: "BPTimerServerMax", val: .Float(5.0f32) })
-    pc.defaults.push(PropertyEntry { name: "BPTimerNonDedicatedMin", val: .Float(0.25f32) })
-    pc.defaults.push(PropertyEntry { name: "BPTimerNonDedicatedMax", val: .Float(0.5f32) })
-    pc.defaults.push(PropertyEntry { name: "ClientLocationInterpSpeed", val: .Float(5.0f32) })
-    pc.defaults.push(PropertyEntry { name: "bCanBeDamaged", val: .Bool(true) })
-    pc.defaults.push(PropertyEntry { name: "bCollectVictimItems", val: .Bool(true) })
-    pc.defaults.push(PropertyEntry { name: "bDeathUseRagdoll", val: .Bool(true) })
-    pc.defaults.push(PropertyEntry { name: "bEnableMultiUse", val: .Bool(true) })
-    host.register_class(move pc)
-    // @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter: speed & rotation modifiers default to 1.0f
-    let pdc = ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter"))
-    let pdc_ones: [str; 8] = [
-        "RiderMaxSpeedModifier", "RiderExtraMaxSpeedModifier", "RiderMaxRunSpeedModifier", "RiderRotationRateModifier",
-        "UntamedWalkingSpeedModifier", "TamedWalkingSpeedModifier", "UntamedRunningSpeedModifier", "TamedRunningSpeedModifier",
-    ]
-    for i in 0..pdc_ones.len() { pdc.defaults.push(PropertyEntry { name: pdc_ones[i].clone(), val: .Float(1.0f32) }) }
-    pdc.defaults.push(PropertyEntry { name: "bCanBeOrdered", val: .Bool(true) })
-    host.register_class(move pdc)
+    host.register_class(ClassDef.new("PrimalCharacter", .Some("Character")))
+    host.register_class(ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter")))
     host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
     // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager: ViewPitchMin=-87, ViewPitchMax=87
     let pcm = ClassDef.new("PlayerCameraManager", .Some("Actor"))
