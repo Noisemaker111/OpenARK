@@ -1445,8 +1445,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, AddBuffToGiveOwnerCharacter
-        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, BPPreventUseOntoItem (0x01366cb0), AddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPPreventUseOntoItem UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
         "applyskin" => {
             if target is .Some(id) {
                 host.keep(id, "ItemSkinTemplate", first.clone())
@@ -1473,6 +1473,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         "useitemontoitem" => {
             if target is .Some(id) {
+                if host.raise(id, "BPPreventUseOntoItem", [first.clone()]) is .Some(no) && no.as_bool() { return .Some(.None) }
                 let ok = (host.raise(id, "BPSupportUseOntoItem", [first.clone()]) ?? .Bool(true)).as_bool()
                 if ok { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
             }
@@ -1492,16 +1493,23 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Bool(handled))
         }
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
-        // @runs APrimalStructureTurret::BPTurretPreventsTargeting
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0)
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure
         "bpturretpreventstargeting" => {
             let prev = match target {
-                .Some(id) => (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                .Some(id) => {
+                    if first.as_object() is .Some(other) && host.is_a(other, "PrimalStructureTurret") {
+                        let _ = host.raise(id, "BPCopyCustomSettingsFromTurret", [.Object(.Some(other))])
+                        let _ = host.raise(id, "BPNotifyAmmoBoxReloadedStructure", [.Object(.Some(other))])
+                    }
+                    (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                }
                 .None => false
             }
             .Some(.Bool(prev))
         }
-        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage, APrimalDinoCharacter::BPDoHarvestAttack (0x013a4540), BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560), UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590)
-        // @runs UShooterDamageType::BPAdjustHarvestingDamage APrimalDinoCharacter::BPDoHarvestAttack APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource
+        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage, APrimalDinoCharacter::BPDoHarvestAttack (0x013a4540), BPNotifyWildHarvestAttack (0x013a5b70), BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560), UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590), BPOnHarvestingDepleted (0x013b4620), BPRecieveComponentDamage (0x013b4680)
+        // @runs UShooterDamageType::BPAdjustHarvestingDamage APrimalDinoCharacter::BPDoHarvestAttack APrimalDinoCharacter::BPNotifyWildHarvestAttack APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource UPrimalHarvestingComponent::BPOnHarvestingDepleted UPrimalHarvestingComponent::BPRecieveComponentDamage
         "adjustharvestingdamage" => {
             let amt = first.as_f32()
             let out = match target {
@@ -1509,8 +1517,11 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 .None => amt
             }
             if arg_at(args, 1).as_object() is .Some(hc) && arg_at(args, 2).as_object() is .Some(who) && host.is_a(who, "PrimalDinoCharacter") {
+                let _ = host.raise(hc, "BPRecieveComponentDamage", [.Float(out), .Struct { type_name: "DamageEvent", fields: [] }, .Object(host.get_controller_of(who)), .Object(.Some(who))])
                 let _ = host.raise(who, "BPDoHarvestAttack", [.Int(0i32)])
+                let _ = host.raise(who, "BPNotifyWildHarvestAttack", [.Int(0i32)])
                 let (adj, _) = host.creature_harvests(who, hc, out, .None, out.to_i32(), "")
+                let _ = host.raise(hc, "BPOnHarvestingDepleted", [.Object(.Some(who))])
                 out = adj
             }
             .Some(.Float(out))
@@ -2086,11 +2097,15 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90)
+        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90), BP_OnBuffLifetimeUpdated (0x01391df0)
+        // @runs APrimalBuff::BP_OnBuffLifetimeUpdated
         "netsyncbufflifetime" => {
             if target is .Some(id) {
                 let deact = host.held(id, "DeactivateAfterTime").as_f32()
-                if deact > 0.0f32 { host.keep(id, "LastSyncedBuffLifetime", .Float(deact)) }
+                if deact > 0.0f32 {
+                    host.keep(id, "LastSyncedBuffLifetime", .Float(deact))
+                    let _ = host.raise(id, "BP_OnBuffLifetimeUpdated", [])
+                }
             }
             .None
         }
