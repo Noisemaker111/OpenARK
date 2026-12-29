@@ -1,0 +1,21 @@
+namespace blood_ark_bpvm
+
+// Wave 134 parity test: APrimalCharacter::TakeDamage (0x4bc940) gates OverrideBuffToGiveVictimCharacter
+// and buff application on BuffToGiveVictimCharacter != null and the bBuffToGiveVictimOnlyOn* flags.
+
+test "wave134 take_damage_buff_only_on_tamed_gate" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("DmgType_TestTamedOnly", .Some("ShooterDamageType")))
+    host.memory.register_class(ClassDef.new("Buff_TestHit", .Some("PrimalBuff")))
+    let dt_cdo = host.default_object("DmgType_TestTamedOnly")
+    host.keep(dt_cdo, "BuffToGiveVictimCharacter", .Class(.Some("Buff_TestHit")))
+    host.keep(dt_cdo, "bBuffToGiveVictimOnlyOnTamed", .Bool(true))
+    let wild_dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(wild_dino, "TargetingTeam", .Int(0i32))
+    let _ = host.deal_blow(wild_dino, 10.0f32, Blow { kind: "DmgType_TestTamedOnly", causer: .None, from: Vec3.zero(), blast: false, point: false })
+    assert host.active_buff_actors(wild_dino).is_empty()
+    let tamed_dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(tamed_dino, "TargetingTeam", .Int(50001i32))
+    let _ = host.deal_blow(tamed_dino, 10.0f32, Blow { kind: "DmgType_TestTamedOnly", causer: .None, from: Vec3.zero(), blast: false, point: false })
+    assert host.active_buff_actors(tamed_dino).len() == 1u64
+}

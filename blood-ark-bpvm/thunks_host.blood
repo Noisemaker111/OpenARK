@@ -1545,12 +1545,19 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
         }
     }
     host.buffs_feel_blow(victim, dmg, blow)
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x4bc940) BuffToGiveVictimCharacter, OverrideBuffToGiveVictimCharacter
     if dmg > 0.0f32 && !blow.kind.is_empty() && host.is_a(victim, "PrimalCharacter") {
         let dt_cdo = host.default_object(blow.kind)
         let usual = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
-        let buff_cls = host.buff_of_blow(victim, dmg, blow, usual)
-        if !buff_cls.is_empty() {
-            let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
+        let allow_buff = !usual.is_empty()
+            && (!host.held_flag(dt_cdo, "bBuffToGiveVictimOnlyOnTamed") || host.held(victim, "TargetingTeam").as_i32() > 50000i32)
+            && (!host.held_flag(dt_cdo, "bBuffToGiveVictimOnlyOnPlayers") || host.is_a(victim, "ShooterCharacter"))
+            && (!host.held_flag(dt_cdo, "bBuffToGiveVictimOnlyOnDinos") || host.is_a(victim, "PrimalDinoCharacter"))
+        if allow_buff {
+            let buff_cls = host.buff_of_blow(victim, dmg, blow, usual)
+            if !buff_cls.is_empty() {
+                let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
+            }
         }
     }
     // @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x529d50) bNoDamageImpulse
