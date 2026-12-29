@@ -8,13 +8,32 @@ from ark_image import Ark, BASE, HEAP, STACK, STACK_SIZE, TRAPS, X, Layouts, Una
 from native_calls import Calls, StackProbe, spills_only
 from native_program import Program, Signature, signature
 from native_level import singleton
-from native_results import returned_fields
-from native_questions import Ask, stable_frames
+from native_results import existing_object, returned_fields
+from native_questions import Ask, IndirectObject, stable_frames
 from native_interfaces import interface_table
 from native_registry import Functions, Structs, properties, restore_interfaces
 
 
 class Objects(TestCase):
+    def test_qualified_members_preserve_layout_and_observed_writes(self):
+        ask = Ask.__new__(Ask)
+        layout = {
+            "Count": (0, 4, 0, 0, "volatile const int Count"),
+            "Link": (8, 8, 0, 0, "Archive* const Link"),
+            "Items": (16, 8, 0, 0, "const List<const Entry *> Items"),
+            "Ready": (24, 1, 3, 1, "volatile unsigned char Ready : 1"),
+        }
+        ask.obj, ask.kind = 100, "Record"
+        ask.containers = {}
+        ask.a = SimpleNamespace(layouts=SimpleNamespace(of=lambda _: (25, layout), enum=lambda _: {}),
+                                read=lambda at, size: bytes(size))
+        fields = list(ask.fields("Record", 0, 25))
+        self.assertEqual([f[-1] for f in fields], ["int", "Archive*", "List<const Entry *>", "bool"])
+        writes = {(100, 4): b"\xff"*4, (124, 1): b"\x08"}
+        self.assertEqual(ask.field_change(100, fields[0], writes), ("0", "-1"))
+        self.assertEqual(ask.field_change(100, fields[1], writes), ("@;", "@;"))
+        self.assertEqual(ask.field_change(100, fields[3], writes), ("F", "T"))
+
     def test_setting_arguments_keep_the_first_enum_as_the_default(self):
         from setting_effect_sheet import argument_variants
         labels = {"Ready": 1, "Active": 2, "Alias": 2}
@@ -722,6 +741,97 @@ class Objects(TestCase):
         with self.assertRaisesRegex(Unanswered, "possible pointer"):
             frame.aggregate("FLinearColor", (HEAP+16).to_bytes(8, "little"))
         self.assertEqual(frame.aggregate("FLinearColor", bytes(8)), "(LinearColor R=f00000000,G=f00000000)")
+
+    def test_existing_allocation_requires_a_complete_unambiguous_layout_and_class(self):
+        kinds = {"Panel"}
+        layout = SimpleNamespace(known=lambda k: k != "Missing", size=lambda k: 16 if k != "Large" else 24,
+                                 of=lambda k: (16, {}, [(0, "UObject")] if k == "UView" else []))
+        a = SimpleNamespace(objects=[(HEAP, 16, "", "")], layouts=layout, u64=lambda _: BASE,
+                            filled=bytearray([1])*16, classes={}, get=lambda *_: 42)
+        frame = SimpleNamespace(a=a, p=SimpleNamespace(return_tables={BASE: kinds}), roots={}, labels={},
+                                level=SimpleNamespace(objects={}), live_buffers={})
+        def find():
+            return existing_object(frame, HEAP+12, 4)
+        self.assertEqual(find(), (HEAP, 16, "Panel", False))
+        self.assertIsNone(existing_object(frame, HEAP+12, 8))
+        kinds.add("Large")
+        self.assertEqual(find(), (HEAP, 16, "Panel", False))
+        for unknown in ("Missing", "Other"):
+            kinds.add(unknown)
+            self.assertIsNone(find())
+            kinds.remove(unknown)
+        a.filled[3] = 0
+        self.assertIsNone(find())
+        a.filled[3] = 1
+        for mapping in (frame.labels, frame.roots, frame.level.objects):
+            mapping[HEAP] = "arg0"
+            self.assertIsNone(find())
+            mapping.clear()
+        a.objects[0] = (HEAP, 16, "UView", "")
+        self.assertIsNone(find())
+        kinds.add("UView")
+        for cls in (0, 41, 42):
+            a.classes["UView"] = cls
+            self.assertEqual(find(), (HEAP, 16, "UView", True) if cls == 42 else None)
+
+    def test_indirect_objects_are_named_before_replay_and_removed_even_on_failure(self):
+        frame = Ask.__new__(Ask)
+        frame.level = SimpleNamespace(objects={HEAP: ("peer0", "UView")}, regions=[])
+        def attempt(args, probe):
+            if HEAP+16 not in frame.level.objects:
+                raise IndirectObject(HEAP+16, 16, "UView", True)
+            if HEAP+32 not in frame.level.objects:
+                raise IndirectObject(HEAP+32, 32, "Panel", False)
+            self.assertEqual(frame.level.regions, [(HEAP+16, 16, "peer1", "UView"),
+                                                   (HEAP+32, 32, "indirect0", "Panel")])
+            if not args:
+                raise Unanswered("missing field")
+            return args
+        frame.compare_runs = attempt
+        self.assertEqual(frame.run([1]), [1])
+        with self.assertRaisesRegex(Unanswered, "missing field"):
+            frame.run([])
+        self.assertEqual(frame.level.objects, {HEAP: ("peer0", "UView")})
+        self.assertFalse(frame.level.regions)
+
+    def test_small_object_alias_and_indirect_write_survive_both_scratch_patterns(self):
+        from unittest.mock import Mock
+        frame = Ask.__new__(Ask)
+        frame.level = SimpleNamespace(objects={}, regions=[])
+        frame.linked = True
+        frame.obj = frame.ret = 0
+        frame.start, frame.kind, frame.binding = BASE, "Test", "static"
+        frame.sig = Signature(False, "void", ("UView *", "UView *"))
+        frame.graphics = frame.registry = frame.shaders = frame.components = frame.event_depth = None
+        frame.pointed = {0: HEAP, 1: HEAP}
+        frame.roots, frame.offsets, frame.places, frame.materials = {}, {}, {}, {}
+        frame.buffers = {i: (HEAP, "UView", 16) for i in range(2)}
+        frame.referenced_parts = set()
+        frame.scratch = Mock()
+        frame.trace = Mock(pending={}, released={}, heard=[], service_reads=set())
+        frame.outside = Mock(held={}, inputs=[])
+        frame.p = SimpleNamespace(return_tables={BASE: {"Panel"}})
+        layout = {"Count": (8, 4, 0, 0, "int Count")}
+        layouts = SimpleNamespace(known=lambda _: True, of=lambda _: (16, layout, []),
+                                  size=lambda _: 16, enum=lambda _: {})
+        panel = HEAP+16
+        a = frame.a = SimpleNamespace(layouts=layouts, class_flags={"UView": (0,)}, class_names={}, data_from=BASE,
+                                     objects=[(panel, 16, "", "")], filled=bytearray([1])*32,
+                                     u64=lambda _: BASE, mark=lambda: (0, 1, 0))
+        a.read = lambda p, n: (int(a.journal is not None and p == panel+8)).to_bytes(n, "little")
+        a._start_over = lambda *_: setattr(a, "journal", None)
+        def increment(*args, **kwargs):
+            frame.reads.update({(HEAP+8, 4), (panel, 8)})
+            frame.trace.heard = [">Set(" + frame.describe("Panel *", panel) + ")"]
+            a.journal[panel+8, 4] = True
+        a._call = increment
+        self.assertEqual(frame.run([HEAP, HEAP]),
+                         ("static|(@UView Count=0)|@arg0;|.indirect0.vftable=@table Panel;|.indirect0.Count=0",
+                          "-|.indirect0.Count=1|>Set(@indirect0;)", set()))
+        a.filled[25] = 0
+        with self.assertRaisesRegex(Unanswered, "partial input"):
+            frame.run([HEAP, HEAP])
+        self.assertFalse(frame.level.objects)
 
     def test_observed_allocation_needs_every_store_and_agreeing_layouts(self):
         layout = SimpleNamespace(known=lambda _: True, size=lambda _: 16)

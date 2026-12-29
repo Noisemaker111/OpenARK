@@ -28,7 +28,7 @@ def options():
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
     parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
-    parser.add_argument("--linked", action="store_true", help="retry failed receivers with constructed objects for PDB pointer fields they read")
+    parser.add_argument("--linked", action="store_true", help="trace existing objects and retry empty PDB pointer fields with constructed objects")
     parser.add_argument("--components", action="store_true", help="construct and trace the placed actor's components")
     parser.add_argument("--materials", type=Path, help="load the configured default material packages from a private depot root")
     parser.add_argument("--null-rhi", action="store_true", help="load the client's own headless graphics driver")
@@ -55,7 +55,7 @@ import engine_calls
 from native_program import Program, layout_key
 from native_inputs import Samples, contents
 from native_ranges import byte_range, index_limits
-from native_results import returned_fields
+from native_results import existing_object, returned_fields
 from native_shader_map import GlobalShaders
 from native_calls import Calls, StackProbe
 from native_outside import Outside
@@ -112,6 +112,10 @@ def values(a, t, ints, floats):
         return list(dict.fromkeys(choices))
     mask = (1 << (width(t)*8)) - 1
     return list(dict.fromkeys((n+d) & mask for n in sorted(ints, key=lambda x: (abs(x), x)) for d in (0, 1, -1)))
+
+
+class IndirectObject(Unanswered):
+    """Retry with the same object named before the first pointer to it is recorded."""
 
 
 class Ask:
@@ -253,10 +257,13 @@ class Ask:
         """PDB members touched, including bitfields sharing the same byte."""
         for name, (at, n, bit, count, decl) in self.a.layouts.of(kind)[1].items():
             if at < addr+size and addr < at+n:
-                t = decl.split(name + " : ")[0] if count else decl.removesuffix(name).strip()
-                t = t.removeprefix("const ").strip()
                 if count:
                     t = "bool" if count == 1 else "unsigned int"
+                else:
+                    # cv qualifiers do not change the stored bits. Keep the
+                    # exact template arguments for lookup in the PDB, though.
+                    t = decl.removesuffix(name).strip()
+                    t = re.sub(r"^(?:(?:const|volatile)\s+)+|(?:\s+(?:const|volatile))+$", "", t)
                 yield name, at, n, bit, count, t
 
     @lru_cache(maxsize=4096)
@@ -536,7 +543,7 @@ class Ask:
                         needed.maker = self.optional_default
                     raise
                 self.pointed[i] = at
-                if a.layouts.known(kind) and self.size(kind) > 256:
+                if a.layouts.known(kind) and (self.size(kind) > 256 or self.linked):
                     self.buffers[i] = (at, kind, self.size(kind))
                 given[i] = at
             elif not kind.endswith(("*", "&")):
@@ -587,6 +594,27 @@ class Ask:
         return value
 
     def run(self, args, probe=False):
+        added = []
+        try:
+            while True:
+                try:
+                    return self.compare_runs(args, probe)
+                except IndirectObject as retry:
+                    if len(added) >= 16:
+                        raise Unanswered("more than 16 indirect objects")
+                    at, extent, kind, registered = retry.args
+                    prefix = "peer" if registered else "indirect"
+                    used = {label for label, _ in self.level.objects.values()}
+                    label = next(f"{prefix}{i}" for i in range(len(used)+1) if f"{prefix}{i}" not in used)
+                    self.level.objects[at] = label, kind
+                    self.level.regions.append((at, extent, label, kind))
+                    added.append(at)
+        finally:
+            for at in reversed(added):
+                self.level.regions.pop()
+                del self.level.objects[at]
+
+    def compare_runs(self, args, probe):
         """Unused registers and stack space are not inputs to a C++ function."""
         self.outside.check_comparison = False
         self.scratch(0)
@@ -604,7 +632,7 @@ class Ask:
         for what, left, right in zip(("inputs", "effects", "path"), first, second):
             if left != right:
                 if what == "effects" and not probe and first[2] == second[2]:
-                    return self.run(args, probe=True)
+                    return self.compare_runs(args, probe=True)
                 raise Unanswered(f"{what} depend on unused registers or stack")
         return first
 
@@ -733,10 +761,11 @@ class Ask:
                 # fields once and describe subsequent slots by their identity.
                 buffers.pop(i, None)
         self.live_buffers = buffers
-        # Large reference parameters, like the receiver, are described by the
-        # PDB fields actually observed. Keep the storage live for the whole call.
+        # Describe registered pointer arguments by the fields observed even
+        # when the object is small. It must retain its argument identity.
         sparse = {i for i, (_, kind, n) in buffers.items()
-                  if (n > 256 or self.sig.params[i] == "FRHICommandBase *" and kind != "FRHICommandBase")
+                  if (n > 256 or self.sig.params[i] == "FRHICommandBase *" and kind != "FRHICommandBase"
+                      or i in self.pointed and (kind in a.class_flags or kind in a.class_pointers))
                   and not kind.startswith("TArray<") and a.layouts.known(kind)}
         this = self.places.get(self.obj, {}).get(self.start, self.obj)
         before, given = [self.binding], [this] if this else []
@@ -882,10 +911,16 @@ class Ask:
                         fields = list(self.fields(kind, at-p, size))
                         if not fields and at == p and size == 8 and (at, size) not in written:
                             continue
+                        if label.startswith(("indirect", "peer")) and any(
+                                not any(offset <= i < offset+n for _, offset, n, *_ in fields)
+                                for i in range(at-p, at-p+size)):
+                            raise Unanswered(f"unnamed bytes at {kind}+{at-p:#x}")
                         if not fields:
                             raise Unanswered(f"no field at {kind}+{at-p:#x}")
                         surrounding.update((label, p, field) for field in fields)
                         continue
+                    if self.linked and (obj := existing_object(self, at, size)):
+                        raise IndirectObject(*obj)
                 if (at, size) in written and changes[at, size] != a.read(at, size):
                     raise Unanswered("indirect write " + a.label(at))
                 raise Unanswered("indirect read " + a.label(at))
@@ -935,10 +970,16 @@ class Ask:
                     surrounding.update((label, p, f) for f in self.fields("UMaterial", offset, size))
         if self.linked:
             for p, _, label, kind in self.level.regions:
+                if label.startswith("indirect"):
+                    before.append(f".{label}.vftable=@table " + quoted(kind) + ";")
                 if label.startswith("peer") and p not in self.materials:
                     offset, size, *_ = a.layouts.field(kind, "Class")
                     surrounding.update((label, p, f) for f in self.fields(kind, offset, size))
         for label, p, field in sorted(surrounding):
+            if label.startswith(("indirect", "peer")):
+                start = p - HEAP + field[1]
+                if not all(a.filled[start:start+field[2]]):
+                    raise Unanswered(f"partial input field {label}.{field[0]}")
             old, new = self.field_change(p, field, changes)
             before.append(f".{label}.{field[0]}={old}")
             if old != new:
@@ -1152,6 +1193,8 @@ class Ask:
                 a.release(mark)
             self.budget = 30000
             if isinstance(needed, image.UnmadeDefault):
+                if self.components is not None:
+                    self.budget = 500000
                 (needed.maker or self.default)(needed.cls)
             else:
                 a._initialise(needed)

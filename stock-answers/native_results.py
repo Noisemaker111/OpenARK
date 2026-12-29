@@ -13,6 +13,36 @@ def return_tables(program):
     return out
 
 
+def existing_object(frame, address, size):
+    """Identify an indirect access after rollback, when only pre-call allocations remain."""
+    a = frame.a
+    for base, length, declared, _ in reversed(a.objects):
+        if not (base <= address and address+size <= base+length):
+            continue
+        if (length < 8 or base in frame.level.objects or base in frame.roots
+                or frame.labels.get(base, "").startswith("arg")
+                or any(base == ptr for ptr, _, _ in frame.live_buffers.values())
+                or not all(a.filled[base-HEAP:base-HEAP+8])):
+            return
+        # A shared vtable alone does not identify the owner. Require the
+        # constructor's type or a unique PDB layout of the allocation's size.
+        candidates = frame.p.return_tables.get(a.u64(base), ())
+        if declared:
+            if declared not in candidates:
+                return
+            candidates = (declared,)
+        if not all(a.layouts.known(k) for k in candidates):
+            return
+        matches = [k for k in candidates if a.layouts.size(k) == length]
+        if len(matches) != 1:
+            return
+        kind = matches[0]
+        registered = kind == "UObject" or (0, "UObject") in a.layouts.of(kind)[2]
+        if registered and (not a.classes.get(kind) or a.get(base, kind, "Class") != a.classes[kind]):
+            return
+        return base, length, kind, registered
+
+
 def returned_fields(frame, raw, mark, written):
     """Require a fresh allocation and an exact base at offset zero.
     A folded table may represent several concrete types. All have to
