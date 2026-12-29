@@ -549,6 +549,10 @@ class Function:
                 elif len(c) == 5 and c[0] == "put":
                     yield c[2]
                     yield c[4]
+                elif len(c) == 5 and c[0] == "move":
+                    yield c[2]
+                    yield c[3]
+                    yield c[4]
 
         def loops(told):
             for c in told:
@@ -566,6 +570,12 @@ class Function:
             for c in told:
                 if len(c) == 5 and c[0] == "put":
                     yield c[1], c[3]
+                elif len(c) == 5 and c[0] == "move":
+                    leaves = self.made.places.of(m.kinds[c[1]])
+                    if not leaves or len(leaves) > 16 or any(x.kind == "clash" for x in leaves):
+                        raise NotPlain("moves a complex list element")
+                    for leaf in leaves:
+                        yield c[1], leaf
                 elif len(c) == 3:
                     yield from puts(c[1])
                     yield from puts(c[2])
@@ -697,6 +707,9 @@ class Function:
                     if leaf.kind in ("obj", "data") and not a_place(val):
                         raise NotPlain("makes a place out of numbers")
                     out += self.put_into(base, leaf, bare(w.u(idx)), bare(w.as_kind(val, leaf)))
+                elif len(c) == 5 and c[0] == "move":
+                    _, base, dst, src, count = c
+                    out += self.move_in(base, bare(w.u(dst)), bare(w.u(src)), bare(w.u(count)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -832,6 +845,42 @@ class Function:
         else:
             where = self.base_name(base)
         return [f"if {which} < {where}.len() {{ {where}[{which}]{field} = {value} }}"]
+
+    def move_in(self, base, dst, src, count):
+        """Shifts `count` elements within a list from `src` to `dst` (`TArray::RemoveAt`/`Insert`)."""
+        leaves = self.made.places.of(self.m.kinds[base])
+        for leaf in leaves:
+            self.touched[base][leaf] = True
+        if base in self.m.lists:
+            holder, held = self.m.lists[base]
+            row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
+            self.touched[holder][row] = True
+            where = f"{self.base_name(holder)}.{self.made.field(self.m.kinds[holder], row)}"
+        else:
+            where = self.base_name(base)
+        self.moved = getattr(self, "moved", 0) + 1
+        n = self.moved
+        copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
+        return [
+            f"let mm_dst_{n} = {dst}",
+            f"let mm_src_{n} = {src}",
+            f"let mm_n_{n} = {count}",
+            f"if mm_dst_{n} <= mm_src_{n} {{",
+            f"    let mm_i_{n} = 0u64",
+            f"    while mm_i_{n} < mm_n_{n} && mm_src_{n} + mm_i_{n} < {where}.len() && mm_dst_{n} + mm_i_{n} < {where}.len() {{",
+            f"        {where}[mm_dst_{n} + mm_i_{n}] = {where}[mm_src_{n} + mm_i_{n}]{copy}",
+            f"        mm_i_{n} += 1u64",
+            "    }",
+            "} else {",
+            f"    let mm_i_{n} = mm_n_{n}",
+            f"    while mm_i_{n} > 0u64 {{",
+            f"        mm_i_{n} -= 1u64",
+            f"        if mm_src_{n} + mm_i_{n} < {where}.len() && mm_dst_{n} + mm_i_{n} < {where}.len() {{",
+            f"            {where}[mm_dst_{n} + mm_i_{n}] = {where}[mm_src_{n} + mm_i_{n}]{copy}",
+            "        }",
+            "    }",
+            "}",
+        ]
 
     def effects(self, w, writes):
         """The writes, those under one condition together."""
@@ -1164,6 +1213,17 @@ class Made:
             else:
                 leaf = next(iter(fn.touched.get(base, ())), None) or fn.one(m.kinds[base])
                 lines.append(f"let {name} = {self.get(base, leaf)}")
+        by_path = Counter(leaf.paths for (b, leaf) in m.writes if not isinstance(b, tuple))
+        guarded = {(b, leaf) for (b, leaf) in m.writes if not isinstance(b, tuple) and by_path[leaf.paths] > 1}
+        saved = {}
+        for base, name, kind, changed in fn.params:
+            if not changed or base == "program":
+                continue
+            for (b, leaf), _ in sorted(m.writes.items(), key=lambda x: x[0][1].at):
+                if b == base and (b, leaf) in guarded:
+                    value = name if simple(leaf) else f"{name}.{self.field(m.kinds[base], leaf)}"
+                    saved[b, leaf] = f"was_{len(saved)}"
+                    lines.append(f"let {saved[b, leaf]} = {value}")
         args = ", ".join([("mut " if changed else "") + name for _, name, _, changed in fn.params] + (["mut f.heard"] if fn.calls else []))
         call = f"{fn.full}({args})"
         if fn.gives is None:
@@ -1176,13 +1236,17 @@ class Made:
                 # Private program storage stays internal.
                 continue
             where = self.where(base)
+            lines += self.put_others(fn, base, name)
             for (b, leaf), _ in sorted(m.writes.items(), key=lambda x: x[0][1].at):
                 if b == base:
                     value = name if simple(leaf) else f"{name}.{self.field(m.kinds[base], leaf)}"
-                    lines.append(self.put(where, leaf, value))
+                    if (b, leaf) in saved:
+                        diff = f"{value}.to_bits() != {saved[b, leaf]}.to_bits()" if leaf.kind in ("f32", "f64") else f"{value} != {saved[b, leaf]}"
+                        lines.append(f"if {diff} {{ {self.put(where, leaf, value)} }}")
+                    else:
+                        lines.append(self.put(where, leaf, value))
             for face, _ in turned_too[base]:
                 lines.append(self.put(where, face, self.seen(m.kinds[base], face, name)))
-            lines += self.put_others(fn, base, name)
         lines.append('f.give("-")' if fn.gives is None else f"f.give({self.show(fn)})")
         return lines
 
