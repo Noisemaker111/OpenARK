@@ -1,0 +1,13 @@
+namespace blood_ark_bpvm
+
+// Wave 141 parity test: UPrimalInventoryComponent::CanEquipItem (0x7543e0) checks
+// AllowEquippingItemType (BPPreventEquipItemType) before BPPreventEquipItem in AddItemObjectEx.
+
+test "wave141 add_item_object_ex_equips_item" {
+    let host = ArkNativeHost.new()
+    let inv = host.memory.spawn_object("PrimalInventoryComponent", "Inv")
+    let item = host.memory.spawn_object("PrimalItem", "Item")
+    let args: Vec<Value> = [.Object(.Some(item)), .Bool(true), .Bool(false), .Bool(false)]
+    let out = host.call_native(.Some(inv), .Some("PrimalInventoryComponent"), "AddItemObjectEx", mut args) catch { _ => .None }
+    assert out is .Some(.Object(.Some(_)))
+}
