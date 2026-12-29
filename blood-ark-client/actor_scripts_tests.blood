@@ -734,3 +734,125 @@ test "a replicated mode tells the actor once after its fields, including a chang
     }
     assert(s.host.script_faults.is_empty())
 }
+
+test "sleep and death see the entire update and only changed state starts them" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+    for event in ["BPCharacterSleeped", "BPCharacterUnsleeped", "BP_OnSetDeath", "BPPlayDying"] { copy_on(mut s, event, "TargetingTeam") }
+    let said = WireSaid.new()
+    let items = WireItems.none()
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    let pc = s.host.memory.spawn_object("PC", "ShooterPlayerController")
+    s.actors.insert(20u32, pc)
+    for (asleep, dead, team) in [(true, false, 8i32), (true, false, 9i32), (false, false, 10i32), (true, true, 11i32), (true, true, 12i32)] {
+        let w = values_said_by_server("APrimalDinoCharacter", [("bIsSleeping", 0u32, wire_bit(asleep)),
+            ("bIsDead", 0u32, wire_bit(dead)), ("TargetingTeam", 0u32, wire_whole(team))])
+        let r = ClientBitReader.new(w.num_bits)
+        let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, w.buf.view_of(), mut items)?
+        s.open_actor(a, "Parent", said, news)
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        s.control(20u32, a.guid)
+        assert(s.host.held(id, "BPCharacterSleeped").as_i32() == 8i32)
+        assert(s.host.held(id, "BPCharacterUnsleeped").as_i32() == (if team < 10i32 { 0i32 } else { 10i32 }))
+        assert(s.host.held(id, "BP_OnSetDeath").as_i32() == (if dead { 11i32 } else { 0i32 }))
+        assert(s.host.get_controlled_pawn(pc).is_some() == !dead)
+        assert(s.host.get_controller_of(id).is_some() == !dead)
+        assert(!s.host.has_run("Parent", "BPPlayDying"))
+    }
+}
+
+test "generic point and radial dying calls deliver the base damage event and both actor references" {
+    provide { std.sys.Host } {
+        for (event, kind) in [("PlayDyingGeneric", "DamageEvent"), ("PlayDyingPoint", "PointDamageEvent"), ("PlayDyingRadial", "RadialDamageEvent")] {
+            let s = ClientScripts.new("")
+            s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+            let layout = wire_class("APrimalDinoCharacter")
+            s.actor_calls.insert("Parent", layout.clone())
+            keep_arguments(mut s, "BPPlayDying", 0u32, [("KillingDamage", "FloatProperty"), ("DamageEvent", "StructProperty"),
+                ("InstigatingPawn", "ObjectProperty"), ("DamageCauser", "ObjectProperty")])
+            copy_on(mut s, "BP_OnSetDeath", "bSetDeath")
+            copy_on(mut s, "BlueprintPlayDying", "KillingDamage")
+            let actor = s.host.memory.spawn_object("Animal", "Parent")
+            s.host.keep(actor, "bUseBPPlayDying", .Bool(true))
+            let pawn = s.host.memory.spawn_object("Player", "ShooterCharacter")
+            let cause = s.host.memory.spawn_object("Weapon", "ShooterWeapon")
+            s.actors.insert(20u32, pawn)
+            let ty = wire_group_type(kind)
+            let value = ty.nothing()
+            value.parts[ty.at("OriginalDamage")] = wire_float(24.0f32)
+            let w = actor_request(layout, event, [wire_float(19.0f32), move value, wire_object(20u32), wire_object(22u32)])?
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(!s.faults.is_empty() && !s.host.held(actor, "bSetDeath").as_bool())
+            s.actors.insert(22u32, cause)
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "BP_OnSetDeath").as_bool())
+            assert(s.host.held(actor, "BlueprintPlayDying").as_f32() == 19.0f32)
+            assert(s.host.held(actor, "InstigatingPawn").as_object() == .Some(pawn))
+            assert(s.host.held(actor, "DamageCauser").as_object() == .Some(cause))
+            let hit = s.host.held(actor, "DamageEvent")
+            assert(hit.get_struct_field("OriginalDamage").as_f32() == 24.0f32)
+            assert(hit.get_struct_field("HitInfo") is .None && hit.get_struct_field("ComponentHits") is .None)
+            s.host.keep(actor, "KillingDamage", .Float(0.0f32))
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "KillingDamage").as_f32() == 0.0f32)
+        }
+    }
+}
+
+@tag("game-files")
+test "an initial replicated death starts the cooked handler before the character begins play" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let s = ClientScripts.new("")
+        let path = "/Game/Genesis/Dinos/Bots/Bot_Character_BP"
+        let .Some(class) = s.load_class(drop_content(root), path) else { assert false; return }
+        let a = sample_spawn("$path.Default__$class")
+        let wire = values_said_by_server("APrimalDinoCharacter", [("bIsDead", 0u32, wire_bit(true))])
+        let r = ClientBitReader.new(wire.num_bits)
+        let items = WireItems.none()
+        let said = WireSaid.new()
+        let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+        s.open_actor(a, class, said, news)
+        assert(s.live_pawn(a.guid).is_none())
+        assert(s.host.has_run(class, "BP_OnSetDeath"))
+    }
+}
+
+test "projectile messages preserve hits, overrides and friendly fire without applying damage" {
+    provide { std.sys.Host } {
+        let layout = wire_class("AShooterProjectile")
+        let ty = wire_group_type("HitResult")
+        let hit = ty.nothing()
+        hit.parts[ty.at("Actor")] = wire_object(22u32)
+        hit.parts[ty.at("ImpactPoint")] = wire_vector(7.0f32, -8.0f32, 31.0f32)
+        let w = actor_request(layout, "ClientNetExplode", [move hit])?
+        let gone = actor_request(layout, "ClientNetDestroy", [])?
+        for mode in ["authority", "normal", "override", "friendly", "destroy"] {
+            let s = ClientScripts.new("")
+            s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("ShooterProjectile")))
+            s.actor_calls.insert("Parent", layout.clone())
+            keep_arguments(mut s, "OnExplode", 0u32, [("Impact", "StructProperty")])
+            if mode == "override" { keep_arguments(mut s, "Explode", 0u32, [("OverrideHit", "StructProperty")]) }
+            let shot = s.host.memory.spawn_object("Shot", "Parent")
+            let target = s.host.memory.spawn_object("Animal", "PrimalDinoCharacter")
+            s.actors.insert(22u32, target)
+            s.host.keep(shot, "bStopOnExplode", .Bool(true))
+            s.host.keep(shot, "bForceIgnoreFriendlyFire", .Bool(true))
+            s.host.keep(shot, "TargetingTeam", .Int(5i32))
+            s.host.keep(target, "TargetingTeam", .Int(if mode == "friendly" { 5i32 } else { 6i32 }))
+            s.host.keep(shot, "Role", .Byte(if mode == "authority" { 3u8 } else { 1u8 }))
+            let message = if mode == "destroy" { gone.clone() } else { w.clone() }
+            s.actor_message(drop_content(""), shot, false, ClientNetGuidCache.new(), message.num_bits, message.buf.view_of())
+            assert(s.faults.is_empty() && s.host.blasts.is_empty())
+            assert(s.host.has_run("Parent", "OnExplode") == (mode == "normal"))
+            assert(s.host.has_run("Parent", "Explode") == (mode == "override"))
+            assert(s.host.held(shot, "bTornOff").as_bool() == (mode == "destroy"))
+            if mode == "authority" || mode == "destroy" { continue }
+            assert(s.host.shot_is_still(shot))
+            if mode == "friendly" { continue }
+            let got = s.host.held(shot, if mode == "normal" { "Impact" } else { "OverrideHit" })
+            assert(got.get_struct_field("Actor").as_object() == .Some(target))
+            assert(got.get_struct_field("ImpactPoint").as_vector().y == -8.0f32)
+        }
+    }
+}

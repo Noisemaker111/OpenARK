@@ -179,3 +179,45 @@ pub fn ArkNativeHost.rider_may_attack(mut host: ArkNativeHost, who: ObjectId, at
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack
 /// @runs APrimalDinoCharacter::BPDoAttack
 pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) { let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)]) }
+
+/// A replicated sleep change broadcasts before testing whether the character is alive.
+/// Only authority notifies the buffs of sleep.
+/// @derived ShooterGame.pdb APrimalCharacter::OnRep_IsSleeping, SetSleeping, OnPrimalCharacterSleeped, OnPrimalCharacterUnsleeped
+pub fn ArkNativeHost.client_sleep_changed(mut host: ArkNativeHost, who: ObjectId) {
+    let asleep = host.held_flag(who, "bIsSleeping")
+    if asleep {
+        let tag = host.held(who, "CustomTag").as_str_value().lower()
+        if tag == "bigly" || tag == "smalls" { return }
+    }
+    host.fire_delegate(who, "OnSleepStateChanged", [.Object(.Some(who)), .Bool(asleep)])
+    if host.is_valid_object(who) && !host.held_flag(who, "bIsDead") { host.creature_sleeps(who, asleep) }
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::OnRep_IsDead, SetDeath, StopAllAnimMontages
+pub fn ArkNativeHost.client_set_death(mut host: ArkNativeHost, who: ObjectId, force_ragdoll: bool) {
+    if host.held_flag(who, "bSetDeath") { return }
+    host.keep(who, "bSetDeath", .Bool(true))
+    host.keep(who, "bIsDead", .Bool(true))
+    if host.held_flag(who, "bDestroyOnStasisWhenDead") { host.keep(who, "bPreventSaving", .Bool(true)) }
+    if host.controllers.remove(who.id) is .Some(controller) {
+        if host.get_controlled_pawn(controller) == .Some(who) {
+            let _ = host.pawns.remove(controller.id)
+            host.keep(controller, "Pawn", .Object(.None))
+        }
+    }
+    host.keep(who, "Controller", .Object(.None))
+    if host.animation_of(who) is .Some(anim) { host.stop_montage(anim, .None, 0.0f32) }
+    if force_ragdoll && !host.held_flag(who, "bDeathUseRagdoll") {
+        let _ = host.play_anim_ex(who, host.object_prop(who, "DeathAnim"), PlayWish.plain())
+    }
+    if host.is_valid_object(who) { host.creature_dies(who) }
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::PlayDying
+pub fn ArkNativeHost.client_dying(mut host: ArkNativeHost, who: ObjectId) {
+    host.fire_delegate(who, "OnDied", [.Object(.Some(who))])
+    host.buffs_see_death(who)
+    if !host.is_valid_object(who) { return }
+    host.client_set_death(who, false)
+    if host.is_valid_object(who) { let _ = host.play_anim_ex(who, host.object_prop(who, "DeathAnim"), PlayWish.plain()) }
+}

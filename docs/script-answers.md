@@ -132,6 +132,18 @@ and active buffs whether to accept the change. A change of just the custom byte 
 The character, its delegate and enabled buff handlers see the previous mode after the update is in place.
 This handles replicated mode changes. Local physics and special swimming restrictions remain separate.
 
+Replicated sleep and death flags take effect after the whole update. Sleep broadcasts on the
+character before its sleep or wake script. Only the server tells buffs about sleep. Death detaches
+the controller, stops the character's montages and tells its script once, even when the first update
+already describes a dead character. A separate generic, point or radial death message supplies the
+base damage event, attacking pawn and damage causer. The client records unresolved references as
+gaps. It never infers the blow from the death flag.
+
+Projectile explosion messages give the hit to an override when present. The native path checks the
+target's team and targetability, then sends the hit to the explosion listener. A destruction message
+alone does not cause an explosion. These paths run the scripts and update movement and lifetime.
+They leave damage to the server. Ragdoll simulation and drawing the effects are separate.
+
 The controlled character gets the configured Jump press and release on the same input component as its
 script actions and axes. A higher component can consume the key. A menu or change of mount cancels the
 pending release. The shared jump handler checks the mount first, then its flight setting, character
