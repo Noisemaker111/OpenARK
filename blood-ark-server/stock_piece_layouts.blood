@@ -2,14 +2,16 @@
 /// Resolve each class from the cooked package, independently of the answers.
 namespace blood_ark_server
 
-pub fn stock_piece_layouts() -> Vec<(str, str, RepLayout)> needs { std.sys.Host } {
+pub fn stock_piece_layouts(packages: Vec<str>) -> Vec<(str, str, RepLayout)> needs { std.sys.Host } {
     let out = Vec.new<(str, str, RepLayout)>()
 
-    let roots = ArkMapRoots.empty()
-    roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
+    let content = ArkMapRoots.empty()
+    content.content_root = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
+    let roots = content.with_mod_folders().remembering()
     let srv = ArkServer.new("Replication", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
     srv.dino_registry.roots = roots.clone()
     srv.load_device_specs(roots)
+    let catalog = Set.new<str>()
     for kind in 1u16..=MAX_STRUCT_KIND {
         let spec = structure_spec(kind)
         if spec.kind != kind || spec.blueprint_path.is_empty() { continue }
@@ -19,8 +21,32 @@ pub fn stock_piece_layouts() -> Vec<(str, str, RepLayout)> needs { std.sys.Host 
         srv.load_structure_script(roots, kind, package, native)
         let layout = srv.piece_layout_for(kind)
         srv.structure_scripts.extend_layout(kind, mut layout)
+        let _ = catalog.insert(package.clone())
         out.push(("A$native", package, move layout))
     }
+    // The save loader resolves a class name to one package. Never use the
+    // layout of a same-named class from another map or mod.
+    for i in 0..packages.len() {
+        let package = packages[i]
+        if catalog.contains(package) { continue }
+        let base = native_base_class(roots, package)
+        if base == "PrimalStructureItemContainer_SupplyCrate" {
+            let .Some(rules) = read_crate_rules(roots, package.clone()) else { continue }
+            out.push(("A$base", package.clone(), build_crate_layout(rules.descent_secs > 0.0f32)))
+            continue
+        }
+        let class = class_name_of(package)
+        let .Some(found) = srv.dino_registry.package_of(class) else { continue }
+        if found != package { continue }
+        srv.load_structure_class(class)
+        let kind = srv.structures.loaded_kind(class)
+        if kind == STRUCT_NONE { continue }
+        let .Some(native) = srv.structure_scripts.native_classes.lookup(kind) else { continue }
+        let layout = srv.piece_layout_for(kind)
+        srv.structure_scripts.extend_layout(kind, mut layout)
+        out.push(("A$native", package.clone(), move layout))
+    }
+    roots.forget()
     move out
 }
 

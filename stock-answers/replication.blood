@@ -143,6 +143,23 @@ fn framed(bits: str) -> bool {
     bits.len() >= 10u64 && bits.starts_with("0") && bits.ends_with("00000000")
 }
 
+/// Check the package names before any of them can reach the class loader.
+fn structure_packages(lines: Vec<str>) -> Option<Vec<str>> {
+    let seen = Set.new<str>()
+    let paths = Vec.new<str>()
+    for i in 0..lines.len() {
+        if !lines[i].starts_with("@ ") { continue }
+        let group = lines[i].split("\t")
+        if group.len() < 2u64 { return .None }
+        for j in 1u64..group.len() {
+            let path = group[j]
+            if !path.starts_with("/Game/") || path.contains("..") || path.contains("\\") || !seen.insert(path.clone()) { return .None }
+            paths.push(path.clone())
+        }
+    }
+    .Some(move paths)
+}
+
 fn compare_replication() -> u8 needs { std.sys.Host } {
     let path = "replication-verdicts.tsv"
     let text = std.sys.Fs.read_text("replicated.tsv") catch {
@@ -153,8 +170,8 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
     let verdicts = std.bytes.Bytes.new()
     let tested: Set<str> = Set.new()
     let failed: Set<str> = Set.new()
-    let pieces = blood_ark_server.stock_piece_layouts()
-    let packages: Set<str> = Set.new()
+    let .Some(requested) = structure_packages(lines) else { return 1u8 }
+    let pieces = blood_ark_server.stock_piece_layouts(requested)
     let compared: Set<str> = Set.new()
     let first = 0u64
     while first < lines.len() {
@@ -165,9 +182,6 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
         if group {
             first += 1u64
             if header.len() < 2u64 || first >= lines.len() || !lines[first].starts_with("$owner\t") { return 1u8 }
-            for j in 1u64..header.len() {
-                if !header[j].starts_with("/Game/") || !packages.insert(header[j].clone()) { return 1u8 }
-            }
         }
         let end = first + 1u64
         while end < lines.len() && lines[end].starts_with("$owner\t") { end += 1u64 }
@@ -229,7 +243,7 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
         }
         first = end
     }
-    std.sys.Stdio.eprintln("Cooked structures with a server layout: ${compared.len()} of ${packages.len()}")
+    std.sys.Stdio.eprintln("Cooked structures with a server layout: ${compared.len()} of ${requested.len()}")
     if tested.is_empty() { return 1u8 }
     std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move verdicts)) catch { std.sys.IoError { .. } => return 1u8 }
     std.sys.Stdio.eprintln("FRepLayout::SendProperties: asked ${tested.len()} values, ${failed.len()} differ")
