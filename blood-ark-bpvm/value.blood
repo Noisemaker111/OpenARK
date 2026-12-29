@@ -704,13 +704,29 @@ pub fn Value.ue_eq(a: Value, b: Value) -> bool {
         .Double(da) => match b { .Double(db) => da == db, _ => false }
         .Str(sa) => match b { .Str(sb) => sa == sb, _ => false }
         .Text(ta) => match b { .Text(tb) => ta.source == tb.source, _ => false }
-        .Object(oa) => match b { .Object(ob) => oa == ob, .WeakObject(ob) => oa == ob, _ => false }
-        .WeakObject(oa) => match b { .Object(ob) => oa == ob, .WeakObject(ob) => oa == ob, _ => false }
+        .Object(oa) => match b {
+            .Object(ob) => oa == ob
+            .WeakObject(ob) => oa == ob
+            .Class(.None) | .None => oa.is_none()
+            _ => false
+        }
+        .WeakObject(oa) => match b {
+            .Object(ob) => oa == ob
+            .WeakObject(ob) => oa == ob
+            .Class(.None) | .None => oa.is_none()
+            _ => false
+        }
         .Class(ca) => match b {
             .Class(cb) => match ca {
                 .Some(xa) => match cb { .Some(xb) => eq_ignore_ascii_case(short_class_tail(xa), short_class_tail(xb)), .None => false }
                 .None => cb.is_none()
             }
+            .Object(.None) | .WeakObject(.None) | .None => ca.is_none()
+            _ => false
+        }
+        .None => match b {
+            .None | .Object(.None) | .WeakObject(.None) | .Class(.None) => true
+            .Byte(0u8) | .Int(0i32) => true
             _ => false
         }
         _ => a == b

@@ -687,6 +687,7 @@ pub fn call_inventory_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (falls back to BaseItemWeight / ItemQuantity on CDOs and unlinked items)
         "getitemweight" => {
             let ignore_qty = arg_at(args, 0).as_bool()
             let ignore_bp_engram = arg_at(args, 1).as_bool()
@@ -702,7 +703,17 @@ pub fn call_inventory_thunk(
                             it.base_weight * qty
                         }
                     }
-                    .None => 0.0f32
+                    .None => {
+                        if !ignore_bp_engram && host.held_flag(id, "bIsEngram") {
+                            0.0f32
+                        } else if !ignore_bp_engram && host.held_flag(id, "bIsBlueprint") {
+                            0.01f32
+                        } else {
+                            let raw_qty = host.held(id, "ItemQuantity").as_i32()
+                            let qty = if ignore_qty || raw_qty < 1i32 { 1.0f32 } else { raw_qty.to_f32() }
+                            host.held(id, "BaseItemWeight").as_f32() * qty
+                        }
+                    }
                 }
                 .None => 0.0f32
             }
