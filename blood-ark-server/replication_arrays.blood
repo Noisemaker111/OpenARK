@@ -14,10 +14,12 @@ pub fn write_rep_array(
     mut pm: PackageMapClient,
     cache: NetGuidCache,
 ) fails { NetError } {
+    if live.len() > 65535u64 { fail nerr("replicated array count exceeds the wire size") }
     w.write_u16(live.len().to_u16())
     let inner = elem.to_prop_type()
-    if inner is .Struct { kind } {
+    if inner is .Struct { kind } && !(elem is .Serialized { .. }) {
         let types = kind.field_types()
+        if types.is_empty() { fail nerr("empty struct array schema") }
         for i in 0..live.len() {
             let .Struct { fields } = live[i] else { fail nerr("replicated struct array element is not a struct") }
             if fields.len() != types.len() { fail nerr("replicated struct array element has the wrong field count") }
@@ -27,6 +29,10 @@ pub fn write_rep_array(
                     _ => true
                 }
                 if !changed { continue }
+                // CompareProperties_Array_r starts each new nested array empty.
+                // Its parent still grows, but the empty child has no changed handle.
+                if i >= shadow.len() && fields[f] is .Array { items: added } && added.is_empty()
+                    && types[f] is .DynamicArray { .. } { continue }
                 w.write_int_packed((i * types.len() + f + 1u64).to_u32())
                 if types[f] is .DynamicArray { elem: nested } {
                     let .Array { items } = fields[f] else { fail nerr("nested array field is not an array") }
@@ -74,8 +80,9 @@ pub fn read_rep_array(
         let handle = r.read_int_packed(buf)?
         if handle == 0u32 { break }
         let at = (handle - 1u32).to_u64()
-        if inner is .Struct { kind } {
+        if inner is .Struct { kind } && !(elem is .Serialized { .. }) {
             let types = kind.field_types()
+            if types.is_empty() { fail nerr("empty struct array schema") }
             let i = at / types.len()
             let f = at % types.len()
             if i >= next.len() { fail nerr("struct array handle past the end") }
@@ -94,8 +101,8 @@ pub fn read_rep_array(
             }
             next[i] = .Struct { fields: move fields }
         } else {
-            let v = read_prop_value(mut r, buf, inner, pm)?
-            if at < next.len() { next[at] = move v }
+            if at >= next.len() { fail nerr("array handle past the end") }
+            next[at] = read_prop_value(mut r, buf, inner, pm)?
         }
         continue()
     }

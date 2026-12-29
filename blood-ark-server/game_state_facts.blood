@@ -6,6 +6,8 @@ namespace blood_ark_server
 pub struct GameStateFacts {
     /// The map's own `InventoryComponentAppends`, as they go out.
     pub appends: Vec<RepPropValue>
+    pub cooked_ramps: Option<Vec<Vec<f32>>> = .None
+    pub level_rows: Vec<RepPropValue> = Vec.new<RepPropValue>()
     /// Whether the season was chosen; the server does it once, when it starts.
     pub season_picked: bool
 }
@@ -126,5 +128,6 @@ fn ArkServer.tell_game_facts(mut srv: ArkServer, mut vals: Vec<RepPropValue>) {
     } else { Vec.new<RepPropValue>() }
     names.push(.Str { v: srv.handshake_cfg.active_event.clone() })
     let _ = srv.layout_gs.set_by_name(mut vals, "PreventDinoTameClassNames", .Array { items: move names })
+    let _ = srv.layout_gs.set_by_name(mut vals, "LevelExperienceRampOverrides", .Array { items: srv.game_facts.level_rows.clone() })
     let _ = srv.layout_gs.set_by_name(mut vals, "InventoryComponentAppends", .Array { items: srv.game_facts.appends.clone() })
 }

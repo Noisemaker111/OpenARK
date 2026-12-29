@@ -83,6 +83,10 @@ Run `python stock-answers/game_state_rules.py` in the stock answers environment 
 
 The server reads those rows from the game mode’s Game.ini section. Class lists keep repeated lines in file order. The active event follows the tame restrictions. A player joining gets the resulting properties through the ordinary game-state layout, against the client’s own defaults. Run `blood test game_state_facts_tests.blood reflected_settings_tests.blood` in the server package. The value score still requires the independent replication comparison for each field.
 
+Run `python tools/gen-game-state-arrays.py` in the same environment to regenerate the game state's struct arrays. It reads the registered parent, handles, element types, nested command boundaries and lifetime conditions directly. A packed element uses the existing native parameter schema under one handle. Other structs have a handle for each field. A new empty inner array consumes a position but emits no handle.
+
+Repeated `LevelExperienceRampOverrides` lines in the game mode's Game.ini section supply the experience thresholds for successive ramp types. The server uses those thresholds for leveling and sends the configured rows on join. An empty row leaves that ramp's cooked curve in use. Both indexed fields and a parenthesized list of numbers are accepted. Run `blood test replication_arrays_tests.blood game_state_facts_tests.blood` in the server package. A matching serializer alone gives no credit to a field without a gameplay writer.
+
 ## Mission events
 
 Run `blood run ark-server-list -- match --starts` with the current script verdicts. Filter the event column for `AMissionType` (including its modular subclass), `UNewMissionModuleBase` and `APrimalRift`. Each row asks what starting that event alone would add. Several events can call the same helper, so measure the change in proven scripts with the script total from `match` on both revisions using the same verdicts.

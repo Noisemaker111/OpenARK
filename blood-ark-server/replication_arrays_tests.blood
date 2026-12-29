@@ -1,0 +1,41 @@
+namespace blood_ark_server
+
+priv fn requirement(count: f32, exact: bool) -> RepPropValue {
+    .Struct { fields: [RepPropValue.Float { v: count }, .Object { v: NetworkGuid.from_u32(15u32) }, .Bool { v: exact }].to_vec() }
+}
+
+priv fn recipe_update(count: f32) -> RepPropValue {
+    .Struct { fields: [RepPropValue.Object { v: NetworkGuid.from_u32(13u32) },
+        .Array { items: [requirement(3.0f32, false), requirement(count, true)].to_vec() }].to_vec() }
+}
+
+priv fn array_changes(elem: ArrayElemType, updates: Vec<Vec<RepPropValue>>, checksum: bool) fails { NetError } {
+    let cache = NetGuidCache.new()
+    let pm = PackageMapClient.new()
+    let shadow = Vec.new<RepPropValue>()
+    let received = Vec.new<RepPropValue>()
+    for i in 0..updates.len() {
+        let w = BitWriter.new()
+        write_rep_array(mut w, elem, updates[i].clone(), shadow, checksum, mut pm, cache)?
+        let r = BitReader.new(w.buf.len(), w.num_bits)?
+        received = read_rep_array(mut r, w.buf.view_of(), elem, received, checksum, pm)?
+        assert r.bits_left() == 0u64
+        assert received == updates[i]
+        shadow = updates[i].clone()
+    }
+}
+
+test "a recipe delta sends one packed requirement under its own handle and retains the rest" {
+    let l = build_game_state_layout()
+    let .Some(index) = l.property_index("OverrideItemCraftingCosts") else { assert false; return }
+    let .DynamicArray { elem } = l.properties[index].ty else { assert false; return }
+    let .Struct { kind } = elem else { assert false; return }
+    let .DynamicArray { elem: nested } = kind.field_types()[1] else { assert false; return }
+    let .Serialized { kind: .Listed { index: native } } = nested else { assert false; return }
+    assert listed_struct_index("CraftingResourceRequirement") == .Some(native)
+    let updates: Vec<Vec<RepPropValue>> = [[recipe_update(5.0f32), recipe_update(2.0f32)].to_vec(),
+        [recipe_update(5.0f32), recipe_update(0.0f32)].to_vec(), [recipe_update(5.0f32)].to_vec(), Vec.new<RepPropValue>()]
+    for checksum in [false, true] {
+        array_changes(elem, updates, checksum) catch { NetError { .. } => { assert false; return } }
+    }
+}
