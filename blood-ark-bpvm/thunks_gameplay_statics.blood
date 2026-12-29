@@ -446,7 +446,7 @@ pub fn call_gameplay_statics_thunk(
         }
         "deprojectscreentoworld" => {
             if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
-            if args.len() > 3 { args[3] = .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) }
+            if args.len() > 3 { args[3] = .Vector(Vec3.zero()) }
             .Some(.Bool(false))
         }
         _ => return .None
