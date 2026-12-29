@@ -492,6 +492,17 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if ascii_lower(name).contains("buff_mission_shmup") { host.keep(buff, "bIsHighRiskMissionBuff", .Bool(true)) }
     // @derived ShooterGameServer.pdb APrimalBuff_MissionData::BeginPlay (0x00497030)
     if host.is_a(buff, "PrimalBuff_MissionData") { let _ = host.set_named_timer(buff, "PostBeginPlay", 10.0f32, false) }
+    if host.is_a(buff, "PrimalBuff_Companion") {
+        let pc: Option<ObjectId> = match host.wearer(buff) { .Some(w) => host.get_controller_of(w), .None => .None }
+        host.spawn_companion_for_player(buff, pc)
+    }
+    if host.is_a(buff, "PrimalBuff_Grappled") {
+        let pending = host.held(buff, "PendingGrappleTether")
+        if !(pending is .None) {
+            host.keep(buff, "PendingGrappleTether", .None)
+            host.add_grapple_tether(buff, pending, host.wearer(buff))
+        }
+    }
 }
 
 /// A number that is the same for every buff of a class, as ARK's name index is; what each of its changes is told apart by.
@@ -829,6 +840,7 @@ pub fn ArkNativeHost.end_buff(mut host: ArkNativeHost, buff: ObjectId) {
         if !next.is_empty() && !eq_ignore_ascii_case(next, "None") { let _ = host.add_buff(next, w, .None, .None) }
     }
     if host.held_flag(buff, "bUseBPDeactivated") { let _ = host.raise(buff, "BPDeactivated", [.Object(who)]) }
+    if host.is_a(buff, "PrimalBuff_Grappled") { host.end_grappled_buff(buff) }
     if who is .Some(w) {
         if host.held_flag(buff, "bEnableUnderwaterWalking") {
             let others = host.active_buff_actors(w)
@@ -1047,6 +1059,9 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
     if !host.is_valid_object(buff) { return }
     // @derived ShooterGameServer.pdb AActor::Tick
     if host.held_flag(buff, "bAllowReceiveTickEventOnDedicatedServer") || !host.is_dedicated_server { let _ = host.raise(buff, "ReceiveTick", [.Float(dt)]) }
+    if host.is_a(buff, "PrimalBuff_Grappled") { host.tick_grappled_buff(buff, dt) }
+    if host.is_a(buff, "PrimalBuff_Companion") { host.tick_companion_buff(buff, dt) }
+    host.tick_buff_extended(buff)
     if host.held_flag(buff, "bFollowTarget") {
         match host.held(buff, "Target").as_object() {
             .Some(t) => if host.is_valid_object(t) { let at = host.get_actor_location(t); host.set_actor_location(buff, at) } else { host.end_buff(buff) }

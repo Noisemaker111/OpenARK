@@ -1,0 +1,85 @@
+/// Unit tests for Wave 50 lifecycle dispatchers (Grappled, Companion, ShipAbility, HordeCrate,
+/// DayCycle/Level/Actor, PlayerData, SkeletalMesh/MovingContainer/Seating, MissionDispatcher/Trigger).
+namespace blood_ark_bpvm
+
+test "grappled companion and ship ability lifecycles" {
+    let host = ArkNativeHost.new()
+    // Grappled buff lifecycle
+    let grap = host.memory.spawn_object("GrapBuff_1", "PrimalBuff_Grappled")
+    host.add_grapple_tether(grap, .Int(1i32), .None)
+    assert host.held_flag(grap, "bHasValidTether")
+    host.tick_grappled_buff(grap, 0.033f32)
+    host.remove_grapple_tether(grap, 0i32, .None, false)
+    assert !host.held_flag(grap, "bHasValidTether")
+    host.end_grappled_buff(grap)
+
+    // Companion buff lifecycle
+    let player = host.memory.spawn_object("Survivor_1", "ShooterCharacter")
+    let pc = host.memory.spawn_object("PC_1", "ShooterPlayerController")
+    let comp = host.memory.spawn_object("HLNA_1", "PrimalBuff_Companion")
+    host.spawn_companion_for_player(comp, .Some(pc))
+    assert host.held(comp, "MyPC") == .Object(.Some(pc))
+    host.tick_companion_buff(comp, 0.033f32)
+    host.notify_companion_event(player, "death", .None)
+
+    // Ship ability lifecycle
+    let stun = host.memory.spawn_object("Stun_1", "PrimalShipStunAbility")
+    host.init_ship_ability(stun, player)
+    assert host.held(stun, "OwningShip") == .Object(.Some(player))
+    host.activate_ship_ability(stun)
+    assert host.held_flag(stun, "bIsActive")
+    host.tick_ship_ability(stun, 0.033f32)
+    host.deactivate_ship_ability(stun)
+    assert !host.held_flag(stun, "bIsActive")
+}
+
+test "horde crate day cycle player data and mission lifecycles" {
+    let host = ArkNativeHost.new()
+    // PlayerData lifecycle
+    let pdata = host.memory.spawn_object("PlayerData_1", "PrimalPlayerData")
+    let player = host.memory.spawn_object("Survivor_2", "ShooterCharacter")
+    host.apply_player_data(pdata, .None, .Some(player), true)
+    let (_, hex) = host.update_player_data_progress(pdata, "Tag_Alpha", 500i32, 2i32, 0i32)
+    assert hex == 500i32
+
+    // DayCycle / LevelScriptActor / Actor Matinee / World events
+    host.notify_day_cycle_character(player, false)
+    host.notify_day_cycle_character(player, true)
+    let _ = host.query_day_cycle_environment(Vec3.zero(), .None)
+    let _ = host.dispatch_actor_world_events(player, .Some(player), 1u8)
+
+    // MissionTrigger fade & key
+    let trig = host.memory.spawn_object("Trig_1", "MissionTrigger")
+    host.set_mission_trigger_state(trig, "ZoneA", true)
+    assert host.held(trig, "TriggerKey").as_str_value() == "ZoneA"
+    host.set_mission_trigger_state(trig, "", false)
+}
+
+test "wave51 extended lifecycles and wave52 missing engine functions" {
+    let host = ArkNativeHost.new()
+    let dino = host.memory.spawn_object("Dino_W51", "PrimalDinoCharacter")
+    host.tick_dino_extended(dino, 0.033f32)
+    let buff = host.memory.spawn_object("Buff_W51", "PrimalBuff")
+    host.tick_buff_extended(buff)
+    let trade = host.memory.spawn_object("Trade_W51", "HexagonTradableOption")
+    host.tick_misc_world_extended(trade, 0.033f32)
+
+    // Wave 52: SP_GetInventoryCapacityForItem & SP_SafeRemoveFromInventory
+    let inv = host.memory.spawn_object("Inv_W52", "PrimalInventoryComponent")
+    let item = host.memory.spawn_object("Item_W52", "PrimalItem")
+    host.keep(inv, "MaxInventoryItems", .Int(10i32))
+    host.keep(inv, "InventoryItems", .Array([.Object(.Some(item))]))
+    let cap_args: Vec<Value> = [.Object(.Some(inv))]
+    assert (host.call_native(.None, .None, "SP_GetInventoryCapacityForItem", mut cap_args) catch { _ => .None }) == .Some(.Int(9i32))
+    let rem_args: Vec<Value> = [.Object(.Some(inv)), .Object(.Some(item))]
+    assert (host.call_native(.None, .None, "SP_SafeRemoveFromInventory", mut rem_args) catch { _ => .None }) == .Some(.Bool(true))
+    let cap_args2: Vec<Value> = [.Object(.Some(inv))]
+    assert (host.call_native(.None, .None, "SP_GetInventoryCapacityForItem", mut cap_args2) catch { _ => .None }) == .Some(.Int(10i32))
+
+    // Wave 52: AdjustMovementVectorIfAgainstSurface
+    let grap = host.memory.spawn_object("Grap_W52", "PrimalBuff_Grappled")
+    host.keep(grap, "bIsOwnerAgainstSurface", .Bool(true))
+    host.keep(grap, "AgainstSurfaceNormal", .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32)))
+    let mv_args: Vec<Value> = [.Vector(Vec3.new(5.0f32, 0.0f32, -3.0f32))]
+    assert (host.call_native(.Some(grap), .None, "AdjustMovementVectorIfAgainstSurface", mut mv_args) catch { _ => .None }) == .Some(.Vector(Vec3.new(5.0f32, 0.0f32, 0.0f32)))
+}

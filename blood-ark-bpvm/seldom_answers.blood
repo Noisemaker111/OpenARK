@@ -28,7 +28,8 @@ fn has_seldom_answer(lower: str) -> bool {
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
         | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
-        | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
+        | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing"
+        | "startfire" | "adjustmovementvectorifagainstsurface" | "updatetethersbystate" | "breakgrapple" | "bp_performmovement" | "setmouseposition" | "sendaimessage" | "sp_saferemovefrominventory" | "sp_getinventorycapacityforitem" => true
         _ => false
     }
 }
@@ -1066,6 +1067,62 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                 if !args.is_empty() { args[0] = setup.with_struct_field(field, .Array(move cur)) }
             }
             .None
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon::StartFire
+        "startfire" => {
+            host.keep(id, "bWantsToFire", .Bool(true))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AdjustMovementVectorIfAgainstSurface
+        "adjustmovementvectorifagainstsurface" => {
+            let v = first.as_vector()
+            if host.held_flag(id, "bIsOwnerAgainstSurface") {
+                let n = host.held(id, "AgainstSurfaceNormal").as_vector()
+                let dot = v.x * n.x + v.y * n.y + v.z * n.z
+                if dot < 0.0f32 {
+                    return .Some(.Some(.Vector(Vec3.new(v.x - n.x * dot, v.y - n.y * dot, v.z - n.z * dot))))
+                }
+            }
+            .Some(.Vector(v))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::UpdateTethersByState
+        "updatetethersbystate" => .None
+        // @derived ShooterGameServer.pdb APrimalCharacter::BreakGrapple
+        "breakgrapple" => {
+            let buffs = host.active_buff_actors(id)
+            for i in 0..buffs.len() {
+                if host.is_a(buffs[i], "PrimalBuff_Grappled") { host.end_grappled_buff(buffs[i]) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalRaft::BP_PerformMovement
+        "bp_performmovement" => .None
+        // @derived ShooterGameServer.pdb APlayerController::SetMousePosition
+        "setmouseposition" => .None
+        // @derived ShooterGameServer.pdb UAIBlueprintHelperLibrary::SendAIMessage
+        "sendaimessage" => .None
+        // @derived ShooterGameServer.pdb UStructuresPlus::SP_SafeRemoveFromInventory
+        "sp_saferemovefrominventory" => {
+            let ok = false
+            if who is .Some(inv) && arg_at(args, 1).as_object() is .Some(item) {
+                if host.held(inv, "InventoryItems") is .Array(items) {
+                    let next: Vec<Value> = []
+                    for i in 0..items.len() {
+                        if !ok && items[i].as_object() == .Some(item) { ok = true }
+                        else { next.push(items[i].clone()) }
+                    }
+                    if ok { host.keep(inv, "InventoryItems", .Array(move next)) }
+                }
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UStructuresPlus::SP_GetInventoryCapacityForItem
+        "sp_getinventorycapacityforitem" => {
+            let .Some(inv) = who else { return .Some(.Some(.Int(0i32))) }
+            let cap = host.held(inv, "MaxInventoryItems").as_i32()
+            let used = held_many(host, inv, "InventoryItems").len().to_i32()
+            let free = if cap > used { cap - used } else { 0i32 }
+            .Some(.Int(free))
         }
         _ => return .None
     }

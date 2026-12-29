@@ -1,0 +1,47 @@
+/// Player profile data lifecycle (`UPrimalPlayerData`) as ARK's server creates, applies,
+/// and updates persistent survivor profile data (hexagons, chibi levels, generalized achievement tags, defeated bosses).
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::BPCreatedNewPlayerData, BPAppliedToPlayerState, BPApplyToPlayerCharacter, GrantGeneralizedAchievementTag, HasGeneralizedAchievementTag, GetPlayerHexagonCount, SetPlayerHexagonCount, SetChibiLevels, BPForceDefeatedBoss
+namespace blood_ark_bpvm
+
+/// Registers `UPrimalPlayerData` in `MemoryHost` if not already known.
+fn MemoryHost.know_player_data_classes(mut host: MemoryHost) {
+    host.register_class(ClassDef.new("PrimalPlayerData", .Some("Object")))
+}
+
+/// Initializes new player profile data and applies it to a player state and character.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::BPCreatedNewPlayerData, BPAppliedToPlayerState, BPApplyToPlayerCharacter
+/// @runs UPrimalPlayerData::BPCreatedNewPlayerData UPrimalPlayerData::BPAppliedToPlayerState UPrimalPlayerData::BPApplyToPlayerCharacter
+pub fn ArkNativeHost.apply_player_data(mut host: ArkNativeHost, data: ObjectId, player_state: Option<ObjectId>, character: Option<ObjectId>, is_new: bool) {
+    if !host.is_valid_object(data) || !host.is_a(data, "PrimalPlayerData") { return }
+    if is_new {
+        let _ = host.raise(data, "BPCreatedNewPlayerData", [])
+    }
+    if player_state is .Some(ps) {
+        let _ = host.raise(data, "BPAppliedToPlayerState", [.Object(.Some(ps))])
+    }
+    if character is .Some(ch) {
+        let _ = host.raise(data, "BPApplyToPlayerCharacter", [.Object(.Some(ch))])
+    }
+}
+
+/// Reads and mutates persistent profile progression (hexagons, chibi levels, achievement tags, boss defeats).
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::GrantGeneralizedAchievementTag, HasGeneralizedAchievementTag, GetPlayerHexagonCount, SetPlayerHexagonCount, SetChibiLevels, BPForceDefeatedBoss
+/// @runs UPrimalPlayerData::GrantGeneralizedAchievementTag UPrimalPlayerData::HasGeneralizedAchievementTag UPrimalPlayerData::GetPlayerHexagonCount UPrimalPlayerData::SetPlayerHexagonCount UPrimalPlayerData::SetChibiLevels UPrimalPlayerData::BPForceDefeatedBoss
+pub fn ArkNativeHost.update_player_data_progress(mut host: ArkNativeHost, data: ObjectId, tag: str, hexagons: i32, chibi_levels: i32, boss_idx: i32) -> (bool, i32) {
+    if !host.is_valid_object(data) || !host.is_a(data, "PrimalPlayerData") { return (false, 0i32) }
+    if !tag.is_empty() {
+        let _ = host.raise(data, "GrantGeneralizedAchievementTag", [.Name(tag.clone())])
+    }
+    let has_tag = match host.raise(data, "HasGeneralizedAchievementTag", [.Name(tag.clone())]) { .Some(v) => v.as_bool(), .None => false }
+    if hexagons >= 0i32 {
+        let _ = host.raise(data, "SetPlayerHexagonCount", [.Int(hexagons)])
+    }
+    let hex_now = match host.raise(data, "GetPlayerHexagonCount", []) { .Some(v) => v.as_i32(), .None => hexagons }
+    if chibi_levels >= 0i32 {
+        let _ = host.raise(data, "SetChibiLevels", [.Int(chibi_levels)])
+    }
+    if boss_idx >= 0i32 {
+        let _ = host.raise(data, "BPForceDefeatedBoss", [.Int(boss_idx), .Int(0i32)])
+    }
+    (has_tag, hex_now)
+}
