@@ -2005,7 +2005,14 @@ fn eval_node(
                     frames[depth].most_recent_lvalue = .Some(member_lv.clone())
                     read_lvalue(frames, host, member_lv)?
                 }
-                .None => host.memory.resolve_choice(struct_val.get_struct_field(member.name))
+                .None => {
+                    let raw = if struct_val is .None {
+                        struct_start(ascii_lower(member.owner ?? ""), ascii_lower(member.name)) ?? .None
+                    } else {
+                        struct_val.get_struct_field(member.name)
+                    }
+                    host.memory.resolve_choice(move raw)
+                }
             }
         }
 

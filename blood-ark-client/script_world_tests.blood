@@ -533,3 +533,64 @@ test "wave 13 client mission, leaderboard, weapon, inventory, jump, and buff inp
         assert(s.host.has_run("W13Item", "BPUsedOntoItem"))
     }
 }
+
+test "wave 17 client dino, buff, level game state ready, and mission trigger keys" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let dino_cls = blood_ark_bpvm.ClassDef.new("W17Dino", .Some("PrimalDinoCharacter"))
+        s.host.memory.register_class(move dino_cls)
+        for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnAddedNotify", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement", "BPNotifyCarriedDinoBabyAgeIncrement", "BP_OnZoomIn", "BP_OnZoomOut", "BP_OnUncryo", "BP_OnStartCarried", "ModifyHudMultiUseLoc"] {
+            make_bp_event(mut s, "W17Dino", ev)
+        }
+        let buff_cls = blood_ark_bpvm.ClassDef.new("W17Buff", .Some("PrimalBuff"))
+        s.host.memory.register_class(move buff_cls)
+        for ev in ["GetHUDProgressBarPercent", "BPBPGetCameraShakeScalar", "BP_OverrideMoveForwardInput", "BP_OverrideMoveRightInput", "CanBeViewed", "GetPointCustomData", "BP_OverrideCharacterFlyingVelocity", "BP_OverrideCharacterWalkingVelocity", "GetOverrideWaterJumpVelocity", "GetBuffType", "InterceptInstigatorPlayerEmoteAnim", "BPOnPreventedFiringDisabledWeapon", "NotifyBumpedPawn", "NotifyBumpedByPawn"] {
+            make_bp_event(mut s, "W17Buff", ev)
+        }
+        let lvl_cls = blood_ark_bpvm.ClassDef.new("W17Level", .Some("LevelScriptActor"))
+        s.host.memory.register_class(move lvl_cls)
+        make_bp_event(mut s, "W17Level", "OnGameStateReady")
+        let mis_cls = blood_ark_bpvm.ClassDef.new("W17Mission", .Some("MissionType"))
+        s.host.memory.register_class(move mis_cls)
+        make_bp_event(mut s, "W17Mission", "GetAllMissionTriggerKeys")
+
+        let dino = s.host.spawn_actor_at("W17Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let buff = s.host.spawn_actor_at("W17Buff", blood_ark_bpvm.Vec3.zero(), .Some(dino))
+        s.host.post_net_init(buff)
+        s.host.keep(buff, "bUsesInstigator", .Bool(true))
+        s.host.keep(buff, "Instigator", .Object(.Some(dino)))
+        s.host.client_buff_wearer(buff, .Some(dino))
+        s.host.keep(dino, "bIsFlying", .Bool(true))
+        s.host.keep(dino, "bDinoARKDownloadedEndPending", .Bool(true))
+        s.host.keep(dino, "bLocalUnpossessedPending", .Bool(true))
+        s.host.keep(dino, "bBasedPawnRemovedPending", .Bool(true))
+        s.host.keep(dino, "bBasedPawnAddedPending", .Bool(true))
+        s.host.keep(dino, "bZoomChangedPending", .Bool(true))
+        s.host.keep(dino, "bUncryoPending", .Bool(true))
+        s.host.keep(dino, "bStartCarriedPending", .Bool(true))
+        s.host.keep(dino, "bRiderChangedWeaponsPending", .Bool(true))
+        s.host.keep(dino, "bBabyAgeIncrementPending", .Bool(true))
+        s.host.keep(dino, "ExtraCharacterLevel", .Int(2i32))
+        s.host.keep(buff, "bEmoteInterceptPending", .Bool(true))
+        s.host.keep(buff, "bPreventedFirePending", .Bool(true))
+        s.host.keep(buff, "bBumpedPawnPending", .Bool(true))
+
+        let lvl = s.host.spawn_actor_at("W17Level", blood_ark_bpvm.Vec3.zero(), .None)
+        let mis = s.host.spawn_actor_at("W17Mission", blood_ark_bpvm.Vec3.zero(), .None)
+        s.level_actor = .Some(lvl)
+        s.actors.insert(111u32, mis)
+
+        s.sync_pawn_frame(dino)
+        s.tick_world_extras(0.05f32)
+        let _ = ScriptControls.move_axes(mut s.host, dino, 0u8, 0.0f32, 1.0f32)
+
+        for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnAddedNotify", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement", "BPNotifyCarriedDinoBabyAgeIncrement", "BP_OnZoomIn", "BP_OnZoomOut", "BP_OnUncryo", "BP_OnStartCarried", "ModifyHudMultiUseLoc"] {
+            assert(s.host.has_run("W17Dino", ev))
+        }
+        for ev in ["GetHUDProgressBarPercent", "BPBPGetCameraShakeScalar", "BP_OverrideMoveForwardInput", "BP_OverrideMoveRightInput", "CanBeViewed", "GetPointCustomData", "BP_OverrideCharacterFlyingVelocity", "BP_OverrideCharacterWalkingVelocity", "GetOverrideWaterJumpVelocity", "GetBuffType", "InterceptInstigatorPlayerEmoteAnim", "BPOnPreventedFiringDisabledWeapon", "NotifyBumpedPawn", "NotifyBumpedByPawn"] {
+            assert(s.host.has_run("W17Buff", ev))
+        }
+        assert(s.host.has_run("W17Level", "OnGameStateReady"))
+        assert(s.host.has_run("W17Mission", "GetAllMissionTriggerKeys"))
+    }
+}
