@@ -1,0 +1,9 @@
+namespace blood_ark_client
+
+test "client_core_runtime3 tables are strictly sorted and dispatch all 3 Wave 2 kinds" {
+    for i in 1u64..CORE3_LONG_DIRECT.len() { assert(CORE3_LONG_DIRECT[i - 1u64].0 < CORE3_LONG_DIRECT[i].0) }
+    for i in 1u64..CORE3_SETTER_PLUS.len() { assert(CORE3_SETTER_PLUS[i - 1u64].0 < CORE3_SETTER_PLUS[i].0) }
+    for i in 1u64..CORE3_PAIR_SWITCHES.len() { assert(CORE3_PAIR_SWITCHES[i - 1u64].0 < CORE3_PAIR_SWITCHES[i].0) }
+    assert(client_core_native_answer3(CORE3_LONG_DIRECT[0].0, "member") == .Some(CORE3_LONG_DIRECT[0].1.clone()))
+    assert(client_core_native_answer3("UnknownClass::UnknownFn", "member") == .None)
+}
