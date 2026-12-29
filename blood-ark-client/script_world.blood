@@ -325,8 +325,8 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
 }
 
 /// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPGetCrosshairAlpha, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_ModifyCharacterFOV, AActor::AllowGrappling
-/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_ModifyCharacterFOV AActor::AllowGrappling
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPGetCrosshairAlpha, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_ModifyCharacterFOV, UpdateBuffPersistentData, BPResetBuffStart, AActor::AllowGrappling, AllowIgnoreCharacterEncroachment, BPGetExtraSpecialBlueprintInt
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_ModifyCharacterFOV APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPResetBuffStart AActor::AllowGrappling AActor::AllowIgnoreCharacterEncroachment AActor::BPGetExtraSpecialBlueprintInt
 fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(pawn) { return }
     let _ = s.temperature_at(s.host.get_actor_location(pawn), .Some(pawn), 22.0f32, .None)
@@ -334,11 +334,18 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
     let _ = s.gravity_z_scale(pawn, 1.0f32)
     s.buff_floating_hud(pawn, .None, 0.0f32, 0.0f32, 1.0f32)
     let _ = s.host.raise(pawn, "AllowGrappling", [])
+    let _ = s.host.raise(pawn, "AllowIgnoreCharacterEncroachment", [.Object(.None)])
+    let _ = s.host.raise(pawn, "BPGetExtraSpecialBlueprintInt", [.Int(0i32)])
     for buff in s.host.active_buff_actors(pawn) {
         if !s.host.is_valid_object(buff) { continue }
         let _ = s.host.raise(buff, "BPPreventflight", [])
         let _ = s.host.raise(buff, "BPGetDebugInfoString", [])
         let _ = s.host.raise(buff, "BP_ModifyCharacterFOV", [.Float(90.0f32)])
+        let _ = s.host.raise(buff, "UpdateBuffPersistentData", [])
+        if s.host.held(buff, "bResetBuffStartPending").as_bool() {
+            s.host.keep(buff, "bResetBuffStartPending", .Bool(false))
+            let _ = s.host.raise(buff, "BPResetBuffStart", [])
+        }
         let _ = s.host.raise_if(buff, "bUseBPGetHUDElements", "BPGetHUDElements", [.Object(.None), .Array([])])
         let _ = s.host.raise_if(buff, "bBPDrawBuffStatusHUD", "BPDrawBuffStatusHUD", [.Object(.None), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32)])
         let _ = s.host.raise_if(buff, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", [.Name("Default"), .Vector(blood_ark_bpvm.Vec3.zero()), .Rotator(blood_ark_bpvm.Rotator.zero()), .Float(90.0f32)])
@@ -387,13 +394,19 @@ fn ClientScripts.dino_cryo(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h:
 }
 
 /// Deliver blocking hit notifications to an actor and any bound OnComponentHit delegates.
-/// @derived ShooterGame.pdb AActor::DispatchBlockingHit, AActor::ReceiveHit, UPrimitiveComponent::OnComponentHit
-/// @runs AActor::ReceiveHit AActor::BndEvt__*_ComponentHitSignature__DelegateSignature
+/// @derived ShooterGame.pdb AActor::DispatchBlockingHit, AActor::ReceiveHit, UPrimitiveComponent::OnComponentHit, APrimalStructure::BPImpactEffect, APrimalTargetableActor::BPHitEffect
+/// @runs AActor::ReceiveHit AActor::BndEvt__*_ComponentHitSignature__DelegateSignature APrimalStructure::BPImpactEffect APrimalTargetableActor::BPHitEffect
 fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId, other: blood_ark_bpvm.ObjectId,
                            location: blood_ark_bpvm.Vec3, normal: blood_ark_bpvm.Vec3) {
     if !s.host.is_valid_object(owner) { return }
     let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
     let _ = s.host.raise(owner, "ReceiveHit", [.Object(.None), .Object(.Some(other)), .Object(.None), .Bool(false), .Vector(location), .Vector(normal), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+    if s.host.is_valid_object(owner) && s.host.is_a(owner, "PrimalStructure") {
+        let _ = s.host.raise(owner, "BPImpactEffect", [hit.clone(), .Vector(location), .Vector(normal)])
+    }
+    if s.host.is_valid_object(owner) && s.host.is_a(owner, "PrimalTargetableActor") {
+        let _ = s.host.raise(owner, "BPHitEffect", [.Float(0.0f32), .Struct { type_name: "DamageEvent", fields: [] }, .Object(.None), .Object(.Some(other))])
+    }
     let class = s.host.memory.get_class_name(owner) ?? return
     let bindings = s.overlap_bindings.lookup(class) ?? return
     for b in bindings {
@@ -402,9 +415,9 @@ fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId,
     }
 }
 
-/// Notify actors of Matinee track updates, tick companion buff transforms, and run mission client ticks each frame.
-/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, AMissionType::OnThrottledClientTick
-/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched AMissionType::OnThrottledClientTick
+/// Notify actors of Matinee track updates, tick companion buff transforms, and run mission/rift/VFX client ticks each frame.
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, AMissionType::OnThrottledClientTick, APrimalRift::BPOnRiftCharging, BPOnRiftChargeChanged, BPOnRiftActivated, BPOnRiftDeactivated, AHexagonVFXActor::BeginMovingDirectlyToActor
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched AMissionType::OnThrottledClientTick APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
 fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
     for g in s.actors.keys_view() {
         let .Some(id) = s.actors.lookup(g) else { continue }
@@ -414,6 +427,20 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
         }
         if s.host.is_a(id, "MissionType") {
             let _ = s.host.raise(id, "OnThrottledClientTick", [.Float(dt)])
+        }
+        if s.host.is_a(id, "PrimalRift") {
+            let charge = s.host.held_num(id, "RiftCharge")
+            let active = s.host.held(id, "bIsRiftActive").as_bool()
+            if active {
+                let _ = s.host.raise(id, "BPOnRiftActivated", [])
+                let _ = s.host.raise(id, "BPOnRiftCharging", [])
+                let _ = s.host.raise(id, "BPOnRiftChargeChanged", [.Float(charge)])
+            } else {
+                let _ = s.host.raise(id, "BPOnRiftDeactivated", [.Bool(false)])
+            }
+        }
+        if s.host.is_a(id, "HexagonVFXActor") {
+            let _ = s.host.raise(id, "BeginMovingDirectlyToActor", [])
         }
         if s.host.memory.get_class_name(id) is .Some(class) {
             if s.overlap_bindings.lookup(class) is .Some(bindings) {
