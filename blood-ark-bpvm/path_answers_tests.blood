@@ -360,4 +360,12 @@ test "shared client and server VM operations match ARK" {
     let tether_args: Vec<Value> = [.Object(.Some(cont)), .Float(500.0f32), .Float(0.0f32)]
     let _ = host.call_native(.Some(dino), .None, "SetMovementTether", mut tether_args) catch { _ => .None }
     assert host.held(dino, "TetherRadius") == .Float(500.0f32) && host.held(dino, "TetherHeight") == .Float(500.0f32)
+    // Wave 19: SetRelativeLocationAndRotation composes with parent transform; GetRelativeTransform returns relative offset
+    let rel_parent = host.spawn_actor_at("Actor", Vec3.new(100.0f32, 200.0f32, 300.0f32), .None)
+    let rel_comp = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .Some(rel_parent))
+    let srlr_args: Vec<Value> = [.Vector(Vec3.new(0.0f32, 0.0f32, -50.0f32)), .Rotator(Rotator.zero()), .Bool(false)]
+    let _ = host.call_native(.Some(rel_comp), .None, "SetRelativeLocationAndRotation", mut srlr_args) catch { _ => .None }
+    assert host.get_actor_location(rel_comp).z == 250.0f32
+    let grt = host.call_native(.Some(rel_comp), .None, "GetRelativeTransform", mut empty) catch { _ => .None }
+    assert grt is .Some(.Transform(rt)) && rt.translation.z == -50.0f32
 }

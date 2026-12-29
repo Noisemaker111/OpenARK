@@ -1249,9 +1249,37 @@ pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, r
 
 pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> Transform {
     if host.transforms.lookup(id.id) is .Some(at) { return at }
-    // A part nothing placed stands where the one it is part of does.
+    // @derived ShooterGameServer.pdb USceneComponent::UpdateComponentToWorldWithParent: compose RelativeLocation/RelativeRotation/RelativeScale3D with AttachParent or Owner
     if host.memory.get_class_name(id) is .Some(class) {
-        if ascii_lower(class).contains("component") { if host.owners.lookup(id.id) is .Some(of) { if host.transforms.lookup(of.id) is .Some(at) { return at } } }
+        if ascii_lower(class).contains("component") {
+            let rel_rot = host.held(id, "RelativeRotation").as_rotator()
+            let rel_loc = host.held(id, "RelativeLocation").as_vector()
+            let rel_scale = match host.held(id, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() }
+            let has_rel = !(rel_rot.pitch == 0.0f32 && rel_rot.yaw == 0.0f32 && rel_rot.roll == 0.0f32)
+                || !(rel_loc.x == 0.0f32 && rel_loc.y == 0.0f32 && rel_loc.z == 0.0f32)
+                || !(rel_scale.x == 1.0f32 && rel_scale.y == 1.0f32 && rel_scale.z == 1.0f32)
+            let parent_tf: Transform = match host.held(id, "AttachParent").as_object() {
+                .Some(p) => if p.id != id.id { host.get_actor_transform(p) } else { Transform.identity() }
+                .None => {
+                    let owner: Option<ObjectId> = match host.owners.lookup(id.id) {
+                        .Some(of) => .Some(of)
+                        .None => match host.held(id, "Owner").as_object() {
+                            .Some(of) => .Some(of)
+                            .None => host.held(id, "CachedOwner").as_object()
+                        }
+                    }
+                    match owner {
+                        .Some(of) => if of.id != id.id { host.get_actor_transform(of) } else { Transform.identity() }
+                        .None => Transform.identity()
+                    }
+                }
+            }
+            if has_rel {
+                let own = Transform { rotation: rotator_to_quat(rel_rot), translation: rel_loc, scale3d: rel_scale }
+                return compose_transforms(own, parent_tf)
+            }
+            return parent_tf
+        }
     }
     Transform.identity()
 }

@@ -538,9 +538,20 @@ pub fn call_actor_thunk(
         }
         "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
         | "reregistercomponent"
-        | "setrelativetransform" | "setattenuationradius"
+        | "setattenuationradius"
         | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
         | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" => .None
+        // @derived ShooterGameServer.pdb USceneComponent::K2_SetRelativeTransform
+        "setrelativetransform" => {
+            if target is .Some(id) {
+                let tf = arg_at(args, 0).as_transform()
+                host.keep(id, "RelativeLocation", .Vector(tf.translation))
+                host.keep(id, "RelativeRotation", .Rotator(quat_to_rotator(tf.rotation)))
+                host.keep(id, "RelativeScale3D", .Vector(tf.scale3d))
+                if host.is_a(id, "SceneComponent") { host.place_part(id) }
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb APawn::SetMovementTether (0x261c4c0)
         "setmovementtether" => {
             if target is .Some(id) {
@@ -568,8 +579,21 @@ pub fn call_actor_thunk(
             if target is .Some(id) { host.set_actor_transform(id, tf) }
             .None
         }
+        // @derived ShooterGameServer.pdb USceneComponent::GetRelativeTransform
         "getrelativetransform" => {
-            .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
+            let tf = match target {
+                .Some(id) => if host.is_a(id, "SceneComponent") {
+                    Transform {
+                        rotation: rotator_to_quat(host.held(id, "RelativeRotation").as_rotator()),
+                        translation: host.held(id, "RelativeLocation").as_vector(),
+                        scale3d: match host.held(id, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() },
+                    }
+                } else {
+                    host.get_actor_transform(id)
+                }
+                .None => Transform.identity()
+            }
+            .Some(.Transform(tf))
         }
         "getoverlappingactors" => {
             let found: Vec<Value> = []
@@ -903,7 +927,9 @@ pub fn call_actor_thunk(
 
         // --- Headless UMG Widget thunks ---
         // @derived ShooterGameServer.pdb UUserWidget::GetOwningPlayer
+        // @derived ShooterGameServer.pdb UUserWidget::GetOwningPlayer (0x234a9b0): null without valid FLocalPlayerContext on dedicated server
         "getowningplayer" => {
+            if host.is_dedicated_server && host.lists_nobody { return .Some(.Some(.Object(.None))) }
             let from_owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
             let pc: Option<ObjectId> = match from_owner {
                 .Some(o) => .Some(o)
