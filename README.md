@@ -2,7 +2,7 @@
 
 # OpenARK client: 5831 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`a9ef479be`](https://github.com/Noisemaker111/OpenARK/commit/a9ef479be0f58f9079b7e02ea65a60788675c8dd), 2026-12-29 16:35 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`a9ef479be`](https://github.com/Noisemaker111/OpenARK/commit/a9ef479be0f58f9079b7e02ea65a60788675c8dd), 2026-12-29 16:52 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`a9ef479be`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge nobody can name
 - truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
 - truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
@@ -38,3 +37,4 @@ Trunk is missing, and still expected to have:
 - sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
 - state Iguanodon_Character_BP_C, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
