@@ -57,8 +57,8 @@ test "a burst flies, dies and ends its effect" {
 
 test "a part that is not built yet is named when an unplayed TypeData is present" {
     let e = made_up_effect()
-    let beam = made_up_module(ParticleModuleKind.TypeDataBeam2, [], [])
-    e.modules.push(beam)
+    let other = made_up_module(ParticleModuleKind.Spawn, [], [])
+    e.modules.push(other)
     e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
     let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: PARTICLE_ZERO, size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
     let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
@@ -289,4 +289,52 @@ test "Collision writes payload and delay flag, and EventReceiverSpawn spawns fro
     assert(w2.flows[1u64].active == 10u64)
     let rp = w2.flows[1u64].nth(0u64)
     assert(std.f32.abs(w2.flows[1u64].vec(rp + PARTICLE_VELOCITY).z - 15.0f32) < 0.01f32)
+}
+
+test "TypeDataAnimTrail, TypeDataBeam2, and TypeDataRibbon simulate and draw" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(10.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let same = [[1.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 1.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 1.0f32, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32]]
+    let v = ParticleView { eye: PARTICLE_ZERO, look: same, both: same }
+
+    // 1. TypeDataAnimTrail
+    let e_at = made_up_effect()
+    e_at.modules.push(made_up_module(ParticleModuleKind.TypeDataAnimTrail, [0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32], []))
+    e_at.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let w_at = ParticleShow.start(e_at, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w_at.flows[0u64].unplayed.is_empty())
+    w_at.tick(e_at, 0.05f32, PARTICLE_ZERO)
+    assert(w_at.over)
+
+    // 2. TypeDataBeam2
+    let e_bm = made_up_effect()
+    e_bm.modules.push(made_up_module(
+        ParticleModuleKind.TypeDataBeam2,
+        [0.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32],
+        [made_up_value([100.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])]
+    ))
+    e_bm.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let w_bm = ParticleShow.start(e_bm, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w_bm.flows[0u64].unplayed.is_empty())
+    w_bm.tick(e_bm, 0.05f32, PARTICLE_ZERO)
+    assert(w_bm.flows[0u64].active > 0u64)
+    let d_bm = w_bm.draw(e_bm, v)
+    assert(d_bm.batches.len() == 1u64 && d_bm.batches[0u64].kind == ParticleBatchKind.Trails)
+
+    // 3. TypeDataRibbon
+    let e_rb = made_up_effect()
+    e_rb.modules[0u64].val[0u64] = made_up_value([60.0f32])
+    e_rb.emitters[0u64].lods[0u64].required.duration = 1.0f32
+    e_rb.modules.push(made_up_module(
+        ParticleModuleKind.TypeDataRibbon,
+        [25.0f32, 1.0f32, 1.0f32, 50.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 15.0f32, 0.0f32, 5.0f32],
+        []
+    ))
+    e_rb.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let w_rb = ParticleShow.start(e_rb, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w_rb.flows[0u64].unplayed.is_empty())
+    w_rb.tick(e_rb, 0.05f32, PARTICLE_ZERO)
+    w_rb.tick(e_rb, 0.05f32, particle_vec(20.0f32, 0.0f32, 0.0f32))
+    assert(w_rb.flows[0u64].active >= 2u64)
+    let d_rb = w_rb.draw(e_rb, v)
+    assert(d_rb.batches.len() == 1u64 && d_rb.batches[0u64].kind == ParticleBatchKind.Trails)
 }

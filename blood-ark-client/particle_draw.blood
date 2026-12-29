@@ -20,6 +20,8 @@ pub enum ParticleBatchKind {
     Meshes
     /// Sprites whose places the card knows itself.
     Card
+    /// Beam2, Ribbon, and AnimTrail triangle strips.
+    Trails
     Points
     Crosses
 }
@@ -37,9 +39,11 @@ pub struct ParticleBatch {
     /// What the shaders are told of the whole emitter.
     pub told: Vec<f32>
     /// Of the card's: whether the card sorts them, from which place in its sorted list they are read, and where each lies.
+    /// For `Trails`, `offset` is the index buffer byte length and `spots` holds the packed index buffer words.
     pub sorted: bool
     pub offset: u32
     pub spots: Vec<u32>
+    pub primitives: u32
 }
 
 /// @derived ShooterGame.pdb FParticleSpriteVertex, FMeshParticleInstanceVertex
@@ -260,17 +264,22 @@ pub fn ParticleShow.draw(mut w: ParticleShow, e: ParticleEffect, v: ParticleView
         }
         let .Some(s) = w.flows[i].source(e, w.stage) else { continue }
         let mode = e.emitters[i].render
-        let f = w.flows[i]
-        if f.kind == ParticleFlowKind.Mesh {
+        if w.flows[i].kind == ParticleFlowKind.Mesh {
             out.meshes.push([1.0f32 / s.r.images_across.to_f32(), 1.0f32 / s.r.images_down.to_f32(), 0.0f32, 0.0f32])
-            out.mesh_images.push(f.image_at > 0u64)
+            out.mesh_images.push(w.flows[i].image_at > 0u64)
         }
         if mode == PARTICLE_AS_POINTS || mode == PARTICLE_AS_CROSSES {
-            out.batches.push(f.drawn_marks(s, v, mode == PARTICLE_AS_CROSSES))
+            out.batches.push(w.flows[i].drawn_marks(s, v, mode == PARTICLE_AS_CROSSES))
         } else if mode == 0u8 {
-            out.batches.push(if f.kind == ParticleFlowKind.Mesh { f.drawn_meshes(e, s, v) } else { f.drawn_sprites(e, w.stage, s, v) })
+            if w.flows[i].kind == ParticleFlowKind.Beam {
+                if w.flows[i].drawn_beams(e, w.stage, s, v) is .Some(b) { out.batches.push(b) }
+            } else if w.flows[i].kind == ParticleFlowKind.Ribbon {
+                if w.flows[i].drawn_ribbons(e, w.stage, s, v) is .Some(b) { out.batches.push(b) }
+            } else {
+                out.batches.push(if w.flows[i].kind == ParticleFlowKind.Mesh { w.flows[i].drawn_meshes(e, s, v) } else { w.flows[i].drawn_sprites(e, w.stage, s, v) })
+            }
         }
-        if s.light != 0u64 { f.lit(s, v, mut out.lights) }
+        if s.light != 0u64 { w.flows[i].lit(s, v, mut out.lights) }
     }
     out
 }
@@ -339,7 +348,7 @@ priv fn ParticleFlow.drawn_sprites(f: ParticleFlow, e: ParticleEffect, stage: Pa
     while corners.len() < f.active * PARTICLE_SPRITE { corners.push(0.0f32) }
     if s.dynamic > 0u64 { while dynamics.len() < f.active * 4u64 { dynamics.push(0.0f32) } }
     ParticleBatch {
-        kind: ParticleBatchKind.Sprites, emitter: f.emitter, count: s.count, corners: move corners, dynamics: move dynamics, told: f.told(e, stage, s, v), sorted: false, offset: 0u32, spots: []
+        kind: ParticleBatchKind.Sprites, emitter: f.emitter, count: s.count, corners: move corners, dynamics: move dynamics, told: f.told(e, stage, s, v), sorted: false, offset: 0u32, spots: [], primitives: 0u32
     }
 }
 
@@ -428,7 +437,7 @@ priv fn ParticleFlow.drawn_marks(f: ParticleFlow, s: ParticleSource, v: Particle
         }
     }
     ParticleBatch {
-        kind: if crosses { ParticleBatchKind.Crosses } else { ParticleBatchKind.Points }, emitter: f.emitter, count: f.active, corners: move corners, dynamics: [], told: [], sorted: false, offset: 0u32, spots: []
+        kind: if crosses { ParticleBatchKind.Crosses } else { ParticleBatchKind.Points }, emitter: f.emitter, count: f.active, corners: move corners, dynamics: [], told: [], sorted: false, offset: 0u32, spots: [], primitives: 0u32
     }
 }
 
@@ -466,7 +475,7 @@ priv fn ParticleFlow.drawn_card(f: ParticleFlow, h: ParticleHanded, mut sorted: 
     let told: Vec<f32> = [h.size[0u64], h.size[1u64]]
     for q in [h.right, h.up, h.color] { for x in q { told.push(x) } }
     let b = ParticleBatch {
-        kind: ParticleBatchKind.Card, emitter: f.emitter, count: f.card.tiles.len(), corners: [], dynamics: [], told: move told, sorted: h.sort == PARTICLE_SORT_DISTANCE, offset: 0u32, spots: []
+        kind: ParticleBatchKind.Card, emitter: f.emitter, count: f.card.tiles.len(), corners: [], dynamics: [], told: move told, sorted: h.sort == PARTICLE_SORT_DISTANCE, offset: 0u32, spots: [], primitives: 0u32
     }
     if b.sorted {
         b.offset = sorted

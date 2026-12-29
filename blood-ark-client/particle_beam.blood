@@ -1,0 +1,721 @@
+/// Beam2 particle emitter simulation (`FParticleBeam2EmitterInstance`, `UParticleModuleTypeDataBeam2`,
+/// `BeamSource`, `BeamTarget`, `BeamNoise`, `BeamModifier`).
+/// @derived ShooterGame.pdb ParticleBeam2EmitterInstance.cpp, ParticleBeamModules.cpp
+namespace blood_ark_client
+
+/// Cached module indices and payload float offsets for a Beam2 emitter.
+/// @derived ShooterGame.pdb FParticleBeam2EmitterInstance::SetupBeamModules, SetupBeamModifierModules
+@derive(Copy)
+pub struct BeamModules {
+    /// Module index inside `lod.modules`, or `u64.MAX` if absent.
+    pub source: u64
+    pub target: u64
+    pub noise: u64
+    pub source_mod: u64
+    pub target_mod: u64
+    /// Payload float offsets in a particle (relative to particle start), 0 if absent.
+    pub source_mod_at: u64
+    pub target_mod_at: u64
+    pub beam_count: i32
+    /// Offsets within `TypeDataBeam2` payload (relative to `f.type_data_at`, in f32 slots).
+    pub interp_at: u64
+    pub noise_rate_at: u64
+    pub noise_time_at: u64
+    pub noise_target_at: u64
+    pub noise_next_at: u64
+    pub noise_scale_at: u64
+    pub taper_at: u64
+    pub payload_floats: u64
+}
+
+const BEAM_NONE: u64 = 18446744073709551615u64
+
+pub fn BeamModules.empty() -> BeamModules {
+    BeamModules {
+        source: BEAM_NONE, target: BEAM_NONE, noise: BEAM_NONE, source_mod: BEAM_NONE, target_mod: BEAM_NONE
+        source_mod_at: 0u64, target_mod_at: 0u64, beam_count: 1i32
+        interp_at: 0u64, noise_rate_at: 0u64, noise_time_at: 0u64, noise_target_at: 0u64, noise_next_at: 0u64
+        noise_scale_at: 0u64, taper_at: 0u64, payload_floats: 24u64
+    }
+}
+
+/// Discovers the Beam2 helper modules and computes exact `UParticleModuleTypeDataBeam2::RequiredBytes` and sub-offsets.
+/// @derived ShooterGame.pdb FParticleBeam2EmitterInstance::SetupBeamModules (0x142f762a0), UParticleModuleTypeDataBeam2::RequiredBytes (0x142f7b3f0), GetDataPointers (0x142f7b560)
+pub fn BeamModules.setup(e: ParticleEffect, lod: ParticleLod, places: [u64]) -> BeamModules {
+    let bm = BeamModules.empty()
+    let .Some(td_idx) = lod.type_data else { return bm }
+    let td = e.modules[td_idx]
+    let max_beams = td.num[4u64].to_i32()
+    bm.beam_count = if max_beams == 0i32 { 1i32 } else { max_beams }
+    for i in 0u64..lod.modules.len() {
+        let m = e.modules[lod.modules[i]]
+        if !m.on { continue }
+        match m.kind {
+            .BeamSource => { bm.source = i }
+            .BeamTarget => { bm.target = i }
+            .BeamNoise => { bm.noise = i }
+            .BeamModifier => {
+                if m.num[1u64] != 0.0f32 || m.num[4u64] != 0.0f32 || m.num[7u64] != 0.0f32 {
+                    if m.num[0u64].to_u8() == 0u8 {
+                        bm.source_mod = i
+                        if i < places.len() { bm.source_mod_at = places[i] }
+                    } else {
+                        bm.target_mod = i
+                        if i < places.len() { bm.target_mod_at = places[i] }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let off = 24u64
+    let interp = td.num[6u64].to_i32()
+    let taper_count = 2i32
+    if interp > 0i32 {
+        bm.interp_at = off
+        off += (interp * 3i32).to_u64()
+        taper_count = interp + 1i32
+    }
+    if bm.noise != BEAM_NONE {
+        let nm = e.modules[lod.modules[bm.noise]]
+        if nm.num[0u64] != 0.0f32 {
+            let freq = nm.num[1u64].to_i32()
+            bm.noise_rate_at = off
+            off += 1u64
+            bm.noise_time_at = off
+            off += 1u64
+            bm.noise_target_at = off
+            off += ((freq + 1i32) * 3i32).to_u64()
+            if nm.num[5u64] != 0.0f32 {
+                bm.noise_next_at = off
+                off += ((freq + 1i32) * 3i32).to_u64()
+            }
+            let tess = if nm.num[10u64].to_i32() != 0i32 { nm.num[10u64].to_i32() } else { 1i32 }
+            taper_count = (freq + 2i32) * tess
+            if nm.num[13u64] != 0.0f32 {
+                bm.noise_scale_at = off
+                off += 1u64
+            }
+        }
+    }
+    if td.num[9u64].to_u8() != 0u8 {
+        bm.taper_at = off
+        off += taper_count.to_u64()
+    }
+    bm.payload_floats = off
+    bm
+}
+
+/// Extra floats required by `UParticleModuleBeamSource::RequiredBytes` (0x142f7da20).
+@budget(max_heap_allocs: 0)
+pub fn beam_source_keeps(m: ParticleModule, td: ParticleModule) -> u64 {
+    let n = 0u64
+    if m.num[0u64].to_u8() == 3u8 { n += 1u64 }
+    if td.num[0u64].to_u8() == 2u8 { n += 1u64 }
+    n
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleStage.three_extreme(mut s: ParticleStage, v: ParticleValue, t: f32, extreme: i32) -> ParticleVec {
+    let seed = s.seed
+    let n = v.three_extreme(t, s.params.view_of(), extreme, mut seed)
+    s.seed = seed
+    n
+}
+
+/// One tick of a Beam2 emitter (`FParticleBeam2EmitterInstance::Tick`, 0x142f73a50).
+pub fn ParticleFlow.tick_beam(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let r = lod.required
+    let wait = f.go_on(e, mut s, r, dt)
+    s.heard.step("FParticleEmitterInstance::Tick_EmitterTimeSetup", f)
+    f.end_old(e, mut s)
+    s.heard.step("FParticleEmitterInstance::KillParticles", f)
+    let step_dt = dt
+    if !f.halted && f.time >= 0.0f32 && (r.loops == 0i32 || f.loops < r.loops || f.age < r.loops.to_f32() * f.duration) {
+        let spawn = e.modules[lod.spawn]
+        let rate = s.one(spawn.val[0u64], f.time)
+        let burst_count = f.burst(e, mut s, mut step_dt)
+        let burst_rate = if burst_count > 0i32 && step_dt > 0.0f32 { burst_count.to_f32() / step_dt } else { 0.0f32 }
+        rate += burst_rate
+        let inv_dt = if step_dt <= 0.0f32 { 0.0f32 } else { 1.0f32 / step_dt }
+        let beam_count = f.beam.beam_count
+        if f.active.to_i32() < beam_count {
+            if rate <= 0.0f32 { rate = inv_dt }
+            let .Some(td_idx) = lod.type_data else { return }
+            if e.modules[td_idx].num[7u64] != 0.0f32 && step_dt > 0.0001f32 {
+                burst_count = beam_count
+                burst_rate = beam_count.to_f32() * inv_dt
+                rate += burst_rate
+            }
+        }
+        if rate > 0.0f32 {
+            f.left = f.spawn_beam_particles(e, mut s, siblings, f.left, rate, step_dt, burst_count, burst_rate)
+        }
+    }
+    f.start_over(e, step_dt)
+    s.heard.step("FParticleEmitterInstance::ResetParticleParameters", f)
+    f.change(e, mut s, siblings, step_dt)
+    s.heard.step("FParticleEmitterInstance::Tick_ModuleUpdate", f)
+    f.beam_post_update(e, mut s, step_dt)
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        let at = f.vec(p + PARTICLE_PLACE)
+        f.set(p + PARTICLE_OLD, at)
+        let v = f.vec(p + PARTICLE_VELOCITY)
+        f.set(p + PARTICLE_PLACE, particle_vec(step_dt * v.x + at.x, step_dt * v.y + at.y, step_dt * v.z + at.z))
+        f.data[p + PARTICLE_ROTATION] = step_dt * f.data[p + PARTICLE_SPIN] + f.data[p + PARTICLE_ROTATION]
+    }
+    f.time = wait + f.time
+}
+
+/// @derived ShooterGame.pdb FParticleBeam2EmitterInstance::SpawnBeamParticles (0x142f75d80)
+priv fn ParticleFlow.spawn_beam_particles(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], old_left: f32, rate: f32, dt: f32, burst_count: i32, burst_rate: f32) -> f32 {
+    let left = rate * dt + old_left
+    let inv_rate = 1.0f32 / rate
+    let num = particle_nearest(left * 2.0f32 - 0.5f32) >> 1i32
+    let count = if num < burst_count { burst_count } else { num }
+    left -= num.to_f32()
+    if burst_rate > 0.0001f32 {
+        left -= burst_rate / burst_count.to_f32()
+        if left < 0.0f32 { left = 0.0f32 }
+    }
+    let had = f.active.to_i32()
+    if had == 0i32 && count == 0i32 { count = 1i32 }
+    if had + count > f.beam.beam_count { count = f.beam.beam_count - had }
+    let total = had + count
+    if total >= f.room.to_i32() {
+        f.widen((total + std.f32.sqrt(total.to_f32()).to_i32() + 1i32).to_u64())
+        f.widened(mut s)
+    }
+    f.bear_at(e, mut s, siblings, count, inv_rate * old_left + dt - inv_rate, inv_rate, f.to_stage.o, PARTICLE_ZERO, true, false)
+    left
+}
+
+/// Beam2 PostSpawn: Source -> SourceMod -> Target -> TargetMod -> Noise -> TypeDataBeam2::Spawn.
+/// Runs BEFORE `FParticleEmitterInstance::PostSpawn`.
+/// @derived ShooterGame.pdb FParticleBeam2EmitterInstance::PostSpawn (0x142f75f40)
+pub fn ParticleFlow.beam_post_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, p: u64, since: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let .Some(td_idx) = lod.type_data else { return }
+    let td = e.modules[td_idx]
+    let bm = f.beam
+    let base = p + f.type_data_at
+    if bm.source != BEAM_NONE {
+        let sm = e.modules[lod.modules[bm.source]]
+        if sm.on {
+            f.beam_resolve_source(sm, td, mut s, p, base, true)
+            f.set(p + PARTICLE_PLACE, f.vec(base))
+            f.data[base + 14u64] = std.f32.from_bits(0u32)
+            f.data[base + 19u64] = 0.0f32
+            f.data[base + 20u64] = std.f32.from_bits(0u32)
+            f.data[base + 21u64] = 0.0f32
+            f.data[base + 22u64] = std.f32.from_bits(0u32)
+            s.heard.born(sm, f, p)
+        }
+    }
+    if bm.source_mod != BEAM_NONE {
+        let mm = e.modules[lod.modules[bm.source_mod]]
+        if mm.on && bm.source_mod_at > 0u64 {
+            f.beam_modifier_apply(mm, mut s, p + bm.source_mod_at, true)
+            s.heard.born(mm, f, p)
+        }
+    }
+    if bm.target != BEAM_NONE {
+        let tm = e.modules[lod.modules[bm.target]]
+        if tm.on {
+            f.beam_resolve_target(tm, td, mut s, p, base, true)
+            s.heard.born(tm, f, p)
+        }
+    }
+    if bm.target_mod != BEAM_NONE {
+        let mm = e.modules[lod.modules[bm.target_mod]]
+        if mm.on && bm.target_mod_at > 0u64 {
+            f.beam_modifier_apply(mm, mut s, p + bm.target_mod_at, true)
+            s.heard.born(mm, f, p)
+        }
+    }
+    if bm.noise != BEAM_NONE {
+        let nm = e.modules[lod.modules[bm.noise]]
+        if nm.on {
+            f.beam_noise_spawn(nm, mut s, base)
+            s.heard.born(nm, f, p)
+        }
+    }
+    f.beam_td_spawn(e, lod, td, mut s, p, base)
+    s.heard.born(td, f, p)
+}
+
+/// Beam2 PostUpdate: Source -> SourceMod -> Target -> TargetMod -> Noise -> TypeDataBeam2::Update.
+/// @derived ShooterGame.pdb FParticleBeam2EmitterInstance::Tick_ModulePostUpdate (0x142f73cb0)
+priv fn ParticleFlow.beam_post_update(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let .Some(td_idx) = lod.type_data else { return }
+    let td = e.modules[td_idx]
+    let bm = f.beam
+    if bm.source != BEAM_NONE {
+        let sm = e.modules[lod.modules[bm.source]]
+        if sm.on && (sm.num[2u64] == 0.0f32 || sm.num[4u64] == 0.0f32 || sm.num[5u64] == 0.0f32) {
+            let n = f.active
+            while n > 0u64 {
+                n -= 1u64
+                let p = f.nth(n)
+                if (f.flags(p) & PARTICLE_FROZEN) == 0u32 { f.beam_resolve_source(sm, td, mut s, p, p + f.type_data_at, false) }
+            }
+            s.heard.step("${sm.class()}::Update", f)
+        }
+    }
+    if bm.source_mod != BEAM_NONE {
+        let mm = e.modules[lod.modules[bm.source_mod]]
+        if mm.on && bm.source_mod_at > 0u64 {
+            let n = f.active
+            while n > 0u64 {
+                n -= 1u64
+                let p = f.nth(n)
+                if (f.flags(p) & PARTICLE_FROZEN) == 0u32 { f.beam_modifier_apply(mm, mut s, p + bm.source_mod_at, false) }
+            }
+            s.heard.step("${mm.class()}::Update", f)
+        }
+    }
+    if bm.target != BEAM_NONE {
+        let tm = e.modules[lod.modules[bm.target]]
+        if tm.on && (tm.num[2u64] == 0.0f32 || tm.num[4u64] == 0.0f32 || tm.num[5u64] == 0.0f32) {
+            let n = f.active
+            while n > 0u64 {
+                n -= 1u64
+                let p = f.nth(n)
+                if (f.flags(p) & PARTICLE_FROZEN) == 0u32 { f.beam_resolve_target(tm, td, mut s, p, p + f.type_data_at, false) }
+            }
+            s.heard.step("${tm.class()}::Update", f)
+        }
+    }
+    if bm.target_mod != BEAM_NONE {
+        let mm = e.modules[lod.modules[bm.target_mod]]
+        if mm.on && bm.target_mod_at > 0u64 {
+            let n = f.active
+            while n > 0u64 {
+                n -= 1u64
+                let p = f.nth(n)
+                if (f.flags(p) & PARTICLE_FROZEN) == 0u32 { f.beam_modifier_apply(mm, mut s, p + bm.target_mod_at, false) }
+            }
+            s.heard.step("${mm.class()}::Update", f)
+        }
+    }
+    if bm.noise != BEAM_NONE {
+        let nm = e.modules[lod.modules[bm.noise]]
+        if nm.on {
+            f.beam_noise_update(nm, mut s, dt)
+            s.heard.step("${nm.class()}::Update", f)
+        }
+    }
+    f.beam_td_update(e, lod, td, mut s, dt)
+    s.heard.step("UParticleModuleTypeDataBeam2::Update", f)
+}
+
+/// @derived ShooterGame.pdb UParticleModuleBeamSource::ResolveSourceData (0x142f7dda0)
+priv fn ParticleFlow.beam_resolve_source(mut f: ParticleFlow, m: ParticleModule, td: ParticleModule, mut s: ParticleStage, p: u64, base: u64, is_spawn: bool) {
+    let age = f.data[p + PARTICLE_AGE]
+    if is_spawn || m.num[2u64] == 0.0f32 {
+        let method = m.num[0u64].to_u8()
+        let pt = if method == 2u8 {
+            s.stand.at
+        } else {
+            let v = s.three(m.val[0u64], f.time)
+            if m.num[1u64] != 0.0f32 { v } else { s.stand.place(v) }
+        }
+        f.set(base, pt)
+    }
+    if is_spawn || m.num[4u64] == 0.0f32 {
+        let tmethod = m.num[3u64].to_u8()
+        let tan = if tmethod == 0u8 || tmethod == 3u8 {
+            s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32))
+        } else if tmethod == 2u8 {
+            s.three(m.val[1u64], age)
+        } else {
+            let v = s.three(m.val[1u64], age)
+            if m.num[1u64] != 0.0f32 { v } else { s.stand.way(v) }
+        }
+        f.set(base + 3u64, tan)
+    }
+    if is_spawn || m.num[5u64] == 0.0f32 {
+        f.data[base + 6u64] = s.one(m.val[2u64], age)
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleBeamTarget::ResolveTargetData (0x142f7f030)
+priv fn ParticleFlow.beam_resolve_target(mut f: ParticleFlow, m: ParticleModule, td: ParticleModule, mut s: ParticleStage, p: u64, base: u64, is_spawn: bool) {
+    let age = f.data[p + PARTICLE_AGE]
+    if is_spawn || m.num[2u64] == 0.0f32 {
+        if td.num[0u64].to_u8() == 0u8 {
+            let dist = s.one(td.val[0u64], age)
+            if std.f32.abs(dist) < 0.0001f32 { dist = 0.001f32 }
+            let dir = s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32)).lengthened()
+            f.set(base + 7u64, f.vec(base).plus(dir.times(dist)))
+        } else {
+            let v = s.three(m.val[0u64], f.time)
+            let pt = if m.num[1u64] != 0.0f32 { v } else { s.stand.place(v) }
+            f.set(base + 7u64, pt)
+        }
+    }
+    if is_spawn || m.num[4u64] == 0.0f32 {
+        let tmethod = m.num[3u64].to_u8()
+        let tan = if tmethod == 0u8 || tmethod == 3u8 {
+            s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32))
+        } else if tmethod == 2u8 {
+            s.three(m.val[1u64], age)
+        } else {
+            let v = s.three(m.val[1u64], age)
+            if m.num[1u64] != 0.0f32 { v } else { s.stand.way(v) }
+        }
+        f.set(base + 10u64, tan)
+    }
+    if is_spawn || m.num[5u64] == 0.0f32 {
+        f.data[base + 13u64] = s.one(m.val[2u64], age)
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleBeamModifier::Spawn (0x142f7bd40), Update (0x142f7bf00)
+priv fn ParticleFlow.beam_modifier_apply(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, mod_at: u64, is_spawn: bool) {
+    let flags = std.f32.to_bits(f.data[mod_at])
+    let pos_mod = m.num[1u64] != 0.0f32
+    let pos_scale = m.num[2u64] != 0.0f32
+    let pos_lock = m.num[3u64] != 0.0f32
+    flags = (flags & ~1u32) | (if pos_mod { 1u32 } else { 0u32 })
+    if pos_mod && (is_spawn || !pos_lock) {
+        f.set(mod_at + 1u64, s.three(m.val[0u64], f.time))
+        flags = (flags & ~2u32) | (if pos_scale { 2u32 } else { 0u32 })
+    }
+    let tan_mod = m.num[4u64] != 0.0f32
+    let tan_scale = m.num[5u64] != 0.0f32
+    let tan_lock = m.num[6u64] != 0.0f32
+    flags = (flags & ~4u32) | (if tan_mod { 4u32 } else { 0u32 })
+    if tan_mod && (is_spawn || !tan_lock) {
+        f.set(mod_at + 4u64, s.three(m.val[1u64], f.time))
+        flags = (flags & ~8u32) | (if tan_scale { 8u32 } else { 0u32 })
+    }
+    let str_mod = m.num[7u64] != 0.0f32
+    let str_scale = m.num[8u64] != 0.0f32
+    let str_lock = m.num[9u64] != 0.0f32
+    flags = (flags & ~0x10u32) | (if str_mod { 0x10u32 } else { 0u32 })
+    if str_mod && (is_spawn || !str_lock) {
+        f.data[mod_at + 7u64] = s.one(m.val[2u64], f.time)
+        flags = (flags & ~0x20u32) | (if str_scale { 0x20u32 } else { 0u32 })
+    }
+    f.data[mod_at] = std.f32.from_bits(flags)
+}
+
+/// Applies a `FBeamParticleModifierPayloadData` to either Source (0) or Target (7) fields of `FBeam2TypeDataPayload`.
+priv fn ParticleFlow.beam_apply_mod_payload(mut f: ParticleFlow, base: u64, pt_off: u64, mod_at: u64, abs_tangent: bool) {
+    if mod_at == 0u64 { return }
+    let flags = std.f32.to_bits(f.data[mod_at])
+    if (flags & 1u32) != 0u32 {
+        let mv = f.vec(mod_at + 1u64)
+        let cur = f.vec(base + pt_off)
+        f.set(base + pt_off, if (flags & 2u32) != 0u32 { cur.by(mv) } else { cur.plus(mv) })
+    }
+    if (flags & 4u32) != 0u32 {
+        let mv = f.vec(mod_at + 4u64)
+        let cur = f.vec(base + pt_off + 3u64)
+        if !abs_tangent {
+            let q = ParticleTurn.between(particle_vec(1.0f32, 0.0f32, 0.0f32), cur)
+            let frame = ParticleStand { turn: q, at: PARTICLE_ZERO, size: particle_vec(1.0f32, 1.0f32, 1.0f32) }.frame()
+            mv = frame.way(mv)
+        }
+        f.set(base + pt_off + 3u64, if (flags & 8u32) != 0u32 { cur.by(mv) } else { cur.plus(mv) })
+    }
+    if (flags & 0x10u32) != 0u32 {
+        let ms = f.data[mod_at + 7u64]
+        let cur = f.data[base + pt_off + 6u64]
+        f.data[base + pt_off + 6u64] = if (flags & 0x20u32) != 0u32 { cur * ms } else { cur + ms }
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleBeamNoise::Spawn (0x142f7c950)
+priv fn ParticleFlow.beam_noise_spawn(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, base: u64) {
+    if m.num[0u64] == 0.0f32 { return }
+    let freq = m.num[1u64].to_i32()
+    if freq == 0i32 { return }
+    let low = m.num[2u64].to_i32()
+    if low > 0i32 {
+        freq = (s.roll() * (freq - low).to_f32() + low.to_f32()).to_i32()
+    }
+    let lock_bits = std.f32.to_bits(f.data[base + 14u64])
+    f.data[base + 14u64] = std.f32.from_bits((lock_bits & 0xff000fffu32) | (std.i32.cast_unsigned(freq) << 12u32))
+    let count = freq + 1i32
+    let smooth = m.num[5u64] != 0.0f32
+    let is_uniform = m.val[0u64].sub > 0u64 || (m.val[0u64].unbaked_uniform())
+    let osc = m.num[6u64] != 0.0f32 && is_uniform
+    let extreme = -1i32
+    for i in 0i32..count {
+        extreme = if osc { -extreme } else { 0i32 }
+        let t = i.to_f32() * (1.0f32 / count.to_f32())
+        let v = s.three_extreme(m.val[0u64], t, extreme)
+        f.set(base + f.beam.noise_target_at + (i * 3i32).to_u64(), v)
+        if smooth {
+            extreme = -extreme
+            let v2 = s.three_extreme(m.val[0u64], t, extreme)
+            f.set(base + f.beam.noise_next_at + (i * 3i32).to_u64(), v2)
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleBeamNoise::Update (0x142f7cc90)
+priv fn ParticleFlow.beam_noise_update(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, dt: f32) {
+    if m.num[0u64] == 0.0f32 || m.num[1u64].to_i32() == 0i32 { return }
+    let lock_time = m.num[7u64]
+    let smooth = m.num[5u64] != 0.0f32
+    let is_uniform = m.val[0u64].sub > 0u64 || (m.val[0u64].unbaked_uniform())
+    let osc = m.num[6u64] != 0.0f32 && is_uniform
+    let extreme = -1i32
+    let n = f.active
+    while n > 0u64 {
+        n -= 1u64
+        let p = f.nth(n)
+        if (f.flags(p) & PARTICLE_FROZEN) != 0u32 { continue }
+        let base = p + f.type_data_at
+        extreme = if osc { -extreme } else { 0i32 }
+        if lock_time >= 0.0f32 {
+            let count = ((std.f32.to_bits(f.data[base + 14u64]) >> 12u32) & 0xfffu32).to_i32() + 1i32
+            let inv = 1.0f32 / count.to_f32()
+            if lock_time <= 0.0001f32 {
+                for i in 0i32..count {
+                    let v = s.three_extreme(m.val[0u64], i.to_f32() * inv, extreme)
+                    f.set(base + f.beam.noise_target_at + (i * 3i32).to_u64(), v)
+                }
+            } else {
+                let nr = f.data[base + f.beam.noise_rate_at] + dt
+                f.data[base + f.beam.noise_rate_at] = nr
+                if nr > lock_time {
+                    let dst = if smooth { base + f.beam.noise_next_at } else { base + f.beam.noise_target_at }
+                    for i in 0i32..count {
+                        let v = s.three_extreme(m.val[0u64], i.to_f32() * inv, extreme)
+                        f.set(dst + (i * 3i32).to_u64(), v)
+                    }
+                    f.data[base + f.beam.noise_rate_at] = 0.0f32
+                }
+                f.data[base + f.beam.noise_time_at] = dt
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleTypeDataBeam2::Spawn (0x142f78b00)
+priv fn ParticleFlow.beam_td_spawn(mut f: ParticleFlow, e: ParticleEffect, lod: ParticleLod, td: ParticleModule, mut s: ParticleStage, p: u64, base: u64) {
+    let bm = f.beam
+    if bm.source == BEAM_NONE {
+        f.set(base, s.stand.at)
+        f.set(base + 3u64, s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32)))
+        f.data[base + 6u64] = 1.0f32
+    }
+    if bm.target == BEAM_NONE {
+        let dist = s.one(td.val[0u64], f.data[p + PARTICLE_AGE])
+        let dir = s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32)).lengthened()
+        f.set(base + 7u64, f.vec(base).plus(dir.times(dist)))
+        f.set(base + 10u64, particle_vec(-dir.x, -dir.y, -dir.z))
+        f.data[base + 13u64] = 1.0f32
+    }
+    if bm.source_mod != BEAM_NONE && bm.source_mod_at > 0u64 {
+        let abs_t = e.modules[lod.modules[bm.source_mod]].num[10u64] != 0.0f32
+        f.beam_apply_mod_payload(base, 0u64, p + bm.source_mod_at, abs_t)
+    }
+    if bm.target_mod != BEAM_NONE && bm.target_mod_at > 0u64 {
+        let abs_t = e.modules[lod.modules[bm.target_mod]].num[10u64] != 0.0f32
+        f.beam_apply_mod_payload(base, 7u64, p + bm.target_mod_at, abs_t)
+    }
+    if td.num[9u64].to_u8() != 0u8 && bm.taper_at > 0u64 {
+        let count = if bm.noise != BEAM_NONE && e.modules[lod.modules[bm.noise]].num[0u64] != 0.0f32 {
+            let nm = e.modules[lod.modules[bm.noise]]
+            let tess = if nm.num[10u64].to_i32() != 0i32 { nm.num[10u64].to_i32() } else { 1i32 }
+            (((std.f32.to_bits(f.data[base + 14u64]) >> 12u32) & 0xfffu32).to_i32() + 1i32) * tess
+        } else {
+            let ip = td.num[6u64].to_i32()
+            if ip == 0i32 { 2i32 } else { ip + 1i32 }
+        }
+        let inv = if count > 1i32 { 1.0f32 / (count - 1i32).to_f32() } else { 0.0f32 }
+        for i in 0i32..count {
+            let t = i.to_f32() * inv
+            let factor = s.one(td.val[1u64], t)
+            let scale = s.one(td.val[2u64], t)
+            f.data[base + bm.taper_at + i.to_u64()] = factor * scale
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleTypeDataBeam2::Update (0x142f797d0)
+priv fn ParticleFlow.beam_td_update(mut f: ParticleFlow, e: ParticleEffect, lod: ParticleLod, td: ParticleModule, mut s: ParticleStage, dt: f32) {
+    let bm = f.beam
+    let lock_radius = if bm.target != BEAM_NONE { e.modules[lod.modules[bm.target]].num[6u64] } else { 1.0f32 }
+    let src_abs = bm.source_mod != BEAM_NONE && e.modules[lod.modules[bm.source_mod]].num[10u64] != 0.0f32
+    let tgt_abs = bm.target_mod != BEAM_NONE && e.modules[lod.modules[bm.target_mod]].num[10u64] != 0.0f32
+    let has_noise = bm.noise != BEAM_NONE && e.modules[lod.modules[bm.noise]].num[0u64] != 0.0f32
+    let freq_dist = if has_noise { e.modules[lod.modules[bm.noise]].num[12u64] } else { 0.0f32 }
+    let noise_tess = if has_noise {
+        let nt = e.modules[lod.modules[bm.noise]].num[10u64].to_i32()
+        if nt != 0i32 { nt } else { 1i32 }
+    } else { 1i32 }
+    let interp_pts = td.num[6u64].to_i32()
+    let interp_div = if interp_pts != 0i32 { interp_pts } else { 1i32 }
+    let speed = td.num[5u64]
+    let n = f.active
+    while n > 0u64 {
+        n -= 1u64
+        let p = f.nth(n)
+        if (f.flags(p) & PARTICLE_FROZEN) != 0u32 { continue }
+        let base = p + f.type_data_at
+        if bm.source == BEAM_NONE {
+            f.set(base, s.stand.at)
+            f.set(base + 3u64, s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32)))
+        }
+        if bm.target == BEAM_NONE {
+            let dist = s.one(td.val[0u64], f.data[p + PARTICLE_AGE])
+            let dir = s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32)).lengthened()
+            f.set(base + 7u64, f.vec(base).plus(dir.times(dist)))
+            f.set(base + 10u64, particle_vec(-dir.x, -dir.y, -dir.z))
+        }
+        if bm.source_mod != BEAM_NONE && bm.source_mod_at > 0u64 {
+            f.beam_apply_mod_payload(base, 0u64, p + bm.source_mod_at, src_abs)
+        }
+        if bm.target_mod != BEAM_NONE && bm.target_mod_at > 0u64 {
+            f.beam_apply_mod_payload(base, 7u64, p + bm.target_mod_at, tgt_abs)
+        }
+        let lock_bits = std.f32.to_bits(f.data[base + 14u64])
+        let tgt = f.vec(base + 7u64)
+        let loc = f.vec(p + PARTICLE_PLACE)
+        if speed == 0.0f32 || (lock_bits & 0x80000000u32) != 0u32 {
+            f.set(p + PARTICLE_PLACE, tgt)
+            lock_bits = lock_bits | 0x80000000u32
+            f.data[base + 14u64] = std.f32.from_bits(lock_bits)
+        } else if tgt.x != loc.x || tgt.y != loc.y || tgt.z != loc.z {
+            let d = tgt.minus(loc).lengthened()
+            let next = particle_vec(d.x * speed * dt + loc.x, d.y * speed * dt + loc.y, d.z * speed * dt + loc.z)
+            if std.f32.abs(next.x - tgt.x) >= lock_radius || std.f32.abs(next.y - tgt.y) >= lock_radius || std.f32.abs(next.z - tgt.z) >= lock_radius {
+                f.set(p + PARTICLE_PLACE, next)
+            } else {
+                f.set(p + PARTICLE_PLACE, tgt)
+                lock_bits = lock_bits | 0x80000000u32
+                f.data[base + 14u64] = std.f32.from_bits(lock_bits)
+            }
+        }
+        let src = f.vec(base)
+        let span = tgt.minus(src)
+        let total_len = std.f32.sqrt(span.x * span.x + span.y * span.y + span.z * span.z)
+        f.set(base + 16u64, span.lengthened())
+        let steps = 0i32
+        if has_noise {
+            let num_noise = ((lock_bits >> 12u32) & 0xfffu32).to_i32()
+            let nm = e.modules[lod.modules[bm.noise]]
+            if (lock_bits & 0x80000000u32) != 0u32 {
+                if freq_dist > 0.0f32 {
+                    let df = (total_len / freq_dist).to_i32()
+                    let eff = if df <= num_noise { df } else { num_noise }
+                    f.data[base + 19u64] = total_len / (eff + 1i32).to_f32()
+                    steps = eff
+                    f.data[base + 20u64] = std.f32.from_bits(std.i32.cast_unsigned(steps))
+                    f.data[base + 21u64] = 0.0f32
+                    if bm.noise_scale_at > 0u64 {
+                        f.data[base + bm.noise_scale_at] = s.one(nm.val[4u64], eff.to_f32() / num_noise.to_f32())
+                    }
+                } else {
+                    f.data[base + 19u64] = total_len / (num_noise + 1i32).to_f32()
+                    steps = num_noise
+                    f.data[base + 20u64] = std.f32.from_bits(std.i32.cast_unsigned(steps))
+                    f.data[base + 21u64] = 0.0f32
+                    if bm.noise_scale_at > 0u64 { f.data[base + bm.noise_scale_at] = 1.0f32 }
+                }
+            } else {
+                let cur = f.vec(p + PARTICLE_PLACE)
+                let cur_d = cur.minus(src)
+                let cur_len = std.f32.sqrt(cur_d.y * cur_d.y + cur_d.x * cur_d.x + cur_d.z * cur_d.z)
+                let eff = num_noise
+                if freq_dist > 0.0f32 {
+                    let df = (total_len / freq_dist).to_i32()
+                    if df <= eff { eff = df }
+                }
+                let step_sz = total_len / (eff + 1i32).to_f32()
+                f.data[base + 19u64] = step_sz
+                let ratio = cur_len / total_len
+                steps = particle_nearest((eff + 1i32).to_f32() * ratio * 2.0f32 - 0.5f32) >> 1i32
+                if steps > eff { steps = eff }
+                f.data[base + 20u64] = std.f32.from_bits(std.i32.cast_unsigned(steps))
+                let covered = steps.to_f32() * step_sz
+                let rem_den = if steps == eff { total_len - covered } else { step_sz }
+                f.data[base + 21u64] = (cur_len - covered) / rem_den
+                if bm.noise_scale_at > 0u64 {
+                    f.data[base + bm.noise_scale_at] = if freq_dist > 0.0f32 { s.one(nm.val[4u64], eff.to_f32() / num_noise.to_f32()) } else { 1.0f32 }
+                }
+            }
+        } else {
+            if (lock_bits & 0x80000000u32) == 0u32 {
+                let cur = f.vec(p + PARTICLE_PLACE)
+                let cur_d = cur.minus(src)
+                let cur_len = std.f32.sqrt(cur_d.y * cur_d.y + cur_d.x * cur_d.x + cur_d.z * cur_d.z)
+                if cur_len > total_len {
+                    f.set(p + PARTICLE_PLACE, tgt)
+                    lock_bits = lock_bits | 0x80000000u32
+                    f.data[base + 14u64] = std.f32.from_bits(lock_bits)
+                    f.data[base + 19u64] = total_len / interp_div.to_f32()
+                    steps = interp_div
+                    f.data[base + 20u64] = std.f32.from_bits(std.i32.cast_unsigned(steps))
+                    f.data[base + 21u64] = 0.0f32
+                } else {
+                    let step_sz = total_len / interp_div.to_f32()
+                    f.data[base + 19u64] = step_sz
+                    steps = particle_nearest(interp_div.to_f32() * (cur_len / total_len) * 2.0f32 - 0.5f32) >> 1i32
+                    f.data[base + 20u64] = std.f32.from_bits(std.i32.cast_unsigned(steps))
+                    f.data[base + 21u64] = (cur_len - steps.to_f32() * step_sz) / step_sz
+                }
+            } else {
+                f.data[base + 19u64] = total_len / interp_div.to_f32()
+                steps = interp_div
+                f.data[base + 20u64] = std.f32.from_bits(std.i32.cast_unsigned(steps))
+                f.data[base + 21u64] = 0.0f32
+            }
+        }
+        if interp_pts < 1i32 {
+            f.data[base + 15u64] = std.f32.from_bits(0u32)
+            let tris = if has_noise {
+                let t = steps * noise_tess * 2i32
+                if (lock_bits & 0x80000000u32) != 0u32 { t + noise_tess * 2i32 } else { t }
+            } else { 2i32 }
+            f.data[base + 22u64] = std.f32.from_bits(std.i32.cast_unsigned(tris))
+        } else {
+            let interp_steps = if has_noise { interp_div } else { steps }
+            f.data[base + 15u64] = std.f32.from_bits(std.i32.cast_unsigned(interp_steps))
+            let inv_ip = 1.0f32 / interp_pts.to_f32()
+            let st = f.vec(base + 3u64)
+            if std.f32.abs(st.x) < 0.0001f32 && std.f32.abs(st.y) < 0.0001f32 && std.f32.abs(st.z) < 0.0001f32 {
+                st = s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32))
+            }
+            let st_s = st.times(f.data[base + 6u64])
+            let tt = f.vec(base + 10u64)
+            if std.f32.abs(tt.x) < 0.0001f32 && std.f32.abs(tt.y) < 0.0001f32 && std.f32.abs(tt.z) < 0.0001f32 {
+                tt = s.stand.way(particle_vec(1.0f32, 0.0f32, 0.0f32))
+            }
+            let tt_s = tt.times(f.data[base + 13u64])
+            for k in 0i32..interp_steps {
+                let u = (k + 1i32).to_f32() * inv_ip
+                let u2 = u * u
+                let u3 = u * u2
+                let h00 = (u3 * 2.0f32 - u2 * 3.0f32) + 1.0f32
+                let h10 = (u3 - u2 * 2.0f32) + u
+                let h01 = u3 * -2.0f32 + u2 * 3.0f32
+                let h11 = u3 - u2
+                let ip_pt = particle_vec(
+                    ((src.x * h00 + st_s.x * h10) + tt_s.x * h11) + tgt.x * h01,
+                    ((src.y * h00 + st_s.y * h10) + tt_s.y * h11) + tgt.y * h01,
+                    ((src.z * h00 + st_s.z * h10) + tt_s.z * h11) + tgt.z * h01
+                )
+                f.set(base + bm.interp_at + (k * 3i32).to_u64(), ip_pt)
+            }
+            let tris = if has_noise {
+                let t = steps * noise_tess * 2i32
+                if (lock_bits & 0x80000000u32) != 0u32 {
+                    t + noise_tess * 2i32
+                } else if f.data[base + 21u64] > 0.0001f32 {
+                    t + (particle_nearest(noise_tess.to_f32() * f.data[base + 21u64] * 2.0f32 - 0.5f32) >> 1i32) * 2i32
+                } else { t }
+            } else { steps * 2i32 }
+            f.data[base + 22u64] = std.f32.from_bits(std.i32.cast_unsigned(tris))
+        }
+    }
+}

@@ -1,0 +1,853 @@
+/// Ribbon particle emitter simulation (`FParticleTrailsEmitterInstance_Base`, `FParticleRibbonEmitterInstance`).
+/// @derived ShooterGame.pdb ParticleTrail2EmitterInstance.cpp
+namespace blood_ark_client
+
+const RIBBON_NONE: u64 = 0xffffffffffffffffu64
+const TRAIL_TYPE_DEAD: u32 = 0x00000000u32
+const TRAIL_TYPE_DEADTRAIL: u32 = 0x10000000u32
+const TRAIL_TYPE_MIDDLE: u32 = 0x20000000u32
+const TRAIL_TYPE_START: u32 = 0x40000000u32
+const TRAIL_TYPE_END: u32 = 0x80000000u32
+const TRAIL_TYPE_MASK: u32 = 0xf0000000u32
+const TRAIL_NULL_IDX: u32 = 0x3fffu32
+
+/// Per-emitter state for a `TypeDataRibbon` emitter (`FParticleRibbonEmitterInstance`).
+/// @derived ShooterGame.pdb FParticleRibbonEmitterInstance, FParticleTrailsEmitterInstance_Base
+pub struct RibbonState {
+    pub spawn_per_unit: u64
+    pub source_mod: u64
+    pub source_emitter: i32
+    pub max_trails: i32
+    pub running_time: f32
+    pub last_selected: i32
+    pub cur_pos: Vec<ParticleVec>
+    pub last_pos: Vec<ParticleVec>
+    pub cur_rot: Vec<ParticleTurn>
+    pub last_rot: Vec<ParticleTurn>
+    pub cur_up: Vec<ParticleVec>
+    pub last_up: Vec<ParticleVec>
+    pub cur_tan: Vec<ParticleVec>
+    pub last_tan: Vec<ParticleVec>
+    pub cur_tan_str: Vec<f32>
+    pub last_tan_str: Vec<f32>
+    pub cur_lifetimes: Vec<f32>
+    pub cur_sizes: Vec<f32>
+    pub source_indices: Vec<i32>
+    pub source_times: Vec<f32>
+    pub last_source_times: Vec<f32>
+    pub last_spawn_time: Vec<f32>
+    pub spu_distance: Vec<f32>
+    pub trail_distance: Vec<f32>
+}
+
+pub fn RibbonState.empty() -> RibbonState {
+    RibbonState {
+        spawn_per_unit: RIBBON_NONE, source_mod: RIBBON_NONE, source_emitter: -1i32, max_trails: 0i32
+        running_time: 0.0f32, last_selected: -1i32
+        cur_pos: [], last_pos: [], cur_rot: [], last_rot: [], cur_up: [], last_up: []
+        cur_tan: [], last_tan: [], cur_tan_str: [], last_tan_str: []
+        cur_lifetimes: [], cur_sizes: [], source_indices: [], source_times: [], last_source_times: []
+        last_spawn_time: [], spu_distance: [], trail_distance: []
+    }
+}
+
+/// Sets up trail modules and allocates per-trail arrays (`FParticleRibbonEmitterInstance::InitParameters`, `SetupTrailModules`).
+pub fn RibbonState.setup(e: ParticleEffect, high: ParticleLod) -> RibbonState {
+    let r = RibbonState.empty()
+    let .Some(td_i) = high.type_data else { return r }
+    let td = e.modules[td_i]
+    let max_t = td.num[2u64].to_i32()
+    if max_t < 1i32 { max_t = 1i32 }
+    r.max_trails = max_t
+    for i in 0u64..high.modules.len() {
+        let m = e.modules[high.modules[i]]
+        if m.kind == ParticleModuleKind.SpawnPerUnit && r.spawn_per_unit == RIBBON_NONE {
+            r.spawn_per_unit = i
+        } else if m.kind == ParticleModuleKind.TrailSource && r.source_mod == RIBBON_NONE {
+            r.source_mod = i
+        }
+    }
+    if r.source_mod != RIBBON_NONE {
+        let sm = e.modules[high.modules[r.source_mod]]
+        if sm.num[0u64].to_u8() == 1u8 && sm.names.len() > 0u64 && sm.names[0u64] != "" {
+            let name = sm.names[0u64]
+            for ei in 0u64..e.emitters.len() {
+                if e.emitters[ei].name == name {
+                    r.source_emitter = ei.to_i32()
+                    break
+                }
+            }
+        }
+    }
+    for _ in 0i32..max_t {
+        r.cur_pos.push(PARTICLE_ZERO)
+        r.last_pos.push(PARTICLE_ZERO)
+        r.cur_rot.push(ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 })
+        r.last_rot.push(ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 })
+        r.cur_up.push(PARTICLE_ZERO)
+        r.last_up.push(PARTICLE_ZERO)
+        r.cur_tan.push(PARTICLE_ZERO)
+        r.last_tan.push(PARTICLE_ZERO)
+        r.cur_tan_str.push(0.0f32)
+        r.last_tan_str.push(0.0f32)
+        r.cur_lifetimes.push(0.0f32)
+        r.cur_sizes.push(0.0f32)
+        r.source_indices.push(-1i32)
+        r.source_times.push(0.0f32)
+        r.last_source_times.push(0.0f32)
+        r.last_spawn_time.push(0.0f32)
+        r.spu_distance.push(0.0f32)
+        r.trail_distance.push(0.0f32)
+    }
+    r
+}
+
+@budget(max_heap_allocs: 0)
+priv fn trail_flags(f: ParticleFlow, p: u64) -> u32 { std.f32.to_bits(f.data[p + f.type_data_at]) }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_set_flags(mut f: ParticleFlow, p: u64, v: u32) { f.data[p + f.type_data_at] = std.f32.from_bits(v) }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_type(fl: u32) -> u32 { fl & TRAIL_TYPE_MASK }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_next(fl: u32) -> u32 { fl & TRAIL_NULL_IDX }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_prev(fl: u32) -> u32 { (fl >> 14u32) & TRAIL_NULL_IDX }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_with_type(fl: u32, t: u32) -> u32 { (fl & 0x0fffffffu32) | t }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_with_next(fl: u32, next: u32) -> u32 { (fl & 0xffffc000u32) | (next & TRAIL_NULL_IDX) }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_with_prev(fl: u32, prev: u32) -> u32 { (fl & 0xf0003fffu32) | ((prev & TRAIL_NULL_IDX) << 14u32) }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_int(f: ParticleFlow, at: u64) -> i32 { std.u32.cast_signed(std.f32.to_bits(f.data[at])) }
+
+@budget(max_heap_allocs: 0)
+priv fn trail_set_int(mut f: ParticleFlow, at: u64, v: i32) { f.data[at] = std.f32.from_bits(std.i32.cast_unsigned(v)) }
+
+@budget(max_heap_allocs: 0)
+priv fn ribbon_norm(v: ParticleVec) -> ParticleVec {
+    let sq = v.y * v.y + v.x * v.x + v.z * v.z
+    if sq > 0.00000001f32 { v.times(particle_inverse_root(sq)) } else { v }
+}
+
+/// Transforms `(0, 0, 1)` by `FTransform` using exact UE4 SSE `VectorQuaternionMultiply` order (0x14300ac20).
+@budget(max_heap_allocs: 0)
+priv fn stand_up(st: ParticleStand) -> ParticleVec {
+    let q = st.turn
+    let qx = q.x; let qy = q.y; let qz = q.z; let qw = q.w
+    let sz = st.size.z
+    let iqx = -qx; let iqy = -qy; let iqz = -qz; let iqw = qw
+    let t0 = qy * sz
+    let t1 = -(qx * sz)
+    let t2 = qw * sz
+    let t3 = -(qz * sz)
+    let x = ((t0 * iqw + t3 * iqx) + t1 * iqz) - t2 * iqy
+    let y = ((-(t0 * iqz) + t3 * iqy) + t1 * iqw) + t2 * iqx
+    let z = ((t0 * iqy + t3 * iqz) - t1 * iqx) + t2 * iqw
+    particle_vec(x, y, z)
+}
+
+/// `TrailsBase_CalculateTangent` (0x1430047a0): computes `((prev.loc - next.loc) / dt_pn) * delta / out.SpawnedTessellationPoints`.
+@budget(max_heap_allocs: 0)
+priv fn trail_calc_tangent(mut f: ParticleFlow, prev_p: u64, next_p: u64, delta: f32, out_p: u64) {
+    let dt_pn = f.data[prev_p + f.type_data_at + 3u64] - f.data[next_p + f.type_data_at + 3u64]
+    if dt_pn <= 0.0f32 {
+        dt_pn = if dt_pn >= 0.0f32 { 0.0032f32 } else { std.f32.abs(dt_pn) }
+    }
+    let inv = 1.0f32 / dt_pn
+    let a = f.vec(prev_p + PARTICLE_PLACE)
+    let b = f.vec(next_p + PARTICLE_PLACE)
+    let vx = (a.x - b.x) * inv
+    let vy = (a.y - b.y) * inv
+    let vz = (a.z - b.z) * inv
+    let ok = !(std.f32.abs(vx) < 0.0001f32 && std.f32.abs(vy) < 0.0001f32 && std.f32.abs(vz) < 0.0001f32)
+    vx = vx * delta
+    vy = vy * delta
+    vz = vz * delta
+    if std.f32.abs(vx) < 0.0001f32 && std.f32.abs(vy) < 0.0001f32 && std.f32.abs(vz) < 0.0001f32 { ok = false }
+    let tess = trail_int(f, out_p + f.type_data_at + 6u64)
+    let inv_t = 1.0f32 / tess.to_f32()
+    vx = vx * inv_t
+    vy = vy * inv_t
+    vz = vz * inv_t
+    if std.f32.abs(vx) < 0.0001f32 && std.f32.abs(vy) < 0.0001f32 && std.f32.abs(vz) < 0.0001f32 { return }
+    if ok {
+        f.set(out_p + f.type_data_at + 10u64, particle_vec(vx, vy, vz))
+    }
+}
+
+/// `FParticleRibbonEmitterInstance::ResolveSourcePoint` (0x14300a0b0).
+priv fn ParticleFlow.ribbon_resolve_source(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], trail_idx: u64) -> (bool, ParticleVec, ParticleTurn, ParticleVec, ParticleVec, f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let high = e.emitters[f.emitter].lods[0u64]
+    let pos = s.stand.at
+    let rot = s.stand.turn
+    let up = stand_up(s.stand)
+    let tan = PARTICLE_ZERO
+    let str_val = 0.0f32
+    if f.ribbon.source_mod != RIBBON_NONE {
+        let sm = e.modules[high.modules[f.ribbon.source_mod]]
+        let method = sm.num[0u64].to_u8()
+        if method == 1u8 {
+            // PET2SRCM_Particle
+            let se_i = f.ribbon.source_emitter
+            if se_i < 0i32 || se_i.to_u64() >= siblings.len() { return (false, pos, rot, up, tan, str_val) }
+            let src_f = siblings[se_i.to_u64()]
+            if !src_f.runs || src_f.active == 0u64 {
+                f.ribbon.source_indices[trail_idx] = -1i32
+                return (false, pos, rot, up, tan, str_val)
+            }
+            let cur_si = f.ribbon.source_indices[trail_idx]
+            let found_p = RIBBON_NONE
+            if cur_si != -1i32 {
+                // Find active particle whose raw index == cur_si
+                for ai in 0u64..src_f.active {
+                    if src_f.order[ai].to_i32() == cur_si {
+                        found_p = src_f.nth(ai)
+                        break
+                    }
+                }
+                if found_p == RIBBON_NONE {
+                    f.ribbon.source_indices[trail_idx] = -1i32
+                    cur_si = -1i32
+                }
+            }
+            if cur_si == -1i32 {
+                let sel = sm.num[3u64].to_u8()
+                let picked = -1i32
+                if sel == 0u8 {
+                    let c = s.seed_c
+                    let idx = (src_f.active.to_f32() * particle_roll_c(mut c) * 0.00003051851f32).to_u64()
+                    s.seed_c = c
+                    if idx < src_f.active { picked = src_f.order[idx].to_i32() }
+                } else {
+                    f.ribbon.last_selected += 1i32
+                    let start = f.ribbon.last_selected
+                    if start >= src_f.active.to_i32() { start = 0i32 }
+                    let try_i = start
+                    let wrapped = false
+                    while !wrapped {
+                        let cand = src_f.order[try_i.to_u64()].to_i32()
+                        let used = false
+                        for ti in 0u64..f.ribbon.max_trails.to_u64() {
+                            if ti != trail_idx && f.ribbon.source_indices[ti] == cand { used = true; break }
+                        }
+                        if !used {
+                            picked = cand
+                            f.ribbon.last_selected = try_i
+                            break
+                        }
+                        try_i += 1i32
+                        if try_i >= src_f.active.to_i32() { try_i = 0i32 }
+                        if try_i == start { wrapped = true }
+                    }
+                }
+                if picked == -1i32 { return (false, pos, rot, up, tan, str_val) }
+                f.ribbon.source_indices[trail_idx] = picked
+                for ai in 0u64..src_f.active {
+                    if src_f.order[ai].to_i32() == picked {
+                        found_p = src_f.nth(ai)
+                        break
+                    }
+                }
+            }
+            if found_p == RIBBON_NONE { return (false, pos, rot, up, tan, str_val) }
+            pos = src_f.vec(found_p + PARTICLE_PLACE)
+            let src_req = e.emitters[src_f.emitter].lods[src_f.level].required
+            if src_req.local { pos = s.stand.frame_sized().place(pos) }
+            f.ribbon.source_times[trail_idx] = src_f.data[found_p + PARTICLE_AGE]
+            str_val = s.one(sm.val[0u64], f.time)
+            return (true, pos, rot, up, tan, str_val)
+        } else if method == 2u8 {
+            // PET2SRCM_Actor: no actor in headless stock-answers; return false
+            return (false, pos, rot, up, tan, str_val)
+        }
+    }
+    // Default: emitter/component itself (always world space for source tracking, 0x14300ac20)
+    pos = s.stand.at
+    rot = s.stand.turn
+    up = stand_up(s.stand)
+    f.ribbon.source_times[trail_idx] = f.age
+    (true, pos, rot, up, tan, str_val)
+}
+
+/// `FParticleRibbonEmitterInstance::UpdateSourceData` (0x1430096f0).
+priv fn ParticleFlow.ribbon_update_source(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32, first: bool) {
+    let high = e.emitters[f.emitter].lods[0u64]
+    let is_particle_src = f.ribbon.source_mod != RIBBON_NONE && e.modules[high.modules[f.ribbon.source_mod]].num[0u64].to_u8() == 1u8
+    for ti in 0u64..f.ribbon.max_trails.to_u64() {
+        let prev_si = f.ribbon.source_indices[ti]
+        let (ok, pos, rot, up, tan, str_val) = f.ribbon_resolve_source(e, mut s, siblings, ti)
+        if ok {
+            if first || (prev_si == -1i32 && is_particle_src) {
+                f.ribbon.last_pos[ti] = pos
+                f.ribbon.last_rot[ti] = rot
+                f.ribbon.last_tan[ti] = PARTICLE_ZERO
+                f.ribbon.last_tan_str[ti] = str_val
+                f.ribbon.last_up[ti] = up
+                f.ribbon.last_spawn_time[ti] = f.ribbon.running_time
+                f.ribbon.last_source_times[ti] = f.ribbon.source_times[ti]
+            }
+            f.ribbon.cur_pos[ti] = pos
+            f.ribbon.cur_rot[ti] = rot
+            f.ribbon.cur_up[ti] = up
+            f.ribbon.cur_tan_str[ti] = str_val
+            let dt_src = f.ribbon.running_time - f.ribbon.last_spawn_time[ti]
+            if dt_src == 0.0f32 {
+                f.ribbon.cur_tan[ti] = particle_vec(1.0f32, 0.0f32, 0.0f32)
+            } else {
+                let d = pos.minus(f.ribbon.last_pos[ti])
+                f.ribbon.cur_tan[ti] = d.times(1.0f32 / dt_src)
+            }
+        }
+    }
+}
+
+/// `FParticleTrailsEmitterInstance_Base::KillParticles` (0x143003910).
+priv fn ParticleFlow.ribbon_kill_particles(mut f: ParticleFlow) {
+    if f.active == 0u64 { return }
+    let has_dead_middle = false
+    let i = f.active.to_i64() - 1i64
+    while i >= 0i64 {
+        let idx = f.order[i.to_u64()]
+        let p = idx.to_u64() * f.stride
+        if f.data[p + PARTICLE_AGE] > 1.0f32 {
+            let fl = trail_flags(f, p)
+            let tt = trail_type(fl)
+            if tt == TRAIL_TYPE_START || tt == TRAIL_TYPE_DEADTRAIL {
+                let nxt = trail_next(fl)
+                if nxt != TRAIL_NULL_IDX {
+                    let np = nxt.to_u64() * f.stride
+                    let nfl = trail_flags(f, np)
+                    let ntt = trail_type(nfl)
+                    if ntt == TRAIL_TYPE_END {
+                        nfl = trail_with_type(nfl, tt)
+                    } else {
+                        nfl = trail_with_type(nfl, if tt == TRAIL_TYPE_START { TRAIL_TYPE_START } else { TRAIL_TYPE_DEADTRAIL })
+                    }
+                    nfl = trail_with_prev(nfl, TRAIL_NULL_IDX)
+                    trail_set_flags(mut f, np, nfl)
+                }
+            } else if tt == TRAIL_TYPE_END {
+                let prv = trail_prev(fl)
+                if prv != TRAIL_NULL_IDX {
+                    let pp = prv.to_u64() * f.stride
+                    let pfl = trail_flags(f, pp)
+                    let ptt = trail_type(pfl)
+                    if ptt == TRAIL_TYPE_START {
+                        pfl = trail_with_next(pfl, TRAIL_NULL_IDX)
+                    } else if ptt == TRAIL_TYPE_DEADTRAIL {
+                        pfl = trail_with_next(pfl, TRAIL_NULL_IDX)
+                        trail_set_int(mut f, pp + f.type_data_at + 2u64, 0i32)
+                        trail_set_int(mut f, pp + f.type_data_at + 7u64, 1i32)
+                    } else {
+                        pfl = trail_with_type(pfl, TRAIL_TYPE_END)
+                        pfl = trail_with_next(pfl, TRAIL_NULL_IDX)
+                    }
+                    trail_set_flags(mut f, pp, pfl)
+                }
+            } else if tt == TRAIL_TYPE_MIDDLE {
+                let prv = trail_prev(fl)
+                let nxt = trail_next(fl)
+                if prv != TRAIL_NULL_IDX {
+                    let pp = prv.to_u64() * f.stride
+                    let pfl = trail_flags(f, pp)
+                    let ptt = trail_type(pfl)
+                    if ptt == TRAIL_TYPE_DEADTRAIL {
+                        trail_set_int(mut f, pp + f.type_data_at + 2u64, 0i32)
+                        trail_set_int(mut f, pp + f.type_data_at + 7u64, 1i32)
+                    } else if ptt != TRAIL_TYPE_START {
+                        pfl = trail_with_type(pfl, TRAIL_TYPE_END)
+                    }
+                    pfl = trail_with_next(pfl, TRAIL_NULL_IDX)
+                    trail_set_flags(mut f, pp, pfl)
+                }
+                if nxt != TRAIL_NULL_IDX {
+                    has_dead_middle = true
+                    let cur = nxt
+                    while cur != TRAIL_NULL_IDX {
+                        let cp = cur.to_u64() * f.stride
+                        let cfl = trail_flags(f, cp)
+                        cur = trail_next(cfl)
+                        trail_set_flags(mut f, cp, TRAIL_TYPE_DEAD | 0x0fffffffu32)
+                    }
+                }
+            }
+            // Swap with last active particle
+            let last = f.active - 1u64
+            f.order[i.to_u64()] = f.order[last]
+            f.order[last] = idx
+            f.active = last
+        }
+        i -= 1i64
+    }
+    if has_dead_middle {
+        let j = f.active.to_i64() - 1i64
+        while j >= 0i64 {
+            let idx = f.order[j.to_u64()]
+            let p = idx.to_u64() * f.stride
+            if trail_type(trail_flags(f, p)) == TRAIL_TYPE_DEAD {
+                let last = f.active - 1u64
+                f.order[j.to_u64()] = f.order[last]
+                f.order[last] = idx
+                f.active = last
+            }
+            j -= 1i64
+        }
+    }
+}
+
+/// Finds the current `START` head particle for `trail_idx` (returns raw particle index or `-1`).
+priv fn ParticleFlow.ribbon_find_head(f: ParticleFlow, trail_idx: i32) -> i32 {
+    for i in 0u64..f.active {
+        let raw = f.order[i]
+        let p = raw.to_u64() * f.stride
+        if trail_int(f, p + f.type_data_at + 1u64) == trail_idx && trail_type(trail_flags(f, p)) == TRAIL_TYPE_START {
+            return raw.to_i32()
+        }
+    }
+    -1i32
+}
+
+/// `FParticleRibbonEmitterInstance::GetParticleLifetimeAndSize` (0x143005670).
+priv fn ParticleFlow.ribbon_lifetime_and_size(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, trail_idx: u64, p: u64, is_first: bool) -> (f32, f32) {
+    if is_first {
+        let lod = e.emitters[f.emitter].lods[f.level]
+        let ool = 0.0f32
+        for mi in lod.modules {
+            let m = e.modules[mi]
+            if m.kind == ParticleModuleKind.Lifetime && m.on {
+                let lt = s.one(m.val[0u64], f.time)
+                if ool <= 0.0f32 {
+                    ool = if lt <= 0.0f32 { 0.0f32 } else { 1.0f32 / lt }
+                } else {
+                    ool = 1.0f32 / (1.0f32 / ool + lt)
+                }
+            }
+        }
+        if ool == 0.0f32 { ool = 1.0f32 }
+        if 1.0f32 / ool < 0.001f32 { ool = 999.99994f32 }
+        f.ribbon.cur_lifetimes[trail_idx] = ool
+        f.ribbon.cur_sizes[trail_idx] = f.data[p + PARTICLE_SIZE]
+    }
+    (f.ribbon.cur_lifetimes[trail_idx], f.ribbon.cur_sizes[trail_idx])
+}
+
+/// `FParticleRibbonEmitterInstance::GetSpawnPerUnitAmount` (0x143004b80).
+priv fn ParticleFlow.ribbon_spu_amount(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32, trail_idx: u64) -> (bool, i32, f32) {
+    let high = e.emitters[f.emitter].lods[0u64]
+    let spu = e.modules[high.modules[f.ribbon.spawn_per_unit]]
+    let .Some(td_i) = high.type_data else { return (true, 0i32, 0.0f32) }
+    let td = e.modules[td_i]
+    if !spu.on { return (spu.num[0u64] != 0.0f32, 0i32, 0.0f32) }
+    let unit_scalar = spu.num[2u64]
+    let move_tol = spu.num[3u64]
+    let max_frame_dist = spu.num[4u64]
+    let ignore_rate = spu.num[5u64] != 0.0f32
+    let spu_val = s.one(spu.val[0u64], f.time) / unit_scalar
+    let moved = false
+    let count = 0i32
+    let rate = 0.0f32
+    if spu_val >= 0.0f32 {
+        let prev_dist = f.ribbon.spu_distance[trail_idx]
+        let diff = f.ribbon.cur_pos[trail_idx].minus(f.ribbon.last_pos[trail_idx])
+        let sq = diff.y * diff.y + diff.x * diff.x + diff.z * diff.z
+        let dist = std.f32.sqrt(sq)
+        if (max_frame_dist > 0.0f32 && dist > max_frame_dist) || dist > 393216.0f32 {
+            dist = 0.0f32
+            f.ribbon.last_pos[trail_idx] = f.ribbon.cur_pos[trail_idx]
+        }
+        let tan_diff = 0.0f32
+        let tan_scalar = td.num[11u64]
+        if tan_scalar > 0.0f32 {
+            let rt = f.ribbon.running_time
+            if f.active == 0u64 {
+                let d_rt = if rt == 0.0f32 { 0.0001f32 } else { rt }
+                f.ribbon.last_tan[trail_idx] = diff.times(1.0f32 / d_rt)
+            }
+            let d_t = rt - f.ribbon.last_spawn_time[trail_idx]
+            if d_t == 0.0f32 { d_t = 0.0001f32 }
+            let cur_t = ribbon_norm(diff.times(1.0f32 / d_t))
+            let lst_t = ribbon_norm(f.ribbon.last_tan[trail_idx])
+            tan_diff = ((lst_t.y * cur_t.y + lst_t.x * cur_t.x + lst_t.z * cur_t.z) - 1.0f32) * (-0.5f32)
+        }
+        if dist > 0.0f32 {
+            moved = move_tol * unit_scalar < dist
+            let total_d = dist + prev_dist
+            let raw_cnt = total_d * spu_val + tan_diff * tan_scalar
+            let inv_dt = if dt > 0.0f32 { 1.0f32 / dt } else { 0.0f32 }
+            let spawn_init = td.num[9u64] != 0.0f32
+            count = if spawn_init && f.active == 0u64 && raw_cnt < 1.0f32 {
+                1i32
+            } else {
+                particle_down(raw_cnt)
+            }
+            rate = count.to_f32() * inv_dt
+            let rem = total_d - count.to_f32() * unit_scalar
+            f.ribbon.spu_distance[trail_idx] = if rem > 0.0f32 { rem } else { 0.0f32 }
+        }
+    }
+    let allow_normal = if ignore_rate { !moved } else { spu.num[0u64] != 0.0f32 }
+    (allow_normal, count, rate)
+}
+
+/// Links a newly spawned particle `new_raw` as the new `START` head of `trail_idx`, returning the new head raw index.
+priv fn ParticleFlow.ribbon_link_head(mut f: ParticleFlow, new_raw: u16, prev_head: i32, trail_idx: i32, tiling_dist: f32, spawn_time: f32, spawn_delta: f32, up: ParticleVec, tan: ParticleVec, tess_pts: i32, interp: bool, movement: bool) -> i32 {
+    let p = new_raw.to_u64() * f.stride
+    let base = p + f.type_data_at
+    let fl = TRAIL_TYPE_START | (TRAIL_NULL_IDX << 14u32) | TRAIL_NULL_IDX
+    trail_set_int(mut f, base + 1u64, trail_idx)
+    trail_set_int(mut f, base + 2u64, 0i32)
+    f.data[base + 3u64] = spawn_time
+    f.data[base + 4u64] = spawn_delta
+    f.data[base + 5u64] = 0.0f32
+    trail_set_int(mut f, base + 6u64, tess_pts)
+    trail_set_int(mut f, base + 7u64, 0i32)
+    f.data[base + 8u64] = 0.0f32
+    let bits = (if interp { 1u32 } else { 0u32 }) | (if movement { 2u32 } else { 0u32 })
+    f.data[base + 9u64] = std.f32.from_bits(bits)
+    f.set(base + 10u64, tan)
+    f.set(base + 13u64, up)
+    let tiu = trail_idx.to_u64()
+    if prev_head != -1i32 {
+        let hp = prev_head.to_u64() * f.stride
+        let hfl = trail_flags(f, hp)
+        let h_nxt = trail_next(hfl)
+        let new_ht = if h_nxt == TRAIL_NULL_IDX { TRAIL_TYPE_END } else { TRAIL_TYPE_MIDDLE }
+        hfl = trail_with_type(hfl, new_ht)
+        hfl = trail_with_prev(hfl, new_raw.to_u32())
+        trail_set_flags(mut f, hp, hfl)
+        fl = trail_with_next(fl, prev_head.to_u32())
+        if std.f32.abs(tiling_dist) >= 0.00000001f32 {
+            let d = f.vec(p + PARTICLE_PLACE).minus(f.vec(hp + PARTICLE_PLACE))
+            f.ribbon.trail_distance[tiu] = std.f32.sqrt(d.y * d.y + d.x * d.x + d.z * d.z) + f.ribbon.trail_distance[tiu]
+            f.data[base + 5u64] = f.ribbon.trail_distance[tiu] / tiling_dist
+        }
+        if !movement && std.f32.abs(tan.x) < 0.0001f32 && std.f32.abs(tan.y) < 0.0001f32 && std.f32.abs(tan.z) < 0.0001f32 {
+            let dt_s = spawn_time - f.data[hp + f.type_data_at + 3u64]
+            trail_calc_tangent(mut f, p, hp, dt_s, p)
+        }
+    } else {
+        f.ribbon.trail_distance[tiu] = 0.0f32
+    }
+    trail_set_flags(mut f, p, fl)
+    new_raw.to_i32()
+}
+
+/// Spawns one ribbon particle at `place` with `spawn_time` and links it to `head`.
+priv fn ParticleFlow.ribbon_emit_one(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], trail_idx: i32, head: i32, is_first: bool, frac: f32, time_off: f32, dt: f32, place: ParticleVec, up: ParticleVec, tan_in: ParticleVec, tess_pts: i32, tiling_dist: f32, spawn_time: f32, spawn_delta: f32, interp: bool, movement: bool) -> i32 {
+    if f.active >= f.room {
+        let want = f.active + 1u64 + std.f32.sqrt((f.active + 1u64).to_f32()).to_u64()
+        f.widen(want)
+    }
+    let raw = f.order[f.active]
+    f.active += 1u64
+    let p = raw.to_u64() * f.stride
+    for k in 0u64..f.stride { f.data[p + k] = 0.0f32 }
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let r = lod.required
+    let init_loc = if movement { place } else { f.place }
+    f.set(p + PARTICLE_PLACE, init_loc)
+    let saved_stand = s.stand
+    if movement {
+        s.stand = ParticleStand { at: place, turn: f.ribbon.cur_rot[trail_idx.to_u64()], size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    }
+    for m in lod.at_spawn { if e.modules[lod.modules[m]].on { f.born(e, e.modules[lod.modules[m]], m, mut s, siblings, p, time_off) } }
+    f.settle(e, mut s, r, p, 1.0f32 - frac, time_off)
+    if movement { s.stand = saved_stand }
+    let (ool, sz) = f.ribbon_lifetime_and_size(e, mut s, trail_idx.to_u64(), p, is_first)
+    f.data[p + PARTICLE_ONE_OVER_LIFE] = ool
+    f.data[p + PARTICLE_AGE] = time_off * ool
+    f.data[p + PARTICLE_SIZE] = sz
+    f.data[p + PARTICLE_SIZE + 1u64] = sz
+    f.data[p + PARTICLE_SIZE_BASE] = sz
+    f.data[p + PARTICLE_SIZE_BASE + 1u64] = sz
+    f.data[p + PARTICLE_SIZE_BASE + 2u64] = f.data[p + PARTICLE_SIZE + 2u64]
+    let tan = if movement { tan_in } else { f.vec(p + PARTICLE_VELOCITY).times(-dt) }
+    let new_head = f.ribbon_link_head(raw, head, trail_idx, tiling_dist, spawn_time, spawn_delta, up, tan, tess_pts, interp, movement)
+    // Previous tangent recalculation when !bTangentRecalculationEveryFrame (only in Spawn, not Spawn_Source)
+    let high = e.emitters[f.emitter].lods[0u64]
+    let .Some(td_i) = high.type_data else { return new_head }
+    let td = e.modules[td_i]
+    if !movement && td.num[7u64] != 0.0f32 && td.num[8u64] == 0.0f32 && head != -1i32 {
+        let hp = head.to_u64() * f.stride
+        let h_nxt = trail_next(trail_flags(f, hp))
+        if h_nxt != TRAIL_NULL_IDX {
+            let np = h_nxt.to_u64() * f.stride
+            let dt_s = spawn_time - f.data[np + f.type_data_at + 3u64]
+            trail_calc_tangent(mut f, p, np, dt_s, hp)
+        } else {
+            let dt_s = spawn_time - f.data[hp + f.type_data_at + 3u64]
+            trail_calc_tangent(mut f, p, hp, dt_s, hp)
+        }
+    }
+    if !movement {
+        f.ribbon.last_spawn_time[trail_idx.to_u64()] = spawn_time
+    }
+    new_head
+}
+
+/// `FParticleRibbonEmitterInstance::Spawn` + `Spawn_Source` (0x1430059d0, 0x143006830).
+priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
+    let high = e.emitters[f.emitter].lods[0u64]
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let .Some(td_i) = high.type_data else { return }
+    let td = e.modules[td_i]
+    let max_in_trail = td.num[3u64].to_i32()
+    let dead_on_loss = td.num[5u64] != 0.0f32
+    let render_axis = td.num[10u64].to_u8()
+    let tiling_dist = td.num[16u64]
+
+    // 1. Spawn_Source loop across trails
+    let allow_normal = true
+    for ti in 0i32..f.ribbon.max_trails {
+        let tiu = ti.to_u64()
+        let count = 0i32
+        let rate = 0.0f32
+        if f.ribbon.spawn_per_unit != RIBBON_NONE {
+            let (an, cnt, rt) = f.ribbon_spu_amount(e, mut s, dt, tiu)
+            allow_normal = an
+            count = cnt
+            rate = rt
+        }
+        if max_in_trail > 0i32 && f.active.to_i32() + count > max_in_trail {
+            count = std.num.max(max_in_trail - f.active.to_i32(), 0i32)
+        }
+        let head = f.ribbon_find_head(ti)
+        if dead_on_loss && f.ribbon.source_times[tiu] < f.ribbon.last_source_times[tiu] {
+            if head != -1i32 {
+                let hp = head.to_u64() * f.stride
+                trail_set_flags(mut f, hp, trail_with_type(trail_flags(f, hp), TRAIL_TYPE_DEADTRAIL))
+            }
+            f.ribbon.last_source_times[tiu] = f.ribbon.source_times[tiu]
+            f.ribbon.source_indices[tiu] = -1i32
+            continue
+        }
+        if count > 0i32 {
+            let is_first = head == -1i32
+            let up = if render_axis == 1u8 { f.ribbon.cur_up[tiu] } else { particle_vec(0.0f32, 0.0f32, 1.0f32) }
+            let inv_cnt = 1.0f32 / count.to_f32()
+            let cur_p = f.ribbon.cur_pos[tiu]
+            let lst_p = f.ribbon.last_pos[tiu]
+            let cur_t = f.ribbon.cur_tan[tiu]
+            let lst_t = f.ribbon.last_tan[tiu]
+            if f.ribbon.last_spawn_time[tiu] <= f.age && f.ribbon.last_spawn_time[tiu] != f.age && f.ribbon.running_time > 0.0f32 {
+                if f.ribbon.last_spawn_time[tiu] == 0.0f32 && is_first {
+                    lst_t = cur_p.minus(lst_p).times(1.0f32 / f.ribbon.running_time)
+                    f.ribbon.last_tan[tiu] = lst_t
+                }
+            }
+            // Previous tangent recalculation in Spawn_Source (0x143007200)
+            if td.num[7u64] != 0.0f32 && td.num[8u64] == 0.0f32 && head != -1i32 {
+                let p_cur = head.to_u64() * f.stride
+                let valid = true
+                while (std.f32.to_bits(f.data[p_cur + f.type_data_at + 9u64]) & 1u32) != 0u32 {
+                    let nx = trail_next(trail_flags(f, p_cur))
+                    if nx == TRAIL_NULL_IDX { valid = false; break }
+                    p_cur = nx.to_u64() * f.stride
+                }
+                if valid {
+                    let nx0 = trail_next(trail_flags(f, p_cur))
+                    if nx0 != TRAIL_NULL_IDX {
+                        let p_prev = nx0.to_u64() * f.stride
+                        let ok_prev = true
+                        while (std.f32.to_bits(f.data[p_prev + f.type_data_at + 9u64]) & 1u32) != 0u32 {
+                            let nx1 = trail_next(trail_flags(f, p_prev))
+                            if nx1 == TRAIL_NULL_IDX { ok_prev = false; break }
+                            p_prev = nx1.to_u64() * f.stride
+                        }
+                        if ok_prev {
+                            let inv_dt = 1.0f32 / (f.ribbon.running_time - f.data[p_prev + f.type_data_at + 3u64])
+                            let new_tan = cur_p.minus(f.vec(p_prev + PARTICLE_PLACE)).times(inv_dt)
+                            let tess = trail_int(f, p_cur + f.type_data_at + 6u64)
+                            if tess > 0i32 {
+                                let walk = trail_prev(trail_flags(f, p_prev))
+                                if walk != TRAIL_NULL_IDX {
+                                    let dt_pp = f.data[p_cur + f.type_data_at + 3u64] - f.data[p_prev + f.type_data_at + 3u64]
+                                    let inv_tess = 1.0f32 / tess.to_f32()
+                                    let p0 = f.vec(p_prev + PARTICLE_PLACE)
+                                    let p1 = f.vec(p_cur + PARTICLE_PLACE)
+                                    let t0 = f.vec(p_prev + f.type_data_at + 10u64)
+                                    let t1 = new_tan.times(dt_pp)
+                                    let wp = walk.to_u64() * f.stride
+                                    for step_i in 1i32..(tess + 1i32) {
+                                        let a = step_i.to_f32() * inv_tess
+                                        let a2 = a * a
+                                        let a3 = a2 * a
+                                        let h00 = (a3 * 2.0f32 - a2 * 3.0f32) + 1.0f32
+                                        let h10 = (a3 - a2 * 2.0f32) + a
+                                        let h01 = a3 * (-2.0f32) + a2 * 3.0f32
+                                        let h11 = a3 - a2
+                                        f.set(wp + PARTICLE_OLD, f.vec(wp + PARTICLE_PLACE))
+                                        f.set(wp + PARTICLE_PLACE, particle_vec(
+                                            h01 * p1.x + t1.x * h11 + h00 * p0.x + h10 * t0.x,
+                                            h01 * p1.y + t1.y * h11 + h00 * p0.y + h10 * t0.y,
+                                            h01 * p1.z + t1.z * h11 + h00 * p0.z + h10 * t0.z
+                                        ))
+                                        f.set(wp + f.type_data_at + 10u64, particle_vec(
+                                            inv_tess * (a * (p1.x * 6.0f32 + ((p0.x * (-6.0f32) - t0.x * 4.0f32) - t1.x * 2.0f32)) + a2 * ((t1.x * 3.0f32 + t0.x * 3.0f32 + p0.x * 6.0f32) - p1.x * 6.0f32) + t0.x),
+                                            inv_tess * (a * (p1.y * 6.0f32 + ((p0.y * (-6.0f32) - t0.y * 4.0f32) - t1.y * 2.0f32)) + a2 * ((t1.y * 3.0f32 + t0.y * 3.0f32 + p0.y * 6.0f32) - p1.y * 6.0f32) + t0.y),
+                                            inv_tess * (a * (((p0.z * (-6.0f32) - t0.z * 4.0f32) - t1.z * 2.0f32) + p1.z * 6.0f32) + a2 * ((t1.z * 3.0f32 + p0.z * 6.0f32 + t0.z * 3.0f32) - p1.z * 6.0f32) + t0.z)
+                                        ))
+                                        if step_i < tess {
+                                            let next_w = trail_prev(trail_flags(f, wp))
+                                            if next_w == TRAIL_NULL_IDX { break }
+                                            wp = next_w.to_u64() * f.stride
+                                        }
+                                    }
+                                }
+                            }
+                            f.ribbon.last_tan[tiu] = new_tan
+                            lst_t = new_tan
+                        }
+                    }
+                }
+            }
+            let dt_seg = f.ribbon.running_time - f.ribbon.last_spawn_time[tiu]
+            let m0 = lst_t.times(dt_seg)
+            let m1 = cur_t.times(dt_seg)
+            for k in 0i32..count {
+                let frac = (k + 1i32).to_f32() * inv_cnt
+                let time_off = dt - (k.to_f32() * inv_cnt) * dt
+                let a2 = frac * frac
+                let a3 = a2 * frac
+                let h00 = (a3 * 2.0f32 - a2 * 3.0f32) + 1.0f32
+                let h10 = (a3 - a2 * 2.0f32) + frac
+                let h01 = a3 * (-2.0f32) + a2 * 3.0f32
+                let h11 = a3 - a2
+                let pos = particle_vec(
+                    h10 * m0.x + h00 * lst_p.x + h11 * m1.x + h01 * cur_p.x,
+                    h10 * m0.y + h00 * lst_p.y + h11 * m1.y + h01 * cur_p.y,
+                    h10 * m0.z + h00 * lst_p.z + h11 * m1.z + h01 * cur_p.z
+                )
+                let tan = particle_vec(
+                    inv_cnt * (frac * (((lst_p.x * (-6.0f32) - m0.x * 4.0f32) - m1.x * 2.0f32) + cur_p.x * 6.0f32) + a2 * ((lst_p.x * 6.0f32 + m0.x * 3.0f32 + m1.x * 3.0f32) - cur_p.x * 6.0f32) + m0.x),
+                    inv_cnt * (frac * (((lst_p.y * (-6.0f32) - m0.y * 4.0f32) - m1.y * 2.0f32) + cur_p.y * 6.0f32) + a2 * ((lst_p.y * 6.0f32 + m0.y * 3.0f32 + m1.y * 3.0f32) - cur_p.y * 6.0f32) + m0.y),
+                    inv_cnt * (frac * (((lst_p.z * (-6.0f32) - m0.z * 4.0f32) - m1.z * 2.0f32) + cur_p.z * 6.0f32) + a2 * ((lst_p.z * 6.0f32 + m0.z * 3.0f32 + m1.z * 3.0f32) - cur_p.z * 6.0f32) + m0.z)
+                )
+                let st = f.ribbon.running_time - (1.0f32 - frac) * dt_seg
+                let sd = frac * dt_seg
+                let u_k = if render_axis == 1u8 {
+                    let lu = f.ribbon.last_up[tiu]
+                    let cu = f.ribbon.cur_up[tiu]
+                    particle_vec(frac * (cu.x - lu.x) + lu.x, frac * (cu.y - lu.y) + lu.y, frac * (cu.z - lu.z) + lu.z)
+                } else { up }
+                head = f.ribbon_emit_one(e, mut s, siblings, ti, head, is_first && k == 0i32, frac, time_off, dt, pos, u_k, tan, count, tiling_dist, st, sd, k + 1i32 < count, true)
+            }
+            f.ribbon.last_spawn_time[tiu] = f.ribbon.running_time
+            f.ribbon.last_pos[tiu] = f.ribbon.cur_pos[tiu]
+            f.ribbon.last_rot[tiu] = f.ribbon.cur_rot[tiu]
+            f.ribbon.last_up[tiu] = f.ribbon.cur_up[tiu]
+            f.ribbon.last_tan[tiu] = f.ribbon.cur_tan[tiu]
+            f.ribbon.last_tan_str[tiu] = f.ribbon.cur_tan_str[tiu]
+            f.ribbon.last_source_times[tiu] = f.ribbon.source_times[tiu]
+        }
+    }
+    if !allow_normal { return }
+
+    // 2. Normal SpawnRate spawning for trail 0
+    let sm = e.modules[lod.spawn]
+    let _scale = s.one(sm.val[1u64], f.time)
+    let q_scale = 1.0f32
+    let drops = (1i32 - s.quality).to_f32() + 1.0f32
+    if drops > 0.0f32 {
+        let i = 0i32
+        while i.to_f32() < drops {
+            i += 1i32
+            q_scale *= e.emitters[f.emitter].quality_scale
+        }
+        q_scale = std.f32.max(0.0f32, std.f32.min(q_scale, 1.0f32))
+    }
+    let rate = s.one(sm.val[0u64], f.time) * q_scale
+    let old_left = f.left
+    let total = rate * dt + old_left
+    let count = particle_down(total)
+    f.left = total - count.to_f32()
+    if max_in_trail > 0i32 && f.active.to_i32() + count > max_in_trail {
+        count = std.num.max(max_in_trail - f.active.to_i32(), 0i32)
+    }
+    if rate <= 0.0f32 || count <= 0i32 { return }
+    let head = f.ribbon_find_head(0i32)
+    let is_first = head == -1i32
+    let inv_rate = 1.0f32 / rate
+    let up = if render_axis == 1u8 { stand_up(s.stand) } else { particle_vec(0.0f32, 0.0f32, 1.0f32) }
+    let inv_cnt = 1.0f32 / count.to_f32()
+    for k in 0i32..count {
+        let time_off = ((inv_rate * old_left + dt) - inv_rate) - k.to_f32() * inv_rate
+        let frac = std.f32.max(0.0f32, std.f32.min((k + 1i32).to_f32() * inv_cnt, 1.0f32))
+        let st = f.ribbon.running_time + frac * dt
+        head = f.ribbon_emit_one(e, mut s, siblings, 0i32, head, is_first && k == 0i32, frac, time_off, dt, f.place, up, PARTICLE_ZERO, 1i32, tiling_dist, st, k.to_f32() * inv_rate, false, false)
+    }
+}
+
+/// `FParticleRibbonEmitterInstance::Tick_RecalculateTangents` (0x1430048f0).
+priv fn ParticleFlow.ribbon_recalc_tangents(mut f: ParticleFlow, e: ParticleEffect) {
+    let high = e.emitters[f.emitter].lods[0u64]
+    let .Some(td_i) = high.type_data else { return }
+    if e.modules[td_i].num[8u64] == 0.0f32 { return }
+    for ti in 0i32..f.ribbon.max_trails {
+        let head = f.ribbon_find_head(ti)
+        if head == -1i32 { continue }
+        let hp = head.to_u64() * f.stride
+        let nxt = trail_next(trail_flags(f, hp))
+        if nxt == TRAIL_NULL_IDX { continue }
+        let np = nxt.to_u64() * f.stride
+        let dt_h = f.data[hp + f.type_data_at + 3u64] - f.data[np + f.type_data_at + 3u64]
+        trail_calc_tangent(mut f, hp, np, dt_h, hp)
+        let prev_p = hp
+        let cur_p = np
+        while true {
+            let nn = trail_next(trail_flags(f, cur_p))
+            if nn == TRAIL_NULL_IDX {
+                let dt_e = f.data[prev_p + f.type_data_at + 3u64] - f.data[cur_p + f.type_data_at + 3u64]
+                trail_calc_tangent(mut f, prev_p, cur_p, dt_e, cur_p)
+                break
+            }
+            let nnp = nn.to_u64() * f.stride
+            let dt_m = f.data[cur_p + f.type_data_at + 3u64] - f.data[nnp + f.type_data_at + 3u64]
+            trail_calc_tangent(mut f, prev_p, nnp, dt_m, cur_p)
+            prev_p = cur_p
+            cur_p = nnp
+        }
+    }
+}
+
+/// `FParticleTrailsEmitterInstance_Base::Tick` (0x1430029d0).
+pub fn ParticleFlow.tick_ribbon(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let r = lod.required
+    let first = f.age <= 0.0f32
+    let wait = f.go_on(e, mut s, r, dt)
+    f.ribbon_update_source(e, mut s, siblings, dt, first)
+    f.ribbon_kill_particles()
+    if !f.halted && f.time >= 0.0f32 && (r.loops == 0i32 || f.loops < r.loops || f.age < r.loops.to_f32() * f.duration || first) {
+        let step_dt = dt - wait
+        if step_dt > 0.0f32 {
+            f.ribbon_spawn(e, mut s, siblings, step_dt)
+        }
+    }
+    f.start_over(e, dt)
+    f.change(e, mut s, siblings, dt)
+    // UpdateBoundingBox: integrate Velocity and Rotation, then OldLocation = Location (0x143002c30)
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        let vel = f.vec(p + PARTICLE_VELOCITY)
+        let loc = f.vec(p + PARTICLE_PLACE).plus(vel.times(dt))
+        f.set(p + PARTICLE_PLACE, loc)
+        f.set(p + PARTICLE_OLD, loc)
+        let rot = f.data[p + PARTICLE_ROTATION] + f.data[p + PARTICLE_SPIN] * dt
+        f.data[p + PARTICLE_ROTATION] = rot % 6.2831855f32
+    }
+    f.change_last(e, mut s, dt)
+    f.ribbon_recalc_tangents(e)
+    f.ribbon.running_time += dt
+    f.time = wait + f.time
+}
