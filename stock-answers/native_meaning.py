@@ -2168,9 +2168,15 @@ class Reader:
 
     def along(self, code, start, at):
         """The instructions from there on, a few at a time: the decoder works through all it is given before it answers."""
-        while some := list(self.p.md.disasm(code[at - start:at - start + 240], at)):
-            yield from some
-            at = some[-1].address + some[-1].size
+        # Capstone constructs a Python instruction only when its iterator is
+        # consumed. Stop at a branch without instantiating the rest of the window.
+        while at < start + len(code):
+            before = at
+            for insn in self.p.md.disasm(code[at - start:at - start + 240], at):
+                at = insn.address + insn.size
+                yield insn
+            if at == before:
+                return
 
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
