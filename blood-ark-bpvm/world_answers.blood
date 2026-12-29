@@ -2450,6 +2450,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x9081a0)
         "finalstructureplacement" => {
             if target is .None || arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
+            if host.lists_nobody && arg_at(args, 4).as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if target is .Some(id) {
                 let loc = arg_at(args, 1).as_vector()
                 let rot = arg_at(args, 2).as_rotator()
