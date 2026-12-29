@@ -129,4 +129,9 @@ test "a frame string's text is recovered from its #data handle" {
     assert f.heard.thing(ark_place(4u64, -48i64)) == "@stack65584;"
     assert f.heard.thing(ark_place(4u64, -48i64).wrapping_add(8u64)) == "@stack65576;"
     assert f.heard.thing(ark_place(6u64, 0i64)) == "@heap;"
+    let list_pieces: Vec<Piece> = []
+    let _ = f.read("[1,2,3]", 0u64, "arg1", mut list_pieces)
+    let list_data = f.thing(["arg1#data"])
+    assert f.heard.list(list_data) == "[1,2,3]"
+    assert f.heard.list(0u64) == "[]"
 }

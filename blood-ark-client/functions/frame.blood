@@ -102,6 +102,16 @@ pub fn Heard.text(h: Heard, v: u64) -> str {
     "s;"
 }
 
+pub fn Heard.list(h: Heard, v: u64) -> str {
+    if v == 0u64 { return "[]" }
+    let label = h.thing(v)
+    if label.starts_with("@what ") && label.ends_with(" holds;") {
+        let key = label[6u64..label.len() - 7u64].clone()
+        return h.texts.lookup(key) ?? "[]"
+    }
+    "[]"
+}
+
 pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str {
     if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
 }
@@ -171,6 +181,7 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
             if i < text.len() && text.byte(i) == ',' { i += 1u64 }
         }
         pieces.push(Piece { path: "$path]", text: "]" })
+        f.heard.texts.insert(path.clone(), text[at..i + 1u64].clone())
         f.held(path, n)
         return i + 1u64
     }

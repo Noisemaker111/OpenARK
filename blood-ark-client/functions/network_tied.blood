@@ -287,7 +287,7 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             FRepLayout.get_lifetime_custom_delta_properties(this, mut arg0, mut f.heard)
             f.put(["arg0#data"], f.heard.thing(arg0.data))
             f.put(["arg0#num"], "${arg0.count}")

@@ -40,7 +40,7 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                 heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                 if this.player != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 123))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 124))})")
                 }
                 if !v2 {
                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
@@ -364,7 +364,7 @@ pub fn FPrimalImageDecorator.supports(this: FPrimalImageDecorator, arg0: FTextRu
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x8000025bu64
+    0x8000025eu64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -1140,7 +1140,7 @@ pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) -> u64 {
     if this.font_object != 0u64 {
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 124))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 125))})")
     }
     0u64
 }
@@ -2587,7 +2587,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 125))},${heard.name(0x8000025cu64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 126))},${heard.name(0x8000025fu64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -2705,9 +2705,9 @@ pub fn SScrollBox.set_widget_offsets(mut this: SScrollBox, arg0: TArray_int_TSiz
         let mm_src_1 = 0u64
         let mm_n_1 = arg0.count.to_i64().to_u64()
         let mm_i_1 = 0u64
-        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < arg0.items_.len() && mm_dst_1 + mm_i_1 < 65536u64 {
+        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < arg0.items.len() && mm_dst_1 + mm_i_1 < 65536u64 {
             while this.widget_offsets.len() <= mm_dst_1 + mm_i_1 { this.widget_offsets.push(0i32) }
-            if mm_dst_1 + mm_i_1 < this.widget_offsets.len() { this.widget_offsets[mm_dst_1 + mm_i_1] = arg0.items_[mm_src_1 + mm_i_1] }
+            if mm_dst_1 + mm_i_1 < this.widget_offsets.len() { this.widget_offsets[mm_dst_1 + mm_i_1] = arg0.items[mm_src_1 + mm_i_1] }
             mm_i_1 += 1u64
         }
     }
@@ -2732,9 +2732,9 @@ pub fn SScrollBox.set_widget_offsets(mut this: SScrollBox, arg0: TArray_int_TSiz
     let mm_src_2 = 0u64
     let mm_n_2 = arg0.count.to_i64().to_u64()
     let mm_i_2 = 0u64
-    while mm_i_2 < mm_n_2 && mm_src_2 + mm_i_2 < arg0.items_.len() && mm_dst_2 + mm_i_2 < 65536u64 {
+    while mm_i_2 < mm_n_2 && mm_src_2 + mm_i_2 < arg0.items.len() && mm_dst_2 + mm_i_2 < 65536u64 {
         while this_scroll_panel_object.widget_offsets.len() <= mm_dst_2 + mm_i_2 { this_scroll_panel_object.widget_offsets.push(0i32) }
-        if mm_dst_2 + mm_i_2 < this_scroll_panel_object.widget_offsets.len() { this_scroll_panel_object.widget_offsets[mm_dst_2 + mm_i_2] = arg0.items_[mm_src_2 + mm_i_2] }
+        if mm_dst_2 + mm_i_2 < this_scroll_panel_object.widget_offsets.len() { this_scroll_panel_object.widget_offsets[mm_dst_2 + mm_i_2] = arg0.items[mm_src_2 + mm_i_2] }
         mm_i_2 += 1u64
     }
     heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${"@stack65560;"})")
@@ -4042,7 +4042,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this.parent)})")
         if this.parent != 0u64 {
             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 112))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 113))})")
         }
         if v3 {
             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
@@ -4309,7 +4309,7 @@ pub fn UMovieSceneBindings.set_root_movie_scene(mut this: UMovieSceneBindings, a
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 126))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 127))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
 
@@ -6617,7 +6617,7 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 127)
+    ark_place(5, 128)
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::SetActiveWidget

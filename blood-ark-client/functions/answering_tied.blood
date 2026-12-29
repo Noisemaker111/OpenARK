@@ -936,6 +936,35 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APlayerController.is_primary_player(this, program, this_outer, this_player, this_player_outer, this_player_outer_world_list_array_each_at, this_player_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APlayerState::OnRep_bIsInactive" => {
+            let this = APlayerState { b_is_inactive: f.bool(["this.bIsInactive"]) }
+            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Outer.OwningWorld.GameState.PlayerArray") {
+                row1.push(f.thing(["this.Outer.OwningWorld.GameState.PlayerArray.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Outer.OwningWorld.GameState.InactivePlayerArray") {
+                row2.push(f.thing(["this.Outer.OwningWorld.GameState.InactivePlayerArray.$i"]))
+            }
+            let this_outer_owning_world_game_state = AShooterGameState { player_array: row1, player_array_data: f.thing(["this.Outer.OwningWorld.GameState.PlayerArray#data"]), player_array_count: f.number(["this.Outer.OwningWorld.GameState.PlayerArray#num"]).to_i32(), player_array_room: f.number(["this.Outer.OwningWorld.GameState.PlayerArray#max"]).to_i32(), inactive_player_array: row2, inactive_player_array_data: f.thing(["this.Outer.OwningWorld.GameState.InactivePlayerArray#data"]), inactive_player_array_count: f.number(["this.Outer.OwningWorld.GameState.InactivePlayerArray#num"]).to_i32(), inactive_player_array_room: f.number(["this.Outer.OwningWorld.GameState.InactivePlayerArray#max"]).to_i32() }
+            APlayerState.on_rep_b_is_inactive(this, this_outer_owning_world, mut this_outer_owning_world_game_state, mut f.heard)
+            f.grow_list("this.Outer.OwningWorld.GameState.InactivePlayerArray", this_outer_owning_world_game_state.inactive_player_array.len())
+            for i in 0..this_outer_owning_world_game_state.inactive_player_array.len() {
+                f.put(["this.Outer.OwningWorld.GameState.InactivePlayerArray.$i"], f.heard.thing(this_outer_owning_world_game_state.inactive_player_array[i]))
+            }
+            f.grow_list("this.Outer.OwningWorld.GameState.PlayerArray", this_outer_owning_world_game_state.player_array.len())
+            for i in 0..this_outer_owning_world_game_state.player_array.len() {
+                f.put(["this.Outer.OwningWorld.GameState.PlayerArray.$i"], f.heard.thing(this_outer_owning_world_game_state.player_array[i]))
+            }
+            f.put(["this.Outer.OwningWorld.GameState.PlayerArray#data"], f.heard.thing(this_outer_owning_world_game_state.player_array_data))
+            f.put(["this.Outer.OwningWorld.GameState.PlayerArray#num"], "${this_outer_owning_world_game_state.player_array_count}")
+            f.put(["this.Outer.OwningWorld.GameState.PlayerArray#max"], "${this_outer_owning_world_game_state.player_array_room}")
+            f.put(["this.Outer.OwningWorld.GameState.InactivePlayerArray#data"], f.heard.thing(this_outer_owning_world_game_state.inactive_player_array_data))
+            f.put(["this.Outer.OwningWorld.GameState.InactivePlayerArray#num"], "${this_outer_owning_world_game_state.inactive_player_array_count}")
+            f.put(["this.Outer.OwningWorld.GameState.InactivePlayerArray#max"], "${this_outer_owning_world_game_state.inactive_player_array_room}")
+            f.give("-")
+        }
         "APrimalBotAIController::GetBotRidingComponent" => {
             let this = APrimalBotAIController {  }
             let arg0 = f.thing(["arg0"])
@@ -1484,6 +1513,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_dino_post_begin_play(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::BPForceTurretFastTargeting" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -1493,13 +1529,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.bp_force_turret_fast_targeting(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::BPNotifyClaimed" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2347,12 +2376,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = ASOTFNotification.get_current_notification_alpha(this, this_outer, this_outer_owning_world, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "ASOTFNotification::GetDefaultDisplayInterval" => {
-            let this = ASOTFNotification { default_notification_interval: f.f32(["this.DefaultNotificationInterval"]) }
-            let arg0 = f.number(["arg0"]).to_u8()
-            let given = ASOTFNotification.get_default_display_interval(this, arg0)
-            f.give(f.heard.f32(given))
-        }
         _ => return false
     }
     true
@@ -2360,6 +2383,12 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "ASOTFNotification::GetDefaultDisplayInterval" => {
+            let this = ASOTFNotification { default_notification_interval: f.f32(["this.DefaultNotificationInterval"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let given = ASOTFNotification.get_default_display_interval(this, arg0)
+            f.give(f.heard.f32(given))
+        }
         "ASOTFNotification::IsAnyVictoryNotificationInQueue" => {
             let row1: Vec<FSOTFNotificationInfo> = []
             for i in 0..f.count("this.NotificationsQueue") {
@@ -2617,7 +2646,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row3.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row3, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row3, count: f.number(["arg0#num"]).to_i32() }
             let row4: Vec<f64> = []
             for i in 0..f.count("arg1") {
                 row4.push(f.f64(["arg1.$i"]))
@@ -2650,7 +2679,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row2, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg0#num"]).to_i32() }
             AShooterGameState.net_update_offline_pv_p_live_teams_implementation(mut this, arg0, mut f.heard)
             f.grow_list("this.PreventOfflinePvPLiveTeams", this.prevent_offline_pv_p_live_teams_.len())
             for i in 0..this.prevent_offline_pv_p_live_teams_.len() {
@@ -3273,12 +3302,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FAvoidanceArea.is_point_near(this, arg0, arg1)
             f.give(if given { "T" } else { "F" })
         }
-        "FAvoidanceArea::MakeRelative" => {
-            let this = FAvoidanceArea { rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]) }
-            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let given = FAvoidanceArea.make_relative(this, arg0, mut f.heard)
-            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
-        }
         _ => return false
     }
     true
@@ -3286,6 +3309,12 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "FAvoidanceArea::MakeRelative" => {
+            let this = FAvoidanceArea { rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let given = FAvoidanceArea.make_relative(this, arg0, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "FBoid::GetMaxForce" => {
             let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_force: f.f32(["this.MaxForce"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
             let arg0 = FBoidBehavior { max_force_multiplier: f.f32(["arg0.MaxForceMultiplier"]) }
@@ -4054,12 +4083,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
-        "UPartyBeaconState::DoesReservationFit" => {
-            let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
-            let arg0 = FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }
-            let given = UPartyBeaconState.does_reservation_fit(this, arg0)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -4067,6 +4090,12 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
     match function {
+        "UPartyBeaconState::DoesReservationFit" => {
+            let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
+            let arg0 = FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }
+            let given = UPartyBeaconState.does_reservation_fit(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPartyBeaconState::IsBeaconFull" => {
             let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32() }
             let given = UPartyBeaconState.is_beacon_full(this)
