@@ -1,0 +1,38 @@
+namespace blood_ark_bpvm
+
+// Wave 108 parity test: EX_StructMemberContext (0x42) over a failed null EX_Context (frames[depth].nobody)
+// returns .None (zero) instead of fabricating C++ struct constructor defaults via struct_start.
+
+test "wave108 struct_member_context_on_null_context_returns_zero" {
+    let host = MemoryHost.new()
+    let actor = host.spawn_object("Dino", "Actor")
+    let tbl = make_syms([
+        (1i32, SymbolRef.with_owner("WeaponConfig", "ShooterProjectile")),
+        (2i32, SymbolRef.with_owner("ExplosionRadius", "ProjectileWeaponData")),
+    ], [])
+    let func = roundtrip_and_compile(
+        "TestNullStructCtx",
+        "Actor",
+        [],
+        [],
+        [
+            ex(OP_RETURN, [
+                ex_arg(OP_STRUCT_MEMBER_CONTEXT, [
+                    .Obj(2i32),
+                    ex_arg(OP_CONTEXT, [
+                        ex_arg(OP_NO_OBJECT, []),
+                        .U32(0u32),
+                        .Obj(1i32),
+                        .U8(0u8),
+                        ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                    ]),
+                ]),
+            ]),
+        ],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, actor, func, mut args)?
+    assert res.return_value.as_f32() == 0.0f32
+}

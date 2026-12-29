@@ -2007,7 +2007,11 @@ fn eval_node(
                 }
                 .None => {
                     let raw = if struct_val is .None {
-                        struct_start(ascii_lower(member.owner ?? ""), ascii_lower(member.name)) ?? .None
+                        if frames[depth].nobody {
+                            Value.None
+                        } else {
+                            struct_start(ascii_lower(member.owner ?? ""), ascii_lower(member.name)) ?? .None
+                        }
                     } else {
                         struct_val.get_struct_field(member.name)
                     }
