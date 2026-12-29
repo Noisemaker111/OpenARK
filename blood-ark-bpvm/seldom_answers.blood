@@ -695,15 +695,13 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                 .Some(v) => v.as_f32()
                 .None => host.held_num(c, "DragWeight")
             }
-            let limit = match host_get_prop_opt(host, id, "PullableWeightLimit") {
-                .Some(v) => v.as_f32()
-                .None => 550.0f32
-            }
+            let limit = host.held_or(id, "PullableWeightLimit", 200.0f32)
             .Some(.Bool(drags <= limit))
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0) ReservedTetherTags, CurrentGrappleTethers
         "addgrappletether" => {
-            if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
+            let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+            if role < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
                 return .Some(.Some(.Int(-1i32)))
             }
             let list: Vec<Value> = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }

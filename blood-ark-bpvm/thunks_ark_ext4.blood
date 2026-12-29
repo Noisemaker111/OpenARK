@@ -1613,11 +1613,55 @@ priv fn call_ark_ext4_world_math_ui(
             let d: Value = match target { .Some(id) => host.held(id, "MyPointOfInterestData"), .None => .None }
             .Some(if d is .Struct { .. } { d } else { .Struct { type_name: "PointOfInterestData", fields: [] } })
         }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::MakeGrappleTether (0x48b8c0)
         "makegrappletether" => {
-            .Some(.Struct { type_name: "GrappleTether", fields: [
-                StructFieldEntry { name: "TetherTag", val: arg_at(args, 0) },
-                StructFieldEntry { name: "GrappleOwner", val: arg_at(args, 1) },
-            ] })
+            let from = arg_at(args, 0)
+            let master_opt = arg_at(args, 1).as_object()
+            let empty_anchor = Value.Struct {
+                type_name: "GrappleAnchor",
+                fields: [
+                    StructFieldEntry { name: "AnchorWorldLocation", val: .Vector(Vec3.zero()) },
+                    StructFieldEntry { name: "AnchoredComponent", val: .Object(.None) },
+                    StructFieldEntry { name: "AnchoredItemIndex", val: .Int(-1i32) },
+                    StructFieldEntry { name: "AnchoredBoneName", val: .Str("NONE") },
+                    StructFieldEntry { name: "AnchorRelativeOffset", val: .Vector(Vec3.zero()) },
+                ],
+            }
+            let with_tag = from.get_struct_field("WithTag").as_str_value()
+            let tag = if with_tag.is_empty() { "NONE" } else { with_tag }
+            let start_a = match from.get_struct_field("WithTetherStartAnchor") { .None => empty_anchor.clone(), v => v }
+            let end_a = match from.get_struct_field("WithTetherEndAnchor") { .None => empty_anchor.clone(), v => v }
+            let owner_opt: Option<ObjectId> = match master_opt {
+                .Some(m) => host.held(m, "MyOwner").as_object()
+                .None => .None
+            }
+            let master_buff = from.get_struct_field("WithMasterGrappleBuff").as_object()
+            let lifetime = match from.get_struct_field("WithTetherLifetime") { .None => -1.0f32, v => v.as_f32() }
+            .Some(.Struct {
+                type_name: "GrappleTether",
+                fields: [
+                    StructFieldEntry { name: "TetherTag", val: .Str(tag) },
+                    StructFieldEntry { name: "TetherAnchor_Start", val: start_a },
+                    StructFieldEntry { name: "TetherAnchor_End", val: end_a },
+                    StructFieldEntry { name: "TetherAnchor_Visual_Start", val: empty_anchor.clone() },
+                    StructFieldEntry { name: "TetherAnchor_Visual_End", val: empty_anchor },
+                    StructFieldEntry { name: "GrappledParentPrimalChar", val: .Object(.None) },
+                    StructFieldEntry { name: "GrappleOwner", val: .Object(owner_opt) },
+                    StructFieldEntry { name: "MasterGrappleBuff", val: .Object(master_buff) },
+                    StructFieldEntry { name: "TetherLifetime", val: .Float(lifetime) },
+                    StructFieldEntry { name: "TetherCreationTime", val: .Double(host.world_time) },
+                    StructFieldEntry { name: "TetherMasterRef", val: .Object(.None) },
+                    StructFieldEntry { name: "bAnyoneCanControl", val: .Bool(from.get_struct_field("bAnyoneCanControl").as_bool()) },
+                    StructFieldEntry { name: "bUseVisualAnchor_Start", val: .Bool(from.get_struct_field("bUseVisualAnchor_Start").as_bool()) },
+                    StructFieldEntry { name: "bUseVisualAnchor_End", val: .Bool(from.get_struct_field("bUseVisualAnchor_End").as_bool()) },
+                    StructFieldEntry { name: "bTetherBroken", val: .Bool(false) },
+                    StructFieldEntry { name: "LastAboveBreakDistPastTetherLengthTime", val: .Double(0.0f64) },
+                    StructFieldEntry { name: "TetherLength_Current", val: .Float(-1.0f32) },
+                    StructFieldEntry { name: "DirFromOwner_Current", val: .Vector(Vec3.zero()) },
+                    StructFieldEntry { name: "DistToOwner_Current", val: .Float(-1.0f32) },
+                    StructFieldEntry { name: "OwnerDistFromTetherLimit_Current", val: .Float(-1.0f32) },
+                ],
+            })
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack: returns 255 (uint8 INDEX_NONE) when no attack matches
         "getwiegthedattack" => {
