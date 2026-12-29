@@ -261,7 +261,15 @@ notify `OnContainerRenamed`, carried grabs notify `BPDidSetCarriedCharacter`, ac
 notify `ReceiveActorBeginOverlap` and `ReceiveActorEndOverlap`, and per-frame pawn sync evaluates
 `AllowPostProcessEffect`, `GetBuffPostprocessIntensity`, `DrawBuffFloatingHUD`, `GetBuffDescription`,
 `BPGetGravityZScale`, `BP_GetCustomModifier_MaxSpeed`, `BP_GetCustomModifier_RotationRate`,
-`BlueprintOverrideWantsToRun`, `BPDrawToRiderHUD`, `BPGetHealthBarColor`, and `BPOnSetMountedDino`.
+`BlueprintOverrideWantsToRun`, `BPDrawToRiderHUD`, `BPGetHealthBarColor`,
+`BPDinoTooltipCustomTamingProgressBar`, `BPOnSetMountedDino`, and `BPOnClearMountedDino`.
+Weapon fire, secondary action, and unequip drive `BPWeaponCanFire`, `BPTryFireWeapon`,
+`StartSecondaryActionEvent`, `StartUnequipEvent`, and `BPAddedAttachmentsForItem`; seating
+releases dispatch `BPReleasedPlayer`; blocking hits and Matinee/companion updates dispatch
+`ReceiveHit`, `OnComponentHit`, `RecieveMatineeUpdated`, `OnMatineeUpdated`,
+`Tick_UpdateCompanionTransform`, and `OnLaunched`; editable text boxes bind `OnTextChanged` and
+`OnTextCommitted`; and items handle `BPClientHandleItemNetExecCommand`, `BPSupportUseOntoItem`,
+`ApplyingSkinOntoItem`, `RemovedSkinFromItem`, and `BPPreventRiding`.
 
 ## Client animation events
 

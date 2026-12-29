@@ -5,13 +5,17 @@ struct OverlapBinding {
     component: str
     begin_fn: str
     end_fn: str
+    hit_fn: str
+    matinee_fn: str
 }
 
-/// Read OnComponentBeginOverlap and OnComponentEndOverlap delegates from cooked ComponentDelegateBinding exports.
+/// Read OnComponentBeginOverlap, OnComponentEndOverlap, OnComponentHit, and OnMatineeUpdated delegates from cooked ComponentDelegateBinding exports.
 /// @derived ShooterGame.pdb UComponentDelegateBinding::BindDynamicDelegates
 fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBinding> needs { std.sys.Fs } {
     let begin_map: Map<str, str> = Map.new()
     let end_map: Map<str, str> = Map.new()
+    let hit_map: Map<str, str> = Map.new()
+    let matinee_map: Map<str, str> = Map.new()
     let names = Vec.new<str>()
     let seen: Set<str> = Set.new()
     let .Ok(chain) = drop_chain(files, package) else { return [] }
@@ -21,13 +25,16 @@ fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBi
             for item in drop_items(drop_prop(ex.props, "ComponentDelegateBindings")) {
                 let p = drop_inside(.Some(item.clone()))
                 let delegate = drop_text(drop_prop(p, "DelegatePropertyName"))
-                if delegate != "OnComponentBeginOverlap" && delegate != "OnComponentEndOverlap" { continue }
+                if delegate != "OnComponentBeginOverlap" && delegate != "OnComponentEndOverlap"
+                    && delegate != "OnComponentHit" && delegate != "OnMatineeUpdated" { continue }
                 let comp = drop_text(drop_prop(p, "ComponentPropertyName"))
                 let method = drop_text(drop_prop(p, "FunctionNameToBind"))
                 if comp.is_empty() || method.is_empty() { continue }
                 if seen.insert(comp.clone()) { names.push(comp.clone()) }
                 if delegate == "OnComponentBeginOverlap" && !begin_map.contains(comp) { begin_map.insert(comp, method) }
                 else if delegate == "OnComponentEndOverlap" && !end_map.contains(comp) { end_map.insert(comp, method) }
+                else if delegate == "OnComponentHit" && !hit_map.contains(comp) { hit_map.insert(comp, method) }
+                else if delegate == "OnMatineeUpdated" && !matinee_map.contains(comp) { matinee_map.insert(comp, method) }
             }
         }
     }
@@ -37,6 +44,8 @@ fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBi
             component: comp.clone(),
             begin_fn: begin_map.lookup(comp) ?? "",
             end_fn: end_map.lookup(comp) ?? "",
+            hit_fn: hit_map.lookup(comp) ?? "",
+            matinee_fn: matinee_map.lookup(comp) ?? "",
         })
     }
     out
@@ -142,7 +151,9 @@ fn ClientScripts.clear_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.O
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_PassengerPerSeat, AddPassenger, RemovePassenger
 /// @runs APrimalDinoCharacter::BPNotifyAddPassenger APrimalDinoCharacter::BPNotifyClearPassenger
 fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId) {
-    if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
+    if !s.host.is_valid_object(who) { return }
+    let seating = s.host.is_a(who, "PrimalStructureSeating")
+    if !seating && !s.host.is_a(who, "PrimalDinoCharacter") { return }
     let prev: Vec<blood_ark_bpvm.Value> = match s.host.held(who, "PrevPassengerPerSeat") { .Array(l) => l.clone(), _ => [] }
     let curr: Vec<blood_ark_bpvm.Value> = match s.host.held(who, "PassengerPerSeat") { .Array(l) => l.clone(), _ => [] }
     let seats = if prev.len() > curr.len() { prev.len() } else { curr.len() }
@@ -152,9 +163,10 @@ fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.Objec
         let new_p: Option<blood_ark_bpvm.ObjectId> = if seat < curr.len() { curr[seat].as_object() } else { .None }
         if old_p == new_p { continue }
         if old_p is .Some(old_id) && s.host.is_valid_object(old_id) {
-            s.host.passenger_sits(who, old_id, seat, seats, false)
+            if seating { s.seat_released(who, old_id, seat.to_i32()) }
+            else { s.host.passenger_sits(who, old_id, seat, seats, false) }
         }
-        if new_p is .Some(new_id) && s.host.is_valid_object(new_id) {
+        if !seating && new_p is .Some(new_id) && s.host.is_valid_object(new_id) {
             s.host.passenger_sits(who, new_id, seat, seats, true)
         }
     }
@@ -292,8 +304,8 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
 }
 
 /// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor
-/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar
 fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(pawn) { return }
     let _ = s.temperature_at(s.host.get_actor_location(pawn), .Some(pawn), 22.0f32, .None)
@@ -306,10 +318,95 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
         let wants_run = s.host.held(pawn, "bWantsToRun").as_bool()
         let _ = s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)])
         let _ = s.host.raise(pawn, "BPGetHealthBarColor", [])
+        let _ = s.host.raise(pawn, "BPDinoTooltipCustomTamingProgressBar", [.Bool(false), .Float(0.0f32), .Str("")])
         if s.host.held(pawn, "bHasRider").as_bool() {
             let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(.None)])
         }
     }
+}
+
+/// Deliver blocking hit notifications to an actor and any bound OnComponentHit delegates.
+/// @derived ShooterGame.pdb AActor::DispatchBlockingHit, AActor::ReceiveHit, UPrimitiveComponent::OnComponentHit
+/// @runs AActor::ReceiveHit AActor::BndEvt__*_ComponentHitSignature__DelegateSignature
+fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId, other: blood_ark_bpvm.ObjectId,
+                           location: blood_ark_bpvm.Vec3, normal: blood_ark_bpvm.Vec3) {
+    if !s.host.is_valid_object(owner) { return }
+    let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
+    let _ = s.host.raise(owner, "ReceiveHit", [.Object(.None), .Object(.Some(other)), .Object(.None), .Bool(false), .Vector(location), .Vector(normal), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+    let class = s.host.memory.get_class_name(owner) ?? return
+    let bindings = s.overlap_bindings.lookup(class) ?? return
+    for b in bindings {
+        if b.hit_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
+        let _ = s.host.raise(owner, b.hit_fn, [.Object(.Some(other)), .Object(.None), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+    }
+}
+
+/// Notify actors of Matinee track updates and tick companion buff transforms each client frame.
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched
+fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
+    for g in s.actors.keys_view() {
+        let .Some(id) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(id) { continue }
+        if s.host.is_a(id, "PrimalBuff_Companion") {
+            let _ = s.host.raise(id, "Tick_UpdateCompanionTransform", [.Float(dt)])
+        }
+        if s.host.memory.get_class_name(id) is .Some(class) {
+            if s.overlap_bindings.lookup(class) is .Some(bindings) {
+                for b in bindings {
+                    if !b.matinee_fn.is_empty() && s.host.is_valid_object(id) {
+                        let _ = s.host.raise(id, b.matinee_fn, [])
+                        if s.host.is_valid_object(id) { let _ = s.host.raise(id, "RecieveMatineeUpdated", []) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn ClientScripts.notify_launched(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, vel: blood_ark_bpvm.Vec3) {
+    if !s.host.is_valid_object(who) || !s.host.is_a(who, "Character") { return }
+    let _ = s.host.raise(who, "OnLaunched", [.Vector(vel), .Bool(false), .Bool(false)])
+}
+
+/// Check whether a creature's Blueprint prevents a survivor from mounting it, and handle item skin updates.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BPPreventRiding, UPrimalItem::ApplyingSkinOntoItem, UPrimalItem::RemovedSkinFromItem
+/// @runs APrimalDinoCharacter::BPPreventRiding UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem
+fn ClientScripts.dino_prevents_riding(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId, rider: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return false }
+    match s.host.raise(dino, "BPPreventRiding", [.Object(.Some(rider)), .Bool(false)]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ClientScripts.item_skin_changed(mut s: ClientScripts, item: blood_ark_bpvm.ObjectId, skin: blood_ark_bpvm.ObjectId, applied: bool) {
+    if !s.host.is_valid_object(item) || !s.host.is_a(item, "PrimalItem") { return }
+    let ev = if applied { "ApplyingSkinOntoItem" } else { "RemovedSkinFromItem" }
+    let _ = s.host.raise(item, ev, [.Object(.Some(skin)), .Bool(false)])
+}
+
+/// Deliver client item net exec commands and check whether one item can be used onto another in inventory UI.
+/// @derived ShooterGame.pdb UPrimalItem::BPClientHandleItemNetExecCommand, UPrimalItem::BPSupportUseOntoItem, APrimalStructureSeating::BPReleasedPlayer
+/// @runs UPrimalItem::BPClientHandleItemNetExecCommand UPrimalItem::BPSupportUseOntoItem APrimalStructureSeating::BPReleasedPlayer
+fn ClientScripts.item_net_exec(mut s: ClientScripts, item_id: blood_ark_bpvm.ObjectId, command: str,
+                               params: blood_ark_bpvm.Value, pc: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(item_id) || !s.host.is_a(item_id, "PrimalItem") { return }
+    let _ = s.host.raise(item_id, "BPClientHandleItemNetExecCommand", [.Name(command.clone()), params.clone(), .Object(pc)])
+}
+
+fn ClientScripts.item_can_use_onto(mut s: ClientScripts, item_id: blood_ark_bpvm.ObjectId, target_item: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(item_id) || !s.host.is_valid_object(target_item) { return false }
+    if !s.host.is_a(item_id, "PrimalItem") || !s.host.is_a(target_item, "PrimalItem") { return false }
+    match s.host.raise(item_id, "BPSupportUseOntoItem", [.Object(.Some(target_item))]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ClientScripts.seat_released(mut s: ClientScripts, seat_actor: blood_ark_bpvm.ObjectId, player: blood_ark_bpvm.ObjectId, seat_index: i32) {
+    if !s.host.is_valid_object(seat_actor) || !s.host.is_a(seat_actor, "PrimalStructureSeating") { return }
+    let _ = s.host.raise(seat_actor, "BPReleasedPlayer", [.Object(.Some(player)), .Int(seat_index)])
 }
 
 /// Compute the effective gravity Z scale for a character across its active buffs and creature class.
