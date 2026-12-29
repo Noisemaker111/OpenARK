@@ -4778,6 +4778,7 @@ there	reading	ULinkerLoad::CreateImport
 there	reading	ULinkerLoad::CreateLoader
 exact	reading	ULinkerLoad::IsTimeLimitExceeded
 there	reading	ULinkerLoad::Preload
+there	reading	UMaterial::Serialize
 there	reading	UMaterialInstance::Serialize
 there	reading	UObject::Serialize
 exact	reading	UObjectBaseUtility::GetTypedOuter<UClass>
@@ -5271,6 +5272,7 @@ exact	shader	FComputeDistanceFieldNormalPS (DistanceFieldSurfaceCacheLighting Co
 exact	shader	FComputeStepBentNormalCS (DistanceFieldGlobalIllumination ComputeStepBentNormalCS)
 exact	shader	FComputeTriangleAreasCS (SurfelTree ComputeTriangleAreasCS)
 exact	shader	FComputeTriangleCDFsCS (SurfelTree ComputeTriangleCDFsCS)
+there	shader	FConvertToUniformMeshVS (ConvertToUniformMesh ConvertToUniformMeshVS)
 exact	shader	FCopyCubemapToCubeFacePS (ReflectionEnvironmentShaders CopyCubemapToCubeFaceColorPS)
 exact	shader	FCopyDiffuseIrradiancePS (ReflectionEnvironmentShaders DiffuseIrradianceCopyPS)
 exact	shader	FCopyObjectBufferCS (DistanceFieldSurfaceCacheLightingCompute CopyObjectBufferCS)
@@ -5293,11 +5295,15 @@ exact	shader	FCullObjectsForViewCS (DistanceFieldSurfaceCacheLightingCompute Cul
 exact	shader	FCullObjectsForVolumeCS (GlobalDistanceField CullObjectsForVolumeCS)
 exact	shader	FCullObjectsToGridCS (GlobalDistanceField CullObjectsToGridCS)
 exact	shader	FCullVPLsForViewCS (DistanceFieldGlobalIllumination CullVPLsForViewCS)
+there	shader	FDeferredDecalPS (DeferredDecal MainPS)
+there	shader	FDeferredDecalVS (DeferredDecal MainVS)
+there	shader	FDepthOnlyPS (DepthOnlyPixelShader Main)
 exact	shader	FDistanceFieldBuildTileListCS (DistanceFieldSurfaceCacheLightingCompute DistanceFieldAOBuildTileListMain)
 exact	shader	FDistortionApplyScreenPS (DistortApplyScreenPS Main)
 exact	shader	FDownsampleLightShaftsVertexShader (LightShaftShader DownsampleLightShaftsVertexMain)
 exact	shader	FDownsamplePS (ReflectionEnvironmentShaders DownsamplePS)
 exact	shader	FDownsampleSceneDepthPS (DownsampleDepthPixelShader Main)
+there	shader	FEvaluateSurfelMaterialCS (EvaluateSurfelMaterial EvaluateSurfelMaterialCS)
 exact	shader	FExponentialHeightFogPS<1> (HeightFogPixelShader ExponentialPixelMain)
 exact	shader	FExponentialHeightFogPS<2> (HeightFogPixelShader ExponentialPixelMain)
 exact	shader	FFXAAVS (FXAAShader FxaaVS)
@@ -5312,6 +5318,8 @@ exact	shader	FHdrCustomResolve8xPS (HdrCustomResolveShaders HdrCustomResolve8xPS
 exact	shader	FHdrCustomResolveVS (HdrCustomResolveShaders HdrCustomResolveVS)
 exact	shader	FHeightFogVS (HeightFogVertexShader Main)
 exact	shader	FHeightfieldSubsectionQuadVS (HeightfieldLighting HeightfieldSubsectionQuadVS)
+there	shader	FHitProxyPS (HitProxyPixelShader Main)
+there	shader	FHitProxyVS (HitProxyVertexShader Main)
 exact	shader	FInitializeHeightfieldsPS (HeightfieldLighting InitializeHeightfieldsPS)
 exact	shader	FInjectAmbientCubemapPS (TranslucentLightingShaders InjectAmbientCubemapMainPS)
 exact	shader	FLUTBlenderPS<1> (PostProcessCombineLUTs MainPS)
@@ -5319,8 +5327,12 @@ exact	shader	FLUTBlenderPS<2> (PostProcessCombineLUTs MainPS)
 exact	shader	FLUTBlenderPS<3> (PostProcessCombineLUTs MainPS)
 exact	shader	FLUTBlenderPS<4> (PostProcessCombineLUTs MainPS)
 exact	shader	FLUTBlenderPS<5> (PostProcessCombineLUTs MainPS)
+there	shader	FLandscapeInfoBasicStaticMeshPS (LandscapeInfoStaticMeshPixelShader Main)
 there	shader	FLandscapeInfoPS (LandscapeInfoPixelShader Main)
+there	shader	FLandscapeInfoVS (LandscapeInfoVertexShader Main)
 exact	shader	FLandscapeMaskCS (LandscapeInfoComputeShaders GenerateLandscapeMaskCS)
+there	shader	FLightFunctionPS (LightFunctionPixelShader Main)
+there	shader	FLightFunctionVS (LightFunctionVertexShader Main)
 exact	shader	FObjectCullPS (DistanceFieldSurfaceCacheLighting ObjectCullPS)
 exact	shader	FObjectCullVS (DistanceFieldSurfaceCacheLighting ObjectCullVS)
 exact	shader	FOcclusionQueryVS (OcclusionQueryVertexShader Main)
@@ -5391,6 +5403,7 @@ exact	shader	FPostProcessLensFlareBasePS (PostProcessLensFlares CopyPS)
 exact	shader	FPostProcessLensFlaresPS (PostProcessLensFlares MainPS)
 exact	shader	FPostProcessLpvIndirectPS (PostProcessLpvIndirect MainPS)
 there	shader	FPostProcessMaterialPS (PostProcessMaterialShaders MainPS)
+there	shader	FPostProcessMaterialVS (PostProcessMaterialShaders MainVS)
 exact	shader	FPostProcessMotionBlurPS0 (PostProcessMotionBlur MainPS)
 exact	shader	FPostProcessMotionBlurPS1 (PostProcessMotionBlur MainPS)
 exact	shader	FPostProcessMotionBlurPS2 (PostProcessMotionBlur MainPS)
@@ -5502,6 +5515,8 @@ exact	shader	FTiledDeferredLightingCS1 (TiledDeferredLightShaders TiledDeferredL
 exact	shader	FTranslucentObjectShadowingPS (TranslucentLightingShaders PerObjectShadowingMainPS)
 exact	shader	FUploadObjectsToBufferCS (DistanceFieldSurfaceCacheLightingCompute UploadObjectsToBufferCS)
 exact	shader	FVPLPlacementCS (DistanceFieldGlobalIllumination VPLPlacementCS)
+there	shader	FVelocityPS (VelocityShader MainPixelShader)
+there	shader	FVelocityVS (VelocityShader MainVertexShader)
 exact	shader	FWriteDownsampledDepthPS (DistanceFieldSurfaceCacheLighting WriteDownsampledDepthPS)
 exact	shader	FWriteToSliceVS (TranslucentLightingShaders WriteToSliceMainVS)
 exact	shader	PostProcessBokehDOFSetupPS (PostProcessBokehDOF MainSetupPS)
@@ -5586,6 +5601,8 @@ exact	shader	TDistanceFieldShadowingUpsamplePSFF (DistanceFieldShadowing Distanc
 exact	shader	TDistanceFieldShadowingUpsamplePSFT (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
 exact	shader	TDistanceFieldShadowingUpsamplePSTF (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
 exact	shader	TDistanceFieldShadowingUpsamplePSTT (DistanceFieldShadowing DistanceFieldShadowingUpsamplePS)
+there	shader	TDistortionMeshPS<FDistortMeshAccumulatePolicy> (DistortAccumulatePS Main)
+there	shader	TDistortionMeshVS<FDistortMeshAccumulatePolicy> (DistortAccumulateVS Main)
 exact	shader	TDownsampleLightShaftsPixelShaderLightType_Directionalfalse (LightShaftShader DownsampleLightShaftsPixelMain)
 exact	shader	TDownsampleLightShaftsPixelShaderLightType_Directionaltrue (LightShaftShader DownsampleLightShaftsPixelMain)
 exact	shader	TDownsampleLightShaftsPixelShaderLightType_Pointfalse (LightShaftShader DownsampleLightShaftsPixelMain)
@@ -44076,7 +44093,7 @@ exact	script	/Game/Mods/StructuresPlusMod/_Widgets/Widget_VivariumResources::Rem
 exact	script	/Game/Mods/StructuresPlusMod/Misc/AutoTurretTranq/DmgType_AutoTurret_Tranq::BPAdjustDamage
 exact	script	/Game/Mods/UltraStacks/Structures/MeatSpoiler/meatspoiler_us::UserConstructionScript
 there	script	/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_SweetVeggieCake_US::BPPreUseItem
-11 there	material	of the content
+24 there	material	of the content
 11 there	mesh	of the content
 1 there	moving picture	of the content
 140 exact	cooked screen	proven of the content
