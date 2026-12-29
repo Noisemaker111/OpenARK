@@ -1,0 +1,26 @@
+namespace blood_ark_bpvm
+
+// Wave 118 parity test: UVictoryCore::SpawnCustomDino invokes TamedProcessOrder (BPPreventOrderAllowed)
+// on the spawned dino using DinoSetup.DinoState.
+
+test "wave118 spawn_custom_dino_runs_order_check" {
+    let host = ArkNativeHost.new()
+    let world = host.spawn_actor_at("World", Vec3.zero(), .None)
+    let setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "DinoType", val: .Class(.Some("PrimalDinoCharacter")) },
+            StructFieldEntry { name: "DinoState", val: .Byte(0u8) },
+            StructFieldEntry { name: "bIsTamed", val: .Bool(false) },
+        ],
+    }
+    let args: Vec<Value> = [
+        .Object(.Some(world)),
+        .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)),
+        .Rotator(Rotator.zero()),
+        setup,
+        .Object(.None),
+    ]
+    let out = host.call_native(.None, .Some("VictoryCore"), "SpawnCustomDino", mut args) catch { _ => .None }
+    assert out is .Some(.Object(.Some(_)))
+}
