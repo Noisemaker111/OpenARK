@@ -325,6 +325,83 @@ class TestNativeDiagnostics(unittest.TestCase):
                 sky.unlink()
                 self.assertEqual(nb.audit_against("HEAD")[1], ["A::Sky"])
 
+    def test_register_nodes_preserves_unpickled_loop_way_identity(self):
+        import pickle
+        import native_meaning as nm
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            loop = nm.Loop(0x1000)
+            way = nm.node("var", 8, loop, "way", 0)
+            loop.vars["way"] = way
+            payload = pickle.dumps((way, loop), protocol=5)
+        way2, loop2 = pickle.loads(payload)
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            nb.register_nodes((way2, loop2))
+            self.assertIs(nm.node("var", 8, loop2, "way", 0), way2)
+
+    def test_add_meaning_rolls_back_all_tables_on_refusal(self):
+        import native_meaning as nm
+        made = object.__new__(nb.Made)
+        made.reader = mock.Mock(assumed=set())
+        made.new_fields = []
+        made.types = {"A": "A"}
+        made.fields = {"A": {}}
+        made.methods = {("A", "m"): "A::m"}
+        made.names = {"ExistingName": 0}
+        made.classes = {"ExistingClass": 0}
+        made.symbols = {"ExistingSym": 0}
+        made.rdata_tables = {"ExistingTbl": 0}
+        made.functions = []
+        made.why = {}
+
+        def fail_fn(_made, _m):
+            _made.names["LeakedName"] = 1
+            _made.classes["LeakedClass"] = 1
+            _made.symbols["LeakedSym"] = 1
+            _made.methods[("A", "leaked")] = "A::leaked"
+            _made.types["LeakedType"] = "LeakedType"
+            _made.rdata_tables["LeakedTbl"] = 1
+            raise nm.NotPlain("gives a place on the stack")
+
+        with mock.patch.object(nb, "Function", side_effect=fail_fn):
+            self.assertIsNone(made.add_meaning("A::Bad", object(), ("assumed",)))
+        self.assertEqual(made.why["A::Bad"], "gives a place on the stack")
+        self.assertEqual(list(made.names), ["ExistingName"])
+        self.assertEqual(list(made.classes), ["ExistingClass"])
+        self.assertEqual(list(made.symbols), ["ExistingSym"])
+        self.assertEqual(list(made.methods), [("A", "m")])
+        self.assertEqual(list(made.types), ["A"])
+        self.assertEqual(list(made.rdata_tables), ["ExistingTbl"])
+
+    def test_bind_populates_union_faces_before_lookup(self):
+        made = object.__new__(nb.Made)
+        made.places = mock.Mock()
+        made.places.faces = {}
+        face = nb.Leaf(0, 32, "u32", (".Packed",), "")
+        written_leaf = nb.Leaf(0, 32, "u32", (".X",), "")
+        made.places.of.side_effect = lambda k: made.places.faces.__setitem__(k, [face])
+        made.under = mock.Mock(return_value=[written_leaf])
+        made.rows = 0
+        made.reader = mock.Mock()
+        made.field = mock.Mock(return_value="x")
+        made.get = mock.Mock(return_value="0u32")
+        made.put = mock.Mock(return_value="")
+        fn = mock.Mock()
+        fn.params = [("this", "this", "FVec", True)]
+        fn.m = mock.Mock()
+        fn.m.writes = {("this", written_leaf): None}
+        fn.m.kinds = {"this": "FVec"}
+        fn.m.gives = None
+        fn.m.result = None
+        fn.gives = None
+        fn.touched = {"this": {}}
+        fn.used_names = []
+        fn.changed = []
+        fn.args = []
+        fn.loop_puts = []
+        made.construct = mock.Mock(return_value="FVec {}")
+        made.bind(fn)
+        made.places.of.assert_called_once_with("FVec")
+
 
 if __name__ == "__main__":
     unittest.main()

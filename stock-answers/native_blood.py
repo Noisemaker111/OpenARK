@@ -20,7 +20,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, ONE, ZERO, const, is_const, ite, native_flow, no, node, same
+from native_meaning import FIRST_NODES, Leaf, Loop, Node, NotPlain, Reader, ONE, ZERO, const, is_const, ite, native_flow, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -389,9 +389,9 @@ def compact_calls(calls):
         if (not test.hole and not a.hole and not b.hole and (on == off or not on or not off)
                 and trace_only(on or off)):
             condition = ite(test, a, b)
-            if condition is ONE:
+            if is_const(condition, 1):
                 out.extend(on or off)
-            elif condition is not ZERO:
+            elif not is_const(condition, 0):
                 out.append((condition, on or off, ()))
         else:
             out.append((test, left, right))
@@ -1251,13 +1251,14 @@ class Made:
             return self.method(owner, name + "_", whole)
         return name
 
-    def add(self, name, receiver=None):
-        # These dictionaries only grow during a read. Roll back the additions
-        # on refusal without copying every class already read on each attempt.
+    def add_meaning(self, name, m, assumed, receiver=None):
+        """Finish translating a precomputed `Meaning` in exact declaration order."""
         self.new_fields.clear()
-        before = len(self.fields), len(self.types), len(self.rdata_tables)
+        before = (len(self.fields), len(self.types), len(self.rdata_tables),
+                  len(self.names), len(self.classes), len(self.symbols), len(self.methods))
+        self.reader.assumed = set(assumed)
         try:
-            fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
+            fn = Function(self, m)
             if fn.oversized():
                 calls = compact_calls(fn.m.calls)
                 if calls != fn.m.calls:
@@ -1277,11 +1278,22 @@ class Made:
             self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             for fields, leaf in self.new_fields:
                 del fields[leaf]
-            for table, size in zip((self.fields, self.types, self.rdata_tables), before):
+            for table, size in zip((self.fields, self.types, self.rdata_tables,
+                                    self.names, self.classes, self.symbols, self.methods), before):
                 while len(table) > size:
                     table.popitem()
         finally:
             self.new_fields.clear()
+
+    def add(self, name, receiver=None):
+        # These dictionaries only grow during a read. Roll back the additions
+        # on refusal without copying every class already read on each attempt.
+        try:
+            m = self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name)
+        except (NotPlain, Unanswered) as e:
+            self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
+            return None
+        return self.add_meaning(name, m, self.reader.assumed, receiver)
 
     def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
@@ -1316,7 +1328,9 @@ class Made:
             if not changed or base not in m.kinds:
                 continue
             written = [x for b, x in m.writes if b == base]
-            for face in self.places.faces.get(m.kinds[base], ()):
+            owner_kind = m.kinds[base]
+            self.places.of(owner_kind)
+            for face in self.places.faces.get(owner_kind, ()):
                 if any(x.at < face.at + face.width and face.at < x.at + x.width for x in written):
                     turned_too[base].append((face, self.under(m.kinds[base], face)))
                     for x in turned_too[base][-1][1]:
@@ -1710,6 +1724,9 @@ class Unread:
         if all(name in previous for name in names):
             return
         native_flow()  # Build and bind once before forking the reader pool.
+        import gc
+        gc.collect()
+        gc.freeze()
         workers = min(4, os.cpu_count() or 2)
         children = []
         parts = [self.path.with_suffix(f".{os.getpid()}.part{k}") for k in range(workers)]
@@ -1718,6 +1735,7 @@ class Unread:
                 children.append(pid)
                 continue
             try:
+                gc.disable()
                 with part.open("w", buffering=1) as out:
                     for name in names[k::workers]:
                         if name in previous:
@@ -1836,6 +1854,115 @@ def write_package(files):
             dest.write_bytes(content)
 
 
+def register_nodes(root):
+    """Register unpickled `Node`s into `Node.made` so parent `node()` calls match exact identity."""
+    made = dict(FIRST_NODES)
+    Node.made = made
+    seen = set()
+    stack = [root]
+    while stack:
+        x = stack.pop()
+        ix = id(x)
+        if ix in seen:
+            continue
+        seen.add(ix)
+        tx = type(x)
+        if tx is Node:
+            made[(x.op, x.w, x.a)] = x
+            stack.extend(x.a)
+        elif tx is Loop:
+            stack.extend(x.vars.values())
+            stack.extend(x.first.values())
+            stack.extend(x.next.values())
+            stack.extend(x.ends)
+            stack.extend(x.calls)
+        elif tx is dict:
+            stack.extend(x.keys())
+            stack.extend(x.values())
+        elif isinstance(x, (tuple, list)):
+            stack.extend(x)
+
+
+def parallel_meanings(made, names, unread):
+    """Compute `reader.meaning()` in parallel with dynamic chunk scheduling.
+
+    Returns `{name: (ok, payload)}` where `ok=True` has `(meaning, assumed)`
+    and `ok=False` has the refusal reason string. The caller still runs
+    `Function()`/`bind()` sequentially in original order so emitted output is
+    byte-for-byte identical.
+    """
+    if len(names) <= 40:
+        return None
+    import fcntl
+    import gc
+    import pickle
+    import tempfile
+
+    native_flow()  # Build and bind once before forking the reader pool.
+    gc.collect()
+    gc.freeze()
+    workers = min(4, os.cpu_count() or 2)
+    chunk = 16
+    results = {}
+    with tempfile.TemporaryDirectory(dir=image.KEEP) as tmp:
+        tmp_path = Path(tmp)
+        cursor_path = tmp_path / "cursor"
+        cursor_path.write_text("0\n")
+        parts = [tmp_path / f"part-{k}.pkl" for k in range(workers)]
+        children = []
+        total = len(names)
+        for k, part in enumerate(parts):
+            if pid := os.fork():
+                children.append(pid)
+                continue
+            try:
+                gc.disable()
+                reader = made.reader
+                with cursor_path.open("r+") as cur, part.open("wb") as out:
+                    dump = pickle.Pickler(out, protocol=5).dump
+                    while True:
+                        fcntl.flock(cur, fcntl.LOCK_EX)
+                        cur.seek(0)
+                        lo = int(cur.read().strip() or "0")
+                        if lo >= total:
+                            fcntl.flock(cur, fcntl.LOCK_UN)
+                            break
+                        hi = min(total, lo + chunk)
+                        cur.seek(0)
+                        cur.truncate()
+                        cur.write(f"{hi}\n")
+                        cur.flush()
+                        fcntl.flock(cur, fcntl.LOCK_UN)
+                        batch = []
+                        for idx in range(lo, hi):
+                            name = names[idx]
+                            try:
+                                m = reader.meaning(name)
+                                batch.append((idx, True, (m, tuple(reader.assumed))))
+                            except (NotPlain, Unanswered) as e:
+                                batch.append((idx, False, str(e)))
+                        dump(batch)
+                os._exit(0)
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                os._exit(1)
+        statuses = [os.waitpid(pid, 0)[1] for pid in children]
+        if any(statuses):
+            raise SystemExit("reading the functions failed")
+        for part in parts:
+            with part.open("rb") as f:
+                load = pickle.Unpickler(f).load
+                while True:
+                    try:
+                        batch = load()
+                    except EOFError:
+                        break
+                    for idx, ok, payload in batch:
+                        results[names[idx]] = (ok, payload)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("families", nargs="*")
@@ -1864,17 +1991,46 @@ def main():
     for family, names in family_names(args.families, args.only).items():
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
-    unread.find(made, [one for _, ones in all_names.values() for one in ones])
-    for family, (names, ones) in all_names.items():
-        first = len(made.functions)
-        for one in ones:
-            if why := unread.known.get(one):
-                made.why[one] = why
-            else:
-                made.add(one)
-        families[family] = made.functions[first:]
-        count += len(names)
-        print(f"{family}: {len(families[family])} of {len(names)} read whole")
+    pending = [one for _, ones in all_names.values() for one in ones if one not in unread.known]
+    computed = parallel_meanings(made, pending, unread)
+    import gc
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    new_unread = []
+    try:
+        for family, (names, ones) in all_names.items():
+            first = len(made.functions)
+            for one in ones:
+                if why := unread.known.get(one):
+                    made.why[one] = why
+                elif computed is not None:
+                    ok, payload = computed[one]
+                    if ok:
+                        m, assumed = payload
+                        register_nodes(m)
+                        made.add_meaning(one, m, assumed)
+                        if (why := made.why.get(one, "")) and not why.startswith("two types"):
+                            new_unread.append((one, why))
+                    else:
+                        made.why[one] = payload
+                        if not payload.startswith("two types"):
+                            new_unread.append((one, payload))
+                else:
+                    made.add(one)
+            families[family] = made.functions[first:]
+            count += len(names)
+            print(f"{family}: {len(families[family])} of {len(names)} read whole")
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+    if new_unread:
+        import fcntl
+        with unread.path.open("a") as out:
+            fcntl.flock(out, fcntl.LOCK_EX)
+            for one, why in new_unread:
+                out.write(one + "\t" + re.sub(r"\s+", " ", why) + "\n")
+        unread.read()
     if args.why:
         said = Counter(re.sub(r"^(calls|reads the global|goes on in|a jump on something undefined in) .*", r"\1 ..", w) for w in made.why.values())
         for why, n in said.most_common(40):
