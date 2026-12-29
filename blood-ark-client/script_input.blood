@@ -200,9 +200,9 @@ fn ScriptControls.deliver(c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeH
 
 /// The native binding belongs to the controlled pawn. Holding a key while changing
 /// mounts or closing a menu must never synthesize a press or release on another pawn.
-/// @derived ShooterGame.pdb APrimalCharacter::SetupPlayerInputComponent, OnStartJump, OnStopJump
+/// @derived ShooterGame.pdb APrimalCharacter::SetupPlayerInputComponent, OnStartJump, OnStopJump, ACharacter::OnJumped
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnStartJump, OnStopJump
-/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents
+/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents ACharacter::OnJumped
 /// @runs APrimalBuff::bUseBPPreventOnStartJump
 fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId, mask: u32, consumed: u32) {
     if !host.is_a(who, "PrimalCharacter") || !host.is_valid_object(who) { return }
@@ -214,10 +214,35 @@ fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNative
         if (mask & keys & ~consumed) == 0u32 { return }
         c.jump_owner = .Some(who)
         let _ = host.try_native(who, "OnStartJump", [])
+        if host.is_valid_object(who) { let _ = host.raise(who, "OnJumped", []) }
     } else if c.jump_owner == .Some(who) && (c.previous & keys & ~consumed) != 0u32 {
         c.jump_owner = .None
         let _ = host.try_native(who, "OnStopJump", [])
     }
+}
+
+/// Check whether any active buff blocks a client input type, and let a ridden dino intercept movement axes.
+/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight
+/// @runs APrimalBuff::BPCheckPreventInput APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight
+fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
+                            input_type: u8, forward: f32, right: f32) -> (bool, bool) {
+    if !host.is_valid_object(who) { return (true, true) }
+    for buff in host.active_buff_actors(who) {
+        if !host.is_valid_object(buff) { continue }
+        if host.raise(buff, "BPCheckPreventInput", [.Byte(input_type)]) is .Some(.Bool(blocked)) && blocked {
+            return (true, true)
+        }
+    }
+    if !host.is_a(who, "PrimalDinoCharacter") { return (false, false) }
+    let block_fwd = forward != 0.0f32 && match host.raise(who, "BP_InterceptMoveForward", [.Float(forward)]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+    let block_right = right != 0.0f32 && match host.raise(who, "BP_InterceptMoveRight", [.Float(right)]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+    (block_fwd, block_right)
 }
 
 fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost) {
@@ -225,8 +250,8 @@ fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.Ar
     c.jump_owner = .None
 }
 
-/// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart
-/// @runs APawn::InputDelegateBinding
+/// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart, APrimalDinoCharacter::BPHandleUseButtonPress
+/// @runs APawn::InputDelegateBinding APrimalDinoCharacter::BPHandleUseButtonPress
 fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, files: DropContent,
                            pc: Option<blood_ark_bpvm.ObjectId>, pawn: Option<blood_ark_bpvm.ObjectId>, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
     if c.fire.owner != pawn || blocked { c.fire.cancel(mut host, true) }
@@ -264,7 +289,17 @@ fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNa
             }
             if mount { c.target.edge(mut host, who, false, c.previous, frame.key_mask, consumed) }
         }
-        if pawn == .Some(actor) { c.jump(mut host, actor, frame.key_mask, consumed) }
+        if pawn == .Some(actor) {
+            let fwd = (if (frame.key_mask & WIN_KEY_W) != 0u32 { 1.0f32 } else { 0.0f32 })
+                - (if (frame.key_mask & WIN_KEY_S) != 0u32 { 1.0f32 } else { 0.0f32 })
+            let right = (if (frame.key_mask & WIN_KEY_D) != 0u32 { 1.0f32 } else { 0.0f32 })
+                - (if (frame.key_mask & WIN_KEY_A) != 0u32 { 1.0f32 } else { 0.0f32 })
+            if fwd != 0.0f32 || right != 0.0f32 { let _ = ScriptControls.move_axes(mut host, actor, 0u8, fwd, right) }
+            if (frame.key_mask & WIN_KEY_E) != 0u32 && (c.previous & WIN_KEY_E) == 0u32 && host.is_a(actor, "PrimalDinoCharacter") {
+                let _ = host.raise(actor, "BPHandleUseButtonPress", [.Object(pc)])
+            }
+            c.jump(mut host, actor, frame.key_mask, consumed)
+        }
         consumed = consumed | used
         if host.held(actor, "bBlockInput").as_bool() { break }
     }

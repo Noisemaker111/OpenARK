@@ -1,0 +1,430 @@
+/// Replicated world, creature, mission, level and overlap events driven by the client connection.
+namespace blood_ark_client
+
+struct OverlapBinding {
+    component: str
+    begin_fn: str
+    end_fn: str
+    hit_fn: str
+    matinee_fn: str
+}
+
+/// Read OnComponentBeginOverlap, OnComponentEndOverlap, OnComponentHit, and OnMatineeUpdated delegates from cooked ComponentDelegateBinding exports.
+/// @derived ShooterGame.pdb UComponentDelegateBinding::BindDynamicDelegates
+fn component_overlap_bindings(files: DropContent, package: str) -> Vec<OverlapBinding> needs { std.sys.Fs } {
+    let begin_map: Map<str, str> = Map.new()
+    let end_map: Map<str, str> = Map.new()
+    let hit_map: Map<str, str> = Map.new()
+    let matinee_map: Map<str, str> = Map.new()
+    let names = Vec.new<str>()
+    let seen: Set<str> = Set.new()
+    let .Ok(chain) = drop_chain(files, package) else { return [] }
+    for d in chain {
+        for ex in d.exports {
+            if ex.class_name != "ComponentDelegateBinding" { continue }
+            for item in drop_items(drop_prop(ex.props, "ComponentDelegateBindings")) {
+                let p = drop_inside(.Some(item.clone()))
+                let delegate = drop_text(drop_prop(p, "DelegatePropertyName"))
+                if delegate != "OnComponentBeginOverlap" && delegate != "OnComponentEndOverlap"
+                    && delegate != "OnComponentHit" && delegate != "OnMatineeUpdated" { continue }
+                let comp = drop_text(drop_prop(p, "ComponentPropertyName"))
+                let method = drop_text(drop_prop(p, "FunctionNameToBind"))
+                if comp.is_empty() || method.is_empty() { continue }
+                if seen.insert(comp.clone()) { names.push(comp.clone()) }
+                if delegate == "OnComponentBeginOverlap" && !begin_map.contains(comp) { begin_map.insert(comp, method) }
+                else if delegate == "OnComponentEndOverlap" && !end_map.contains(comp) { end_map.insert(comp, method) }
+                else if delegate == "OnComponentHit" && !hit_map.contains(comp) { hit_map.insert(comp, method) }
+                else if delegate == "OnMatineeUpdated" && !matinee_map.contains(comp) { matinee_map.insert(comp, method) }
+            }
+        }
+    }
+    let out = Vec.new<OverlapBinding>()
+    for comp in names {
+        out.push(OverlapBinding {
+            component: comp.clone(),
+            begin_fn: begin_map.lookup(comp) ?? "",
+            end_fn: end_map.lookup(comp) ?? "",
+            hit_fn: hit_map.lookup(comp) ?? "",
+            matinee_fn: matinee_map.lookup(comp) ?? "",
+        })
+    }
+    out
+}
+
+fn ClientScripts.prepare_overlaps(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
+    if s.overlap_bindings.contains(class) { return }
+    let bindings = component_overlap_bindings(files, package)
+    if !bindings.is_empty() { s.overlap_bindings.insert(class.clone(), move bindings) }
+}
+
+fn actor_overlap_radius(host: blood_ark_bpvm.ArkNativeHost, id: blood_ark_bpvm.ObjectId) -> f32 {
+    let r = host.held_num(id, "SphereRadius")
+    if r > 0.0f32 { return r }
+    let cr = host.held_num(id, "CollisionRadius")
+    if cr > 0.0f32 { return cr }
+    100.0f32
+}
+
+fn actors_overlap(host: blood_ark_bpvm.ArkNativeHost, a: blood_ark_bpvm.ObjectId, b: blood_ark_bpvm.ObjectId) -> bool {
+    let pa = host.get_actor_location(a)
+    let pb = host.get_actor_location(b)
+    let dx = pa.x - pb.x
+    let dy = pa.y - pb.y
+    let dz = pa.z - pb.z
+    let limit = actor_overlap_radius(host, a) + actor_overlap_radius(host, b)
+    dx * dx + dy * dy + dz * dz <= limit * limit
+}
+
+/// Update active component overlap pairs for an actor that spawned or moved, firing bound overlap delegates.
+/// @derived ShooterGame.pdb UPrimitiveComponent::UpdateOverlaps, BeginComponentOverlap, EndComponentOverlap, AActor::ReceiveActorBeginOverlap, ReceiveActorEndOverlap
+/// @runs AActor::BndEvt__*_ComponentBeginOverlapSignature__DelegateSignature AActor::BndEvt__*_ComponentEndOverlapSignature__DelegateSignature
+/// @runs AActor::ReceiveActorBeginOverlap AActor::ReceiveActorEndOverlap
+fn ClientScripts.update_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(actor_id) { return }
+    let guids = s.actors.keys_view()
+    let others = Vec.new<blood_ark_bpvm.ObjectId>()
+    for g in guids {
+        if s.actors.lookup(g) is .Some(other) && other != actor_id && s.host.is_valid_object(other) {
+            others.push(other)
+        }
+    }
+    for other in others {
+        let touching = actors_overlap(s.host, actor_id, other)
+        s.sync_overlap_pair(actor_id, other, touching)
+        s.sync_overlap_pair(other, actor_id, touching)
+    }
+}
+
+fn ClientScripts.sync_overlap_pair(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId, other: blood_ark_bpvm.ObjectId, touching: bool) {
+    if !s.host.is_valid_object(owner) { return }
+    let class = s.host.memory.get_class_name(owner) ?? return
+    let bindings = s.overlap_bindings.lookup(class) ?? return
+    let pair = "${owner.id}:${other.id}"
+    let was = s.overlaps.contains(pair)
+    if touching == was { return }
+    if touching {
+        let _ = s.overlaps.insert(pair)
+        let _ = s.host.raise(owner, "ReceiveActorBeginOverlap", [.Object(.Some(other))])
+        for b in bindings {
+            if b.begin_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
+            let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
+            let _ = s.host.raise(owner, b.begin_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32), .Bool(false), move hit])
+        }
+    } else {
+        let _ = s.overlaps.remove(pair)
+        let _ = s.host.raise(owner, "ReceiveActorEndOverlap", [.Object(.Some(other))])
+        for b in bindings {
+            if b.end_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
+            let _ = s.host.raise(owner, b.end_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32)])
+        }
+    }
+}
+
+/// End all active overlaps involving an actor that is leaving the client world.
+fn ClientScripts.clear_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.ObjectId) {
+    let prefix = "${actor_id.id}:"
+    let suffix = ":${actor_id.id}"
+    let active = s.overlaps.items_view()
+    let ending = Vec.new<str>()
+    for pair in active {
+        if pair.starts_with(prefix) || pair.ends_with(suffix) { ending.push(pair.clone()) }
+    }
+    for pair in ending {
+        let _ = s.overlaps.remove(pair)
+        let parts = pair.split(":")
+        if parts.len() != 2u64 { continue }
+        let owner_raw = std.num.parse_u64(parts[0]) catch { _ => continue }
+        let other_raw = std.num.parse_u64(parts[1]) catch { _ => continue }
+        let owner = blood_ark_bpvm.ObjectId { id: owner_raw }
+        let other = blood_ark_bpvm.ObjectId { id: other_raw }
+        if !s.host.is_valid_object(owner) { continue }
+        let class = s.host.memory.get_class_name(owner) ?? continue
+        let bindings = s.overlap_bindings.lookup(class) ?? continue
+        for b in bindings {
+            if b.end_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
+            let _ = s.host.raise(owner, b.end_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32)])
+        }
+    }
+}
+
+/// Diff replicated PassengerPerSeat against PrevPassengerPerSeat and dispatch passenger callbacks.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_PassengerPerSeat, AddPassenger, RemovePassenger
+/// @runs APrimalDinoCharacter::BPNotifyAddPassenger APrimalDinoCharacter::BPNotifyClearPassenger
+fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(who) { return }
+    let seating = s.host.is_a(who, "PrimalStructureSeating")
+    if !seating && !s.host.is_a(who, "PrimalDinoCharacter") { return }
+    let prev: Vec<blood_ark_bpvm.Value> = match s.host.held(who, "PrevPassengerPerSeat") { .Array(l) => l.clone(), _ => [] }
+    let curr: Vec<blood_ark_bpvm.Value> = match s.host.held(who, "PassengerPerSeat") { .Array(l) => l.clone(), _ => [] }
+    let seats = if prev.len() > curr.len() { prev.len() } else { curr.len() }
+    for seat in 0u64..seats {
+        if !s.host.is_valid_object(who) { return }
+        let old_p: Option<blood_ark_bpvm.ObjectId> = if seat < prev.len() { prev[seat].as_object() } else { .None }
+        let new_p: Option<blood_ark_bpvm.ObjectId> = if seat < curr.len() { curr[seat].as_object() } else { .None }
+        if old_p == new_p { continue }
+        if old_p is .Some(old_id) && s.host.is_valid_object(old_id) {
+            if seating { s.seat_released(who, old_id, seat.to_i32()) }
+            else { s.host.passenger_sits(who, old_id, seat, seats, false) }
+        }
+        if !seating && new_p is .Some(new_id) && s.host.is_valid_object(new_id) {
+            s.host.passenger_sits(who, new_id, seat, seats, true)
+        }
+    }
+    s.host.keep(who, "PrevPassengerPerSeat", .Array(move curr))
+}
+
+/// Replicated CarriedCharacter changes update carrying links and notify on set or clear.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_CarriedCharacter, ClearCarriedCharacter, CarryCharacter
+/// @runs APrimalDinoCharacter::BPDidClearCarriedCharacter APrimalDinoCharacter::BPDidSetCarriedCharacter
+fn ClientScripts.sync_carried(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, old_carried: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
+    let now = s.host.held(who, "CarriedCharacter").as_object()
+    if now == old_carried { return }
+    if old_carried is .Some(prev) && s.host.is_valid_object(prev) {
+        s.host.keep(prev, "CarryingDino", .Object(.None))
+        s.host.keep(prev, "bIsCarried", .Bool(false))
+        s.host.keep(who, "bIsCarryingCharacter", .Bool(false))
+        let _ = s.host.raise(who, "BPDidClearCarriedCharacter", [.Object(.Some(prev))])
+    }
+    if now is .Some(carried) && s.host.is_valid_object(carried) && s.host.is_valid_object(who) {
+        s.host.keep(carried, "CarryingDino", .Object(.Some(who)))
+        s.host.keep(carried, "bIsCarried", .Bool(true))
+        s.host.keep(who, "bIsCarryingCharacter", .Bool(true))
+        let _ = s.host.raise(who, "BPDidSetCarriedCharacter", [.Object(.Some(carried))])
+    }
+}
+
+/// Replicated flight bit triggers SetFlight / BPOnSetFlight on the creature.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_bIsFlying, SetFlight
+/// @runs APrimalDinoCharacter::BPOnSetFlight
+fn ClientScripts.sync_flight(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
+    let flies = s.host.held(who, "bIsFlying").as_bool()
+    s.host.creature_sets_flight(who, flies)
+}
+
+/// Replicated BabyAge crossing 1.0 transitions a baby creature to adult on the client.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::SetBabyAge
+/// @runs APrimalDinoCharacter::BPBecomeAdult APrimalDinoCharacter::BPBecomeBaby
+fn ClientScripts.sync_baby_age(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, was_baby: bool, prev_age: f32) {
+    if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
+    let age = s.host.held_num(who, "BabyAge")
+    let is_baby = s.host.held(who, "bIsBaby").as_bool()
+    if age >= 1.0f32 && (was_baby || prev_age < 1.0f32) {
+        s.host.keep(who, "bIsBaby", .Bool(false))
+        s.host.keep(who, "BabyAge", .Float(1.0f32))
+        s.host.creature_comes_of_age(who, false)
+    } else if !was_baby && is_baby && age >= 0.0f32 && age < 1.0f32 {
+        s.host.creature_comes_of_age(who, true)
+    }
+}
+
+/// Ask the replicated DayCycleManager to adjust ambient temperature at a world location.
+/// @derived ShooterGame.pdb ADayCycleManager::GetTemperatureAtLocation, BPAdjustTemperature
+/// @runs ADayCycleManager::BPAdjustTemperature
+fn ClientScripts.temperature_at(mut s: ClientScripts, location: blood_ark_bpvm.Vec3, character: Option<blood_ark_bpvm.ObjectId>,
+                                base_temp: f32, biome: Option<blood_ark_bpvm.ObjectId>) -> f32 {
+    let guids = s.actors.keys_view()
+    for g in guids {
+        let .Some(id) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(id) || !s.host.is_a(id, "DayCycleManager") { continue }
+        if s.host.raise(id, "BPAdjustTemperature", [.Float(base_temp), .Object(biome), .Vector(location), .Object(character)]) is .Some(.Float(adjusted)) {
+            if !std.f32.is_nan(adjusted) { return adjusted }
+        }
+        break
+    }
+    base_temp
+}
+
+fn mission_call_name(name: str) -> bool { name == "MultiMissionPhaseStarted" }
+
+/// Deliver client-side mission phase notifications on replicated AMissionType actors.
+/// @derived ShooterGame.pdb AMissionType::MultiMissionPhaseStarted_Implementation, FireMissionPhaseChangeCallbacks
+/// @runs AMissionType::OnMissionPhaseStarted
+fn ClientScripts.mission_call(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h: WireHeard) {
+    if !s.host.is_valid_object(id) || !s.host.is_a(id, "MissionType") || s.host.held(id, "Role").as_i32() >= 3i32 { return }
+    if h.call.name == "MultiMissionPhaseStarted" {
+        let old_phase = h.word("OldPhaseName").script_name()
+        let new_phase = h.word("NewPhaseName").script_name()
+        let _ = s.host.raise(id, "OnMissionPhaseStarted", [.Name(move old_phase), .Name(move new_phase)])
+    }
+}
+
+/// Load and start the persistent level blueprint actor when the client opens a map.
+/// @derived ShooterGame.pdb ULevel::InitializeNetworkActors, ALevelScriptActor::ReceiveBeginPlay, AActor::EndPlay
+/// @runs ALevelScriptActor::ReceiveBeginPlay ALevelScriptActor::ReceiveEndPlay ALevelScriptActor::ReceiveTick
+fn ClientScripts.open_level(mut s: ClientScripts, files: DropContent, level_package: str) needs { std.sys.Fs } {
+    s.close_level()
+    let class = s.load_class(files, level_package) ?? return
+    if !s.host.class_is_child_of(class, "LevelScriptActor") { return }
+    let id = s.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .None)
+    s.level_actor = .Some(id)
+    s.host.construct_actor(id)
+    if !s.host.is_valid_object(id) { s.level_actor = .None; return }
+    if !s.host.post_net_init(id) { s.level_actor = .None }
+}
+
+fn ClientScripts.close_level(mut s: ClientScripts) {
+    if std.mem.replace(mut s.level_actor, .None) is .Some(id) && s.host.is_valid_object(id) {
+        s.host.leave_world(id)
+    }
+}
+
+/// Evaluate active buff post-process effects and intensities for the local character.
+/// @derived ShooterGame.pdb APrimalBuff::AllowPostProcessEffect, APrimalBuff::GetBuffPostprocessIntensity
+/// @runs APrimalBuff::AllowPostProcessEffect APrimalBuff::GetBuffPostprocessIntensity
+fn ClientScripts.buff_postprocess(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId) -> Vec<(blood_ark_bpvm.ObjectId, f32)> {
+    let out = Vec.new<(blood_ark_bpvm.ObjectId, f32)>()
+    if !s.host.is_valid_object(who) { return out }
+    for buff in s.host.active_buff_actors(who) {
+        if !s.host.is_valid_object(buff) { continue }
+        if s.host.raise(buff, "AllowPostProcessEffect", []) is .Some(.Bool(allow)) && !allow { continue }
+        let intensity = match s.host.raise(buff, "GetBuffPostprocessIntensity", []) {
+            .Some(.Float(v)) => if std.f32.is_nan(v) { 1.0f32 } else { v },
+            _ => 1.0f32,
+        }
+        out.push((buff, intensity))
+    }
+    out
+}
+
+/// Draw floating HUD overlays and descriptions for active buffs on a character.
+/// @derived ShooterGame.pdb APrimalBuff::DrawBuffFloatingHUD, APrimalBuff::GetBuffDescription
+/// @runs APrimalBuff::DrawBuffFloatingHUD APrimalBuff::GetBuffDescription
+fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, hud: Option<blood_ark_bpvm.ObjectId>,
+                                   center_x: f32, center_y: f32, scale: f32) {
+    if !s.host.is_valid_object(who) { return }
+    let buffs = s.host.active_buff_actors(who)
+    for i in 0u64..buffs.len() {
+        let buff = buffs[i]
+        if !s.host.is_valid_object(buff) { continue }
+        let _ = s.host.raise(buff, "GetBuffDescription", [])
+        let _ = s.host.raise(buff, "DrawBuffFloatingHUD", [.Int(i.to_i32()), .Object(hud), .Float(center_x), .Float(center_y), .Float(scale)])
+    }
+}
+
+/// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar
+fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(pawn) { return }
+    let _ = s.temperature_at(s.host.get_actor_location(pawn), .Some(pawn), 22.0f32, .None)
+    let _ = s.buff_postprocess(pawn)
+    let _ = s.gravity_z_scale(pawn, 1.0f32)
+    s.buff_floating_hud(pawn, .None, 0.0f32, 0.0f32, 1.0f32)
+    if s.host.is_a(pawn, "PrimalDinoCharacter") {
+        let _ = s.host.raise(pawn, "BP_GetCustomModifier_MaxSpeed", [])
+        let _ = s.host.raise(pawn, "BP_GetCustomModifier_RotationRate", [])
+        let wants_run = s.host.held(pawn, "bWantsToRun").as_bool()
+        let _ = s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)])
+        let _ = s.host.raise(pawn, "BPGetHealthBarColor", [])
+        let _ = s.host.raise(pawn, "BPDinoTooltipCustomTamingProgressBar", [.Bool(false), .Float(0.0f32), .Str("")])
+        if s.host.held(pawn, "bHasRider").as_bool() {
+            let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(.None)])
+        }
+    }
+}
+
+/// Deliver blocking hit notifications to an actor and any bound OnComponentHit delegates.
+/// @derived ShooterGame.pdb AActor::DispatchBlockingHit, AActor::ReceiveHit, UPrimitiveComponent::OnComponentHit
+/// @runs AActor::ReceiveHit AActor::BndEvt__*_ComponentHitSignature__DelegateSignature
+fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId, other: blood_ark_bpvm.ObjectId,
+                           location: blood_ark_bpvm.Vec3, normal: blood_ark_bpvm.Vec3) {
+    if !s.host.is_valid_object(owner) { return }
+    let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
+    let _ = s.host.raise(owner, "ReceiveHit", [.Object(.None), .Object(.Some(other)), .Object(.None), .Bool(false), .Vector(location), .Vector(normal), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+    let class = s.host.memory.get_class_name(owner) ?? return
+    let bindings = s.overlap_bindings.lookup(class) ?? return
+    for b in bindings {
+        if b.hit_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
+        let _ = s.host.raise(owner, b.hit_fn, [.Object(.Some(other)), .Object(.None), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+    }
+}
+
+/// Notify actors of Matinee track updates and tick companion buff transforms each client frame.
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched
+fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
+    for g in s.actors.keys_view() {
+        let .Some(id) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(id) { continue }
+        if s.host.is_a(id, "PrimalBuff_Companion") {
+            let _ = s.host.raise(id, "Tick_UpdateCompanionTransform", [.Float(dt)])
+        }
+        if s.host.memory.get_class_name(id) is .Some(class) {
+            if s.overlap_bindings.lookup(class) is .Some(bindings) {
+                for b in bindings {
+                    if !b.matinee_fn.is_empty() && s.host.is_valid_object(id) {
+                        let _ = s.host.raise(id, b.matinee_fn, [])
+                        if s.host.is_valid_object(id) { let _ = s.host.raise(id, "RecieveMatineeUpdated", []) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn ClientScripts.notify_launched(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, vel: blood_ark_bpvm.Vec3) {
+    if !s.host.is_valid_object(who) || !s.host.is_a(who, "Character") { return }
+    let _ = s.host.raise(who, "OnLaunched", [.Vector(vel), .Bool(false), .Bool(false)])
+}
+
+/// Check whether a creature's Blueprint prevents a survivor from mounting it, and handle item skin updates.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BPPreventRiding, UPrimalItem::ApplyingSkinOntoItem, UPrimalItem::RemovedSkinFromItem
+/// @runs APrimalDinoCharacter::BPPreventRiding UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem
+fn ClientScripts.dino_prevents_riding(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId, rider: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return false }
+    match s.host.raise(dino, "BPPreventRiding", [.Object(.Some(rider)), .Bool(false)]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ClientScripts.item_skin_changed(mut s: ClientScripts, item: blood_ark_bpvm.ObjectId, skin: blood_ark_bpvm.ObjectId, applied: bool) {
+    if !s.host.is_valid_object(item) || !s.host.is_a(item, "PrimalItem") { return }
+    let ev = if applied { "ApplyingSkinOntoItem" } else { "RemovedSkinFromItem" }
+    let _ = s.host.raise(item, ev, [.Object(.Some(skin)), .Bool(false)])
+}
+
+/// Deliver client item net exec commands and check whether one item can be used onto another in inventory UI.
+/// @derived ShooterGame.pdb UPrimalItem::BPClientHandleItemNetExecCommand, UPrimalItem::BPSupportUseOntoItem, APrimalStructureSeating::BPReleasedPlayer
+/// @runs UPrimalItem::BPClientHandleItemNetExecCommand UPrimalItem::BPSupportUseOntoItem APrimalStructureSeating::BPReleasedPlayer
+fn ClientScripts.item_net_exec(mut s: ClientScripts, item_id: blood_ark_bpvm.ObjectId, command: str,
+                               params: blood_ark_bpvm.Value, pc: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(item_id) || !s.host.is_a(item_id, "PrimalItem") { return }
+    let _ = s.host.raise(item_id, "BPClientHandleItemNetExecCommand", [.Name(command.clone()), params.clone(), .Object(pc)])
+}
+
+fn ClientScripts.item_can_use_onto(mut s: ClientScripts, item_id: blood_ark_bpvm.ObjectId, target_item: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(item_id) || !s.host.is_valid_object(target_item) { return false }
+    if !s.host.is_a(item_id, "PrimalItem") || !s.host.is_a(target_item, "PrimalItem") { return false }
+    match s.host.raise(item_id, "BPSupportUseOntoItem", [.Object(.Some(target_item))]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ClientScripts.seat_released(mut s: ClientScripts, seat_actor: blood_ark_bpvm.ObjectId, player: blood_ark_bpvm.ObjectId, seat_index: i32) {
+    if !s.host.is_valid_object(seat_actor) || !s.host.is_a(seat_actor, "PrimalStructureSeating") { return }
+    let _ = s.host.raise(seat_actor, "BPReleasedPlayer", [.Object(.Some(player)), .Int(seat_index)])
+}
+
+/// Compute the effective gravity Z scale for a character across its active buffs and creature class.
+/// @derived ShooterGame.pdb APrimalBuff::BPGetGravityZScale, APrimalDinoCharacter::BPGetGravityZScale
+/// @runs APrimalBuff::BPGetGravityZScale APrimalDinoCharacter::BPGetGravityZScale
+fn ClientScripts.gravity_z_scale(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, base_scale: f32) -> f32 {
+    if !s.host.is_valid_object(who) { return base_scale }
+    let scale = base_scale
+    for buff in s.host.active_buff_actors(who) {
+        if !s.host.is_valid_object(buff) { continue }
+        if s.host.raise(buff, "BPGetGravityZScale", [.Float(scale)]) is .Some(.Float(v)) && !std.f32.is_nan(v) {
+            scale = v
+        }
+    }
+    if s.host.is_a(who, "PrimalDinoCharacter") {
+        if s.host.raise(who, "BPGetGravityZScale", [.Float(scale)]) is .Some(.Float(v)) && !std.f32.is_nan(v) {
+            scale = v
+        }
+    }
+    scale
+}

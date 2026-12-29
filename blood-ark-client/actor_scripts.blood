@@ -27,6 +27,9 @@ struct ClientScripts {
     graphs: Map<str, AnimGraph> = Map.new()
     playing: Map<u64, PlayingGraph> = Map.new()
     animations: Set<str> = Set.new()
+    overlap_bindings: Map<str, Vec<OverlapBinding>> = Map.new()
+    overlaps: Set<str> = Set.new()
+    level_actor: Option<blood_ark_bpvm.ObjectId> = .None
     loaded: Set<str>
     faults: Set<str> = Set.new<str>()
 }
@@ -135,33 +138,53 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
     let queued: Set<str> = Set.new()
     let links = Vec.new<(str, Option<blood_ark_bpvm.ObjectId>)>()
+    let moved = false
+    let passengers_changed = false
+    let flight_changed = false
+    let baby_changed = false
+    let was_baby = s.host.held(id, "bIsBaby").as_bool()
+    let prev_age = s.host.held_num(id, "BabyAge")
+    let old_carried: Option<Option<blood_ark_bpvm.ObjectId>> = .None
     for n in news {
         let class = said.classes.get_view(n.class) ?? continue
         let part = class.values[n.index]
         if part.ty.kind == .Object && part.told && (n.name == "Rider" && s.host.is_a(id, "PrimalDinoCharacter")
-            || n.name == "Instigator" && s.host.is_a(id, "PrimalBuff")) {
+            || n.name == "Instigator" && s.host.is_a(id, "PrimalBuff")
+            || n.name == "CurrentWeapon" && s.host.is_a(id, "ShooterCharacter")) {
             for pending in std.mem.take(mut s.unresolved) {
                 if pending.0 != id || pending.1.name != n.name { s.unresolved.push(pending.clone()) }
             }
             if n.v.n != 0u64 && !s.actors.contains(n.v.n.to_u32()) { s.unresolved.push((id, n.clone())); continue }
             if queued.insert(n.name.clone()) { links.push((n.name.clone(), s.host.held(id, n.name).as_object())) }
         }
+        if part.ty.kind == .Object && part.told && n.name == "CarriedCharacter" && s.host.is_a(id, "PrimalDinoCharacter") {
+            if old_carried is .None { old_carried = .Some(s.host.held(id, "CarriedCharacter").as_object()) }
+        }
         let value = s.value(part.ty, n.v) ?? continue
         if part.told && part.ty.kind == WireKind.Bit && (n.name == "bIsSleeping" || n.name == "bIsDead")
             && s.host.is_a(id, "PrimalCharacter") && s.host.held(id, n.name).as_bool() != value.as_bool()
             && !life.contains(n.name) { life.push(n.name.clone()) }
+        if part.told && n.name == "bIsFlying" && s.host.is_a(id, "PrimalDinoCharacter")
+            && s.host.held(id, "bIsFlying").as_bool() != value.as_bool() { flight_changed = true }
+        if (n.name == "BabyAge" || n.name == "bIsBaby") && s.host.is_a(id, "PrimalDinoCharacter") { baby_changed = true }
+        if part.told && n.name == "PassengerPerSeat" && s.host.is_a(id, "PrimalDinoCharacter") { passengers_changed = true }
         if n.name == "ReplicatedMovementMode" && value is .Byte(packed) { mode = .Some(packed) }
         if n.name == "ReplicatedMovement" {
             s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
             s.host.set_actor_rotation(id, value.get_struct_field("Rotation").as_rotator())
             let motion = s.host.take_or_init_movement(id)
-            motion.velocity = value.get_struct_field("LinearVelocity").as_vector()
+            let prev_vz = motion.velocity.z
+            let new_vel = value.get_struct_field("LinearVelocity").as_vector()
+            motion.velocity = new_vel
             s.host.movement.insert(id.id, move motion)
+            if new_vel.z - prev_vz > 450.0f32 && s.host.is_a(id, "Character") { s.notify_launched(id, new_vel) }
+            moved = true
         }
         if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
         let array = n.which > 0u32 || n.index + 1u64 < class.values.len() && class.values[n.index + 1u64].name == n.name
         let refresh = part.told && (n.name == "CurrentVariant" || n.name == "StructureColors") && s.host.is_a(id, "PrimalStructure")
-        let previous = if array || refresh || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
+        let renamed = n.name == "BoxName" && s.host.is_a(id, "PrimalStructureItemContainer")
+        let previous = if array || refresh || renamed || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
         if previous is .None && !array && !part.notify.is_empty() {
             previous = s.value(part.ty, part.ty.nothing()) ?? .None
         }
@@ -171,7 +194,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             items[n.which.to_u64()] = move value
             value = .Array(move items)
         }
-        if refresh && previous != value && queued.insert(n.name.clone()) { life.push(n.name.clone()) }
+        if (refresh || renamed) && previous != value && queued.insert(n.name.clone()) { life.push(n.name.clone()) }
         if !part.notify.is_empty() && previous != value && queued.insert(part.notify.clone()) {
             notices.push((part.notify.clone(), move previous))
         }
@@ -179,10 +202,15 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     }
     // Finish every write in this update before the first listener can read the object.
     for link in links { s.actor_link(id, link.0, link.1) }
+    if old_carried is .Some(prev) && s.host.is_valid_object(id) { s.sync_carried(id, prev) }
+    if passengers_changed && s.host.is_valid_object(id) { s.sync_passengers(id) }
+    if flight_changed && s.host.is_valid_object(id) { s.sync_flight(id) }
+    if baby_changed && s.host.is_valid_object(id) { s.sync_baby_age(id, was_baby, prev_age) }
     if mode is .Some(packed) && s.host.is_valid_object(id) { s.host.apply_network_mode(id, packed) }
     for name in life {
         if !s.host.is_valid_object(id) { return }
         if name == "StructureColors" || name == "CurrentVariant" { s.refresh_structure(id, name) }
+        else if name == "BoxName" { let _ = s.host.raise(id, "OnContainerRenamed", []) }
         else if name == "bIsSleeping" { s.host.client_sleep_changed(id) }
         else if s.host.held(id, name).as_bool() { s.host.client_set_death(id, true) }
     }
@@ -190,11 +218,13 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         if !s.host.is_valid_object(id) { return }
         let _ = s.host.raise(id, notice.0, [notice.1.clone()])
     }
+    if moved && s.host.is_valid_object(id) { s.update_overlaps(id) }
 }
 
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_Rider, SetRider, ForceClearRider, ClearRider
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnSetMountedDino APrimalDinoCharacter::BPOnClearMountedDino
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
+/// @runs APrimalStructureItemContainer::OnContainerRenamed AShooterWeapon::StartUnequipEvent APrimalCharacter::BPAddedAttachmentsForItem
 fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, field: str, old: Option<blood_ark_bpvm.ObjectId>) {
     let now = s.host.held(who, field).as_object()
     if now == old { return }
@@ -202,13 +232,26 @@ fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, 
         if s.host.held(who, "bUsesInstigator").as_bool() { s.host.client_buff_wearer(who, old) }
         return
     }
+    if field == "CurrentWeapon" {
+        if old is .Some(prev_weapon) && s.host.is_valid_object(prev_weapon) && s.host.is_a(prev_weapon, "ShooterWeapon") {
+            let _ = s.host.raise(prev_weapon, "StartUnequipEvent", [])
+        }
+        if now is .Some(weapon) && s.host.is_valid_object(weapon) {
+            if s.host.held(weapon, "AssociatedPrimalItem").as_object() is .Some(item) && s.host.is_valid_object(item) {
+                let _ = s.host.raise(who, "BPAddedAttachmentsForItem", [.Object(.Some(item))])
+            }
+        }
+        return
+    }
     if old is .Some(rider) && s.host.is_valid_object(rider) {
         s.host.creature_ridden(who, rider, false)
+        if s.host.is_valid_object(who) { let _ = s.host.raise(who, "BPOnClearMountedDino", []) }
     }
     s.host.keep(who, "bHasRider", .Bool(now.is_some()))
     if now is .Some(rider) && s.host.is_valid_object(rider) {
         s.host.keep(who, "PreviousRider", .Object(now))
         s.host.creature_ridden(who, rider, true)
+        if s.host.is_valid_object(who) { let _ = s.host.raise(who, "BPOnSetMountedDino", []) }
     }
 }
 
@@ -229,6 +272,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
     if !s.host.is_valid_object(id) { return }
     s.apply(id, said, news)
     if !s.host.post_net_init(id) { return }
+    s.update_overlaps(id)
     for pending in std.mem.take(mut s.unresolved) {
         if !s.host.is_valid_object(pending.0) { continue }
         if pending.1.v.n.to_u32() == actor.guid { s.apply(pending.0, said, [pending.1.clone()]) }
@@ -240,6 +284,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
 /// @runs AActor::ReceiveDestroyed AActor::ReceiveEndPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
     if s.actors.remove(guid) is .Some(id) {
+        s.clear_overlaps(id)
         if s.host.is_valid_object(id) { s.host.leave_world(id) }
         if s.attached.remove(id.id) is .Some(meshes) { for mesh in meshes {
             if s.host.held(mesh, "AnimScriptInstance").as_object() is .Some(anim) { let _ = s.playing.remove(anim.id) }
@@ -312,6 +357,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {
+        if s.level_actor is .None && mounted_blueprint(sess.welcome_level) { s.open_level(files, sess.welcome_level) }
         let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
         let body = sess.controlled_guid()
         s.control(pc, body)
@@ -340,6 +386,8 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
         s.read_animations(files)
     }
     s.frame(dt)
+    s.tick_world_extras(dt)
+    if s.live_pawn(sess.controlled_guid()) is .Some(pawn) { s.sync_pawn_frame(pawn) }
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
     for call in std.mem.take(mut s.host.remote_calls) {
         let class = s.host.memory.get_class_name(call.object) ?? "?"
