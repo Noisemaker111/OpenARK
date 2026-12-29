@@ -58,6 +58,7 @@ priv fn saved_native_type(owner: str, name: str) -> Option<(str, RepPropType)> {
         ("PrimalDinoCharacter", "DinoID1") => .Some(("UInt32Property", .UInt32))
         ("PrimalDinoCharacter", "DinoID2") => .Some(("UInt32Property", .UInt32))
         ("PrimalDinoCharacter", "ImprinterPlayerDataID") => .Some(("UInt64Property", .UInt64))
+        ("PrimalRaft", "NetworkCreationTime") => .Some(("DoubleProperty", .Double))
         ("PrimalStructure", "bIsFoundation") => .Some(("BoolProperty", .Bool))
         ("PrimalStructure", "bUsingStructureColors") => .Some(("BoolProperty", .Bool))
         ("PrimalStructure", "LastInAllyRangeTime") => .Some(("DoubleProperty", .Double))
@@ -127,6 +128,17 @@ priv fn saved_native_type(owner: str, name: str) -> Option<(str, RepPropType)> {
     // End reflected types
         _ => .None
     }
+}
+
+/// A subclass can inherit a saved field from another native subclass.
+fn species_save_tag(native: str, field: RepProperty) -> Option<str> {
+    let owner = native.clone()
+    while !owner.is_empty() && owner != "PrimalDinoCharacter" {
+        if saved_native_type(owner, field.name) is .Some((tag, ty)) && field.ty == ty { return .Some(tag) }
+        let .Some((base, _)) = native_class(owner) else { break }
+        owner = base
+    }
+    .None
 }
 
 /// Build a name index once per world, then bind only properties of the live
