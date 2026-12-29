@@ -1,0 +1,10 @@
+namespace stock_answers
+
+test "replication collects structure groups in order and rejects duplicate or invalid package paths" {
+    let inputs: Vec<str> = ["# header", "@ AStructure#0\t/Game/One\t/Game/Mods/Test/Two", "AStructure#0\tfield", "@ AStructure#1\t/Game/Three"]
+    let .Some(paths) = structure_packages(inputs) else { assert false; return }
+    assert paths.len() == 3u64 && paths[0] == "/Game/One" && paths[1] == "/Game/Mods/Test/Two" && paths[2] == "/Game/Three"
+    for extra in ["@ AStructure#2", "@ AStructure#2\t/Game/One", "@ AStructure#2\t/Game/../Bad", "@ Other\t/Engine/Other"] {
+        assert structure_packages([inputs[1].clone(), extra.clone()]).is_none()
+    }
+}
