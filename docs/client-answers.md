@@ -190,8 +190,11 @@ named scalar global records its value before and after the call using the PDB ty
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
-The asker resolves nested bracket spacing to a unique layout and checks the entire storage of an
-empty inline array. When a field selects an element of a fixed array by a shift and addition,
+The asker resolves template types in receivers, arguments, return values and calls from the same PDB.
+An exact name wins. Otherwise, differences in punctuation spacing or the list's use of underscores
+for spaces must identify a single type with one layout. Qualifiers and spaces between words remain
+significant. The asker checks the entire storage of an empty inline array. When a field selects an
+element of a fixed array by a shift and addition,
 the scale must agree with the PDB element stride before the array count limits the generated indices.
 If constructing an extra pointer argument fails, the asker keeps a completed call with a null argument.
 When the function requires the object, the construction error still explains why it cannot be asked.
