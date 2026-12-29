@@ -43,7 +43,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getweapondamagemultiplier" | "setammoinclip" | "stopweaponanimation"
         | "getviewdirection" | "isclimbinghanging" | "releaseclimbinganchor"
         | "bpattachedrootcomponent" | "levelupplayeraddedstat" | "setboundsscale"
-        | "getviewlocation" | "getpassengersandseatindexes" | "getdinodata"
+        | "getviewlocation" | "getpassengersandseatindexes" | "getdinodata" | "getdinoentryicon"
         | "getdinodescriptivename" | "hidegrenade"
         // PrimalCharacterStatusComponent
         | "bpgetcurrentstatusvalue" | "bpgetmaxstatusvalue" | "bpgetpercentstatusvalue"
@@ -1224,6 +1224,14 @@ pub fn call_primal_thunk(
         "setboundsscale" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "BoundsScale", .Float(arg_at(args, 0).as_f32())) }
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoEntryIcon (0x62b5f0)
+        "getdinoentryicon" => {
+            let icon: Option<ObjectId> = match target {
+                .Some(id) => host.held(id, "DinoEntryIcon").as_object()
+                .None => .None
+            }
+            .Some(.Object(icon))
         }
         "getpassengersandseatindexes" => {
             let passengers: Vec<Value> = []

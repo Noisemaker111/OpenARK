@@ -94,6 +94,11 @@ class World:
         a.set_global("`IPlatformFeaturesModule::GetSaveGameSystem'::`2'::`local static guard'", bytes(8))
         a.answer("FGenericSaveGameSystem::DoesSaveGameExist", lambda a: 0)
         a.answer("FGenericSaveGameSystem::LoadGame", lambda a: 0)
+        a.answer("FGenericSaveGameSystem::SaveGame", lambda a: 0)
+        a.set_global("GuidAnnotation", bytes(0xc0))
+        transient = a.alloc(a.layouts.size("UPackage"), "UPackage", note="Transient")
+        a.set(transient, "UObject", "Class", class_of(a, "UPackage"))
+        a.set_global("GObjTransientPkg", struct.pack("<Q", transient))
         a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))
         # Minimal Slate singletons so UUserWidget::RemoveFromViewport / AddToViewport don't dereference null globals.
         slate_ref = a.alloc(24, note="slate shared ref controller")

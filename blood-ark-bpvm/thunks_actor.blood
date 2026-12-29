@@ -866,8 +866,16 @@ pub fn call_actor_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb UUserWidget::AddToViewport -> TakeWidget -> Construct
+        // @runs UUserWidget::Construct
+        "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "Construct", [])
+            }
+            .None
+        }
         "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushfrommaterial"
-        | "setbrushcolor" | "removefromparent" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport"
+        | "setbrushcolor" | "removefromparent" | "setfocustogameviewport"
         | "setposition_canvas" | "playanimation" | "setpercent" | "setselectedoption"
         | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
         | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"
