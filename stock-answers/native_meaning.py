@@ -150,6 +150,10 @@ def joined(parts):
                 out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
+            elif last is not None and last.op == q.op == "sext" and last.a[0] is q.a[0] and last.a[0].w == 1:
+                out[-1] = sext(q.a[0], last.w + q.w)
+            elif last is not None and q.op == "sext" and q.a[0] is ext(last, last.w - 1, 1):
+                out[-1] = sext(last, last.w + q.w)
             elif last is not None and last.op == "ext" and last.a[0].op == "named" and last.a[1] == 0 and last.w == 32 and q.op == "const" and q.w == 32:
                 out[-1] = node("named", 64, last.a[0].a[0], q.a[0])
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
