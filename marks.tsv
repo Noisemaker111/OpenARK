@@ -2835,6 +2835,7 @@ there	particles	FParticleCurveTexture::AddCurve
 exact	particles	FParticleEmitterInstance::ApplyWorldOffset
 exact	particles	FParticleEmitterInstance::CalculateOrbitOffset
 there	particles	FParticleEmitterInstance::FillReplayData
+there	particles	FParticleEmitterInstance::ForceSpawn
 exact	particles	FParticleEmitterInstance::GetBoundingBox
 exact	particles	FParticleEmitterInstance::GetCurrentBurstRateOffset
 exact	particles	FParticleEmitterInstance::GetCurrentLODLevelChecked
@@ -2939,6 +2940,8 @@ exact	particles	UParticleModuleAttractorPointGravity::CompileModule
 exact	particles	UParticleModuleCameraOffset::RequiredBytes
 exact	particles	UParticleModuleCameraOffset::Spawn
 exact	particles	UParticleModuleCameraOffset::Update
+there	particles	UParticleModuleCollision::Spawn
+there	particles	UParticleModuleCollision::Update
 exact	particles	UParticleModuleCollisionGPU::CompileModule
 exact	particles	UParticleModuleColor::CompileModule
 exact	particles	UParticleModuleColor::Spawn
@@ -2952,7 +2955,10 @@ exact	particles	UParticleModuleColorScaleOverLife::Update
 exact	particles	UParticleModuleColor_Seeded::GetRandomSeedInfo
 exact	particles	UParticleModuleColor_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleColor_Seeded::Spawn
+there	particles	UParticleModuleEventGenerator::HandleParticleBurst
+there	particles	UParticleModuleEventGenerator::HandleParticleSpawned
 exact	particles	UParticleModuleEventReceiverBase::WillProcessParticleEvent
+there	particles	UParticleModuleEventReceiverSpawn::ProcessParticleEvent
 exact	particles	UParticleModuleKillBox::Update
 exact	particles	UParticleModuleKillHeight::Update
 exact	particles	UParticleModuleLifetime::CompileModule
@@ -2968,7 +2974,15 @@ exact	particles	UParticleModuleLight_Seeded::GetRandomSeedInfo
 exact	particles	UParticleModuleLight_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocation::Spawn
 exact	particles	UParticleModuleLocation::SpawnEx
+exact	particles	UParticleModuleLocationBoneSocket::FinalUpdate
 exact	particles	UParticleModuleLocationBoneSocket::RequiredBytesPerInstance
+exact	particles	UParticleModuleLocationBoneSocket::Spawn
+exact	particles	UParticleModuleLocationBoneSocket::Update
+exact	particles	UParticleModuleLocationDirect::Spawn
+exact	particles	UParticleModuleLocationDirect::Update
+there	particles	UParticleModuleLocationEmitter::Spawn
+exact	particles	UParticleModuleLocationEmitterDirect::Spawn
+exact	particles	UParticleModuleLocationEmitterDirect::Update
 exact	particles	UParticleModuleLocationPrimitiveBase::DetermineUnitDirection
 exact	particles	UParticleModuleLocationPrimitiveCylinder::Spawn
 exact	particles	UParticleModuleLocationPrimitiveCylinder::SpawnEx
@@ -2980,8 +2994,11 @@ exact	particles	UParticleModuleLocationPrimitiveSphere::SpawnEx
 exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::GetRandomSeedInfo
 exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::Spawn
-there	particles	UParticleModuleLocationPrimitiveTriangle::SpawnEx
+exact	particles	UParticleModuleLocationPrimitiveTriangle::Spawn
+exact	particles	UParticleModuleLocationPrimitiveTriangle::SpawnEx
 exact	particles	UParticleModuleLocationSkelVertSurface::RequiredBytesPerInstance
+there	particles	UParticleModuleLocationSkelVertSurface::Spawn
+there	particles	UParticleModuleLocationSkelVertSurface::Update
 exact	particles	UParticleModuleMeshMaterial::RequiredBytesPerInstance
 exact	particles	UParticleModuleMeshRotation::Spawn
 exact	particles	UParticleModuleMeshRotation::SpawnEx
@@ -3025,7 +3042,7 @@ exact	particles	UParticleModuleSizeScale::Update
 exact	particles	UParticleModuleSizeScaleBySpeed::CompileModule
 exact	particles	UParticleModuleSizeScaleBySpeed::Update
 exact	particles	UParticleModuleSize_Seeded::Spawn
-there	particles	UParticleModuleSourceMovement::FinalUpdate
+exact	particles	UParticleModuleSourceMovement::FinalUpdate
 exact	particles	UParticleModuleSpawn::GetEstimatedSpawnRate
 exact	particles	UParticleModuleSpawn::GetMaximumBurstCount
 exact	particles	UParticleModuleSpawnBase::GetBurstCount
@@ -33784,10 +33801,10 @@ there	script	/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_SweetVeggie
 19532 exact	material	proven of the content
 12585 exact	mesh	proven of the content
 15691 exact	moving picture	proven of the content
-2814 exact	particle system	proven of the content
+2163 exact	particle system	proven of the content
 17633 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
 1603 partly	mesh	partly proven of the content
 343 partly	moving picture	partly proven of the content
-79 partly	particle system	partly proven of the content
+924 partly	particle system	partly proven of the content
 868 partly	sound	partly proven of the content
