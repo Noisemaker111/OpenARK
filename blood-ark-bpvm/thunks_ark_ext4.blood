@@ -781,8 +781,15 @@ priv fn call_ark_ext4_world_math_ui(
             let pos = match target { .Some(id) => host.held_num(id, "InterpPosition"), .None => 0.0f32 }
             .Some(.Float(pos))
         }
+        // @derived ShooterGameServer.pdb AMatineeActor::GetMatineeLength: returns -1.0 when MatineeData is null
         "getmatineelength" => {
-            let len = match target { .Some(id) => host.held_num(id, "InterpLength"), .None => 0.0f32 }
+            let len = match target {
+                .Some(id) => {
+                    let v = host.held(id, "InterpLength")
+                    if v is .None { -1.0f32 } else { v.as_f32() }
+                }
+                .None => -1.0f32
+            }
             .Some(.Float(len))
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GivePrimalItemWeapon, EjectItem, TransferAllItemsToInventory, TransferItemToInventory
@@ -1324,8 +1331,15 @@ priv fn call_ark_ext4_world_math_ui(
             let a = match target { .Some(id) => host.held_num(id, "FallAcceleration"), .None => 0.0f32 }
             .Some(.Float(a))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetScreenFramePerfScalar: defaults to 1.0
         "getscreenframeperfscalar" => {
-            let s = match target { .Some(id) => host.held_num(id, "ScreenFramePerfScalar"), .None => 1.0f32 }
+            let s = match target {
+                .Some(id) => {
+                    let v = host.held(id, "ScreenFramePerfScalar")
+                    if v is .None { 1.0f32 } else { v.as_f32() }
+                }
+                .None => 1.0f32
+            }
             .Some(.Float(s))
         }
         "isplayereligibleformission" => {

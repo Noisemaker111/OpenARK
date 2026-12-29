@@ -21,4 +21,14 @@ test "wave71_untamed_team_canland_and_attached_chars" {
 
     let out_arr: Vec<Value> = [.Array([]), .Bool(false), .Bool(false), .Bool(false), .Bool(false)]
     assert(host.try_native(carcha, "GetAllAttachedChars", out_arr) is .Some(.Bool(false)))
+
+    let mat = host.spawn_actor_at("MatineeActor", Vec3.zero(), .None)
+    assert(host.try_native(mat, "GetMatineeLength", []) is .Some(.Float(ml)) && ml == -1.0f32)
+    assert(host.try_native(carcha, "GetScreenFramePerfScalar", []) is .Some(.Float(sc)) && sc == 1.0f32)
+
+    let gr = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    let empty_tether = Value.Struct { type_name: "GrappleTether", fields: [] }
+    assert(host.try_native(gr, "GetMaxTetherLength", [empty_tether.clone()]) is .Some(.Float(mx)) && mx == -1.0f32)
+    assert(host.try_native(gr, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [empty_tether.clone()]) is .Some(.Float(bl)) && bl == -1.0f32)
+    assert(host.try_native(gr, "ShouldUseDynamicTetherTension", [empty_tether]) is .Some(.Bool(false)))
 }
