@@ -269,8 +269,8 @@ priv fn call_ark_ext2_math_actor(
         "dealdirectdamage" => .Some(.Bool(false))
         "setcastshadows" | "setownernosee" | "setemitterenable" | "setmotorstate" => .None
         "spawnfx" => .Some(.Object(.None))
-        // @derived ShooterGameServer.pdb ACharacter::SetBase, APrimalCharacter::BPCanBaseOnCharacter (0x139cb90), BPNotifyBumpedPawn (0x0139d9c0), APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify (0x013a2d70), BP_OnBasedPawnAddedNotify (0x013a2d10)
-        // @runs APrimalCharacter::BPCanBaseOnCharacter APrimalCharacter::BPNotifyBumpedPawn APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify APrimalDinoCharacter::BP_OnBasedPawnAddedNotify
+        // @derived ShooterGameServer.pdb ACharacter::SetBase, APrimalCharacter::BPCanBaseOnCharacter (0x139cb90), BPNotifyBumpedPawn (0x0139d9c0), BPNotifyBumpedByPawn (0x0139d960), APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify (0x013a2d70), BP_OnBasedPawnAddedNotify (0x013a2d10)
+        // @runs APrimalCharacter::BPCanBaseOnCharacter APrimalCharacter::BPNotifyBumpedPawn APrimalCharacter::BPNotifyBumpedByPawn APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify APrimalDinoCharacter::BP_OnBasedPawnAddedNotify
         "setbase" => {
             if target is .Some(id) {
                 let prev_base = host.held(id, "BasedOnActor").as_object()
@@ -282,6 +282,7 @@ priv fn call_ark_ext2_math_actor(
                             return .None
                         }
                         let _ = host.raise_if(id, "bUseBPNotifyBumpedPawn", "BPNotifyBumpedPawn", [.Object(.Some(other))])
+                        let _ = host.raise(other, "BPNotifyBumpedByPawn", [.Object(.Some(id))])
                     }
                     if base_actor is .Some(new_b) && prev_base != .Some(new_b) && host.is_a(new_b, "PrimalDinoCharacter") {
                         let _ = host.raise(new_b, "BP_OnBasedPawnAddedNotify", [.Object(.Some(id))])

@@ -114,11 +114,12 @@ pub fn ArkNativeHost.buffs_hold_rider(mut host: ArkNativeHost, rider: ObjectId, 
 }
 
 /// It has just been tamed, or stands in the world tamed as it starts.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupTamed, BPNotifyClaimed (0x013a58f0)
-/// @runs APrimalDinoCharacter::BPSetupTamed APrimalDinoCharacter::BPNotifyClaimed
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupTamed, BPNotifyClaimed (0x013a58f0), BPOverrideTamingDescriptionLabel (0x013a6660)
+/// @runs APrimalDinoCharacter::BPSetupTamed APrimalDinoCharacter::BPNotifyClaimed APrimalDinoCharacter::BPOverrideTamingDescriptionLabel
 pub fn ArkNativeHost.creature_tamed(mut host: ArkNativeHost, who: ObjectId, just_now: bool) {
     let _ = host.raise(who, "BPSetupTamed", [.Bool(just_now)])
     if just_now { let _ = host.raise(who, "BPNotifyClaimed", []) }
+    let _ = host.raise(who, "BPOverrideTamingDescriptionLabel", [.Struct { type_name: "SlateColor", fields: [] }])
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::OnPrimalCharacterSleeped (0x004f2a40), OnPrimalCharacterUnsleeped (0x004f2a60)
@@ -164,13 +165,14 @@ pub fn ArkNativeHost.apply_network_mode(mut host: ArkNativeHost, who: ObjectId, 
 }
 
 /// Nobody is near it any more, or somebody is again.
-/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis, APrimalStructure::Stasis (0x956780), APrimalStructure::Unstasis (0x958460)
-/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis, BPUnstasisConsumeFood (0x013a6ef0), APrimalStructure::Stasis (0x956780), APrimalStructure::Unstasis (0x958460)
+/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalDinoCharacter::BPUnstasisConsumeFood APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis
 pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
     if rests && host.creature_stays_awake(who) { return }
     host.keep(who, "bStasised", .Bool(rests))
     if host.get_controller_of(who) is .Some(mind) { host.keep(mind, "bStasised", .Bool(rests)) }
     let _ = if rests { host.raise_if(who, "bTriggerBPStasis", "BPTriggerStasisEvent", []) } else { host.raise_if(who, "bTriggerBPUnstasis", "BPUnstasis", []) }
+    if !rests && host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPUnstasisConsumeFood", [.Float(0.0f32)]) }
     host.buffs_rest(who, rests)
 }
 
@@ -211,9 +213,12 @@ pub fn ArkNativeHost.rider_may_attack(mut host: ArkNativeHost, who: ObjectId, at
     match host.raise(who, "BlueprintCanRiderAttack", [.Int(attack)]) { .Some(v) => v.as_bool(), .None => true }
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack
-/// @runs APrimalDinoCharacter::BPDoAttack
-pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) { let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)]) }
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack, BPHandleControllerInitiatedAttack (0x013a4f60)
+/// @runs APrimalDinoCharacter::BPDoAttack APrimalDinoCharacter::BPHandleControllerInitiatedAttack
+pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) {
+    let _ = host.raise(who, "BPHandleControllerInitiatedAttack", [.Int(attack)])
+    let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
+}
 
 /// A replicated sleep change broadcasts before testing whether the character is alive.
 /// Only authority notifies the buffs of sleep.

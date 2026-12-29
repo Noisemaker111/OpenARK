@@ -1506,8 +1506,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(prev))
         }
-        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage, APrimalDinoCharacter::BPDoHarvestAttack (0x013a4540), BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560), UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590)
-        // @runs UShooterDamageType::BPAdjustHarvestingDamage APrimalDinoCharacter::BPDoHarvestAttack APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource
+        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage, APrimalDinoCharacter::BPDoHarvestAttack (0x013a4540), BPNotifyWildHarvestAttack (0x013a5b70), BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560), UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590), BPOnHarvestingDepleted (0x013b4620)
+        // @runs UShooterDamageType::BPAdjustHarvestingDamage APrimalDinoCharacter::BPDoHarvestAttack APrimalDinoCharacter::BPNotifyWildHarvestAttack APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource UPrimalHarvestingComponent::BPOnHarvestingDepleted
         "adjustharvestingdamage" => {
             let amt = first.as_f32()
             let out = match target {
@@ -1516,7 +1516,9 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             if arg_at(args, 1).as_object() is .Some(hc) && arg_at(args, 2).as_object() is .Some(who) && host.is_a(who, "PrimalDinoCharacter") {
                 let _ = host.raise(who, "BPDoHarvestAttack", [.Int(0i32)])
+                let _ = host.raise(who, "BPNotifyWildHarvestAttack", [.Int(0i32)])
                 let (adj, _) = host.creature_harvests(who, hc, out, .None, out.to_i32(), "")
+                let _ = host.raise(hc, "BPOnHarvestingDepleted", [.Object(.Some(who))])
                 out = adj
             }
             .Some(.Float(out))

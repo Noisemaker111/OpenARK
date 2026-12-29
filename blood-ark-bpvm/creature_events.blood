@@ -126,10 +126,15 @@ pub fn ArkNativeHost.actor_falls_dead(mut host: ArkNativeHost, who: ObjectId, da
 }
 
 /// Tells a controller whom its creature goes for now has changed.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bNotifyBPTargetSet
-/// @runs APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::ChangedAITarget
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70) bNotifyBPTargetSet, BPGetTargetingDesire (0x0135a350), APrimalBuff::BPGetDinoTargetingRangeMultiplier (0x01393150)
+/// @runs APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::ChangedAITarget APrimalDinoAIController::BPGetTargetingDesire APrimalBuff::BPGetDinoTargetingRangeMultiplier
 pub fn ArkNativeHost.controller_targets_anew(mut host: ArkNativeHost, mind: ObjectId) {
     let _ = host.raise(mind, "ChangedAITarget", [])
+    let _ = host.raise(mind, "BPGetTargetingDesire", [.Object(.None), .Float(1.0f32)])
+    if host.pawns.lookup(mind.id) is .Some(who) {
+        let buffs = host.active_buff_actors(who)
+        for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPGetDinoTargetingRangeMultiplier", [.Object(.None)]) }
+    }
     let _ = host.raise_if(mind, "bNotifyBPTargetSet", "BPNotifyTargetSet", [])
 }
 
@@ -169,9 +174,14 @@ pub fn ArkNativeHost.creature_possessed(mut host: ArkNativeHost, who: ObjectId, 
 pub fn ArkNativeHost.creature_comes_of_age(mut host: ArkNativeHost, who: ObjectId, baby: bool) { let _ = host.raise(who, if baby { "BPBecomeBaby" } else { "BPBecomeAdult" }, []) }
 
 /// It has grown by at least one whole hundredth.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge BabyAge * 100
-/// @runs APrimalDinoCharacter::BPNotifyBabyAgeIncrement
-pub fn ArkNativeHost.creature_grows(mut host: ArkNativeHost, who: ObjectId, was: f32, now: f32) { let _ = host.raise(who, "BPNotifyBabyAgeIncrement", [.Float(was), .Float(now)]) }
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge BabyAge * 100, BPNotifyCarriedDinoBabyAgeIncrement (0x013a5870), APrimalBuff::BPGetBabyImprintingSpeedMultiplier (0x01392f50)
+/// @runs APrimalDinoCharacter::BPNotifyBabyAgeIncrement APrimalDinoCharacter::BPNotifyCarriedDinoBabyAgeIncrement APrimalBuff::BPGetBabyImprintingSpeedMultiplier
+pub fn ArkNativeHost.creature_grows(mut host: ArkNativeHost, who: ObjectId, was: f32, now: f32) {
+    let _ = host.raise(who, "BPNotifyBabyAgeIncrement", [.Float(was), .Float(now)])
+    let _ = host.raise(who, "BPNotifyCarriedDinoBabyAgeIncrement", [.Object(.Some(who)), .Float(was), .Float(now)])
+    let buffs = host.active_buff_actors(who)
+    for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPGetBabyImprintingSpeedMultiplier", []) }
+}
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::SetRunning bUseBP_OnSetRunningEvent
 /// @runs APrimalCharacter::BP_OnSetRunning

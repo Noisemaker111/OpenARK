@@ -3,8 +3,8 @@
 namespace blood_ark_bpvm
 
 /// Everything the scripts of `who` offer `player` in the use menu, each buff's first; `who` may be a buff itself.
-/// @derived ShooterGameServer.pdb APrimalCharacter::GetMultiUseEntries (0x00525110), AActor::GetMultiUseEntries (0x02474a50) bBlueprintMultiUseEntries
-/// @runs AActor::BPGetMultiUseEntries
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetMultiUseEntries (0x00525110), AActor::GetMultiUseEntries (0x02474a50) bBlueprintMultiUseEntries, APrimalDinoCharacter::BPGetRidingMultiUseEntries (0x013a4da0), AActor::BPGetMultiUseCenterText (0x029fbfd0)
+/// @runs AActor::BPGetMultiUseEntries APrimalDinoCharacter::BPGetRidingMultiUseEntries AActor::BPGetMultiUseCenterText
 pub fn ArkNativeHost.script_picks(mut host: ArkNativeHost, who: ObjectId, player: ObjectId) -> Vec<Value> {
     let out = Vec.new<Value>()
     let asked = host.active_buff_actors(who)
@@ -12,6 +12,10 @@ pub fn ArkNativeHost.script_picks(mut host: ArkNativeHost, who: ObjectId, player
     for i in 0..asked.len() {
         if host.raise_if(asked[i], "bBlueprintMultiUseEntries", "BPGetMultiUseEntries", [.Object(.Some(player)), .Array(out.clone())]) is .Some(.Array(now)) { out = now }
     }
+    if host.is_a(who, "PrimalDinoCharacter") {
+        if host.raise(who, "BPGetRidingMultiUseEntries", [.Object(.Some(player)), .Array(out.clone())]) is .Some(.Array(now)) { out = now }
+    }
+    let _ = host.raise(who, "BPGetMultiUseCenterText", [.Object(.Some(player)), .Int(0i32), .Str(""), .Struct { type_name: "LinearColor", fields: [] }])
     out
 }
 
