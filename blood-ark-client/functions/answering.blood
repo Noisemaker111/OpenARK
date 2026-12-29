@@ -243,7 +243,7 @@ pub fn AActor.get_components_u_movement_component(this: AActor, mut arg0: TArray
     let v5 = if (this.owned_components_count.to_i64().to_u64() == 0u64) { 0u64 } else { arg0.data }
     if v1 {
         if arg0.room != this.owned_components_count {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${this.owned_components_count}"},${"${8u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"~"},${"${this.owned_components_count}"},${"${8u64}"})")
             if arg0.data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg0.data)},${"${(this.owned_components_count.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
             } else {
@@ -373,7 +373,7 @@ pub fn AActor.get_multi_use_center_text(this: AActor, arg0: u64, arg1: i32, mut 
     let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
     if this.b_use_bp_get_multi_use_center_text {
         heard.call(">AActor::BPGetMultiUseCenterText(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${"${arg1}"},${heard.thing(ark_place(18, 0))},${heard.thing(ark_place(19, 0))})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65592;"},${"${arg0.to_u32().to_i32()}"},${"${arg2.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65592;"},${"~"},${"${arg2.count}"},${"${2u64}"})")
         if arg2.count != 0i32 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg2.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         }
@@ -3151,7 +3151,7 @@ pub fn APlayerController.client_process_net_exec_command_bp_implementation(this:
         heard.call(">AActor::BPClientHandleNetExecCommand(${heard.thing(arg0)},${heard.name(arg1)},${heard.thing(ark_place(18, 0))},${heard.thing(ark_place(1, 0))})")
         heard.call(">FBPNetExecParams::operator%3d(${"@stack65680;"},${heard.thing(ark_place(18, 0))})")
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65632;"},${heard.thing(ark_place(18, 48))})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${ark_place(18, 48).to_u32().to_i32()}"},${"${arg2.string_param1_count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"~"},${"${arg2.string_param1_count}"},${"${2u64}"})")
         if arg2.string_param1_count != 0i32 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg2.string_param1_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         }
@@ -5511,7 +5511,7 @@ pub fn APrimalCharacter.net_update_tribe_name_implementation(mut this: APrimalCh
     let v5 = if v2 { (if v3 { this.tribe_name_data } else { v4 }) } else { v4 }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 1960))},${heard.thing(ark_place(16, 0))})")
     if ark_place(1, 1960) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1960))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1960))},${"~"},${"${arg0.count}"},${"${2u64}"})")
         if this.tribe_name_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.tribe_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -6132,7 +6132,7 @@ pub fn APrimalDinoCharacter.net_update_dino_name_strings_implementation(mut this
     let v10 = if v7 { (if v8 { this.tamed_name_data } else { v9 }) } else { v9 }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 4808))},${heard.thing(ark_place(16, 0))})")
     if ark_place(1, 4808) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4808))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4808))},${"~"},${"${arg0.count}"},${"${2u64}"})")
         if this.tamer_string_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.tamer_string_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -6153,7 +6153,7 @@ pub fn APrimalDinoCharacter.net_update_dino_name_strings_implementation(mut this
     }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 4824))},${heard.thing(ark_place(17, 0))})")
     if ark_place(1, 4824) != ark_place(17, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4824))},${"${ark_place(17, 0).to_u32().to_i32()}"},${"${arg1.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4824))},${"~"},${"${arg1.count}"},${"${2u64}"})")
         if this.tamed_name_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.tamed_name_data)},${"${(arg1.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -6214,7 +6214,7 @@ pub fn APrimalDinoCharacter.net_update_dino_owner_data_implementation(mut this: 
     let v5 = if v2 { (if v3 { this.owning_player_name_data } else { v4 }) } else { v4 }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 6176))},${heard.thing(ark_place(16, 0))})")
     if ark_place(1, 6176) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6176))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6176))},${"~"},${"${arg0.count}"},${"${2u64}"})")
         if this.owning_player_name_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.owning_player_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -7504,7 +7504,7 @@ pub fn APrimalStructure.net_update_original_owner_name_and_id_implementation(mut
     let v5 = if v2 { (if v3 { this.owning_player_name_data } else { v4 }) } else { v4 }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 1984))},${heard.thing(ark_place(17, 0))})")
     if ark_place(1, 1984) != ark_place(17, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1984))},${"${ark_place(17, 0).to_u32().to_i32()}"},${"${arg1.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1984))},${"~"},${"${arg1.count}"},${"${2u64}"})")
         if this.owning_player_name_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.owning_player_name_data)},${"${(arg1.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -7739,7 +7739,7 @@ pub fn APrimalStructureItemContainer.net_update_box_name_implementation(mut this
     if this.role != 3u8 {
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2960))},${heard.thing(ark_place(16, 0))})")
         if ark_place(1, 2960) != ark_place(16, 0) {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2960))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2960))},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if this.box_name_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.box_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             } else {
@@ -7878,7 +7878,7 @@ pub fn APrimalStructureTripwire.net_update_box_name_implementation(mut this: APr
     if this.role != 3u8 {
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 3048))},${heard.thing(ark_place(16, 0))})")
         if ark_place(1, 3048) != ark_place(16, 0) {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 3048))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 3048))},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if this.box_name_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.box_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             } else {
@@ -9043,7 +9043,7 @@ pub fn AShooterCharacter.client_notify_tribe_request(mut this: AShooterCharacter
     let v42 = v23 || v24
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65576;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65576;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -9435,7 +9435,7 @@ pub fn AShooterCharacter.client_notify_tribe_request(mut this: AShooterCharacter
                 heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AShooterCharacter::ClientNotifyTribeRequest.RequestTribeName;"},${"@stack66136;"},${"@stack65968;"})")
                 heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property AShooterCharacter::ClientNotifyTribeRequest.RequestTribeName;"},${"@stack66136;"},${"@stack65968;"},${"${1i32}"})")
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66136;"},${"@stack65968;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66136;"},${"65104"},${"${arg0.count}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66136;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
                 if arg0.count != 0i32 {
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
                 }
@@ -9446,7 +9446,7 @@ pub fn AShooterCharacter.client_notify_tribe_request(mut this: AShooterCharacter
                 heard.call(">AShooterCharacter::ClientNotifyTribeRequest_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66136;"},${heard.thing(arg1)})")
                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 6120))},${"@stack66136;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6120))},${"64936"},${"${arg0.count}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6120))},${"~"},${"${arg0.count}"},${"${2u64}"})")
                 if this.last_requested_tribe_name_data != 0u64 {
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.last_requested_tribe_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
                 } else {
@@ -9566,7 +9566,7 @@ pub fn AShooterCharacter.client_notify_tribe_request_implementation(mut this: AS
     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 6120))},${heard.thing(ark_place(16, 0))})")
     if ark_place(1, 6120) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6120))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6120))},${"~"},${"${arg0.count}"},${"${2u64}"})")
         if this.last_requested_tribe_name_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.last_requested_tribe_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -12383,7 +12383,7 @@ pub fn AShooterPlayerController.client_get_message_of_the_day_implementation(thi
     let v1 = arg0.count == 0i32
     let v2 = arg0.count.to_i64().to_u64() == 0u64
     heard.call(">folded%5bFString::FString/+3%5d(${"@stack65568;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -12514,7 +12514,7 @@ pub fn AShooterPlayerController.client_process_item_net_exec_command_bp_implemen
             heard.call(">FBPNetExecParams::FBPNetExecParams(${"@stack65744;"})")
             heard.call(">FBPNetExecParams::operator%3d(${"@stack65744;"},${heard.thing(ark_place(20, 0))})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65696;"},${heard.thing(ark_place(20, 48))})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65696;"},${"${ark_place(20, 48).to_u32().to_i32()}"},${"${arg4.string_param1_count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65696;"},${"~"},${"${arg4.string_param1_count}"},${"${2u64}"})")
             if arg4.string_param1_count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg4.string_param1_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
@@ -13894,7 +13894,7 @@ pub fn AShooterPlayerState.client_get_server_options_implementation(this: AShoot
     let v83 = arg0.allow_flyer_carry_pv_e_count == 0i32
     let v84 = arg0.allow_flyer_carry_pv_e_count.to_i64().to_u64() == 0u64
     heard.call(">FServerOptions::FServerOptions(${"@stack66224;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66224;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.max_structures_in_range_count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66224;"},${"~"},${"${arg0.max_structures_in_range_count}"},${"${2u64}"})")
     if arg0.max_structures_in_range_count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.max_structures_in_range_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }

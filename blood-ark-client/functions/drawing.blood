@@ -1125,7 +1125,7 @@ pub fn APrimalStingerShip.on_press_reload(this: APrimalStingerShip, program: Ark
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${76u64}"},${"${0u32}"})")
             heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${16i32}"},${heard.thing(ark_place(3, 50))},${"${16i32}"},${"${63u16}"})")
             heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack66160;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66280;"},${"64912"},${"${16i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66280;"},${"~"},${"${16i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
             heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 56))},${heard.name(0x8000000eu64)},${"~"})")
@@ -1189,7 +1189,7 @@ pub fn APrimalStingerShip.on_press_reload(this: APrimalStingerShip, program: Ark
                     heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66808;"},${"@stack66640;"})")
                     heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66808;"},${"@stack66640;"},${"${1i32}"})")
                     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66808;"},${"@stack66640;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66808;"},${"64432"},${"${16i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66808;"},${"~"},${"${16i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
                     heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66808;"})")
@@ -1316,7 +1316,7 @@ pub fn APrimalStingerShip.receive_any_damage(this: APrimalStingerShip, arg0: f32
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if !this.b_is_shield_active {
         heard.call(">AActor::ReceiveAnyDamage(${heard.thing(ark_place(1, 0))},${heard.f32(arg0)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(arg3)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 56))},${heard.name(0x800000c2u64)},${"${arg1.to_u32()}"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 56))},${heard.name(0x800000c2u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStingerShip;,@stack65656;,nReceiveAnyDamage;)")
         heard.call(">folded-low32(nReceiveAnyDamage;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStingerShip+56;)")
@@ -1425,7 +1425,7 @@ pub fn APrimalStingerShip.swap_weapons(this: APrimalStingerShip, program: ArkPro
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${76u64}"},${"${0u32}"})")
             heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${16i32}"},${heard.thing(ark_place(3, 50))},${"${16i32}"},${"${63u16}"})")
             heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack66112;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66232;"},${"64960"},${"${16i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66232;"},${"~"},${"${16i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
             heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 56))},${heard.name(0x8000000eu64)},${"~"})")
@@ -1489,7 +1489,7 @@ pub fn APrimalStingerShip.swap_weapons(this: APrimalStingerShip, program: ArkPro
                     heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66760;"},${"@stack66592;"})")
                     heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66760;"},${"@stack66592;"},${"${1i32}"})")
                     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66760;"},${"@stack66592;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66760;"},${"64480"},${"${16i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66760;"},${"~"},${"${16i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
                     heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66760;"})")
@@ -1636,7 +1636,7 @@ pub fn APrimalStingerShip.swap_weapons_implementation(this: APrimalStingerShip, 
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${76u64}"},${"${0u32}"})")
     heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${16i32}"},${heard.thing(ark_place(3, 50))},${"${16i32}"},${"${63u16}"})")
     heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65616;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65736;"},${"65456"},${"${16i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65736;"},${"~"},${"${16i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 56))},${heard.name(0x8000000eu64)},${"~"})")
@@ -1700,7 +1700,7 @@ pub fn APrimalStingerShip.swap_weapons_implementation(this: APrimalStingerShip, 
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66264;"},${"@stack66096;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66264;"},${"@stack66096;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66264;"},${"@stack66096;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66264;"},${"64976"},${"${16i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66264;"},${"~"},${"${16i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
             heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66264;"})")
@@ -1873,7 +1873,7 @@ pub fn FBatchedElements.add_point(mut this: FBatchedElements, arg0: FVector, arg
     let v41 = ark_whole_32_32((1.0f32 * 255.0f32))
     let v42 = if ((v41.to_u32() & 0x80000000u32) != 0u32) { 0u8 } else { (if (v41 < 255i32) { v41.to_u32().to_u8() } else { 255u8 }) }
     let v43 = (this.points.get_cloned(was_points_count.to_i64().to_u64()) ?? FBatchedElements_FBatchedPoint {}).hit_proxy_id_index
-    heard.call(">folded%5boperator new<FVert%2cTSizedDefaultAllocator<32%3e %3e/+22%5d(${"${ark_place(1, 0)}"},${heard.thing(ark_place(1, 16))})")
+    heard.call(">folded%5boperator new<FVert%2cTSizedDefaultAllocator<32%3e %3e/+22%5d(${"~"},${heard.thing(ark_place(1, 16))})")
     if v2 {
         heard.call(">DefaultCalculateSlack<int%3e(${"${v1.to_i32()}"},${"${was_points_room}"},${"${24u64}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 16))},${"${((if v3 { (if v5 { (v6.to_u8() & 0x7u8) } else { (was_points_room.to_u32().to_u8() & 0x7u8) }) } else { (if v12 { (was_points_room.to_u32().to_u8() & 0x7u8) } else { (if v13 { (if v14 { (if ((v6 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { (was_points_room.to_u32().to_u8() & 0x7u8) }) } else { (if ((v6 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() }) }) }).to_u32() | ((if v3 { (if v5 { (v6 >> 3u32) } else { (was_points_room.to_u32() >> 3u32) }) } else { (if v12 { (was_points_room.to_u32() >> 3u32) } else { (if v13 { (if v14 { 0u32 } else { (was_points_room.to_u32() >> 3u32) }) } else { 0u32 }) }) }) << 3u32)).to_i32()}"},${"${(v19 | ((if v23 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${24u64}"})")
@@ -3475,7 +3475,7 @@ pub fn FInstancedStaticMeshSceneProxy.create_hit_proxies(this: FInstancedStaticM
     } else {
         if this.instanced_render_data_hit_proxies_count != 0i32 {
             if v3 {
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(17, 0))},${"${arg0.to_u32().to_i32()}"},${"${v2.to_i32()}"},${"${8u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(17, 0))},${"~"},${"${v2.to_i32()}"},${"${8u64}"})")
                 if arg1.data != 0u64 {
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg1.data)},${"${(v2.to_i32().to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
                 } else {
@@ -26950,7 +26950,7 @@ pub fn UMaterial.get_referenced_function_ids(this: UMaterial, mut arg0: TArray_F
     let v8 = if (was_room < 0i32) { (if v6 { arg0.data } else { (if v7 { arg0.data } else { 0u64 }) }) } else { arg0.data }
     if was_room < 0i32 {
         if was_room != 0i32 {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${0i32}"},${"${16u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"~"},${"${0i32}"},${"${16u64}"})")
             if arg0.data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg0.data)},${"${0u64}"},${"${0u32}"})")
             }
@@ -27184,7 +27184,7 @@ pub fn UMaterial.get_referenced_parameter_collection_ids(this: UMaterial, mut ar
     let v8 = if (was_room < 0i32) { (if v6 { arg0.data } else { (if v7 { arg0.data } else { 0u64 }) }) } else { arg0.data }
     if was_room < 0i32 {
         if was_room != 0i32 {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${0i32}"},${"${16u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"~"},${"${0i32}"},${"${16u64}"})")
             if arg0.data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg0.data)},${"${0u64}"},${"${0u32}"})")
             }
@@ -38132,7 +38132,7 @@ pub fn USkinnedMeshComponent.get_streaming_texture_info(this: USkinnedMeshCompon
     let v1 = this_skeletal_mesh.materials_count < this.materials_count
     let v2 = if v1 { this.materials_count.to_u32() } else { this_skeletal_mesh.materials_count.to_u32() }
     if this.skeletal_mesh != 0u64 {
-        heard.call(">USkeletalMesh::GetStreamingTextureFactor(${heard.thing(this.skeletal_mesh)},${"${ark_place(16, 0).to_u32().to_i32()}"})")
+        heard.call(">USkeletalMesh::GetStreamingTextureFactor(${heard.thing(this.skeletal_mesh)},${"~"})")
         if !((if v1 { (this.materials_count < 0i32) } else { (this_skeletal_mesh.materials_count < 0i32) }) || (v2 == 0u32)) {
             round1 = 0u64
             loop {

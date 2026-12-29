@@ -3982,7 +3982,7 @@ pub fn UPackageMapClient.received_ack(mut this: UPackageMapClient, arg0: i32, mu
             let v28 = if v25 { pending_ack_gui_ds_data1 } else { (if v11 { pending_ack_gui_ds_data1 } else { (if v12 { (if v14 { pending_ack_gui_ds_data1 } else { v15 }) } else { v15 }) }) }
             if !v25 {
                 if x2.to_i32().to_i64().to_u64() < this.net_guid_ack_status_pairs_elements_data.len() { this.net_guid_ack_status_pairs_elements_data[x2.to_i32().to_i64().to_u64()].value_value = -1i32 }
-                heard.call(">TArray<FNetworkGUID%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt(${heard.thing(ark_place(1, 312))},${"${x1.to_i32()}"},${"${this.net_guid_ack_status_pairs_hash_secondary_data_data.to_u32().to_i32()}"},${(if (v17.to_u8() != 0u8) { "T" } else { "F" })})")
+                heard.call(">TArray<FNetworkGUID%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt(${heard.thing(ark_place(1, 312))},${"${x1.to_i32()}"},${"~"},${(if (v17.to_u8() != 0u8) { "T" } else { "F" })})")
                 if v18 != 1u32 {
                     heard.call(">MSVCR120%21memmove(${heard.thing(pending_ack_gui_ds_data1.wrapping_add((x1.to_i32().to_i64().to_u64() << 2u64)))},${heard.thing(pending_ack_gui_ds_data1.wrapping_add((v19.to_i32().to_i64().to_u64() << 2u64)))},${"${(v20.to_i32().to_i64().to_u64() << 2u64)}"})")
                     let mm_dst_1 = x1.to_i32().to_i64().to_u64()
@@ -4183,7 +4183,7 @@ pub fn UPackageMapClient.received_nak(mut this: UPackageMapClient, arg0: i32, mu
             let v28 = if v25 { (if v11 { pending_ack_gui_ds_data1 } else { (if v12 { (if v14 { pending_ack_gui_ds_data1 } else { v15 }) } else { v15 }) }) } else { pending_ack_gui_ds_data1 }
             if v25 {
                 if x2.to_i32().to_i64().to_u64() < this.net_guid_ack_status_pairs_elements_data.len() { this.net_guid_ack_status_pairs_elements_data[x2.to_i32().to_i64().to_u64()].value_value = -2i32 }
-                heard.call(">TArray<FNetworkGUID%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt(${heard.thing(ark_place(1, 312))},${"${x1.to_i32()}"},${"${this.net_guid_ack_status_pairs_hash_secondary_data_data.to_u32().to_i32()}"},${(if (v17.to_u8() != 0u8) { "T" } else { "F" })})")
+                heard.call(">TArray<FNetworkGUID%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt(${heard.thing(ark_place(1, 312))},${"${x1.to_i32()}"},${"~"},${(if (v17.to_u8() != 0u8) { "T" } else { "F" })})")
                 if v18 != 1u32 {
                     heard.call(">MSVCR120%21memmove(${heard.thing(pending_ack_gui_ds_data1.wrapping_add((x1.to_i32().to_i64().to_u64() << 2u64)))},${heard.thing(pending_ack_gui_ds_data1.wrapping_add((v19.to_i32().to_i64().to_u64() << 2u64)))},${"${(v20.to_i32().to_i64().to_u64() << 2u64)}"})")
                     let mm_dst_1 = x1.to_i32().to_i64().to_u64()

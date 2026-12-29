@@ -156,7 +156,7 @@ pub fn AActor.bp_override_ui_location(this: AActor, arg0: u64, program: ArkProgr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000001u64)},${"${arg0.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000001u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nBPOverrideUILocation;)")
     heard.call(">folded-low32(nBPOverrideUILocation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -468,7 +468,7 @@ pub fn AActor.get_components_u_instanced_static_mesh_component(this: AActor, mut
     let v5 = if (this.owned_components_count.to_i64().to_u64() == 0u64) { 0u64 } else { arg0.data }
     if v1 {
         if arg0.room != this.owned_components_count {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${this.owned_components_count}"},${"${8u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"~"},${"${this.owned_components_count}"},${"${8u64}"})")
             if arg0.data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg0.data)},${"${(this.owned_components_count.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
             } else {
@@ -1941,13 +1941,13 @@ pub fn AMissionType.bp_override_mission_indicator_string(this: AMissionType, arg
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65560;"})")
     heard.call(">FMissionWorldIndicator::operator%3d(${"@stack65744;"},${heard.thing(ark_place(17, 0))})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65632;"},${heard.thing(ark_place(17, 112))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"${ark_place(17, 112).to_u32().to_i32()}"},${"${arg1.progress_label_text_count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65632;"},${"~"},${"${arg1.progress_label_text_count}"},${"${2u64}"})")
     if arg1.progress_label_text_count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg1.progress_label_text_count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
     heard.call(">MSVCR120%21memcpy(${(if v1 { heard.thing(0u64) } else { (if v2 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg1.progress_label_text_data)},${"${arg1.progress_label_text_count.to_i64().to_u64().wrapping_add(arg1.progress_label_text_count.to_i64().to_u64())}"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65576;"},${heard.thing(ark_place(18, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${ark_place(18, 0).to_u32().to_i32()}"},${"${arg2.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"~"},${"${arg2.count}"},${"${2u64}"})")
     if arg2.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg2.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -1968,7 +1968,7 @@ pub fn AMissionType.bp_override_mission_indicator_string(this: AMissionType, arg
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     heard.call(">folded%5bFString::FString/+3%5d(${heard.thing(ark_place(2, 0))},${"@stack65560;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"65512"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"~"},${"${0i32}"},${"${2u64}"})")
     heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
     heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65560;"})")
     heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65576;"})")
@@ -2006,7 +2006,7 @@ pub fn AMissionType.bp_static_is_player_eligible_for_mission(this: AMissionType,
     let v11 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bMissionPrerequisite_eventIsSatisfied_Parms::MissionPrerequisite_eventIsSatisfied_Parms/+2%5d(${"@stack65592;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65568;"},${heard.thing(ark_place(19, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${ark_place(19, 0).to_u32().to_i32()}"},${"${arg3.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"~"},${"${arg3.count}"},${"${2u64}"})")
     if arg3.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg3.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -2070,7 +2070,7 @@ pub fn AMissionType.bp_static_is_player_eligible_for_mission(this: AMissionType,
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(19, 0))},${"@stack65568;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(19, 0))},${"65504"},${"${arg3.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(19, 0))},${"~"},${"${arg3.count}"},${"${2u64}"})")
     if arg3.data != 0u64 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg3.data)},${"${(arg3.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     } else {
@@ -3425,7 +3425,7 @@ pub fn APawn.intercept_input_event(this: APawn, arg0: FString, program: ArkProgr
     let v6 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v5 }
     let v7 = this_outer_owning_world.net_driver == 0u64
     let v8 = v1 || v2
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -3474,7 +3474,7 @@ pub fn APawn.intercept_input_event(this: APawn, arg0: FString, program: ArkProgr
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66088;"},${"@stack65920;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66088;"},${"@stack65920;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66088;"},${"@stack65920;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66088;"},${"65152"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66088;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if arg0.count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
@@ -5779,7 +5779,7 @@ pub fn APrimalCharacter.on_alt_fire_pressed(this: APrimalCharacter, program: Ark
         heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 1))},${"${30u64}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 1))},${"${30u64}"})")
         heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65672;"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"65400"},${"${15i32}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"~"},${"${15i32}"},${"${2u64}"})")
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${30u64}"},${"${0u32}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${30u64}"})")
         heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -5836,7 +5836,7 @@ pub fn APrimalCharacter.on_alt_fire_pressed(this: APrimalCharacter, program: Ark
                 heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"})")
                 heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"},${"${1i32}"})")
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66408;"},${"@stack66240;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"64832"},${"${15i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"~"},${"${15i32}"},${"${2u64}"})")
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${30u64}"},${"${0u32}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${30u64}"})")
                 heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66408;"})")
@@ -5893,7 +5893,7 @@ pub fn APrimalCharacter.on_alt_fire_pressed(this: APrimalCharacter, program: Ark
         heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 1))},${"${30u64}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 1))},${"${30u64}"})")
         heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65672;"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"65400"},${"${15i32}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"~"},${"${15i32}"},${"${2u64}"})")
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${30u64}"},${"${0u32}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${30u64}"})")
         heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -5950,7 +5950,7 @@ pub fn APrimalCharacter.on_alt_fire_pressed(this: APrimalCharacter, program: Ark
                 heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"})")
                 heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"},${"${1i32}"})")
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66408;"},${"@stack66240;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"64832"},${"${15i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"~"},${"${15i32}"},${"${2u64}"})")
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${30u64}"},${"${0u32}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${30u64}"})")
                 heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66408;"})")
@@ -6026,7 +6026,7 @@ pub fn APrimalCharacter.on_alt_fire_released(this: APrimalCharacter, program: Ar
         heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 2))},${"${32u64}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 2))},${"${32u64}"})")
         heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65672;"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"65400"},${"${16i32}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"~"},${"${16i32}"},${"${2u64}"})")
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
         heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -6083,7 +6083,7 @@ pub fn APrimalCharacter.on_alt_fire_released(this: APrimalCharacter, program: Ar
                 heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"})")
                 heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"},${"${1i32}"})")
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66408;"},${"@stack66240;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"64832"},${"${16i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"~"},${"${16i32}"},${"${2u64}"})")
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
                 heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66408;"})")
@@ -6140,7 +6140,7 @@ pub fn APrimalCharacter.on_alt_fire_released(this: APrimalCharacter, program: Ar
         heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 2))},${"${32u64}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 2))},${"${32u64}"})")
         heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65672;"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"65400"},${"${16i32}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65880;"},${"~"},${"${16i32}"},${"${2u64}"})")
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
         heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
         heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -6197,7 +6197,7 @@ pub fn APrimalCharacter.on_alt_fire_released(this: APrimalCharacter, program: Ar
                 heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"})")
                 heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66408;"},${"@stack66240;"},${"${1i32}"})")
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66408;"},${"@stack66240;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"64832"},${"${16i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66408;"},${"~"},${"${16i32}"},${"${2u64}"})")
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${32u64}"},${"${0u32}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${32u64}"})")
                 heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66408;"})")
@@ -6234,7 +6234,7 @@ pub fn APrimalCharacter.on_run_toggle_released(this: APrimalCharacter, program: 
     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 3))},${"${36u64}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 3))},${"${36u64}"})")
     heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65568;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"65504"},${"${18i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"~"},${"${18i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${36u64}"},${"${0u32}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${36u64}"})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -6291,7 +6291,7 @@ pub fn APrimalCharacter.on_run_toggle_released(this: APrimalCharacter, program: 
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66200;"},${"@stack66032;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"65040"},${"${18i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"~"},${"${18i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${36u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${36u64}"})")
             heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66200;"})")
@@ -9954,7 +9954,7 @@ pub fn APrimalCharacter.try_access_inventory_released(this: APrimalCharacter, pr
     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 4))},${"${48u64}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 4))},${"${48u64}"})")
     heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${"@stack65600;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65752;"},${"65472"},${"${24i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65752;"},${"~"},${"${24i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -10011,7 +10011,7 @@ pub fn APrimalCharacter.try_access_inventory_released(this: APrimalCharacter, pr
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66280;"},${"@stack66112;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66280;"},${"@stack66112;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66280;"},${"@stack66112;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66280;"},${"64960"},${"${24i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66280;"},${"~"},${"${24i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
             heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66280;"})")
@@ -11953,7 +11953,7 @@ pub fn APrimalDinoCharacter.bp_dino_tooltip_custom_taming_progress_bar(this: APr
     let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
     heard.call(">folded%5bPrimalItem_eventBPProcessEditText_Parms::PrimalItem_eventBPProcessEditText_Parms/+3%5d(${"@stack65576;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65568;"},${heard.thing(ark_place(18, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${ark_place(18, 0).to_u32().to_i32()}"},${"${arg2.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"~"},${"${arg2.count}"},${"${2u64}"})")
     if arg2.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg2.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -11974,7 +11974,7 @@ pub fn APrimalDinoCharacter.bp_dino_tooltip_custom_taming_progress_bar(this: APr
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(18, 0))},${"@stack65568;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(18, 0))},${"65504"},${"${arg2.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(18, 0))},${"~"},${"${arg2.count}"},${"${2u64}"})")
     if arg2.data != 0u64 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg2.data)},${"${(arg2.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     } else {
@@ -12036,7 +12036,7 @@ pub fn APrimalDinoCharacter.bp_dino_tooltip_custom_torpidity_progress_bar(this: 
     let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
     heard.call(">folded%5bPrimalItem_eventBPProcessEditText_Parms::PrimalItem_eventBPProcessEditText_Parms/+3%5d(${"@stack65576;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65568;"},${heard.thing(ark_place(18, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${ark_place(18, 0).to_u32().to_i32()}"},${"${arg2.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"~"},${"${arg2.count}"},${"${2u64}"})")
     if arg2.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg2.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -12057,7 +12057,7 @@ pub fn APrimalDinoCharacter.bp_dino_tooltip_custom_torpidity_progress_bar(this: 
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(18, 0))},${"@stack65568;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(18, 0))},${"65504"},${"${arg2.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(18, 0))},${"~"},${"${arg2.count}"},${"${2u64}"})")
     if arg2.data != 0u64 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg2.data)},${"${(arg2.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     } else {
@@ -12575,7 +12575,7 @@ pub fn APrimalDinoCharacter.bp_override_dino_name(this: APrimalDinoCharacter, ar
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65584;"})")
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65560;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65584;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65584;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65584;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -12596,7 +12596,7 @@ pub fn APrimalDinoCharacter.bp_override_dino_name(this: APrimalDinoCharacter, ar
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     heard.call(">folded%5bFString::FString/+3%5d(${heard.thing(ark_place(2, 0))},${"@stack65560;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"65512"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"~"},${"${0i32}"},${"${2u64}"})")
     heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
     heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65560;"})")
     heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65584;"})")
@@ -13294,13 +13294,13 @@ pub fn APrimalDinoCharacter.net_update_dino_name_strings(mut this: APrimalDinoCh
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65584;"})")
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65568;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65584;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65584;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65584;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
     heard.call(">MSVCR120%21memcpy(${(if v6 { heard.thing(0u64) } else { (if v7 { heard.thing(0u64) } else { "@heap;" }) })},${heard.thing(arg0.data)},${"${v15}"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65568;"},${heard.thing(ark_place(17, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${ark_place(17, 0).to_u32().to_i32()}"},${"${arg1.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"~"},${"${arg1.count}"},${"${2u64}"})")
     if arg1.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg1.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -13364,7 +13364,7 @@ pub fn APrimalDinoCharacter.net_update_dino_name_strings(mut this: APrimalDinoCh
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APrimalDinoCharacter::NetUpdateDinoNameStrings.NewTamerString;"},${"@stack66152;"},${"@stack65984;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APrimalDinoCharacter::NetUpdateDinoNameStrings.NewTamerString;"},${"@stack66152;"},${"@stack65984;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66152;"},${"@stack65984;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66152;"},${"65088"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66152;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if arg0.count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
@@ -13373,14 +13373,14 @@ pub fn APrimalDinoCharacter.net_update_dino_name_strings(mut this: APrimalDinoCh
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APrimalDinoCharacter::NetUpdateDinoNameStrings.NewTamedName;"},${"@stack66168;"},${"@stack65968;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APrimalDinoCharacter::NetUpdateDinoNameStrings.NewTamedName;"},${"@stack66168;"},${"@stack65968;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66168;"},${"@stack65968;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66168;"},${"65104"},${"${arg1.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66168;"},${"~"},${"${arg1.count}"},${"${2u64}"})")
             if arg1.count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg1.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
             heard.call(">MSVCR120%21memcpy(${(if v11 { heard.thing(0u64) } else { (if v12 { heard.thing(0u64) } else { "@heap;" }) })},${(if v11 { heard.thing(0u64) } else { (if v12 { heard.thing(0u64) } else { "@heap;" }) })},${"${v16}"})")
             heard.call(">APrimalDinoCharacter::NetUpdateDinoNameStrings_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66152;"},${"@stack66168;"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 4808))},${"@stack66152;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4808))},${"64920"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4808))},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if this.tamer_string_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.tamer_string_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             } else {
@@ -13399,7 +13399,7 @@ pub fn APrimalDinoCharacter.net_update_dino_name_strings(mut this: APrimalDinoCh
                 mm_i_1 += 1u64
             }
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 4824))},${"@stack66168;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4824))},${"64904"},${"${arg1.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4824))},${"~"},${"${arg1.count}"},${"${2u64}"})")
             if this.tamed_name_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.tamed_name_data)},${"${(arg1.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             } else {
@@ -13492,7 +13492,7 @@ pub fn APrimalDinoCharacter.net_update_dino_owner_data(mut this: APrimalDinoChar
     let v14 = v6 || v7
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65576;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65576;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -13556,7 +13556,7 @@ pub fn APrimalDinoCharacter.net_update_dino_owner_data(mut this: APrimalDinoChar
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APrimalDinoCharacter::NetUpdateDinoOwnerData.NewOwningPlayerName;"},${"@stack66136;"},${"@stack65968;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APrimalDinoCharacter::NetUpdateDinoOwnerData.NewOwningPlayerName;"},${"@stack66136;"},${"@stack65968;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66136;"},${"@stack65968;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66136;"},${"65104"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66136;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if arg0.count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
@@ -13566,7 +13566,7 @@ pub fn APrimalDinoCharacter.net_update_dino_owner_data(mut this: APrimalDinoChar
             heard.call(">MSVCR120%21memcpy(@stack66104;,@stack65952;,4)")
             heard.call(">APrimalDinoCharacter::NetUpdateDinoOwnerData_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66136;"},${"${arg1}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 6176))},${"@stack66136;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6176))},${"64936"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6176))},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if this.owning_player_name_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.owning_player_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             } else {
@@ -13991,7 +13991,7 @@ pub fn APrimalDinoCharacter.update_imprinting_details(mut this: APrimalDinoChara
     let v14 = v6 || v7
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65576;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65576;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -14055,7 +14055,7 @@ pub fn APrimalDinoCharacter.update_imprinting_details(mut this: APrimalDinoChara
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APrimalDinoCharacter::UpdateImprintingDetails.NewImprinterName;"},${"@stack66136;"},${"@stack65968;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APrimalDinoCharacter::UpdateImprintingDetails.NewImprinterName;"},${"@stack66136;"},${"@stack65968;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66136;"},${"@stack65968;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66136;"},${"65104"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66136;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if arg0.count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
@@ -14065,7 +14065,7 @@ pub fn APrimalDinoCharacter.update_imprinting_details(mut this: APrimalDinoChara
             heard.call(">MSVCR120%21memcpy(@stack66104;,@stack65952;,8)")
             heard.call(">APrimalDinoCharacter::UpdateImprintingDetails_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66136;"},${"${arg1}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 7784))},${"@stack66136;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 7784))},${"64936"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 7784))},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if this.imprinter_name_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.imprinter_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             } else {
@@ -16564,7 +16564,7 @@ pub fn APrimalStructureItemContainer.net_update_box_name(mut this: APrimalStruct
     let v15 = v7 || v8
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65560;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65560;"},${heard.thing(ark_place(16, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
     if arg0.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -16628,7 +16628,7 @@ pub fn APrimalStructureItemContainer.net_update_box_name(mut this: APrimalStruct
             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APrimalStructureItemContainer::NetUpdateBoxName.NewName;"},${"@stack66104;"},${"@stack65936;"})")
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APrimalStructureItemContainer::NetUpdateBoxName.NewName;"},${"@stack66104;"},${"@stack65936;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66104;"},${"@stack65936;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66104;"},${"65136"},${"${arg0.count}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66104;"},${"~"},${"${arg0.count}"},${"${2u64}"})")
             if arg0.count != 0i32 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
             }
@@ -16636,7 +16636,7 @@ pub fn APrimalStructureItemContainer.net_update_box_name(mut this: APrimalStruct
             heard.call(">APrimalStructureItemContainer::NetUpdateBoxName_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66104;"})")
             if this.role != 3u8 {
                 heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2960))},${"@stack66104;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2960))},${"64968"},${"${arg0.count}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2960))},${"~"},${"${arg0.count}"},${"${2u64}"})")
                 if this.box_name_data != 0u64 {
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.box_name_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
                 } else {
@@ -22326,7 +22326,7 @@ pub fn AShooterPlayerController.conditonal_end_gamepad_modifer_state(mut this: A
             heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 6))},${"${72u64}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 6))},${"${72u64}"})")
             heard.call(">APawn::InterceptInputEvent(${heard.thing(this.pawn)},${"@stack65568;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"65504"},${"${36i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"~"},${"${36i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${72u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${72u64}"})")
             heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000000eu64)},${"~"})")
@@ -22373,7 +22373,7 @@ pub fn AShooterPlayerController.conditonal_end_gamepad_modifer_state(mut this: A
                     heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"})")
                     heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"},${"${1i32}"})")
                     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66200;"},${"@stack66032;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"65040"},${"${36i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"~"},${"${36i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${72u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${72u64}"})")
                     if v1 {
@@ -22499,7 +22499,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_left_shoulder(mut this: AShooter
             heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 6))},${"${72u64}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 6))},${"${72u64}"})")
             heard.call(">APawn::InterceptInputEvent(${heard.thing(this.pawn)},${"@stack65632;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65736;"},${"65440"},${"${36i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65736;"},${"~"},${"${36i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${72u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${72u64}"})")
             heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x8000000eu64)},${"~"})")
@@ -22560,7 +22560,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_left_shoulder(mut this: AShooter
                     heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66264;"},${"@stack66096;"})")
                     heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66264;"},${"@stack66096;"},${"${1i32}"})")
                     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66264;"},${"@stack66096;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66264;"},${"64976"},${"${36i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66264;"},${"~"},${"${36i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${72u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${72u64}"})")
                     if v2 {
@@ -22678,7 +22678,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                 heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                 heard.call(">APawn::InterceptInputEvent(${heard.thing(v9)},${"@stack65704;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"65368"},${"${24i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"~"},${"${24i32}"},${"${2u64}"})")
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                 heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -22735,7 +22735,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                         heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"})")
                         heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"},${"${1i32}"})")
                         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66424;"},${"@stack66256;"})")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"64816"},${"${24i32}"},${"${2u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"~"},${"${24i32}"},${"${2u64}"})")
                         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                         heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                         if v8 {
@@ -22826,7 +22826,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                     heard.call(">APawn::InterceptInputEvent(${heard.thing(v9)},${"@stack65704;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"65368"},${"${24i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"~"},${"${24i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -22883,7 +22883,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"})")
                             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"},${"${1i32}"})")
                             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66424;"},${"@stack66256;"})")
-                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"64816"},${"${24i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"~"},${"${24i32}"},${"${2u64}"})")
                             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                             if v8 {
@@ -22976,7 +22976,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                 heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                 heard.call(">APawn::InterceptInputEvent(${heard.thing(v9)},${"@stack65704;"})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"65368"},${"${24i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"~"},${"${24i32}"},${"${2u64}"})")
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                 heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                 heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -23033,7 +23033,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                         heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"})")
                         heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"},${"${1i32}"})")
                         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66424;"},${"@stack66256;"})")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"64816"},${"${24i32}"},${"${2u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"~"},${"${24i32}"},${"${2u64}"})")
                         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                         heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                         if v8 {
@@ -23124,7 +23124,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 7))},${"${48u64}"})")
                     heard.call(">APawn::InterceptInputEvent(${heard.thing(v9)},${"@stack65704;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"65368"},${"${24i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65896;"},${"~"},${"${24i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000000eu64)},${"~"})")
@@ -23181,7 +23181,7 @@ pub fn AShooterPlayerController.end_ark_gamepad_right_shoulder(this: AShooterPla
                             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"})")
                             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66424;"},${"@stack66256;"},${"${1i32}"})")
                             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66424;"},${"@stack66256;"})")
-                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"64816"},${"${24i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66424;"},${"~"},${"${24i32}"},${"${2u64}"})")
                             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${48u64}"},${"${0u32}"})")
                             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${48u64}"})")
                             if v8 {
@@ -23797,7 +23797,7 @@ pub fn AShooterPlayerController.set_mission_waypoint_info(mut this: AShooterPlay
     let v5 = if v2 { (if v3 { this.mission_waypoint_waypoint_title_data } else { v4 }) } else { v4 }
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 4824))},${heard.thing(ark_place(16, 0))})")
     if ark_place(1, 4824) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4824))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 4824))},${"~"},${"${arg0.count}"},${"${2u64}"})")
         if this.mission_waypoint_waypoint_title_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.mission_waypoint_waypoint_title_data)},${"${(arg0.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
         } else {
@@ -23879,7 +23879,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">APawn::InterceptInputEvent(${heard.thing(this.pawn)},${"@stack65568;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"65504"},${"${35i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"~"},${"${35i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000000eu64)},${"~"})")
@@ -23926,7 +23926,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"})")
                             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"},${"${1i32}"})")
                             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66200;"},${"@stack66032;"})")
-                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"65040"},${"${35i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"~"},${"${35i32}"},${"${2u64}"})")
                             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                             if v2 {
@@ -23959,7 +23959,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">APawn::InterceptInputEvent(${heard.thing(this.pawn)},${"@stack65568;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"65504"},${"${35i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"~"},${"${35i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000000eu64)},${"~"})")
@@ -24006,7 +24006,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"})")
                             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"},${"${1i32}"})")
                             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66200;"},${"@stack66032;"})")
-                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"65040"},${"${35i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"~"},${"${35i32}"},${"${2u64}"})")
                             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                             if v2 {
@@ -24041,7 +24041,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">APawn::InterceptInputEvent(${heard.thing(this.pawn)},${"@stack65568;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"65504"},${"${35i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"~"},${"${35i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000000eu64)},${"~"})")
@@ -24088,7 +24088,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"})")
                             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"},${"${1i32}"})")
                             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66200;"},${"@stack66032;"})")
-                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"65040"},${"${35i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"~"},${"${35i32}"},${"${2u64}"})")
                             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                             if v2 {
@@ -24121,7 +24121,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                     heard.call(">FGenericPlatformString::Memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${heard.thing(ark_place(3, 8))},${"${70u64}"})")
                     heard.call(">APawn::InterceptInputEvent(${heard.thing(this.pawn)},${"@stack65568;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"65504"},${"${35i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65672;"},${"~"},${"${35i32}"},${"${2u64}"})")
                     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000000eu64)},${"~"})")
@@ -24168,7 +24168,7 @@ pub fn AShooterPlayerController.start_ark_gamepad_left_shoulder(mut this: AShoot
                             heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"})")
                             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack66200;"},${"@stack66032;"},${"${1i32}"})")
                             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack66200;"},${"@stack66032;"})")
-                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"65040"},${"${35i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66200;"},${"~"},${"${35i32}"},${"${2u64}"})")
                             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
                             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${70u64}"})")
                             if v2 {
@@ -26562,7 +26562,7 @@ pub fn FCompositeNavModifier.add_3(mut this: FCompositeNavModifier, arg0: FSimpl
     if v33 != 0u64 {
         heard.call(">FSimpleLinkNavModifier::FSimpleLinkNavModifier(${heard.thing(v33)},${heard.thing(ark_place(16, 0))})")
         heard.call(">TArray<FNavigationLink%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FNavigationLink%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v87)},${heard.thing(ark_place(16, 8))},${"~"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v87)},${"${ark_place(16, 8).to_u32().to_i32()}"},${"${arg0.links_count}"},${"${56u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v87)},${"~"},${"${arg0.links_count}"},${"${56u64}"})")
         if v46 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v47)},${"${v48}"},${"${0u32}"})")
         } else {
@@ -26587,7 +26587,7 @@ pub fn FCompositeNavModifier.add_3(mut this: FCompositeNavModifier, arg0: FSimpl
             }
         }
         heard.call(">TArray<FNavigationSegmentLink%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FNavigationSegmentLink%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v88)},${heard.thing(ark_place(16, 24))},${"~"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v88)},${"${ark_place(16, 24).to_u32().to_i32()}"},${"${arg0.segment_links_count}"},${"${80u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v88)},${"~"},${"${arg0.segment_links_count}"},${"${80u64}"})")
         if v56 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v57)},${"${v58}"},${"${0u32}"})")
         } else {
@@ -34322,7 +34322,7 @@ pub fn FScopedMovementUpdate.append_overlaps(mut this: FScopedMovementUpdate, ar
     let v15 = if v11 { (if v12 { this.overlaps_at_end_data } else { v14 }) } else { v14 }
     if arg0.count != 0i32 {
         if v3 {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 104))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${v2.to_i32()}"},${"${152u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 104))},${"~"},${"${v2.to_i32()}"},${"${152u64}"})")
             if this.pending_overlaps_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.pending_overlaps_data)},${"${v6}"},${"${0u32}"})")
             } else {
@@ -34349,7 +34349,7 @@ pub fn FScopedMovementUpdate.append_overlaps(mut this: FScopedMovementUpdate, ar
     if arg1 != 0u64 {
         if ark_place(1, 120) != arg1 {
             heard.call(">TArray<FOverlapInfo%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FOverlapInfo%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(1, 120))},${heard.thing(arg1)},${"~"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 120))},${"${arg1.to_u32().to_i32()}"},${"${arg1_at.count}"},${"${152u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 120))},${"~"},${"${arg1_at.count}"},${"${152u64}"})")
             if this.overlaps_at_end_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.overlaps_at_end_data)},${"${v13}"},${"${0u32}"})")
             } else {
@@ -34499,7 +34499,7 @@ pub fn FSlateDataPayload.set_gradient_payload_properties(mut this: FSlateDataPay
     let v5 = if (v4 == 0u64) { 0u64 } else { this.gradient_stops_data }
     let v6 = if v2 { (if v3 { this.gradient_stops_data } else { v5 }) } else { v5 }
     if ark_place(1, 120) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 120))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${24u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 120))},${"~"},${"${arg0.count}"},${"${24u64}"})")
         if this.gradient_stops_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.gradient_stops_data)},${"${v4}"},${"${0u32}"})")
         } else {
@@ -38688,7 +38688,7 @@ pub fn UBlueprintGeneratedClass.get_generated_classes_hierarchy(arg0: u64, mut a
     let v1 = arg1.room == 0i32
     let v2 = arg1.data == 0u64
     if arg1.room != 0i32 {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(17, 0))},${"${ark_place(17, 0).to_u32().to_i32()}"},${"${0i32}"},${"${8u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(17, 0))},${"~"},${"${0i32}"},${"${8u64}"})")
         if arg1.data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg1.data)},${"${0u64}"},${"${0u32}"})")
         }
@@ -39653,7 +39653,7 @@ pub fn UMissionPrerequisite.is_satisfied(this: UMissionPrerequisite, arg0: u64, 
     let v6 = arg3.count.to_i64().to_u64().wrapping_add(arg3.count.to_i64().to_u64())
     heard.call(">folded%5bMissionPrerequisite_eventIsSatisfied_Parms::MissionPrerequisite_eventIsSatisfied_Parms/+2%5d(${"@stack65592;"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack65568;"},${heard.thing(ark_place(19, 0))})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"${ark_place(19, 0).to_u32().to_i32()}"},${"${arg3.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"~"},${"${arg3.count}"},${"${2u64}"})")
     if arg3.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(arg3.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     }
@@ -39692,7 +39692,7 @@ pub fn UMissionPrerequisite.is_satisfied(this: UMissionPrerequisite, arg0: u64, 
     }
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(19, 0))},${"@stack65568;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(19, 0))},${"65504"},${"${arg3.count}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(19, 0))},${"~"},${"${arg3.count}"},${"${2u64}"})")
     if arg3.data != 0u64 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg3.data)},${"${(arg3.count.to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
     } else {
@@ -40189,14 +40189,14 @@ pub fn UPaintingCache.get_my_paintings_save_dir(mut heard: Heard) -> FString {
     heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${12i32}"},${heard.thing(ark_place(3, 19))},${"${12i32}"},${"${63u16}"})")
     heard.call(">FPaths::GameSavedDir(${"@stack65584;"})")
     heard.call(">folded%5bFString::FString/+3%5d(${"@stack65856;"},${"@stack65584;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65856;"},${"65488"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65856;"},${"~"},${"${0i32}"},${"${2u64}"})")
     heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65856;"},${"${12i32}"})")
     heard.call(">DefaultCalculateSlack<int%3e(${"${12i32}"},${"${0i32}"},${"${2u64}"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65856;"},${"${0i32}"},${"${32i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${64u64}"},${"${0u32}"})")
     heard.call(">folded%5bFString::FString/+3%5d(${heard.thing(ark_place(2, 0))},${"@stack65856;"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"65216"},${"${12i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"~"},${"${12i32}"},${"${2u64}"})")
     heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${24u64}"},${"${0u32}"})")
     heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${24u64}"})")
     heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65856;"})")

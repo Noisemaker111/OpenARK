@@ -118,7 +118,7 @@ pub fn AActor.get_components_u_camera_component(this: AActor, mut arg0: TArray_U
     let v5 = if (this.owned_components_count.to_i64().to_u64() == 0u64) { 0u64 } else { arg0.data }
     if v1 {
         if arg0.room != this.owned_components_count {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${this.owned_components_count}"},${"${8u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 0))},${"~"},${"${this.owned_components_count}"},${"${8u64}"})")
             if arg0.data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg0.data)},${"${(this.owned_components_count.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
             } else {

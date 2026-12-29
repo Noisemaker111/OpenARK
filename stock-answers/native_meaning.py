@@ -2383,8 +2383,14 @@ class Reader:
                 raw_name = self.fetch(this_p, 8, s)
                 if raw_name.op == "named":
                     text = raw_name.a[0] + (f"_{raw_name.a[1] - 1}" if raw_name.a[1] else "")
-                elif is_const(raw_name, 0):
-                    text = "None"
+                elif raw_name.op == "const":
+                    idx, num = raw_name.a[0] & 0xFFFFFFFF, raw_name.a[0] >> 32
+                    if idx == 0:
+                        text = "None"
+                    elif idx in self.a.name_of_index:
+                        text = self.a.name_of_index[idx] + (f"_{num - 1}" if num else "")
+                    else:
+                        raise NotPlain("calls " + name)
                 else:
                     raise NotPlain("calls " + name)
                 if name == "FName::AppendString":
@@ -3836,6 +3842,10 @@ class Reader:
                     out.append((t, node("unseen", 64)))
                     continue
             v = self.argument(s, i, t)
+            if (i < 4 and (t in ("bool", "int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long")
+                           or t.startswith("enum ") and not t.endswith(("*", "&"))) and points(v)):
+                out.append((t, node("unseen", 64)))
+                continue
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
             out.append((t, ext(v, 0, 8 * n)))

@@ -180,7 +180,7 @@ pub fn FArrangedChildren.append(mut this: FArrangedChildren, arg0: FArrangedChil
     let v8 = if v3 { (if v4 { (if v5 { this.array_data } else { v7 }) } else { v7 }) } else { this.array_data }
     if arg0.array_count != 0i32 {
         if v3 {
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${v2.to_i32()}"},${"${72u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8))},${"~"},${"${v2.to_i32()}"},${"${72u64}"})")
             if this.array_data != 0u64 {
                 heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.array_data)},${"${v6}"},${"${0u32}"})")
             } else {
@@ -761,7 +761,7 @@ pub fn FSlateApplication.release_joystick_capture(mut this: FSlateApplication, a
     let v16 = ark_place(1, 336).wrapping_add((arg0.to_u64() << 5u64))
     let v17 = if v7 { this.joystick_captor_weak_paths_6_widgets_count.to_u32() } else { this.joystick_captor_weak_paths_7_widgets_count.to_u32() }
     heard.call(">TArray<FArrangedWidget%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FArrangedWidget%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65576;"},${"@stack65632;"},${"~"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"65440"},${"${0i32}"},${"${72u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"~"},${"${0i32}"},${"${72u64}"})")
     heard.call(">FWeakWidgetPath::FWeakWidgetPath(${"@stack65616;"},${"@stack65584;"})")
     heard.call(">FWeakWidgetPath::operator%3d(${heard.thing(v16)},${"@stack65616;"})")
     if !(if v1 { (this.joystick_captor_weak_paths_0_widgets_count == 0i32) } else { (if v2 { (this.joystick_captor_weak_paths_1_widgets_count == 0i32) } else { (if v3 { (this.joystick_captor_weak_paths_2_widgets_count == 0i32) } else { (if v4 { (this.joystick_captor_weak_paths_3_widgets_count == 0i32) } else { (if v5 { (this.joystick_captor_weak_paths_4_widgets_count == 0i32) } else { (if v6 { (this.joystick_captor_weak_paths_5_widgets_count == 0i32) } else { (v17 == 0u32) }) }) }) }) }) }) {
@@ -802,7 +802,7 @@ pub fn FSlateApplication.release_joystick_capture(mut this: FSlateApplication, a
         }
     }
     heard.call(">TArray<TWeakPtr<SWidget%2c0%3e%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<TWeakPtr<SWidget%2c0%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v16)},${"@stack65616;"},${"~"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v16)},${"65456"},${"${0i32}"},${"${16u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v16)},${"~"},${"${0i32}"},${"${16u64}"})")
     if !v9 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing((if v1 { was_joystick_captor_weak_paths_0_widgets_data } else { (if v2 { was_joystick_captor_weak_paths_1_widgets_data } else { (if v3 { was_joystick_captor_weak_paths_2_widgets_data } else { (if v4 { was_joystick_captor_weak_paths_3_widgets_data } else { (if v5 { was_joystick_captor_weak_paths_4_widgets_data } else { (if v6 { was_joystick_captor_weak_paths_5_widgets_data } else { v8 }) }) }) }) }) }))},${"${0u64}"},${"${0u32}"})")
     }
@@ -973,7 +973,7 @@ pub fn FSlateDataPayload.set_lines_payload_properties(mut this: FSlateDataPayloa
     let v4 = if (arg0.count.to_i64().to_u64() == 0u64) { 0u64 } else { this.points_data }
     let v5 = if v2 { (if v3 { this.points_data } else { v4 }) } else { v4 }
     if ark_place(1, 144) != ark_place(16, 0) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 144))},${"${ark_place(16, 0).to_u32().to_i32()}"},${"${arg0.count}"},${"${8u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 144))},${"~"},${"${arg0.count}"},${"${8u64}"})")
         if this.points_data != 0u64 {
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.points_data)},${"${(arg0.count.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
         } else {

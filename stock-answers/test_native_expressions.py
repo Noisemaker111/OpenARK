@@ -421,3 +421,20 @@ class Wave6Simplifications(TestCase):
             c = nm.node("named", 1, "c")
             cond_step = nm.ite(c, stepped, aligned)
             self.assertIs(nm.ext(cond_step, 0, 3), nm.const(0, 3))
+
+    def test_handed_marks_pointer_in_scalar_or_enum_register_as_unseen(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.stored = lambda sig: False
+            r.places = SimpleNamespace(size=lambda t: 8 if t.endswith("*") else 4)
+            r.name_scopes, r.inside = set(), []
+            sig = SimpleNamespace(member=True, params=("int", "enum EIncludeSuperFlag::Type"))
+            s = nm.State()
+            s.regs = {
+                "rcx": nm.node("ptr", 64, "this", 0),
+                "rdx": nm.node("ptr", 64, "arg0", 0),
+                "r8": nm.node("ptr", 64, "stack", -24),
+            }
+            got = r.handed(sig, s)
+            self.assertEqual(got[1][1].op, "unseen")
+            self.assertEqual(got[2][1].op, "unseen")
