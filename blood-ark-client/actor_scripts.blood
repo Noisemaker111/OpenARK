@@ -27,6 +27,9 @@ struct ClientScripts {
     graphs: Map<str, AnimGraph> = Map.new()
     playing: Map<u64, PlayingGraph> = Map.new()
     animations: Set<str> = Set.new()
+    overlap_bindings: Map<str, Vec<OverlapBinding>> = Map.new()
+    overlaps: Set<str> = Set.new()
+    level_actor: Option<blood_ark_bpvm.ObjectId> = .None
     loaded: Set<str>
     faults: Set<str> = Set.new<str>()
 }
@@ -135,6 +138,13 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
     let queued: Set<str> = Set.new()
     let links = Vec.new<(str, Option<blood_ark_bpvm.ObjectId>)>()
+    let moved = false
+    let passengers_changed = false
+    let flight_changed = false
+    let baby_changed = false
+    let was_baby = s.host.held(id, "bIsBaby").as_bool()
+    let prev_age = s.host.held_num(id, "BabyAge")
+    let old_carried: Option<Option<blood_ark_bpvm.ObjectId>> = .None
     for n in news {
         let class = said.classes.get_view(n.class) ?? continue
         let part = class.values[n.index]
@@ -146,10 +156,17 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             if n.v.n != 0u64 && !s.actors.contains(n.v.n.to_u32()) { s.unresolved.push((id, n.clone())); continue }
             if queued.insert(n.name.clone()) { links.push((n.name.clone(), s.host.held(id, n.name).as_object())) }
         }
+        if part.ty.kind == .Object && part.told && n.name == "CarriedCharacter" && s.host.is_a(id, "PrimalDinoCharacter") {
+            if old_carried is .None { old_carried = .Some(s.host.held(id, "CarriedCharacter").as_object()) }
+        }
         let value = s.value(part.ty, n.v) ?? continue
         if part.told && part.ty.kind == WireKind.Bit && (n.name == "bIsSleeping" || n.name == "bIsDead")
             && s.host.is_a(id, "PrimalCharacter") && s.host.held(id, n.name).as_bool() != value.as_bool()
             && !life.contains(n.name) { life.push(n.name.clone()) }
+        if part.told && n.name == "bIsFlying" && s.host.is_a(id, "PrimalDinoCharacter")
+            && s.host.held(id, "bIsFlying").as_bool() != value.as_bool() { flight_changed = true }
+        if (n.name == "BabyAge" || n.name == "bIsBaby") && s.host.is_a(id, "PrimalDinoCharacter") { baby_changed = true }
+        if part.told && n.name == "PassengerPerSeat" && s.host.is_a(id, "PrimalDinoCharacter") { passengers_changed = true }
         if n.name == "ReplicatedMovementMode" && value is .Byte(packed) { mode = .Some(packed) }
         if n.name == "ReplicatedMovement" {
             s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
@@ -157,6 +174,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             let motion = s.host.take_or_init_movement(id)
             motion.velocity = value.get_struct_field("LinearVelocity").as_vector()
             s.host.movement.insert(id.id, move motion)
+            moved = true
         }
         if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
         let array = n.which > 0u32 || n.index + 1u64 < class.values.len() && class.values[n.index + 1u64].name == n.name
@@ -179,6 +197,10 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     }
     // Finish every write in this update before the first listener can read the object.
     for link in links { s.actor_link(id, link.0, link.1) }
+    if old_carried is .Some(prev) && s.host.is_valid_object(id) { s.sync_carried(id, prev) }
+    if passengers_changed && s.host.is_valid_object(id) { s.sync_passengers(id) }
+    if flight_changed && s.host.is_valid_object(id) { s.sync_flight(id) }
+    if baby_changed && s.host.is_valid_object(id) { s.sync_baby_age(id, was_baby, prev_age) }
     if mode is .Some(packed) && s.host.is_valid_object(id) { s.host.apply_network_mode(id, packed) }
     for name in life {
         if !s.host.is_valid_object(id) { return }
@@ -190,6 +212,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         if !s.host.is_valid_object(id) { return }
         let _ = s.host.raise(id, notice.0, [notice.1.clone()])
     }
+    if moved && s.host.is_valid_object(id) { s.update_overlaps(id) }
 }
 
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_Rider, SetRider, ForceClearRider, ClearRider
@@ -229,6 +252,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
     if !s.host.is_valid_object(id) { return }
     s.apply(id, said, news)
     if !s.host.post_net_init(id) { return }
+    s.update_overlaps(id)
     for pending in std.mem.take(mut s.unresolved) {
         if !s.host.is_valid_object(pending.0) { continue }
         if pending.1.v.n.to_u32() == actor.guid { s.apply(pending.0, said, [pending.1.clone()]) }
@@ -240,6 +264,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
 /// @runs AActor::ReceiveDestroyed AActor::ReceiveEndPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
     if s.actors.remove(guid) is .Some(id) {
+        s.clear_overlaps(id)
         if s.host.is_valid_object(id) { s.host.leave_world(id) }
         if s.attached.remove(id.id) is .Some(meshes) { for mesh in meshes {
             if s.host.held(mesh, "AnimScriptInstance").as_object() is .Some(anim) { let _ = s.playing.remove(anim.id) }

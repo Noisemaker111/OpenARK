@@ -43,6 +43,21 @@ fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, 
     result
 }
 
+/// Validate snap point compatibility between a placed structure and a target parent structure.
+/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo
+/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo
+fn ClientScripts.snap_valid(mut s: ClientScripts, piece: blood_ark_bpvm.ObjectId, parent: blood_ark_bpvm.ObjectId, snap_index: i32) -> bool {
+    if !s.host.is_valid_object(piece) || !s.host.is_valid_object(parent) { return false }
+    if !s.host.is_a(piece, "PrimalStructure") || !s.host.is_a(parent, "PrimalStructure") { return false }
+    if s.host.raise(piece, "IsValidSnapPointFrom", [.Object(.Some(parent)), .Int(snap_index)]) is .Some(.Bool(ok)) && !ok {
+        return false
+    }
+    if s.host.raise(parent, "IsValidSnapPointTo", [.Object(.Some(piece)), .Int(snap_index)]) is .Some(.Bool(ok)) && !ok {
+        return false
+    }
+    true
+}
+
 fn LiveUdpSession.check_placement(mut sess: LiveUdpSession, item: ReplicatedInventoryItem, pose: BuildPose, confirm: bool) -> Option<i32> needs { std.sys.Fs } {
     if item.quantity == 0u32 { return .None }
     let path = sess.guid_cache.full_path(item.archetype_guid)

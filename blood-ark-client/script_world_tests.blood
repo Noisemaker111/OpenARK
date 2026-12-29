@@ -1,0 +1,224 @@
+namespace blood_ark_client
+
+fn make_bp_event(mut s: ClientScripts, class_name: str, event: str) {
+    let table = blood_ark_bpvm.CompileSymbols.empty()
+    let ret = blood_ark_bpvm.RawExpr { token: 0x04u8, args: [.Expr(Box.new(blood_ark_bpvm.RawExpr { token: 0x0bu8, args: [] }))] }
+    let code = blood_ark_bpvm.RawScript { memory_size: blood_ark_bpvm.calc_raw_expr_mem_size(ret).to_i32(), exprs: [move ret] }
+    let f = blood_ark_bpvm.compile_raw_script(event, class_name, 0u32, [], [], code, table)
+    let _ = s.host.memory.add_blueprint_function(class_name, move f)
+}
+
+test "replicated passenger seats, carried character, flight and baby age dispatch creature events" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestDino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestRider", .Some("PrimalCharacter")))
+        for ev in ["BPNotifyAddPassenger", "BPNotifyClearPassenger", "BPDidClearCarriedCharacter", "BPOnSetFlight", "BPBecomeAdult", "BPBecomeBaby"] {
+            make_bp_event(mut s, "TestDino", ev)
+        }
+        let dino = s.host.memory.spawn_object("Dino0", "TestDino")
+        let rider = s.host.memory.spawn_object("Rider0", "TestRider")
+        s.actors.insert(10u32, dino)
+        s.actors.insert(20u32, rider)
+
+        // 1. PassengerPerSeat add then remove
+        s.host.keep(dino, "PassengerPerSeat", .Array([.Object(.Some(rider))]))
+        s.sync_passengers(dino)
+        assert(s.host.has_run("TestDino", "BPNotifyAddPassenger"))
+        assert(s.host.held(dino, "bIsCarryingPassenger") == .Bool(true))
+        assert(s.host.held(rider, "bIsCarriedAsPassenger") == .Bool(true))
+        assert(s.host.held(rider, "CarryingDino") == .Object(.Some(dino)))
+        assert(!s.host.has_run("TestDino", "BPNotifyClearPassenger"))
+
+        s.host.keep(dino, "PassengerPerSeat", .Array([.Object(.None)]))
+        s.sync_passengers(dino)
+        assert(s.host.has_run("TestDino", "BPNotifyClearPassenger"))
+        assert(s.host.held(dino, "bIsCarryingPassenger") == .Bool(false))
+        assert(s.host.held(rider, "bIsCarriedAsPassenger") == .Bool(false))
+
+        // 2. CarriedCharacter set then clear
+        s.host.keep(dino, "CarriedCharacter", .Object(.Some(rider)))
+        s.sync_carried(dino, .None)
+        assert(s.host.held(dino, "bIsCarryingCharacter") == .Bool(true))
+        assert(s.host.held(rider, "bIsCarried") == .Bool(true))
+        assert(!s.host.has_run("TestDino", "BPDidClearCarriedCharacter"))
+
+        s.host.keep(dino, "CarriedCharacter", .Object(.None))
+        s.sync_carried(dino, .Some(rider))
+        assert(s.host.has_run("TestDino", "BPDidClearCarriedCharacter"))
+        assert(s.host.held(dino, "bIsCarryingCharacter") == .Bool(false))
+        assert(s.host.held(rider, "bIsCarried") == .Bool(false))
+
+        // 3. Flight bit change
+        s.host.keep(dino, "bIsFlying", .Bool(true))
+        s.sync_flight(dino)
+        assert(s.host.has_run("TestDino", "BPOnSetFlight"))
+
+        // 4. BabyAge transition to adult
+        s.host.keep(dino, "bIsBaby", .Bool(true))
+        s.host.keep(dino, "BabyAge", .Float(0.5f32))
+        s.sync_baby_age(dino, true, 0.25f32)
+        assert(!s.host.has_run("TestDino", "BPBecomeAdult"))
+
+        s.host.keep(dino, "BabyAge", .Float(1.0f32))
+        s.sync_baby_age(dino, true, 0.5f32)
+        assert(s.host.has_run("TestDino", "BPBecomeAdult"))
+        assert(s.host.held(dino, "bIsBaby") == .Bool(false))
+        assert(s.host.held(dino, "BabyAge") == .Float(1.0f32))
+    }
+}
+
+test "day cycle temperature query and mission phase multicast run on replicated client actors" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestDayCycle", .Some("DayCycleManager")))
+        make_bp_event(mut s, "TestDayCycle", "BPAdjustTemperature")
+        let dcm = s.host.memory.spawn_object("DayCycle0", "TestDayCycle")
+        s.actors.insert(30u32, dcm)
+        let t = s.temperature_at(blood_ark_bpvm.Vec3.zero(), .None, 24.5f32, .None)
+        assert(s.host.has_run("TestDayCycle", "BPAdjustTemperature"))
+        assert(t == 24.5f32)
+
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMission", .Some("MissionType")))
+        make_bp_event(mut s, "TestMission", "OnMissionPhaseStarted")
+        let mission = s.host.memory.spawn_object("Mission0", "TestMission")
+        let layout = wire_class("AMissionType")
+        s.actor_calls.insert("TestMission", layout.clone())
+        s.host.keep(mission, "Role", .Byte(3u8))
+        let cache = ClientNetGuidCache.new()
+        let nil = drop_content("")
+        let w = actor_request(layout, "MultiMissionPhaseStarted", [wire_name("PhaseA"), wire_name("PhaseB")])?
+        s.actor_message(nil, mission, false, cache, w.num_bits, w.buf.view_of())
+        assert(!s.host.has_run("TestMission", "OnMissionPhaseStarted"))
+
+        s.host.keep(mission, "Role", .Byte(1u8))
+        s.actor_message(nil, mission, false, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.has_run("TestMission", "OnMissionPhaseStarted"))
+    }
+}
+
+test "component overlap tracking fires begin on entry and end on separation or close" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TriggerZone", .Some("Actor")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Walker", .Some("Actor")))
+        make_bp_event(mut s, "TriggerZone", "OnZoneBegin")
+        make_bp_event(mut s, "TriggerZone", "OnZoneEnd")
+        s.overlap_bindings.insert("TriggerZone", [OverlapBinding { component: "Box", begin_fn: "OnZoneBegin", end_fn: "OnZoneEnd" }])
+
+        let zone = s.host.spawn_actor_at("TriggerZone", blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 0.0f32), .None)
+        let walker = s.host.spawn_actor_at("Walker", blood_ark_bpvm.Vec3.new(500.0f32, 0.0f32, 0.0f32), .None)
+        s.actors.insert(40u32, zone)
+        s.actors.insert(41u32, walker)
+
+        s.update_overlaps(walker)
+        assert(!s.host.has_run("TriggerZone", "OnZoneBegin"))
+        assert(!s.host.has_run("TriggerZone", "OnZoneEnd"))
+
+        s.host.set_actor_location(walker, blood_ark_bpvm.Vec3.new(50.0f32, 0.0f32, 0.0f32))
+        s.update_overlaps(walker)
+        assert(s.host.has_run("TriggerZone", "OnZoneBegin"))
+        assert(!s.host.has_run("TriggerZone", "OnZoneEnd"))
+
+        s.host.set_actor_location(walker, blood_ark_bpvm.Vec3.new(600.0f32, 0.0f32, 0.0f32))
+        s.update_overlaps(walker)
+        assert(s.host.has_run("TriggerZone", "OnZoneEnd"))
+    }
+}
+
+test "screen widget delegates and item custom overlay dispatch cleanly" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestUI", .Some("UserWidget")))
+        for ev in ["OnSliderMoved", "OnComboPicked", "OnCheckToggled"] { make_bp_event(mut s, "TestUI", ev) }
+        let owner = s.host.memory.spawn_object("ui_0", "TestUI")
+        let slider = s.host.memory.spawn_object("ui_0/slider", "Slider")
+        let combo = s.host.memory.spawn_object("ui_0/combo", "ComboBoxString")
+        let check = s.host.memory.spawn_object("ui_0/check", "CheckBox")
+        for id in [slider, combo, check] { s.host.keep(id, "bIsEnabled", .Bool(true)) }
+
+        let tree = ScreenTree {}
+        tree.slots.push(ScreenSlot { id: slider, node: 1u64, owner })
+        tree.slots.push(ScreenSlot { id: combo, node: 2u64, owner })
+        tree.slots.push(ScreenSlot { id: check, node: 3u64, owner })
+        tree.value_changes.insert(1u64, "OnSliderMoved")
+        tree.selections.insert(2u64, "OnComboPicked")
+        tree.check_changes.insert(3u64, "OnCheckToggled")
+
+        tree.slider_changed(mut s.host, 1u64, 0.75f32)
+        assert(s.host.has_run("TestUI", "OnSliderMoved"))
+        assert(s.host.held(slider, "Value") == .Float(0.75f32))
+
+        tree.selection_changed(mut s.host, 2u64, "High", 0u8)
+        assert(s.host.has_run("TestUI", "OnComboPicked"))
+
+        tree.check_changed(mut s.host, 3u64, true)
+        assert(s.host.has_run("TestUI", "OnCheckToggled"))
+        assert(s.host.held(check, "CheckedState") == .Byte(1u8))
+
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestItem", .Some("PrimalItem")))
+        make_bp_event(mut s, "TestItem", "BPGetCustomInventoryWidgetText")
+        make_bp_event(mut s, "TestItem", "BPGetCustomInventoryWidgetTextColor")
+        let item = s.host.memory.spawn_object("item_0", "TestItem")
+        let _ = item_widget_overlay(mut s.host, item)
+        assert(s.host.has_run("TestItem", "BPGetCustomInventoryWidgetText"))
+        assert(s.host.has_run("TestItem", "BPGetCustomInventoryWidgetTextColor"))
+
+        // Tick and RemovedFromViewport on mounted ScreenTree
+        make_bp_event(mut s, "TestUI", "Tick")
+        make_bp_event(mut s, "TestUI", "RemovedFromViewport")
+        tree.opened = true
+        tree.members.push(ScreenMember { id: owner, scope: "ui_0", package: "/Game/Test/UI" })
+        tree.tick(mut s.host, 0.016f32)
+        assert(s.host.has_run("TestUI", "Tick"))
+        tree.close(mut s.host)
+        assert(s.host.has_run("TestUI", "RemovedFromViewport"))
+        assert(!tree.opened)
+    }
+}
+
+test "placement snap checks, movement axis interception, buff postprocess, floating hud and gravity scale dispatch" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestPiece", .Some("PrimalStructure")))
+        make_bp_event(mut s, "TestPiece", "IsValidSnapPointFrom")
+        make_bp_event(mut s, "TestPiece", "IsValidSnapPointTo")
+        let piece = s.host.memory.spawn_object("Piece0", "TestPiece")
+        let parent = s.host.memory.spawn_object("Parent0", "TestPiece")
+        assert(s.snap_valid(piece, parent, 2i32))
+        assert(s.host.has_run("TestPiece", "IsValidSnapPointFrom"))
+        assert(s.host.has_run("TestPiece", "IsValidSnapPointTo"))
+
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMount", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestBuff", .Some("PrimalBuff")))
+        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale"] { make_bp_event(mut s, "TestMount", ev) }
+        for ev in ["BPCheckPreventInput", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "BPGetGravityZScale"] {
+            make_bp_event(mut s, "TestBuff", ev)
+        }
+        let mount = s.host.memory.spawn_object("Mount0", "TestMount")
+        let buff = s.host.memory.spawn_object("Buff0", "TestBuff")
+        s.host.keep(buff, "Instigator", .Object(.Some(mount)))
+        s.host.keep(buff, "bUsesInstigator", .Bool(true))
+        let _ = s.host.post_net_init(buff)
+        s.host.client_buff_wearer(buff, .None)
+
+        let (bf, br) = ScriptControls.move_axes(mut s.host, mount, 1u8, 1.0f32, -1.0f32)
+        assert(!bf && !br)
+        assert(s.host.has_run("TestBuff", "BPCheckPreventInput"))
+        assert(s.host.has_run("TestMount", "BP_InterceptMoveForward"))
+        assert(s.host.has_run("TestMount", "BP_InterceptMoveRight"))
+
+        let pp = s.buff_postprocess(mount)
+        assert(pp.len() == 1u64 && pp[0].1 == 1.0f32)
+        assert(s.host.has_run("TestBuff", "AllowPostProcessEffect"))
+        assert(s.host.has_run("TestBuff", "GetBuffPostprocessIntensity"))
+
+        s.buff_floating_hud(mount, .None, 640.0f32, 360.0f32, 1.0f32)
+        assert(s.host.has_run("TestBuff", "DrawBuffFloatingHUD"))
+
+        let g = s.gravity_z_scale(mount, 1.0f32)
+        assert(g == 1.0f32)
+        assert(s.host.has_run("TestBuff", "BPGetGravityZScale"))
+        assert(s.host.has_run("TestMount", "BPGetGravityZScale"))
+    }
+}
