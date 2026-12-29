@@ -24,6 +24,8 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
             s.enabled_handler(obj, class, "bUseBPOnVariantSwitch", "BPOnVariantSwitch", mut out)
         }
         s.enabled_handler(obj, class, "bBlueprintDrawHUD", "BlueprintDrawHUD", mut out)
+        s.enabled_handler(obj, class, "bBPPostSetStructureCollisionChannels", "BPPostSetStructureCollisionChannels", mut out)
+        s.enabled_handler(obj, class, "bUseBPTreatAsFoundationForSnappedStructure", "BPTreatAsFoundationForSnappedStructure", mut out)
     }
     if !buff && !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
     let ticks = !(s.host.held(obj, "bCanEverTick") is .Bool(false)) && !s.host.held(obj, "bTickFunctionDisabled").as_bool()
@@ -46,6 +48,9 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
             s.enabled_handler(obj, class, "bUseBPPreventFirstPerson", "BPPreventFirstPerson", mut out)
             s.enabled_handler(obj, class, "bBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", mut out)
             s.enabled_handler(obj, class, "bUseBPNotifyOtherBuffActivated", "BPNotifyOtherBuffActivated", mut out)
+            s.enabled_handler(obj, class, "bUseBPNotifyOtherBuffDeactivated", "BPNotifyOtherBuffDeactivated", mut out)
+            s.enabled_handler(obj, class, "bUseBPForceCameraStyle", "BPForceCameraStyle", mut out)
+            s.enabled_handler(obj, class, "bUseBPOverrideExtraMaxSpeedModifier", "BPOverrideExtraMaxSpeedModifier", mut out)
         }
         if ticks && !s.host.held(obj, "bBuffForceNoTick").as_bool() {
             s.enabled_handler(obj, class, "bUseBuffTickClient", "BuffTickClient", mut out)
@@ -61,6 +66,9 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
         s.enabled_handler(obj, class, "bUseBPOverrideHurtAnim", "BPOverrideHurtAnim", mut out)
         s.enabled_handler(obj, class, "bUseBPOverrideFlyingVelocity", "BPOverrideFlyingVelocity", mut out)
         s.enabled_handler(obj, class, "bUseBPGetOverrideCameraInterpSpeed", "BPGetOverrideCameraInterpSpeed", mut out)
+        s.enabled_handler(obj, class, "bUseBPCanBeBaseForCharacter", "BPCanBeBaseForCharacter", mut out)
+        s.enabled_handler(obj, class, "bUseBP_OnSetRunningEvent", "BP_OnSetRunning", mut out)
+        s.enabled_handler(obj, class, "bUseBPForceCameraStyle", "BPForceCameraStyle", mut out)
         let dino = s.host.class_is_child_of(class, "PrimalDinoCharacter")
         if dino {
             s.enabled_handler(obj, class, "bUseBPPlayDying", "BlueprintPlayDying", mut out)
@@ -73,6 +81,16 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
             s.enabled_handler(obj, class, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", mut out)
             s.enabled_handler(obj, class, "bUseBPDisplayTamedMessage", "BPDisplayTamedMessage", mut out)
             s.enabled_handler(obj, class, "bUseBPGetRiderUnboardLocation", "BPGetRiderUnboardLocation", mut out)
+            s.enabled_handler(obj, class, "bUseBP_CanFly", "BP_CanFly", mut out)
+            s.enabled_handler(obj, class, "bUseBPGetDragSocketDinoName", "BPGetDragSocketDinoName", mut out)
+            s.enabled_handler(obj, class, "bBPModifyAimOffsetNoTarget", "BPModifyAimOffsetNoTarget", mut out)
+            s.enabled_handler(obj, class, "bUseBPPreventOrderAllowed", "BPPreventOrderAllowed", mut out)
+            s.enabled_handler(obj, class, "bUseBPOnRefreshColorization", "BPOnRefreshColorization", mut out)
+            s.enabled_handler(obj, class, "bUseBPCanTargetCorpse", "BPCanTargetCorpse", mut out)
+            s.enabled_handler(obj, class, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", mut out)
+            s.enabled_handler(obj, class, "bUseBPOverrideStencilAllianceForTarget", "BPOverrideStencilAllianceForTarget", mut out)
+            s.enabled_handler(obj, class, "bUseBPGetRiderSocket", "BPGetRiderSocket", mut out)
+            s.enabled_handler(obj, class, "bUseBP_OverrideCarriedCharacterTransform", "BP_OverrideCarriedCharacterTransform", mut out)
         }
         let mount = dino && s.host.held(obj, "bAllowRiding").as_bool()
         if mount {

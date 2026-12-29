@@ -281,8 +281,12 @@ instances bind cooked `ActorDelegateBinding` PostProcessVolume enter/leave handl
 as the client camera enters or exits volume bounds.
 Per-frame client HUD, movement, and mission updates also evaluate `HideBuffFromHUD`,
 `PreventActorTargeting`, `PreventJump`, `BPModifyFOV`, `OnLanded`, `BPIsHidden`,
-`BPNotifyLevelUp`, `GetSocketForMeleeTraceForHitBlockers`, `GetPerPlayerWorldIndicators`,
-and `HandleMissionGetPerPlayerIndicators`.
+`BPNotifyLevelUp`, `GetSocketForMeleeTraceForHitBlockers`, `BPGetDebugInfoString`,
+`CanJumpInternal`, `GetPerPlayerWorldIndicators`, `GetCurrentWorldIndicators`,
+`BPGetMissionTimerText`, `OnMissionPhaseEnded`, `HandleMissionGetPerPlayerIndicators`,
+`GetModuleRequirementsMessage`, `BPFormatLeaderboardRow`, `BPFiredWeapon`,
+`BPAccessedInventory`, and `BPUsedOntoItem`, and the client input stack delivers
+`InputKeyDelegateBinding` and active `APrimalBuff` input delegates.
 
 ## Client animation events
 
