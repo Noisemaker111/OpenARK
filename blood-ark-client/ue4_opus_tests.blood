@@ -266,6 +266,25 @@ test "celt_init_caps_lm3, celt_compute_allocation, PVQ cwrsi, and Vorbis window1
     celt_haar1(mut hv, 0u64, 4u64, 1u64)
     let he = hv[0u64] * hv[0u64] + hv[1u64] * hv[1u64] + hv[2u64] * hv[2u64] + hv[3u64] * hv[3u64]
     assert(he > 0.9999f32 && he < 1.0001f32)
+
+    // RFC 6716 Section 4.3.5 anti_collapse fills collapsed transient short blocks & preserves unit L2 norm
+    let ac_spec = Vec.with_capacity<f32>(960u64)
+    for _ in 0u64..960u64 { ac_spec.push(0.0f32) }
+    // Put energy only in short block 0 of band 0 (bins 0..8), leaving short blocks 1..7 collapsed
+    ac_spec[0u64] = 1.0f32
+    let ac_e = Vec.with_capacity<f32>(21u64)
+    let ac_p1 = Vec.with_capacity<f32>(21u64)
+    let ac_p2 = Vec.with_capacity<f32>(21u64)
+    for _ in 0u64..21u64 { ac_e.push(2.0f32); ac_p1.push(1.5f32); ac_p2.push(1.0f32) }
+    let ac_rng = 0x12345678u32
+    celt_anti_collapse(mut ac_spec, ac_e.view_of(), ac_p1.view_of(), ac_p2.view_of(), 0u64, mut ac_rng)
+    let ac_e2 = 0.0f32
+    let ac_nz = 0u64
+    for k in 0u64..8u64 {
+        ac_e2 += ac_spec[k] * ac_spec[k]
+        if ac_spec[k] != 0.0f32 { ac_nz += 1u64 }
+    }
+    assert(ac_nz == 8u64 && ac_e2 > 0.999f32 && ac_e2 < 1.001f32)
 }
 
 @tag("game-files")
@@ -284,6 +303,15 @@ test "end-to-end pure-Blood decode_ue4_opus_to_pcm on real ARK SoundWave" {
         for i in 0u64..pcm.len() { if pcm[i] != 0i16 { nonzero += 1u64 } }
         dbg("OPUS PCM SYNTH (mono): decoded ${pcm.len()} 48kHz PCM samples (${pcm.len() * 2u64} B, nonzero=$nonzero)")
         assert(nonzero > 10000u64)
+
+        // Verify streaming OpusAudioInfo (StreamCompressedInfo / StreamCompressedData / ExpandFile)
+        let st_info = OpusAudioInfo.stream_compressed_info(raw.view_of())?
+        assert(st_info.current_chunk_offset() == 17u64)
+        let (chunk1, eof1) = st_info.stream_compressed_data(4096u64, false)?
+        assert(chunk1.len() == 4096u64 && !eof1)
+        let exp_info = OpusAudioInfo.stream_compressed_info(raw.view_of())?
+        let expanded = exp_info.expand_file()?
+        assert(expanded.len() == pcm.len())
 
         // Stereo 48 kHz streaming SoundWave test (tests dual-stereo + intensity stereo + comb filter)
         let sp = "$root/ShooterGame/Content/Extinction/Sound/Music/GC_ARK_EXT_Endboss_Intro_STINGER_v1.uasset"

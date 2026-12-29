@@ -779,10 +779,60 @@ pub fn celt_imdct_short_8x120(spec: [f32], mut overlap_buf: Vec<f32>) -> Vec<f32
     out
 }
 
+/// RFC 6716 Section 4.3.5 `anti_collapse`: injects floor energy into any collapsed short block
+/// of a transient 8x120 frame using 2-frame band energy history, then renormalizes the band.
+pub fn celt_anti_collapse(
+    mut spec: Vec<f32>,
+    energy: [f32],
+    prev1: [f32],
+    prev2: [f32],
+    ch_idx: u64,
+    mut rng: u32
+) {
+    for b in 0u64..21u64 {
+        let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
+        let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
+        let width = b1 - b0
+        let n_sub = width >> 3u64
+        if n_sub == 0u64 || b1 > 960u64 { continue }
+        let idx = ch_idx * 21u64 + b
+        let prev_min = if prev1[idx] < prev2[idx] { prev1[idx] } else { prev2[idx] }
+        let ediff = energy[idx] - prev_min
+        if ediff < 0.0f32 { ediff = 0.0f32 }
+        let r = 2.0f32 * std.f64.pow(2.0, (-ediff).to_f64()).to_f32()
+        if r > 0.5f32 { r = 0.5f32 }
+        let r_bin = r / std.f32.sqrt(n_sub.to_f32())
+        let touched = false
+        for m in 0u64..8u64 {
+            let sub_e = 0.0f32
+            for k in 0u64..n_sub {
+                let v = spec[b0 + k * 8u64 + m]
+                sub_e += v * v
+            }
+            if sub_e == 0.0f32 {
+                touched = true
+                for k in 0u64..n_sub {
+                    rng = celt_lcg_rand(rng)
+                    spec[b0 + k * 8u64 + m] = if (rng & 0x80000000u32) != 0u32 { -r_bin } else { r_bin }
+                }
+            }
+        }
+        if touched {
+            let e2 = 0.0f32
+            for k in b0..b1 { e2 += spec[k] * spec[k] }
+            if e2 > 1e-12f32 {
+                let inv = 1.0f32 / std.f32.sqrt(e2)
+                for k in b0..b1 { spec[k] = spec[k] * inv }
+            }
+        }
+    }
+}
+
 /// Stateful pure-Blood 48 kHz CELT decoder for ARK's streaming Opus SoundWaves.
 pub struct CeltDecoder48k {
     pub channels: u32
     pub prev_energy: Vec<f32>
+    pub prev_energy2: Vec<f32>
     pub overlap: Vec<Vec<f32>>
     pub deemph_mem: Vec<f32>
     pub pf_buf: Vec<Vec<f32>>
@@ -795,7 +845,8 @@ pub struct CeltDecoder48k {
 pub fn CeltDecoder48k.new(channels: u32) -> CeltDecoder48k {
     let ch = if channels >= 2u32 { 2u64 } else { 1u64 }
     let prev_e = Vec.with_capacity<f32>(21u64 * ch)
-    for _ in 0u64..(21u64 * ch) { prev_e.push(0.0f32) }
+    let prev_e2 = Vec.with_capacity<f32>(21u64 * ch)
+    for _ in 0u64..(21u64 * ch) { prev_e.push(0.0f32); prev_e2.push(0.0f32) }
     let ov = Vec.with_capacity<Vec<f32>>(ch)
     let pf = Vec.with_capacity<Vec<f32>>(ch)
     let dm = Vec.with_capacity<f32>(ch)
@@ -811,6 +862,7 @@ pub fn CeltDecoder48k.new(channels: u32) -> CeltDecoder48k {
     CeltDecoder48k {
         channels: ch.to_u32(),
         prev_energy: move prev_e,
+        prev_energy2: move prev_e2,
         overlap: move ov,
         deemph_mem: move dm,
         pf_buf: move pf,
@@ -823,8 +875,9 @@ pub fn CeltDecoder48k.new(channels: u32) -> CeltDecoder48k {
 
 /// Decodes one 20 ms (960-sample/channel) 48 kHz CELT frame into interleaved 16-bit PCM samples.
 /// Executes the full RFC 6716 pipeline: range decoder -> header/coarse energy -> bit allocation ->
-/// fine energy -> PVQ spherical band decoding + exp_rotation -> energy finalise -> denormalise ->
-/// long (960) or transient short (8x120) IMDCT + overlap-add -> comb_filter pitch postfilter -> de-emphasis.
+/// fine energy -> PVQ spherical band decoding + exp_rotation + stereo_merge -> anti_collapse ->
+/// energy finalise -> denormalise -> long (960) or transient short (8x120) O(n log n) IMDCT +
+/// overlap-add -> comb_filter pitch postfilter -> de-emphasis.
 pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) -> Vec<i16> {
     let ch = dec.channels.to_u64()
     let ec = EcDec.init(frame)
@@ -833,6 +886,7 @@ pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) ->
     let energy = hdr.coarse_energy.clone()
     let pcm = Vec.with_capacity<i16>(960u64 * ch)
     if hdr.silence {
+        dec.prev_energy2 = dec.prev_energy.clone()
         dec.prev_energy = move energy
         for c in 0u64..ch {
             for i in 0u64..120u64 { dec.overlap[c][i] = 0.0f32 }
@@ -896,9 +950,16 @@ pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) ->
         }
     }
 
-    // 3. Final energy bit refinement
+    // 3. Final energy bit refinement + RFC 6716 Section 4.3.5 anti_collapse on transient frames
     let bits_left = std.num.max(0i32, total_bits - ec.tell())
     celt_unquant_energy_finalise(mut ec, mut energy, alloc.fine_bits.view_of(), alloc.fine_priority.view_of(), bits_left, ch)
+    if hdr.transient {
+        celt_anti_collapse(mut spec0, energy.view_of(), dec.prev_energy.view_of(), dec.prev_energy2.view_of(), 0u64, mut dec.rng)
+        if ch >= 2u64 {
+            celt_anti_collapse(mut spec1, energy.view_of(), dec.prev_energy.view_of(), dec.prev_energy2.view_of(), 1u64, mut dec.rng)
+        }
+    }
+    dec.prev_energy2 = dec.prev_energy.clone()
     dec.prev_energy = energy.clone()
 
     // 4. Denormalise bands, IMDCT (960 long or 8x120 transient short), pitch postfilter, de-emphasis
