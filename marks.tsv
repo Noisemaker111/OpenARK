@@ -301,6 +301,7 @@ there	animation	UAnimInstance::ClearSlotNodeWeights
 exact	animation	UAnimInstance::ConsumeExtractedRootMotion
 there	animation	UAnimInstance::CreateUninitializedTickRecord
 exact	animation	UAnimInstance::EvaluateAnimation
+exact	animation	UAnimInstance::GetActiveMontageInstance
 exact	animation	UAnimInstance::GetCurrentActiveMontage
 exact	animation	UAnimInstance::GetSlotWeight
 exact	animation	UAnimInstance::GetWorld
@@ -344,10 +345,6 @@ exact	animation	UAnimMontage::IsValidAdditive
 exact	animation	UAnimMontage::IsValidSectionIndex
 exact	animation	UAnimMontage::IsValidSlot
 exact	animation	UAnimMontage::IsWithinPos
-exact	animation	UAnimNotify::Notify
-exact	animation	UAnimNotifyState::NotifyBegin
-exact	animation	UAnimNotifyState::NotifyEnd
-exact	animation	UAnimNotifyState::NotifyTick
 exact	animation	UAnimSequence::ExtractBoneTransform
 there	animation	UAnimSequence::ExtractRootTrack
 there	animation	UAnimSequence::GetAdditiveBasePose
@@ -410,6 +407,7 @@ exact	answering	AActor::ForceDestroy
 exact	answering	AActor::GetActorScale3D
 exact	answering	AActor::GetComponents<UMovementComponent>
 exact	answering	AActor::GetInstigatorController
+exact	answering	AActor::GetMultiUseCenterText
 there	answering	AActor::GetMultiUseEntries
 there	answering	AActor::OnRep_ReplicatedMovement
 exact	answering	AActor::PerformanceThrottledTick
@@ -454,9 +452,10 @@ exact	answering	APartyBeaconHost::GetMaxPlayersPerTeam
 exact	answering	APartyBeaconHost::GetPartyBeaconHostClass
 exact	answering	APartyBeaconHost::InitFromBeaconState
 exact	answering	APartyBeaconHost::NewPlayerAdded
+exact	answering	APawn::PostNetReceiveVelocity
 exact	answering	APlayerController::ClientIgnoreLookInput_Implementation
 exact	answering	APlayerController::ClientIgnoreMoveInput_Implementation
-there	answering	APlayerController::ClientProcessNetExecCommandBP_Implementation
+exact	answering	APlayerController::ClientProcessNetExecCommandBP_Implementation
 exact	answering	APlayerController::ClientProcessNetExecCommandUnreliable_Implementation
 exact	answering	APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation
 exact	answering	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP_Implementation
@@ -590,9 +589,11 @@ there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
 exact	answering	AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation
 exact	answering	AShooterPlayerController::ClientDoMultiUse_Implementation
 exact	answering	AShooterPlayerController::ClientFinishedLoadArkItems_Implementation
+exact	answering	AShooterPlayerController::ClientGetMessageOfTheDay_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyAdmin_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyPaintFinished_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation
+exact	answering	AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveActiveMissionTags_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveDinoCharStats_Implementation
 exact	answering	AShooterPlayerController::ClientResetRespawningFlag_Implementation
@@ -680,6 +681,7 @@ exact	answering	UPaintingCache::GetNumStreamerActiveJobs
 exact	answering	UPaintingStreamingComponent::GetClientPendingJob
 exact	answering	UPartyBeaconState::DoesReservationFit
 exact	answering	UPartyBeaconState::IsBeaconFull
+exact	answering	UPawnAction::SendEvent
 exact	answering	UPawnActionsComponent::CacheControlledPawn
 exact	answering	UPreviewImage::GetPreviewMesh
 exact	answering	UPrimalAIState::SetPawn
@@ -775,7 +777,7 @@ partly	call it answers	APlayerController::ClientPlaySoundAtLocation
 partly	call it answers	APlayerController::ClientPrepareMapChange
 partly	call it answers	APlayerController::ClientPrestreamTextures
 partly	call it answers	APlayerController::ClientProcessNetExecCommand
-partly	call it answers	APlayerController::ClientProcessNetExecCommandBP
+exact	call it answers	APlayerController::ClientProcessNetExecCommandBP
 exact	call it answers	APlayerController::ClientProcessNetExecCommandUnreliable
 partly	call it answers	APlayerController::ClientProcessNetExecCommandUnreliableBP
 exact	call it answers	APlayerController::ClientProcessSimpleNetExecCommandBP
@@ -973,7 +975,7 @@ partly	call it answers	AShooterPlayerController::ClientFailedRemoveSaddle
 partly	call it answers	AShooterPlayerController::ClientFailedToAddItemFromArkInventory
 exact	call it answers	AShooterPlayerController::ClientFinishedLoadArkItems
 partly	call it answers	AShooterPlayerController::ClientFinishedReceivingActorItems
-partly	call it answers	AShooterPlayerController::ClientGetMessageOfTheDay
+exact	call it answers	AShooterPlayerController::ClientGetMessageOfTheDay
 partly	call it answers	AShooterPlayerController::ClientHUDNotificationTypeParams
 partly	call it answers	AShooterPlayerController::ClientInsertActorItem
 partly	call it answers	AShooterPlayerController::ClientJoinVivoxChannel
@@ -1010,7 +1012,7 @@ partly	call it answers	AShooterPlayerController::ClientOnStartDownloadTransferre
 partly	call it answers	AShooterPlayerController::ClientPermaAttachConfirmationDialog
 partly	call it answers	AShooterPlayerController::ClientPlayLocalSound
 partly	call it answers	AShooterPlayerController::ClientPlayerIsValidToDownload
-partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandBP
+exact	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandBP
 partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
 exact	call it answers	AShooterPlayerController::ClientReceiveActiveMissionTags
 partly	call it answers	AShooterPlayerController::ClientReceiveDinoAncestors
@@ -2623,6 +2625,7 @@ exact	drawing	USkeletalMeshComponent::IsAnySimulatingPhysics
 exact	drawing	USkeletalMeshComponent::IsPlayingAnimationMontagesOnSlotName
 exact	drawing	USkeletalMeshComponent::IsPlayingMontage
 exact	drawing	USkeletalMeshComponent::IsPlayingRootMotion
+exact	drawing	USkeletalMeshComponent::RemoveBasedPawns
 exact	drawing	USkeletalMeshComponent::SetAllBodiesPhysicsBlendWeight
 exact	drawing	USkeletalMeshComponent::SetAnimInstanceClass
 there	drawing	USkeletalMeshComponent::SetSkeletalMesh
@@ -2842,6 +2845,8 @@ there	network	UPackageMap::SerializeName
 exact	network	UPackageMapClient::InternalLoadObject
 exact	network	UPackageMapClient::InternalWriteObject
 exact	network	UPackageMapClient::ObjectLevelHasFinishedLoading
+exact	network	UPackageMapClient::ReceivedAck
+exact	network	UPackageMapClient::ReceivedNak
 there	network	UPendingNetGame::InitNetDriver
 exact	network	UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize
@@ -3751,7 +3756,7 @@ exact	player	UPrimalItem::BPCanAddToInventory
 exact	player	UPrimalItem::BPCanEquipItem
 exact	player	UPrimalItem::BPCanUnequipSaddleWithStructures
 exact	player	UPrimalItem::BPCanUse
-there	player	UPrimalItem::BPClientHandleItemNetExecCommand
+exact	player	UPrimalItem::BPClientHandleItemNetExecCommand
 exact	player	UPrimalItem::BPCrafted
 exact	player	UPrimalItem::BPDrawItemIcon
 exact	player	UPrimalItem::BPEquippedItemOnXPEarning
@@ -3785,6 +3790,7 @@ exact	player	UPrimalItem::BPPreventEquip
 exact	player	UPrimalItem::BPPreventUpload
 exact	player	UPrimalItem::BPPreventUseOntoItem
 exact	player	UPrimalItem::BPPreventWeaponEquip
+exact	player	UPrimalItem::BPServerHandleItemNetExecCommand
 exact	player	UPrimalItem::BPServerVerifyStructurePlacementData
 exact	player	UPrimalItem::BPSetupHUDIconMaterial
 exact	player	UPrimalItem::BPSupportUseOntoItem
@@ -3807,6 +3813,7 @@ exact	player	UPrimalItem::CanSpoil
 exact	player	UPrimalItem::CanUseWithItemDestination
 exact	player	UPrimalItem::ClampStats
 exact	player	UPrimalItem::ClearItemIcon
+exact	player	UPrimalItem::ClientHandleItemNetExecCommand
 exact	player	UPrimalItem::ClientUpdatedWeaponClipAmmo
 exact	player	UPrimalItem::ConfimrPermaAttachCompleted
 exact	player	UPrimalItem::CreateItemFromNetInfo
@@ -3856,6 +3863,7 @@ exact	player	UPrimalItem::RecalcSpoilingTime
 exact	player	UPrimalItem::RemoveCustomItemData
 exact	player	UPrimalItem::RemovedSkinFromItem
 there	player	UPrimalItem::SelectedCustomContextMenuItem
+exact	player	UPrimalItem::ServerHandleItemNetExecCommand
 exact	player	UPrimalItem::ServerUpdatedWeaponClipAmmo
 exact	player	UPrimalItem::SetAttachedMeshesMaterialScalarParamValue
 exact	player	UPrimalItem::SetEngramBlueprint
@@ -4090,6 +4098,8 @@ exact	reading	FRadixSortUpsweepCS::Serialize
 there	reading	FRandomClutterTexture::InitRHI
 exact	reading	FRawCurveTracks::Serialize
 exact	reading	FRawCurveTracks::UpdateLastObservedNames
+exact	reading	FRawStaticIndexBuffer16or32<unsigned_int>::Empty
+exact	reading	FRawStaticIndexBuffer16or32<unsigned_short>::Empty
 there	reading	FRawStaticIndexBuffer::Serialize
 exact	reading	FRayTracedShadowHeightfieldsPS::Serialize
 exact	reading	FReflectionApplyPS<1,1,1>::Serialize
@@ -4202,6 +4212,8 @@ exact	reading	FVPLPlacementCS::Serialize
 exact	reading	FVectorFieldVisualizationVertexFactoryShaderParameters::Serialize
 exact	reading	FVoicePacket::Serialize
 exact	reading	FWindowsApplication::IsMouseAttached
+exact	reading	TArrayPrivateFriend::Serialize<unsigned_char,TAlignedHeapAllocator<0>_>
+exact	reading	TArrayPrivateFriend::Serialize<unsigned_char,TSizedDefaultAllocator<64>_>
 exact	reading	TDownsampleLightShaftsPixelShader<1,1>::Serialize
 exact	reading	TGPUSkinAPEXClothVertexFactoryShaderParameters::Serialize
 there	reading	UArrayProperty::SerializeItem
@@ -4254,7 +4266,6 @@ there	reading	UVectorFieldStatic::Serialize
 exact	reading	UWorld::AllowLevelLoadRequests
 exact	reading	UWorld::EvaluateWorldOriginLocation
 there	reading	UWorld::Listen
-exact	screen	AActor::BPConsumeUsePinCode
 there	screen	AMissionType::BPGetMissionTimerText
 exact	screen	AMissionType::GetDifficultyAsInt
 exact	screen	AMissionType::GetIntFromMissionType
@@ -5274,7 +5285,6 @@ exact	shader	TUpdateHistoryPS<true> (DistanceFieldLightingPost UpdateHistoryPS)
 exact	shader	VariablePostProcessBokehDOFSetupPS (PostProcessBokehDOF MainSetupPS)
 exact	shared	AActor::ActorHasTag
 exact	shared	AActor::AllowManualMultiUseActivation
-exact	shared	AActor::BPOverrideUILocation
 there	shared	AActor::DispatchBlockingHit
 there	shared	AActor::EndPlay
 there	shared	AActor::ExecuteConstruction
@@ -5305,6 +5315,7 @@ there	shared	AActor::PostActorConstruction
 exact	shared	AActor::SetActorRelativeScale3D
 exact	shared	AActor::SetActorScale3D
 exact	shared	AActor::SetOwner
+exact	shared	AActor::SetTickFunctionEnabled
 exact	shared	ABaseBoxTrigger::IsCharacterTouchingTrigger
 exact	shared	ABasePlayerController::Say
 exact	shared	ABasePlayerController::ServerCheat_Validate
@@ -5343,6 +5354,8 @@ exact	shared	ANPCZoneManager::GetNumberOfNPCTouching
 exact	shared	ANavigationData::GetGenerator
 exact	shared	APawn::GetCharacterController
 exact	shared	APawn::GetControlRotation
+exact	shared	APawn::GetTetheredDestination
+exact	shared	APawn::GetTetheredVelocity
 exact	shared	APlayerController::GetCurrentMultiUseWheelCategory
 exact	shared	APlayerController::GetHUD
 exact	shared	APlayerController::GetMousePosition
@@ -5613,6 +5626,7 @@ there	shared	AShooterPlayerController::ServerMultiUse
 there	shared	AShooterPlayerController::ServerRequestActorItems
 there	shared	AShooterPlayerController::ServerTransferToRemoteInventory
 exact	shared	AShooterPlayerController::SetGodMode
+exact	shared	AShooterPlayerController::SetMissionWaypointInfo
 exact	shared	AShooterPlayerController::SetMissionWaypointVisible
 exact	shared	AShooterPlayerController::ShouldHideGameplayUI
 exact	shared	AShooterPlayerController::StartArkGamepadLeftShoulder
@@ -5805,8 +5819,10 @@ exact	shared	FMessageBus::OnShutdown
 exact	shared	FMissionWorldIndicator::GetHash
 exact	shared	FModuleManager::GetModule
 exact	shared	FModuleManager::IsModuleLoaded
+exact	shared	FMulticastDelegateBase<FWeakObjectPtr>::CompactInvocationList
 exact	shared	FMulticastDelegateBase<FWeakObjectPtr>::GetInvocationList
 exact	shared	FMulticastDelegateBase<FWeakObjectPtr>::LockInvocationList
+exact	shared	FMulticastDelegateBase<FWeakObjectPtr>::RemoveAll
 exact	shared	FMulticastDelegateBase<FWeakObjectPtr>::UnlockInvocationList
 exact	shared	FNULLSceneInterface::SetFXSystem
 there	shared	FName::StaticInit
@@ -5887,6 +5903,7 @@ exact	shared	FSkeletalMeshVertexColorBuffer::GetFriendlyName
 exact	shared	FSkyTextureCubeResource::GetSizeX
 exact	shared	FSlateBrush::SetResourceObject
 exact	shared	FSlateColor::UseForeground
+exact	shared	FSlateDataPayload::SetGradientPayloadProperties
 exact	shared	FSlateFontCache::GetMaxCharacterHeight
 exact	shared	FSlateFontMeasure::GetMaxCharacterHeight
 exact	shared	FSlateRect::GetSize
@@ -5918,6 +5935,8 @@ exact	shared	FThreadSafeCounter::Increment
 exact	shared	FTickFunction::AddPrerequisite
 exact	shared	FTickFunction::IsTickFunctionEnabled
 exact	shared	FTickFunction::IsTickFunctionRegistered
+exact	shared	FTickFunction::SetTickFunctionEnable
+exact	shared	FTickFunction::UnRegisterTickFunction
 exact	shared	FTimeline::GetLastKeyframeTime
 there	shared	FTimeline::SetPlaybackPosition
 there	shared	FTimerManager::Tick
@@ -7145,6 +7164,7 @@ exact	widget	FSlateBrush::GetResourceName
 exact	widget	FSlateBrush::GetTint
 exact	widget	FSlateColor::GetColor
 exact	widget	FSlateColor::GetSpecifiedColor
+exact	widget	FSlateDataPayload::SetLinesPayloadProperties
 exact	widget	FSlateDrawElement::Init
 exact	widget	FSlateDrawElement::MakeBox
 exact	widget	FSlateDrawElement::MakeCustom
