@@ -2,6 +2,9 @@
 
 One sentence a line, so that two changes rarely meet.
 
+The primary measure of progress is each **by its own code** list (`ark-server-list` proven by `stock-answers`, and `ark-client-list` proven by `client-answers`).
+The replayed recordings (`truth/score.ts` and `truth-pack/score.ts`) are only a regression alarm that a merge broke something, never the goal or the work queue.
+
 ## The server against the real one
 
 How much of the real server the Blood server matches: `bun truth/score.ts` plays a recording or two of what your change touches, in under half a minute, and says what that lost against the score the merge queue keeps of trunk;
