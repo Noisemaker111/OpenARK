@@ -314,7 +314,7 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
         if m.kind.turns_meshes() { f.mesh_turns = true }
         size += keeps
         f.travel.push(0.0f32)
-        f.seq_index.push(-1i32)
+        f.seq_index.push(0i32)
         f.dice.push(m.dice(mut s))
         // One that waits for events answers them switched off too.
         if (m.on || m.kind == ParticleModuleKind.EventReceiverSpawn) && !m.kind.played() { f.unplayed.push(std.text.show(m.kind)) }
@@ -410,7 +410,7 @@ pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: Particle
 
 pub fn ParticleFlow.tick_with_siblings(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
     f.step = dt
-    if f.kind == ParticleFlowKind.Card { return f.tick_card(e, mut s, dt) }
+    if f.kind == ParticleFlowKind.Card { return f.tick_card(e, mut s, siblings, dt) }
     if f.kind == ParticleFlowKind.AnimTrail { return f.tick_anim_trail(e, mut s, siblings, dt) }
     if f.kind == ParticleFlowKind.Beam { return f.tick_beam(e, mut s, siblings, dt) }
     if f.kind == ParticleFlowKind.Ribbon { return f.tick_ribbon(e, mut s, siblings, dt) }
@@ -507,7 +507,7 @@ pub fn ParticleFlow.end_old(mut f: ParticleFlow, e: ParticleEffect, mut s: Parti
         i -= 1u64
         let p = f.nth(i)
         if f.data[p + PARTICLE_AGE] > 1.0f32 {
-            if lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
+            if lod.events is .Some(ev_idx) {
                 f.emit_particle_event(e, e.modules[ev_idx], lod, p, 2u8, mut s)
             }
             let gone = f.order[i]
@@ -520,7 +520,7 @@ pub fn ParticleFlow.end_old(mut f: ParticleFlow, e: ParticleEffect, mut s: Parti
 
 /// Emits Spawn (1) or Death (2) events from `UParticleModuleEventGenerator`.
 /// @derived ShooterGame.pdb UParticleModuleEventGenerator::HandleParticleSpawned (0x142fcec60), HandleParticleKilled (0x142fceed0)
-priv fn ParticleFlow.emit_particle_event(mut f: ParticleFlow, e: ParticleEffect, gen: ParticleModule, lod: ParticleLod, p: u64, kind: u8, mut s: ParticleStage) {
+fn ParticleFlow.emit_particle_event(mut f: ParticleFlow, e: ParticleEffect, gen: ParticleModule, lod: ParticleLod, p: u64, kind: u8, mut s: ParticleStage) {
     let has_kind = false
     for ev in gen.events { if ev.kind == kind { has_kind = true; break } }
     if !has_kind { return }
@@ -715,7 +715,7 @@ fn ParticleFlow.by_distance(mut f: ParticleFlow, m: ParticleModule, i: u64, mut 
 /// @derived ShooterGame.pdb FParticleEmitterInstance::SpawnParticles, FParticleEmitterInstance::PreSpawn
 pub fn ParticleFlow.bear_at(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], count: i32, since: f32, every: f32, init_loc: ParticleVec, init_vel: ParticleVec, emit_spawn: bool, emit_burst: bool) {
     let lod = e.emitters[f.emitter].lods[f.level]
-    if emit_burst && count > 0i32 && lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
+    if emit_burst && count > 0i32 && lod.events is .Some(ev_idx) {
         f.emit_burst_event(e.modules[ev_idx], mut s)
     }
     let part = 1.0f32
@@ -732,8 +732,11 @@ pub fn ParticleFlow.bear_at(mut f: ParticleFlow, e: ParticleEffect, mut s: Parti
         for m in lod.at_spawn { if e.modules[lod.modules[m]].on { f.born(e, e.modules[lod.modules[m]], m, mut s, siblings, p, since) } }
         f.settle(e, mut s, lod.required, p, part, since)
         if f.data[p + PARTICLE_AGE] > 1.0f32 {
+            if lod.events is .Some(ev_idx) {
+                f.emit_particle_event(e, e.modules[ev_idx], lod, p, 2u8, mut s)
+            }
             f.end(i)
-        } else if emit_spawn && lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
+        } else if emit_spawn && lod.events is .Some(ev_idx) {
             f.emit_particle_event(e, e.modules[ev_idx], lod, p, 1u8, mut s)
         }
     }
@@ -748,26 +751,26 @@ pub fn ParticleFlow.process_events(mut f: ParticleFlow, e: ParticleEffect, mut s
     for ri in lod.receivers {
         let rm = e.modules[lod.modules[ri]]
         let want_type = rm.num[0u64].to_u8()
-        let want_name = if rm.names.is_empty() { "" } else { rm.names[0u64].clone() }
+        let want_name = if rm.names.is_empty() { "" } else { rm.names[0u64].lower() }
         if want_type == 0u8 || want_type == 1u8 {
             let n = s.spawn_events.len()
             for k in 0u64..n {
                 let ev = s.spawn_events[k].clone()
-                if ev.name == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
+                if ev.name.lower() == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
             }
         }
         if want_type == 0u8 || want_type == 2u8 {
             let n = s.death_events.len()
             for k in 0u64..n {
                 let ev = s.death_events[k].clone()
-                if ev.name == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
+                if ev.name.lower() == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
             }
         }
         if want_type == 0u8 || want_type == 4u8 {
             let n = s.burst_events.len()
             for k in 0u64..n {
                 let ev = s.burst_events[k].clone()
-                if ev.name == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
+                if ev.name.lower() == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
             }
         }
     }

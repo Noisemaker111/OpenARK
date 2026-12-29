@@ -338,3 +338,57 @@ test "TypeDataAnimTrail, TypeDataBeam2, and TypeDataRibbon simulate and draw" {
     let d_rb = w_rb.draw(e_rb, v)
     assert(d_rb.batches.len() == 1u64 && d_rb.batches[0u64].kind == ParticleBatchKind.Trails)
 }
+
+test "LocationEmitter rolls RNG when source is empty and EventGenerator emits Death on spawn-kill even when bEnabled is false" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(0.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+
+    // 1. LocationEmitter rolls RNG even when source emitter has 0 active particles
+    let e1 = made_up_effect()
+    e1.emitters[0u64].name = "EmptySrc"
+    e1.modules[0u64].val[0u64] = made_up_value([0.0f32]) // source spawns 0
+    e1.modules[0u64].bursts = []
+    let child = made_up_effect().emitters[0u64].clone()
+    child.name = "Child"
+    let le = made_up_module(ParticleModuleKind.LocationEmitter, [0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32], [])
+    le.spawns = true
+    le.names = ["emptysrc"] // case-insensitive FName match
+    let sp2 = made_up_module(ParticleModuleKind.Spawn, [0.0f32], [made_up_value([60.0f32]), made_up_value([1.0f32])])
+    e1.modules.push(le)
+    e1.modules.push(sp2)
+    child.lods[0u64].spawn = 4u64
+    child.lods[0u64].modules.push(3u64)
+    child.lods[0u64].at_spawn.push(2u64)
+    e1.emitters.push(child)
+    let w1 = ParticleShow.start(e1, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    let seed_before = w1.stage.seed
+    w1.tick(e1, 0.05f32, PARTICLE_ZERO)
+    assert(w1.flows[0u64].active == 0u64 && w1.flows[1u64].active > 0u64)
+    assert(w1.stage.seed != seed_before)
+
+    // 2. EventGenerator with bEnabled=false emits Death when particle dies immediately during SpawnParticles
+    let e2 = made_up_effect()
+    e2.modules[1u64].val[0u64] = made_up_value([0.01f32]) // lifetime < dt (0.05s) -> dies in bear_at
+    let gen = made_up_module(ParticleModuleKind.EventGenerator, [], [])
+    gen.on = false
+    gen.events = [ParticleEventKind { kind: 2u8, every: 0i32, every_particle: 0i32, first_only: false, last_only: false, reflected: false, orbit_offset: false, name: "Pop" }]
+    e2.modules.push(gen)
+    e2.emitters[0u64].lods[0u64].events = .Some(3u64)
+    let recv_em = made_up_effect().emitters[0u64].clone()
+    let recv_sp = made_up_module(ParticleModuleKind.Spawn, [0.0f32], [made_up_value([0.0f32]), made_up_value([1.0f32])])
+    let recv_life = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([1.0f32])])
+    recv_life.spawns = true
+    let rcv = made_up_module(ParticleModuleKind.EventReceiverSpawn, [2.0f32, 0.0f32, 0.0f32, 0.0f32], [made_up_value([4.0f32]), made_up_value([1.0f32, 1.0f32, 1.0f32])])
+    rcv.on = false
+    rcv.names = ["pop"]
+    e2.modules.push(recv_sp)
+    e2.modules.push(recv_life)
+    e2.modules.push(rcv)
+    recv_em.lods[0u64].spawn = 4u64
+    recv_em.lods[0u64].modules = [5u64, 6u64]
+    recv_em.lods[0u64].at_spawn = [0u64]
+    recv_em.lods[0u64].receivers = [1u64]
+    e2.emitters.push(recv_em)
+    let w2 = ParticleShow.start(e2, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w2.tick(e2, 0.05f32, PARTICLE_ZERO)
+    assert(w2.flows[0u64].active == 0u64 && w2.flows[1u64].active >= 4u64)
+}
