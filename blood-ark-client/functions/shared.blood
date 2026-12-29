@@ -12943,6 +12943,12 @@ pub fn APrimalDinoCharacter.dino_shoulder_mounted_launch(this: APrimalDinoCharac
     }
 }
 
+/// @derived ShooterGame.exe APrimalDinoCharacter::GetAIFollowStoppingDistanceMultiplier
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn APrimalDinoCharacter.get_ai_follow_stopping_distance_multiplier(this: APrimalDinoCharacter, program: ArkProgram) -> f32 {
+    (if (this.follow_stopping_distance == 0u8) { program.follow_distance_multipliers_0 } else { (if (this.follow_stopping_distance == 1u8) { program.follow_distance_multipliers_1 } else { (if (this.follow_stopping_distance == 2u8) { program.follow_distance_multipliers_2 } else { (if (this.follow_stopping_distance == 3u8) { program.follow_distance_multipliers_3 } else { program.follow_distance_multipliers_4 }) }) }) })
+}
+
 /// @derived ShooterGame.exe APrimalDinoCharacter::GetExtraFoodItemEffectivenessMultipliersIndex
 pub fn APrimalDinoCharacter.get_extra_food_item_effectiveness_multipliers_index(this: APrimalDinoCharacter, arg0: u64, every_u_class: Map<u64, UClass>, arg0_at: UPrimalItem, this_my_dino_settings_cdo: UPrimalDinoSettings, mut heard: Heard) -> i32 {
     let x1: u32 = 0
@@ -28411,8 +28417,9 @@ pub fn FGenericPlatformProcess.return_synch_event_to_pool(arg0: u64) {}
 
 /// @derived ShooterGame.exe FGenericPlatformProcess::SupportsMultithreading
 /// Holds where its statics are taken as set up, as they are from the second call on.
-pub fn FGenericPlatformProcess.supports_multithreading(program: ArkProgram) -> bool {
-    program.b_supports_multithreading
+/// Holds where the command line is empty.
+pub fn FGenericPlatformProcess.supports_multithreading() -> bool {
+    true
 }
 
 /// @derived ShooterGame.exe FGenericPlatformString::ConvertedLength<wchar_t,char>
@@ -41713,6 +41720,20 @@ pub fn UObject.can_create_in_current_context(arg0: u64, program: ArkProgram, mut
     true
 }
 
+/// @derived ShooterGame.exe UObject::GetDetailedInfo
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn UObject.get_detailed_info(this: UObject, mut heard: Heard) -> FString {
+    heard.call(">UObject::GetDetailedInfoInternal(${heard.thing(ark_place(1, 0))},${"@stack65560;"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65560;"},${"${27i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${27i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${0i32}"},${"${53i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${106u64}"},${"${0u32}"})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(2, 0))},${"@stack65560;"})")
+    FString { count: 27i32, room: 53i32 }
+}
+
 /// @derived ShooterGame.exe UObject::GetDetailedInfoInternal
 /// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
 /// Holds where the allocator is initialized.
@@ -46536,6 +46557,38 @@ pub fn UShooterGameInstance.get_is_online(this: UShooterGameInstance) -> bool {
     this.b_is_online
 }
 
+/// @derived ShooterGame.exe UShooterGameInstance::SetGenerateTerrainProgressMsg
+/// Holds where the allocator is initialized.
+pub fn UShooterGameInstance.set_generate_terrain_progress_msg(mut this: UShooterGameInstance, mut arg0: FString, mut heard: Heard) {
+    let was_data = arg0.data
+    let was_count = arg0.count
+    let was_room = arg0.room
+    let v1 = ark_place(1, 752) == ark_place(16, 0)
+    let v2 = if v1 { was_data } else { 0u64 }
+    heard.call(">FScopeLock::FScopeLock(${"@stack65552;"},${heard.thing(ark_place(1, 712))})")
+    heard.call(">KERNEL32%21TryEnterCriticalSection(${heard.thing(ark_place(1, 712))})")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 752))},${heard.thing(ark_place(16, 0))})")
+    if ark_place(1, 752) != ark_place(16, 0) {
+        if this.terrain_generation_progress_bar_msg_data != 0u64 {
+            heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(this.terrain_generation_progress_bar_msg_data)})")
+        }
+    }
+    heard.call(">FScopeLock::~FScopeLock(${"@stack65552;"})")
+    heard.call(">KERNEL32%21LeaveCriticalSection(${heard.thing(ark_place(1, 712))})")
+    heard.call(">folded%5bFString::~FString/+33%5d(${heard.thing(ark_place(16, 0))})")
+    if v1 && (was_data != 0u64) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(v2)})")
+    }
+    if ark_place(1, 752) != ark_place(16, 0) {
+        arg0.data = 0u64
+        arg0.count = 0i32
+        arg0.room = 0i32
+        this.terrain_generation_progress_bar_msg_data = was_data
+        this.terrain_generation_progress_bar_msg_count = was_count
+        this.terrain_generation_progress_bar_msg_room = was_room
+    }
+}
+
 /// @derived ShooterGame.exe UShooterGameViewportClient::GetFirstLocalPlayer
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UShooterGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
@@ -47908,9 +47961,108 @@ pub fn UTerrainGenerator.pre_generate_terrain(this: UTerrainGenerator, mut heard
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
 }
 
+/// @derived ShooterGame.exe UTexture2D::CalcTextureMemorySize
+/// Holds where a `FDynamicRHI` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UTexture2D.calc_texture_memory_size(this: UTexture2D, arg0: i32) -> i32 {
+    0i32
+}
+
 /// @derived ShooterGame.exe UTexture2D::GetMaterialType
 pub fn UTexture2D.get_material_type(this: UTexture2D) -> u32 {
     16u32
+}
+
+/// @derived ShooterGame.exe UTexture2D::GetNumNonStreamingMips
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UTexture2D.get_num_non_streaming_mips(this: UTexture2D, program: ArkProgram, this_platform_data: FTexturePlatformData, this_platform_data_mips_array_each_at: Vec<FTexture2DMipMap>, mut heard: Heard) -> i32 {
+    let v1 = this.platform_data == 0u64
+    let v2 = if v1 { 0u32 } else { this_platform_data.mips_array_count.to_u32() }
+    let v3 = this_platform_data.mips_array_count.to_u32().wrapping_add(0xffffffffu32)
+    let v4 = v2.wrapping_sub((if v1 { 0u32 } else { (if (((v3 & 0x80000000u32) != 0u32) || (this_platform_data.mips_array_count == 1i32)) { 0u32 } else { v3 }) }))
+    let v5 = if (((v4 & 0x80000000u32) != 0u32) || (v4 == 0u32)) { 0u32 } else { v4 }
+    let v6 = if (v5.to_i32() < program.u_texture2_d_g_min_texture_resident_mip_count) { program.u_texture2_d_g_min_texture_resident_mip_count.to_u32() } else { v5 }
+    let v7 = if (v2.to_i32() < v6.to_i32()) { v2 } else { v6 }
+    let v8 = 0i32 < this_platform_data.mips_array_count
+    let v9 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 0u64
+    let v10 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 1u64
+    let v11 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 2u64
+    let v12 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 3u64
+    let v13 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 4u64
+    let v14 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 5u64
+    let v15 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 6u64
+    let v16 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 7u64
+    let v17 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 8u64
+    let v18 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 9u64
+    let v19 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 10u64
+    let v20 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 11u64
+    let v21 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 12u64
+    let v22 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 13u64
+    let v23 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 14u64
+    let v24 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 15u64
+    let v25 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 16u64
+    let v26 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 17u64
+    let v27 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 18u64
+    let v28 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 19u64
+    let v29 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 20u64
+    let v30 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 21u64
+    let v31 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 22u64
+    let v32 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 23u64
+    let v33 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 24u64
+    let v34 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 25u64
+    let v35 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 26u64
+    let v36 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 27u64
+    let v37 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 28u64
+    let v38 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 29u64
+    let v39 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 30u64
+    let v40 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 31u64
+    let v41 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 32u64
+    let v42 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 33u64
+    let v43 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 34u64
+    let v44 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 35u64
+    let v45 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 36u64
+    let v46 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 37u64
+    let v47 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 38u64
+    let v48 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 39u64
+    let v49 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 40u64
+    let v50 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 41u64
+    let v51 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 42u64
+    let v52 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 43u64
+    let v53 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 44u64
+    let v54 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 45u64
+    let v55 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 46u64
+    let v56 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 47u64
+    let v57 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 48u64
+    let v58 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 49u64
+    let v59 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 50u64
+    let v60 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 51u64
+    let v61 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 52u64
+    let v62 = this_platform_data.pixel_format.to_i32().to_i64().to_u64() == 53u64
+    let v63 = if v9 { program.g_pixel_formats_0_block_size_x.to_u32() } else { (if v10 { program.g_pixel_formats_1_block_size_x.to_u32() } else { (if v11 { program.g_pixel_formats_2_block_size_x.to_u32() } else { (if v12 { program.g_pixel_formats_3_block_size_x.to_u32() } else { (if v13 { program.g_pixel_formats_4_block_size_x.to_u32() } else { (if v14 { program.g_pixel_formats_5_block_size_x.to_u32() } else { (if v15 { program.g_pixel_formats_6_block_size_x.to_u32() } else { (if v16 { program.g_pixel_formats_7_block_size_x.to_u32() } else { (if v17 { program.g_pixel_formats_8_block_size_x.to_u32() } else { (if v18 { program.g_pixel_formats_9_block_size_x.to_u32() } else { (if v19 { program.g_pixel_formats_10_block_size_x.to_u32() } else { (if v20 { program.g_pixel_formats_11_block_size_x.to_u32() } else { (if v21 { program.g_pixel_formats_12_block_size_x.to_u32() } else { (if v22 { program.g_pixel_formats_13_block_size_x.to_u32() } else { (if v23 { program.g_pixel_formats_14_block_size_x.to_u32() } else { (if v24 { program.g_pixel_formats_15_block_size_x.to_u32() } else { (if v25 { program.g_pixel_formats_16_block_size_x.to_u32() } else { (if v26 { program.g_pixel_formats_17_block_size_x.to_u32() } else { (if v27 { program.g_pixel_formats_18_block_size_x.to_u32() } else { (if v28 { program.g_pixel_formats_19_block_size_x.to_u32() } else { (if v29 { program.g_pixel_formats_20_block_size_x.to_u32() } else { (if v30 { program.g_pixel_formats_21_block_size_x.to_u32() } else { (if v31 { program.g_pixel_formats_22_block_size_x.to_u32() } else { (if v32 { program.g_pixel_formats_23_block_size_x.to_u32() } else { (if v33 { program.g_pixel_formats_24_block_size_x.to_u32() } else { (if v34 { program.g_pixel_formats_25_block_size_x.to_u32() } else { (if v35 { program.g_pixel_formats_26_block_size_x.to_u32() } else { (if v36 { program.g_pixel_formats_27_block_size_x.to_u32() } else { (if v37 { program.g_pixel_formats_28_block_size_x.to_u32() } else { (if v38 { program.g_pixel_formats_29_block_size_x.to_u32() } else { (if v39 { program.g_pixel_formats_30_block_size_x.to_u32() } else { (if v40 { program.g_pixel_formats_31_block_size_x.to_u32() } else { (if v41 { program.g_pixel_formats_32_block_size_x.to_u32() } else { (if v42 { program.g_pixel_formats_33_block_size_x.to_u32() } else { (if v43 { program.g_pixel_formats_34_block_size_x.to_u32() } else { (if v44 { program.g_pixel_formats_35_block_size_x.to_u32() } else { (if v45 { program.g_pixel_formats_36_block_size_x.to_u32() } else { (if v46 { program.g_pixel_formats_37_block_size_x.to_u32() } else { (if v47 { program.g_pixel_formats_38_block_size_x.to_u32() } else { (if v48 { program.g_pixel_formats_39_block_size_x.to_u32() } else { (if v49 { program.g_pixel_formats_40_block_size_x.to_u32() } else { (if v50 { program.g_pixel_formats_41_block_size_x.to_u32() } else { (if v51 { program.g_pixel_formats_42_block_size_x.to_u32() } else { (if v52 { program.g_pixel_formats_43_block_size_x.to_u32() } else { (if v53 { program.g_pixel_formats_44_block_size_x.to_u32() } else { (if v54 { program.g_pixel_formats_45_block_size_x.to_u32() } else { (if v55 { program.g_pixel_formats_46_block_size_x.to_u32() } else { (if v56 { program.g_pixel_formats_47_block_size_x.to_u32() } else { (if v57 { program.g_pixel_formats_48_block_size_x.to_u32() } else { (if v58 { program.g_pixel_formats_49_block_size_x.to_u32() } else { (if v59 { program.g_pixel_formats_50_block_size_x.to_u32() } else { (if v60 { program.g_pixel_formats_51_block_size_x.to_u32() } else { (if v61 { program.g_pixel_formats_52_block_size_x.to_u32() } else { (if v62 { program.g_pixel_formats_53_block_size_x.to_u32() } else { program.g_pixel_formats_54_block_size_x.to_u32() }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v64 = 1i32 < v63.to_i32()
+    let v65 = ark_signed_divide((this_platform_data_mips_array_each_at.get_cloned(0u64) ?? FTexture2DMipMap {}).size_x.to_i64(), v63.to_i32().to_i64()).to_i32()
+    let v66 = v2.wrapping_sub((if (v65.to_u32() == 0u32) { 0u32 } else { ark_bsr(v65.to_u32().to_u64()).to_u32() }))
+    let v67 = if (v7.to_i32() < v66.to_i32()) { v66 } else { v7 }
+    let v68 = if v9 { program.g_pixel_formats_0_block_size_y.to_u32() } else { (if v10 { program.g_pixel_formats_1_block_size_y.to_u32() } else { (if v11 { program.g_pixel_formats_2_block_size_y.to_u32() } else { (if v12 { program.g_pixel_formats_3_block_size_y.to_u32() } else { (if v13 { program.g_pixel_formats_4_block_size_y.to_u32() } else { (if v14 { program.g_pixel_formats_5_block_size_y.to_u32() } else { (if v15 { program.g_pixel_formats_6_block_size_y.to_u32() } else { (if v16 { program.g_pixel_formats_7_block_size_y.to_u32() } else { (if v17 { program.g_pixel_formats_8_block_size_y.to_u32() } else { (if v18 { program.g_pixel_formats_9_block_size_y.to_u32() } else { (if v19 { program.g_pixel_formats_10_block_size_y.to_u32() } else { (if v20 { program.g_pixel_formats_11_block_size_y.to_u32() } else { (if v21 { program.g_pixel_formats_12_block_size_y.to_u32() } else { (if v22 { program.g_pixel_formats_13_block_size_y.to_u32() } else { (if v23 { program.g_pixel_formats_14_block_size_y.to_u32() } else { (if v24 { program.g_pixel_formats_15_block_size_y.to_u32() } else { (if v25 { program.g_pixel_formats_16_block_size_y.to_u32() } else { (if v26 { program.g_pixel_formats_17_block_size_y.to_u32() } else { (if v27 { program.g_pixel_formats_18_block_size_y.to_u32() } else { (if v28 { program.g_pixel_formats_19_block_size_y.to_u32() } else { (if v29 { program.g_pixel_formats_20_block_size_y.to_u32() } else { (if v30 { program.g_pixel_formats_21_block_size_y.to_u32() } else { (if v31 { program.g_pixel_formats_22_block_size_y.to_u32() } else { (if v32 { program.g_pixel_formats_23_block_size_y.to_u32() } else { (if v33 { program.g_pixel_formats_24_block_size_y.to_u32() } else { (if v34 { program.g_pixel_formats_25_block_size_y.to_u32() } else { (if v35 { program.g_pixel_formats_26_block_size_y.to_u32() } else { (if v36 { program.g_pixel_formats_27_block_size_y.to_u32() } else { (if v37 { program.g_pixel_formats_28_block_size_y.to_u32() } else { (if v38 { program.g_pixel_formats_29_block_size_y.to_u32() } else { (if v39 { program.g_pixel_formats_30_block_size_y.to_u32() } else { (if v40 { program.g_pixel_formats_31_block_size_y.to_u32() } else { (if v41 { program.g_pixel_formats_32_block_size_y.to_u32() } else { (if v42 { program.g_pixel_formats_33_block_size_y.to_u32() } else { (if v43 { program.g_pixel_formats_34_block_size_y.to_u32() } else { (if v44 { program.g_pixel_formats_35_block_size_y.to_u32() } else { (if v45 { program.g_pixel_formats_36_block_size_y.to_u32() } else { (if v46 { program.g_pixel_formats_37_block_size_y.to_u32() } else { (if v47 { program.g_pixel_formats_38_block_size_y.to_u32() } else { (if v48 { program.g_pixel_formats_39_block_size_y.to_u32() } else { (if v49 { program.g_pixel_formats_40_block_size_y.to_u32() } else { (if v50 { program.g_pixel_formats_41_block_size_y.to_u32() } else { (if v51 { program.g_pixel_formats_42_block_size_y.to_u32() } else { (if v52 { program.g_pixel_formats_43_block_size_y.to_u32() } else { (if v53 { program.g_pixel_formats_44_block_size_y.to_u32() } else { (if v54 { program.g_pixel_formats_45_block_size_y.to_u32() } else { (if v55 { program.g_pixel_formats_46_block_size_y.to_u32() } else { (if v56 { program.g_pixel_formats_47_block_size_y.to_u32() } else { (if v57 { program.g_pixel_formats_48_block_size_y.to_u32() } else { (if v58 { program.g_pixel_formats_49_block_size_y.to_u32() } else { (if v59 { program.g_pixel_formats_50_block_size_y.to_u32() } else { (if v60 { program.g_pixel_formats_51_block_size_y.to_u32() } else { (if v61 { program.g_pixel_formats_52_block_size_y.to_u32() } else { (if v62 { program.g_pixel_formats_53_block_size_y.to_u32() } else { program.g_pixel_formats_54_block_size_y.to_u32() }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v69 = ark_signed_divide((this_platform_data_mips_array_each_at.get_cloned(0u64) ?? FTexture2DMipMap {}).size_y.to_i64(), v68.to_i32().to_i64()).to_i32()
+    let v70 = v2.wrapping_sub((if (v69.to_u32() == 0u32) { 0u32 } else { ark_bsr(v69.to_u32().to_u64()).to_u32() }))
+    let v71 = if (v67.to_i32() < v70.to_i32()) { v70 } else { v67 }
+    let v72 = 1i32 < v68.to_i32()
+    let v73 = this.platform_data.wrapping_add(16u64)
+    if this.platform_data != 0u64 {
+        if v8 {
+            if v64 {
+                heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v73)},${"${0i32}"})")
+                heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v73)},${"${0i32}"})")
+            } else {
+                if v72 {
+                    heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v73)},${"${0i32}"})")
+                    heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v73)},${"${0i32}"})")
+                }
+            }
+        }
+    }
+    (if v1 { v7.to_i32() } else { (if v8 { (if v64 { v71.to_i32() } else { (if v72 { v71.to_i32() } else { v7.to_i32() }) }) } else { v7.to_i32() }) })
 }
 
 /// @derived ShooterGame.exe UTexture::CleanupCachedRunningPlatformData

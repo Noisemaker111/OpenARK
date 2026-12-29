@@ -2731,6 +2731,80 @@ pub fn FDistanceFieldSceneData.has_pending_remove_primitive(this: FDistanceField
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn FDistanceFieldSceneData.verify_integrity(this: FDistanceFieldSceneData) {}
 
+/// @derived ShooterGame.exe FDistortionPrimSet::DrawAccumulatedOffsets
+/// Holds where a `FMaterialRenderProxy` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where it runs on the game's own thread.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+/// Holds where the allocator is initialized.
+pub fn FDistortionPrimSet.draw_accumulated_offsets(this: FDistortionPrimSet, arg0: FRHICommandListImmediate, arg1: FViewInfo, arg2: bool, arg1_family: FSceneViewFamily, program: ArkProgram, program_mobile_hdr_cvar: TConsoleVariableData_int, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let round2: u64 = 0
+    let v1 = arg1.view_mesh_elements_array_count == 0i32
+    let v2 = this.prims_count == 0i32
+    let v3 = arg1.feature_level.to_i32().to_i64().to_u64() == 0u64
+    let v4 = arg1.feature_level.to_i32().to_i64().to_u64() == 1u64
+    let v5 = if (arg1.feature_level.to_i32().to_i64().to_u64() == 2u64) { program.g_shader_platform_for_feature_level_2 } else { program.g_shader_platform_for_feature_level_3 }
+    let v6 = 2u32 < (if v3 { program.g_shader_platform_for_feature_level_0 } else { (if v4 { program.g_shader_platform_for_feature_level_1 } else { v5 }) }).wrapping_add(0xfffffff8u32)
+    let v7 = if v3 { (program.g_shader_platform_for_feature_level_0 == 25u32) } else { (if v4 { (program.g_shader_platform_for_feature_level_1 == 25u32) } else { (v5 == 25u32) }) }
+    let v8 = if (program_mobile_hdr_cvar.shadowed_value_0 == 1i32) { 0u8 } else { 1u8 }
+    if arg1.view_mesh_elements_array_count != 0i32 {
+        heard.call(">DrawViewElementsInner<TDistortionMeshDrawingPolicyFactory<FDistortMeshAccumulatePolicy%3e %3e(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))},${"@stack66232;"},${"${(if arg2 { 1u8 } else { 0u8 })}"},${"~"},${"~"},${"${arg1.view_mesh_elements_array_count.wrapping_add((-1i32))}"})")
+    }
+    if this.prims_count != 0i32 {
+        heard.call(">FBatchedElements::FBatchedElements(${"@stack66120;"})")
+        if !((this.prims_count < 0i32) || v2) {
+            round1 = 0u64
+            x1 = 0u32
+            loop {
+                let v9 = x1.wrapping_add(1u32)
+                if 0i32 < arg1.dynamic_mesh_elements_count {
+                    round2 = 0u64
+                    loop {
+                        let v10 = ark_row_FMeshBatchAndRelevance(arg1.dynamic_mesh_elements, round2).primitive_scene_proxy
+                        if v10 == ark_row_u64(this.prims, round1) {
+                            heard.call(">TDistortionMeshDrawingPolicyFactory<FDistortMeshAccumulatePolicy%3e::DrawDynamicMesh(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))},${(if false { "T" } else { "F" })},${heard.thing(ark_row_FMeshBatchAndRelevance(arg1.dynamic_mesh_elements, round2).mesh)},${(if false { "T" } else { "F" })},${"~"},${heard.thing(v10)},${"~"})")
+                        }
+                        if !(round2.to_u32().to_i32().wrapping_add(1i32) < arg1.dynamic_mesh_elements_count) { break }
+                        round2 = round2.wrapping_add(1u64)
+                    }
+                }
+                if !(v9.to_i32() < this.prims_count) { break }
+                let next_round1 = round1.wrapping_add(1u64)
+                let next_x1 = v9
+                round1 = next_round1
+                x1 = next_x1
+            }
+        }
+        heard.call(">TDynamicPrimitiveDrawer<TDistortionMeshDrawingPolicyFactory<FDistortMeshAccumulatePolicy%3e%2c0%3e::~TDynamicPrimitiveDrawer<TDistortionMeshDrawingPolicyFactory<FDistortMeshAccumulatePolicy%3e%2c0%3e(${"@stack66184;"})")
+        if !v6 {
+            heard.call(">IsMobileHDR()")
+            if program.g_is_game_thread_id_initialized {
+                heard.call(">KERNEL32%21GetCurrentThreadId()")
+            }
+        } else {
+            if v7 {
+                heard.call(">IsMobileHDR()")
+                if program.g_is_game_thread_id_initialized {
+                    heard.call(">KERNEL32%21GetCurrentThreadId()")
+                }
+            }
+        }
+        heard.call(">folded%5bTSubclassOf<AActor%3e::TSubclassOf<AActor%3e/+7%5d(${"@stack66296;"})")
+        heard.call(">TRefCountPtr<FRHITexture2D%3e::TRefCountPtr<FRHITexture2D%3e(${"@stack66288;"},${"@stack66296;"})")
+        heard.call(">FBatchedElements::Draw(${"@stack66120;"},${heard.thing(ark_place(16, 0))},${"${arg1.feature_level}"},${(if !(if v6 { (!v7 || (program_mobile_hdr_cvar.shadowed_value_0 == 1i32)) } else { (program_mobile_hdr_cvar.shadowed_value_0 == 1i32) }) { "T" } else { "F" })},${heard.thing(ark_place(17, 1440))},${"${arg1.view_rect_max_x.to_u32().wrapping_sub(arg1.view_rect_min_x.to_u32())}"},${"${arg1.view_rect_max_y.to_u32().wrapping_sub(arg1.view_rect_min_y.to_u32())}"},${(if arg1_family.engine_show_flags_hit_proxies { "T" } else { "F" })},${heard.f32(1.0f32)},${heard.thing(ark_place(17, 0))},${"(TRefCountPtr<FRHITexture2D> Reference=${heard.thing(ark_place(4, -752))})"},${"${3u32}"})")
+        heard.call(">__chkstk(14888)")
+        heard.call(">folded%5bTRefCountPtr<FRHITexture%3e::~TRefCountPtr<FRHITexture%3e/+5%5d(${"@stack66288;"})")
+        heard.call(">folded%5bTRefCountPtr<FRHITexture%3e::~TRefCountPtr<FRHITexture%3e/+5%5d(${"@stack66296;"})")
+        heard.call(">FBatchedElements::~FBatchedElements(${"@stack66120;"})")
+        heard.call(">folded%5bTArray<FBufferedLine%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FBufferedLine%2cTSizedDefaultAllocator<32%3e %3e/+4%5d(${"@stack65672;"})")
+        heard.call(">TArray<FBatchedElements::FBatchedMeshElement%2cTSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::~TArray<FBatchedElements::FBatchedMeshElement%2cTSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e(${"@stack66016;"})")
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    (arg1.view_mesh_elements_array_count != 0i32)
+}
+
 /// @derived ShooterGame.exe FDrawFrustumSceneProxy::GetMemoryFootprint
 pub fn FDrawFrustumSceneProxy.get_memory_footprint(this: FDrawFrustumSceneProxy, mut heard: Heard) -> u32 {
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
@@ -10142,6 +10216,36 @@ pub fn FShadowMap.add_ref(mut this: FShadowMap, program: ArkProgram, mut heard: 
         heard.call(">KERNEL32%21GetCurrentThreadId()")
     }
     this.num_refs = this.num_refs.wrapping_add(1i32)
+}
+
+/// @derived ShooterGame.exe FSharedPoolPolicyData::GetPoolBucketIndex
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FSharedPoolPolicyData.get_pool_bucket_index(this: FSharedPoolPolicyData, arg0: u32) -> u32 {
+    let x1: u32 = 0
+    let x2: u64 = 0
+    let x3: u32 = 0
+    let x4: u64 = 0
+    x1 = 0u32
+    x2 = 0u64
+    x3 = 16u32
+    x4 = 0u64
+    loop {
+        let v1 = (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 1u32) { 16u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 2u32) { 48u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 3u32) { 96u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 4u32) { 192u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 5u32) { 384u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 6u32) { 768u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 7u32) { 1536u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 8u32) { 3072u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 9u32) { 4608u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 10u32) { 6144u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 11u32) { 7680u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 12u32) { 9216u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 13u32) { 12288u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 14u32) { 0x10000u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 15u32) { 0x20000u32 } else { 0x40000u32 }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg0
+        let v2 = if v1 { ((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) } else { x1 }
+        let v3 = if v1 { x3 } else { ((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) }
+        if !(1u32 < (v3 | ((if (v1 && ((x4 & 0x1u64) != 0u64)) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub((v2 | ((if (!v1 && ((x2 & 0x1u64) != 0u64)) { 1u8 } else { 0u8 }).to_u32() << 31u32)))) { break }
+        let next_x1 = v2
+        let next_x2 = if v1 { 0u64 } else { x2 }
+        let next_x3 = v3
+        let next_x4 = if v1 { x4 } else { 0u64 }
+        x1 = next_x1
+        x2 = next_x2
+        x3 = next_x3
+        x4 = next_x4
+    }
+    let v4 = (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 1u32) { 16u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 2u32) { 48u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 3u32) { 96u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 4u32) { 192u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 5u32) { 384u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 6u32) { 768u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 7u32) { 1536u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 8u32) { 3072u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 9u32) { 4608u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 10u32) { 6144u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 11u32) { 7680u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 12u32) { 9216u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 13u32) { 12288u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 14u32) { 0x10000u32 } else { (if (((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) == 15u32) { 0x20000u32 } else { 0x40000u32 }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg0
+    let v5 = if v4 { ((x3 | ((if ((x4 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add((x1 | ((if ((x2 & 0x1u64) != 0u64) { 1u8 } else { 0u8 }).to_u32() << 31u32))) >> 1u32) } else { x1 }
+    (v5 | ((if (!v4 && ((x2 & 0x1u64) != 0u64)) { 1u8 } else { 0u8 }).to_u32() << 31u32))
 }
 
 /// @derived ShooterGame.exe FSimpleElementCollector::SetHitProxy
@@ -28032,6 +28136,27 @@ pub fn UMaterial.has_duplicate_dynamic_parameters(this: UMaterial, arg0: u64, ar
     !(v1 || (v2 || (!v3 || (!v4 || (way1 != 1u8)))))
 }
 
+/// @derived ShooterGame.exe UMaterial::IsDefaultMaterial
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UMaterial.is_default_material(this: UMaterial, program: ArkProgram) -> bool {
+    let x1: bool = false
+    let round1: u64 = 0
+    x1 = false
+    round1 = 0u64
+    loop {
+        let v1 = ((round1 & 0x1fffffffffffffffu64) << 3u64).to_i64().wrapping_add(5447951096i64) < 5447951128i64
+        let v2 = ark_place(1, 0) == (if (round1 == 0u64) { program.g_default_materials_0 } else { (if (round1 == 1u64) { program.g_default_materials_1 } else { (if (round1 == 2u64) { program.g_default_materials_2 } else { program.g_default_materials_3 }) }) })
+        if !v1 || v2 { break }
+        let next_x1 = v2
+        let next_round1 = round1.wrapping_add(1u64)
+        x1 = next_x1
+        round1 = next_round1
+    }
+    let v3 = ((round1 & 0x1fffffffffffffffu64) << 3u64).to_i64().wrapping_add(5447951096i64) < 5447951128i64
+    let v4 = ark_place(1, 0) == (if (round1 == 0u64) { program.g_default_materials_0 } else { (if (round1 == 1u64) { program.g_default_materials_1 } else { (if (round1 == 2u64) { program.g_default_materials_2 } else { program.g_default_materials_3 }) }) })
+    (if v3 { v4 } else { x1 })
+}
+
 /// @derived ShooterGame.exe UMaterial::IsMasked_Internal
 pub fn UMaterial.is_masked_internal(this: UMaterial) -> bool {
     this.b_is_masked
@@ -30473,6 +30598,9 @@ pub fn UMaterialInstance.post_init_properties(mut this: UMaterialInstance, mut h
         this.resources_0 = ark_place(6, 0)
     }
 }
+
+/// @derived ShooterGame.exe UMaterialInterface::AssertDefaultMaterialsExist
+pub fn UMaterialInterface.assert_default_materials_exist() {}
 
 /// @derived ShooterGame.exe UMaterialInterface::GetBlendMode
 /// Holds where a `UMaterialInterface` is taken to be of that class itself: one of a class made from it may do something else.
@@ -41436,6 +41564,122 @@ pub fn UStaticMeshComponent.get_diffuse_boost(this: UStaticMeshComponent, arg0: 
 /// @derived ShooterGame.exe UStaticMeshComponent::GetEmissiveBoost
 pub fn UStaticMeshComponent.get_emissive_boost(this: UStaticMeshComponent, arg0: i32) -> f32 {
     this.lightmass_settings_emissive_boost
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetLightAndShadowMapMemoryUsage
+/// Holds where a `UStaticMeshComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where it runs on the game's own thread.
+pub fn UStaticMeshComponent.get_light_and_shadow_map_memory_usage(this: UStaticMeshComponent, mut arg0: i32, mut arg1: i32, program: ArkProgram, program_c_var_allow_high_quality_light_maps_ref: TConsoleVariableData_int, this_static_mesh: UStaticMesh, this_static_mesh_render_data_reference: FStaticMeshRenderData, this_static_mesh_render_data_reference_lod_resources_array_each_at: Vec<FStaticMeshLODResources>, mut heard: Heard) {
+    let v1 = this.mobility == 0u8
+    let v2 = this.static_mesh == 0u64
+    let v3 = this_static_mesh.render_data_reference == 0u64
+    let v4 = if this.b_override_light_map_res { this.overridden_light_map_res.to_u32() } else { this_static_mesh.light_map_resolution.to_u32() }
+    let v5 = (v2 || ((this_static_mesh.light_map_coordinate_index < 0i32) || (v3 || (!(0i32 < this_static_mesh_render_data_reference.lod_resources_array_count) || ((this_static_mesh.light_map_coordinate_index < 0i32) || !(this_static_mesh.light_map_coordinate_index.to_u32() < (this_static_mesh_render_data_reference_lod_resources_array_each_at.get_cloned(0u64) ?? FStaticMeshLODResources {}).vertex_buffer_num_tex_coords)))))) || (((this.static_mesh != 0u64) && (if this.b_override_light_map_res { (this.overridden_light_map_res < 0i32) } else { (this_static_mesh.light_map_resolution < 0i32) })) || (v2 || (v4 == 0u32)))
+    let v6 = if v2 { 0u32 } else { v4 }
+    let v7 = v6.to_i32().to_f32()
+    let v8 = if v2 { 0u32 } else { (if v5 { 0u32 } else { ark_whole_32_32(((v7 * 1.33f32) * v7)).to_u32() }) }
+    let v9 = 1i32 < program.g_max_rhi_feature_level.to_i32()
+    let v10 = program.g_max_rhi_feature_level.to_i32().to_i64().to_u64() == 0u64
+    let v11 = program.g_max_rhi_feature_level.to_i32().to_i64().to_u64() == 1u64
+    let v12 = program.g_max_rhi_feature_level.to_i32().to_i64().to_u64() == 2u64
+    let v13 = (v7 * 2.66f32) * v7
+    let v14 = if v2 { 0u32 } else { (if v5 { 0u32 } else { ark_whole_32_32((if (v9 && !((program_c_var_allow_high_quality_light_maps_ref.shadowed_value_0 == 0i32) || (!(27u32 < (if v10 { program.g_shader_platform_for_feature_level_0 } else { (if v11 { program.g_shader_platform_for_feature_level_1 } else { (if v12 { program.g_shader_platform_for_feature_level_2 } else { program.g_shader_platform_for_feature_level_3 }) }) })) && (((0xbc58f88u32 >> (if v10 { (program.g_shader_platform_for_feature_level_0.to_u8() & 0x1fu8) } else { (if v11 { (program.g_shader_platform_for_feature_level_1.to_u8() & 0x1fu8) } else { (if v12 { (program.g_shader_platform_for_feature_level_2.to_u8() & 0x1fu8) } else { (program.g_shader_platform_for_feature_level_3.to_u8() & 0x1fu8) }) }) }).to_u32()) & 0x1u32) != 0u32)))) { v13 } else { (v13 * 0.5f32) })).to_u32() }) }
+    let v15 = this.static_mesh.wrapping_add(64u64)
+    let v16 = this_static_mesh.render_data_reference.wrapping_add(16u64)
+    heard.call(">UStaticMeshComponent::GetLightMapResolution(${heard.thing(ark_place(1, 0))},${"@stack65520;"},${"@stack65528;"})")
+    heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator%3d%3d(${heard.thing(ark_place(1, 276))},${"${0u32}"})")
+    if v1 {
+        heard.call(">UStaticMeshComponent::SupportsStaticLighting(${heard.thing(ark_place(1, 0))})")
+        if this.static_mesh != 0u64 {
+            heard.call(">UStaticMeshComponent::UsesTextureLightmaps(${heard.thing(ark_place(1, 0))},${"${v6.to_i32()}"},${"${v6.to_i32()}"})")
+            heard.call(">UStaticMeshComponent::HasLightmapTextureCoordinates(${heard.thing(ark_place(1, 0))})")
+            if this.static_mesh != 0u64 {
+                if !(this_static_mesh.light_map_coordinate_index < 0i32) {
+                    if this_static_mesh.render_data_reference != 0u64 {
+                        heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v15)})")
+                        if 0i32 < this_static_mesh_render_data_reference.lod_resources_array_count {
+                            if !(this_static_mesh.light_map_coordinate_index < 0i32) {
+                                heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v15)})")
+                                heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v16)},${"${0i32}"})")
+                            }
+                        }
+                    }
+                }
+            }
+            if !v5 {
+                heard.call(">UStaticMeshComponent::GetTextureLightAndShadowMapMemoryUsage(${heard.thing(ark_place(1, 0))},${"${v6.to_i32()}"},${"${v6.to_i32()}"},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))})")
+                heard.call(">AllowHighQualityLightmaps(${"${program.g_max_rhi_feature_level}"})")
+                if v9 {
+                    if program.g_is_game_thread_id_initialized {
+                        heard.call(">KERNEL32%21GetCurrentThreadId()")
+                    }
+                }
+            }
+        }
+    } else {
+        if this.b_light_as_if_static {
+            heard.call(">UStaticMeshComponent::SupportsStaticLighting(${heard.thing(ark_place(1, 0))})")
+            if this.static_mesh != 0u64 {
+                heard.call(">UStaticMeshComponent::UsesTextureLightmaps(${heard.thing(ark_place(1, 0))},${"${v6.to_i32()}"},${"${v6.to_i32()}"})")
+                heard.call(">UStaticMeshComponent::HasLightmapTextureCoordinates(${heard.thing(ark_place(1, 0))})")
+                if this.static_mesh != 0u64 {
+                    if !(this_static_mesh.light_map_coordinate_index < 0i32) {
+                        if this_static_mesh.render_data_reference != 0u64 {
+                            heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v15)})")
+                            if 0i32 < this_static_mesh_render_data_reference.lod_resources_array_count {
+                                if !(this_static_mesh.light_map_coordinate_index < 0i32) {
+                                    heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v15)})")
+                                    heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v16)},${"${0i32}"})")
+                                }
+                            }
+                        }
+                    }
+                }
+                if !v5 {
+                    heard.call(">UStaticMeshComponent::GetTextureLightAndShadowMapMemoryUsage(${heard.thing(ark_place(1, 0))},${"${v6.to_i32()}"},${"${v6.to_i32()}"},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))})")
+                    heard.call(">AllowHighQualityLightmaps(${"${program.g_max_rhi_feature_level}"})")
+                    if v9 {
+                        if program.g_is_game_thread_id_initialized {
+                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if v1 {
+        if v2 {
+            arg0 = 0i32
+            arg1 = 0i32
+        } else {
+            if v5 {
+                arg0 = 0i32
+                arg1 = 0i32
+            } else {
+                arg0 = ark_whole_32_32((if (v9 && !((program_c_var_allow_high_quality_light_maps_ref.shadowed_value_0 == 0i32) || (!(27u32 < (if v10 { program.g_shader_platform_for_feature_level_0 } else { (if v11 { program.g_shader_platform_for_feature_level_1 } else { (if v12 { program.g_shader_platform_for_feature_level_2 } else { program.g_shader_platform_for_feature_level_3 }) }) })) && (((0xbc58f88u32 >> (if v10 { (program.g_shader_platform_for_feature_level_0.to_u8() & 0x1fu8) } else { (if v11 { (program.g_shader_platform_for_feature_level_1.to_u8() & 0x1fu8) } else { (if v12 { (program.g_shader_platform_for_feature_level_2.to_u8() & 0x1fu8) } else { (program.g_shader_platform_for_feature_level_3.to_u8() & 0x1fu8) }) }) }).to_u32()) & 0x1u32) != 0u32)))) { v13 } else { (v13 * 0.5f32) }))
+                arg1 = ark_whole_32_32(((v7 * 1.33f32) * v7))
+            }
+        }
+    } else {
+        if this.b_light_as_if_static {
+            if v2 {
+                arg0 = 0i32
+                arg1 = 0i32
+            } else {
+                if v5 {
+                    arg0 = 0i32
+                    arg1 = 0i32
+                } else {
+                    arg0 = ark_whole_32_32((if (v9 && !((program_c_var_allow_high_quality_light_maps_ref.shadowed_value_0 == 0i32) || (!(27u32 < (if v10 { program.g_shader_platform_for_feature_level_0 } else { (if v11 { program.g_shader_platform_for_feature_level_1 } else { (if v12 { program.g_shader_platform_for_feature_level_2 } else { program.g_shader_platform_for_feature_level_3 }) }) })) && (((0xbc58f88u32 >> (if v10 { (program.g_shader_platform_for_feature_level_0.to_u8() & 0x1fu8) } else { (if v11 { (program.g_shader_platform_for_feature_level_1.to_u8() & 0x1fu8) } else { (if v12 { (program.g_shader_platform_for_feature_level_2.to_u8() & 0x1fu8) } else { (program.g_shader_platform_for_feature_level_3.to_u8() & 0x1fu8) }) }) }).to_u32()) & 0x1u32) != 0u32)))) { v13 } else { (v13 * 0.5f32) }))
+                    arg1 = ark_whole_32_32(((v7 * 1.33f32) * v7))
+                }
+            }
+        } else {
+            arg0 = 0i32
+            arg1 = 0i32
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UStaticMeshComponent::GetLightMapResolution

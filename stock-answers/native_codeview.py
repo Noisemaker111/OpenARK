@@ -17,6 +17,27 @@ BASIC = {
 }
 
 
+BASIC_SIZE = {
+    0x10: 1, 0x20: 1, 0x70: 1, 0x30: 1,
+    0x11: 2, 0x21: 2, 0x71: 2, 0x72: 2, 0x73: 2,
+    0x12: 4, 0x22: 4, 0x74: 4, 0x75: 4, 0x40: 4,
+    0x13: 8, 0x23: 8, 0x76: 8, 0x77: 8, 0x41: 8,
+}
+
+
+def _numeric_leaf(data, at):
+    """Read a CodeView numeric leaf at `at`, returning `(value, next_offset)`."""
+    val, = unpack_from("<H", data, at)
+    if val < 0x8000:
+        return val, at + 2
+    fmts = {0x8000: "<b", 0x8001: "<h", 0x8002: "<H", 0x8003: "<i", 0x8004: "<I", 0x8009: "<q", 0x800a: "<Q"}
+    fmt = fmts.get(val)
+    if not fmt:
+        raise Unanswered("unknown CodeView numeric leaf")
+    import struct
+    return unpack_from(fmt, data, at + 2)[0], at + 2 + struct.calcsize(fmt)
+
+
 def streams(data):
     if not data[:32].startswith(b"Microsoft C/C++ MSF 7.00"):
         raise Unanswered("not an MSF 7 symbol file")
@@ -91,6 +112,36 @@ def decode(data, slots=False, types=False):
         return at, unpack_from("<H", data, at+2)[0]
 
     @lru_cache(maxsize=65536)
+    def size_of(tid):
+        if tid < low:
+            if tid >> 8 == 6:
+                return 8
+            if tid >> 8 == 0 and (tid & 255) in BASIC_SIZE:
+                return BASIC_SIZE[tid & 255]
+            return 0
+        at, leaf = record(tid)
+        if leaf == 0x1001:  # LF_MODIFIER
+            return size_of(unpack_from("<I", data, at + 4)[0])
+        if leaf == 0x1002:  # LF_POINTER
+            _, attributes = unpack_from("<II", data, at + 4)
+            mode = (attributes >> 5) & 7
+            if mode in (0, 1, 4) and attributes & 31 == 12:
+                return 8
+            return (attributes >> 13) & 63
+        if leaf == 0x1503:  # LF_ARRAY
+            val, _ = _numeric_leaf(data, at + 12)
+            return val
+        if leaf in (0x1504, 0x1505, 0x1506):  # class, structure, union
+            prop, = unpack_from("<H", data, at + 6)
+            if prop & 0x80:  # forward reference
+                return 0
+            val, _ = _numeric_leaf(data, at + (12 if leaf == 0x1506 else 20))
+            return val
+        if leaf == 0x1507:  # LF_ENUM
+            return size_of(unpack_from("<I", data, at + 8)[0])
+        return 0
+
+    @lru_cache(maxsize=65536)
     def spelling(tid):
         if tid < low:
             if tid == 0:
@@ -121,6 +172,13 @@ def decode(data, slots=False, types=False):
                 _, result, params, _, _ = procedure(base)
                 return result + " (" + ",".join(params) + ")" + (" *" if not mode else " &")
             return spelling(base) + (" *" if not mode else " &")
+        if leaf == 0x1503:  # LF_ARRAY
+            elem, _ = unpack_from("<II", data, at + 4)
+            byte_size, _ = _numeric_leaf(data, at + 12)
+            esize = size_of(elem)
+            if esize <= 0 or byte_size <= 0 or byte_size % esize != 0:
+                raise Unanswered("unsupported CodeView array size")
+            return f"{spelling(elem)}[{byte_size // esize}]"
         if leaf in (0x1504, 0x1505, 0x1506, 0x1507):  # class, structure, union, enum
             start = at + (16 if leaf == 0x1507 else 12 if leaf == 0x1506 else 20)
             if leaf != 0x1507:

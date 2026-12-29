@@ -163,12 +163,15 @@ class Program:
     def __init__(self, ark):
         self.a = ark
         self.funcs = defaultdict(list)
+        self.max_size = {}
         self.names = {}
         self.folded = defaultdict(set)
         for name, places in ark.by_name.items():
             for r, size, kind, symbol in places:
                 if kind == "func" and size:
                     self.funcs[name.replace(" ", "_")].append((r, size, symbol))
+                    if size > self.max_size.get(r, 0):
+                        self.max_size[r] = size
                     if self.names.setdefault(r, (name, symbol)) != (name, symbol):
                         self.folded[r].update((self.names[r], (name, symbol)))
         # The private and public symbol streams spell pointer types differently.
@@ -515,7 +518,7 @@ class Program:
             typed = self.typed.get((r, name.replace("___ptr64", "")), ())
             if len(typed) == 1:
                 m, = typed
-        return r, size, self.prototype(r, name, m)
+        return r, self.max_size.get(r, size), self.prototype(r, name, m)
 
     def prototype(self, r, name, symbol):
         if isinstance(symbol, Signature):
