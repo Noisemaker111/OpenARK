@@ -411,7 +411,7 @@ pub fn run_import_cluster_cli(raw_input: str, dry_run: bool) -> u8
 /// probes live UDP A2S server info immediately, records in `user_servers.json` `recent_servers`, and
 /// launches Steam (or outputs structured JSON without launching when `--dry-run` is passed).
 pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, WinDpapiSys }
 {
     let parsed = match parse_server_address_input(uri) {
         .Ok(p) => p
@@ -468,9 +468,17 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
         .None => AppConfig {}
     }
     let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
-    let pw: Option<str> = match find_flag_value(args, "--password") {
+    let pw_store_path = resolve_password_store_path()
+    let explicit_pw: Option<str> = match find_flag_value(args, "--password") {
         .Some(p) => .Some(p)
         .None => parsed.password
+    }
+    let pw: Option<str> = match explicit_pw.clone() {
+        .Some(p) => .Some(p)
+        .None => match pw_store_path.clone() {
+            .Some(pp) => lookup_server_password(load_passwords_from(pp), sv.host, sv.game_port, sv.query_port)
+            .None => .None
+        }
     }
     let now_ms = std.time.wall_ns().to_u64() / 1_000_000u64
     let retry_pw = pw.clone()
@@ -515,6 +523,13 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
     w.object { mut w =>
         match exec_res {
             .Ok(msg) => {
+                if !dry_run {
+                    if explicit_pw is .Some(p) && !p.is_empty() {
+                        if pw_store_path is .Some(pp) {
+                            let _ = update_saved_password(pp, server_key(sv.host, sv.game_port, sv.query_port), p)
+                        }
+                    }
+                }
                 w.field_bool("ok", true)
                 w.field_str("message", msg)
             }

@@ -191,8 +191,11 @@ pub enum Msg {
     PasswordToggleRemember
     PasswordPaste
     PasswordSubmit
+    PasswordSaveOnly
     PasswordCancel
+    EditServerPassword(u64)
     ForgetPassword
+    ForgetAllPasswords
     LaunchArk
     DismissBanner
 }
@@ -476,6 +479,7 @@ pub struct AppState {
     // Password prompt modal state
     pub pw_modal_open: bool = false
     pub pw_modal_server: u64 = 0u64
+    pub pw_edit_only: bool = false
     pub pw_input: str = ""
     pub pw_reveal: bool = false
     pub pw_remember_session: bool = true
@@ -484,7 +488,9 @@ pub struct AppState {
     /// Server keys with a password in the sealed store, and the changes waiting to be written to it.
     pub remembered_keys: Vec<str> = []
     pub pending_password_save: Option<PasswordSave> = .None
+    pub pending_password_saves: Vec<PasswordSave> = []
     pub pending_password_forget: Vec<str> = []
+    pub forget_all_passwords_armed: bool = false
     pub join_watch: Option<JoinWatch> = .None
     /// The join or game session shown under the top bar.
     pub game: Option<GameWatch> = .None
@@ -648,6 +654,11 @@ pub fn AppState.known_password(s: AppState, idx: u64) -> Option<str> {
     if idx >= s.servers.len() { return .None }
     if s.session_passwords.lookup(s.server_key_at(idx)) is .Some(pw) { return .Some(pw) }
     s.session_passwords.lookup(server_key(s.servers[idx].host, 0u16, s.servers[idx].query_port))
+}
+
+/// How many servers currently have a password remembered on this PC.
+pub fn AppState.remembered_password_count(s: AppState) -> u64 {
+    s.remembered_keys.len()
 }
 
 pub fn AppState.installed_mod_count(s: AppState) -> u64 {

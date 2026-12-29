@@ -48,9 +48,12 @@ pub fn reprompt_wrong_password(mut s: AppState, key: str) {
     s.tiny.open = false
     s.pw_modal_open = true
     s.pw_modal_server = idx
+    s.pw_edit_only = false
+    s.pw_remember_session = true
     s.pw_input = ""
+    s.pw_selected = false
     s.pw_reveal = false
-    s.pw_error = "The server did not accept that password. Try again."
+    s.pw_error = "The server did not accept that password. Enter the new password to update it."
 }
 
 /// Drops the password for `key` now; the main loop removes it from the sealed store.

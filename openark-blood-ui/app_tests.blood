@@ -1910,3 +1910,114 @@ test "the join request reaches ARK's folder, and a password that cannot is refus
         assert execute_launch_plan(plan, .None, false) is .Err(why) && why.contains("password")
     }
 }
+
+test "password map encodes, parses, falls back to steam game_port 0, and handles special characters" {
+    let m: Map<str, str> = Map.new()
+    m.insert("play.ark.noisemakerjon.com:7777|27015", "hunter2!\"quoted\"")
+    m.insert("198.51.100.5:0|27016", "steam-history-pass")
+    let raw = encode_password_map(m)
+    let back = parse_password_map(raw.view_of())
+    assert back.len() == 2u64
+    assert lookup_server_password(back, "play.ark.noisemakerjon.com", 7777u16, 27015u16) is .Some(p1) && p1 == "hunter2!\"quoted\""
+    assert lookup_server_password(back, "198.51.100.5", 7779u16, 27016u16) is .Some(p2) && p2 == "steam-history-pass"
+    assert lookup_server_password(back, "203.0.113.99", 7777u16, 27015u16).is_none()
+    assert parse_password_map(std.bytes.of_str("not json").view_of()).len() == 0u64
+}
+
+test "automatic password save, auto-pass across server switches, edit/update, invite link save, and rejection reprompt" {
+    let s = AppState {}
+    apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
+    let cmds = ui.Cmds.new<Msg>()
+
+    // 1. First join on password-protected server (idx 2) prompts with remember ON by default.
+    s.pw_remember_session = false
+    cmds = update_state(mut s, .SelectServer(2u64), move cmds)
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert s.pw_modal_open && s.pw_remember_session && !s.pw_edit_only
+
+    // Submit password: saves in session_passwords, remembered_keys, and pending_password_save.
+    s.pw_input = "tribe-pass-42"
+    cmds = update_state(mut s, .PasswordSubmit, move cmds)
+    assert !s.pw_modal_open
+    assert s.has_remembered_password(2u64)
+    assert s.known_password(2u64) is .Some(p0) && p0 == "tribe-pass-42"
+    assert s.pending_password_save is .Some(ps) && ps.password == "tribe-pass-42"
+    assert s.pending_launch is .Some(pl) && pl.password is .Some(pp) && pp == "tribe-pass-42"
+    s.pending_launch = .None
+    s.pending_password_save = .None
+
+    // 2. Switch to another server (idx 0), then switch back to idx 2 and join: auto-passes without prompting.
+    cmds = update_state(mut s, .SelectServer(0u64), move cmds)
+    cmds = update_state(mut s, .SelectServer(2u64), move cmds)
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert !s.pw_modal_open
+    assert s.pending_launch is .Some(pl2) && pl2.password is .Some(pp2) && pp2 == "tribe-pass-42"
+    s.pending_launch = .None
+
+    // 3. Edit saved password directly: prefills & selects existing password, Save updates without launching.
+    cmds = update_state(mut s, .EditServerPassword(2u64), move cmds)
+    assert s.pw_modal_open && s.pw_edit_only && s.pw_input == "tribe-pass-42" && s.pw_selected
+    cmds = update_state(mut s, .PasswordChar(110u32), move cmds) // 'n' replaces selected text
+    cmds = update_state(mut s, .PasswordChar(101u32), move cmds) // 'e'
+    cmds = update_state(mut s, .PasswordChar(119u32), move cmds) // 'w'
+    cmds = update_state(mut s, .PasswordSaveOnly, move cmds)
+    assert !s.pw_modal_open && s.pending_launch.is_none()
+    assert s.known_password(2u64) is .Some(pnew) && pnew == "new"
+    assert s.pending_password_saves.len() == 1u64 && s.pending_password_saves[0].password == "new"
+    s.pending_password_saves.clear()
+
+    // 4. Adding a server via invite link with embedded password persists it automatically.
+    cmds = update_state(mut s, .OpenAddServerModal, move cmds)
+    s.add_input = "openark://join/198.51.100.77:7777?qport=27015&password=linkpass"
+    cmds = update_state(mut s, .AddServerSubmit, move cmds)
+    assert s.pending_password_saves.len() == 1u64 && s.pending_password_saves[0].password == "linkpass"
+    assert s.remembered_keys.contains("198.51.100.77:7777|27015")
+
+    // 5. Rejected password from running ARK forgets stale password and re-opens prompt cleanly.
+    apply_backend_event(mut s, .LaunchFailed { join_id: "j-live", text: "wrong password" })
+    assert s.pw_modal_open && !s.pw_edit_only && s.pw_remember_session
+    assert s.known_password(2u64).is_none() && !s.has_remembered_password(2u64)
+    assert !s.pw_error.is_empty()
+    cmds = update_state(mut s, .PasswordCancel, move cmds)
+
+    // 6. Two-step ForgetAllPasswords clears every remaining remembered key.
+    assert s.remembered_password_count() == 1u64
+    cmds = update_state(mut s, .ForgetAllPasswords, move cmds)
+    assert s.forget_all_passwords_armed && s.remembered_password_count() == 1u64
+    cmds = update_state(mut s, .ForgetAllPasswords, move cmds)
+    assert !s.forget_all_passwords_armed && s.remembered_password_count() == 0u64
+
+    let _ = move cmds
+}
+
+test "ui overhaul: inline Play button, password Edit button, and click-blocking modal scrim work" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.headless(.Dark)
+        let text = ui.OutlineText {}
+        let s = AppState { page: .Servers, public_loaded: true, steam_checked: true }
+        apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
+        let k2 = s.server_key_at(2u64)
+        s.remembered_keys.push(k2.clone())
+        s.session_passwords.insert(k2, "saved-pw")
+        s.selected_server = 2u64
+        s.user_selected_server = true
+
+        let scene = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        let nodes = drive_nodes(scene)
+        // Selected password-protected server shows Edit password button in inspector and Play buttons.
+        assert find_control(nodes, "Edit") is .Ok(_)
+        assert find_control(nodes, "Play") is .Ok(_)
+
+        // Open password modal via EditServerPassword and verify modal draws with Save & Forget.
+        let cmds = update_state(mut s, .EditServerPassword(2u64), ui.Cmds.new<Msg>())
+        let _ = move cmds
+        scene.invalidate()
+        let _ = scene.step_with(s, mut sh, text, draw_app)
+        let modal_nodes = drive_nodes(scene)
+        assert find_control(modal_nodes, "Save") is .Ok(_)
+        assert find_control(modal_nodes, "Forget") is .Ok(_)
+        assert find_control(modal_nodes, "Close") is .Ok(_)
+    }
+}
