@@ -157,6 +157,7 @@ def setting_asker(a, content):
     """Trace pre-existing object fields and resolve cooked parent classes for every trial."""
     from setting_links import LinkedAsk, LinkedClasses
     text_functions(a)
+    a.built_parts = re.compile(r"U(Shooter|Primal)?\w*(Movement|StatusComponent|InventoryComponent|SkeletalMeshComponent|SceneComponent|CapsuleComponent)")
     a.native_registry = LinkedClasses(a, content)
     a.blueprint_class = a.native_registry.link
     engine_calls.name_index(a, "None")

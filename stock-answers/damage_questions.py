@@ -58,7 +58,7 @@ def line_of(w, package):
 def kinds_of_damage(w):
     """Every damage type, with itself and its parents, whom it hurts more or less, and its marks:
     `script`, its own has a say; `no_friendly`, it spares its own tribe."""
-    packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("DmgType*.uasset"))
+    packages = sorted("/Game/" + p.relative_to(CONTENT).as_posix()[:-7] for p in CONTENT.rglob("DmgType*.uasset"))
     w.cooked.read(packages)
     out = {}
     for p in packages:

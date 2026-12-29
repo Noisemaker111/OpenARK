@@ -231,7 +231,7 @@ class World:
     def creatures(self):
         """Every creature Blueprint in the content with a status component of its own."""
         if not hasattr(self, "_creatures"):
-            packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("*_Character_BP*.uasset"))
+            packages = sorted("/Game/" + p.relative_to(CONTENT).as_posix()[:-7] for p in CONTENT.rglob("*_Character_BP*.uasset"))
             self.cooked.read(packages)
             self.cooked.read([found for p in packages for found, _ in self.cooked.status_built(p)])
             names = {}
@@ -243,13 +243,13 @@ class World:
 
     def items(self):
         """Every item Blueprint in the content whose C++ class is the plain item."""
-        packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("PrimalItem*.uasset"))
+        packages = sorted("/Game/" + p.relative_to(CONTENT).as_posix()[:-7] for p in CONTENT.rglob("PrimalItem*.uasset"))
         self.cooked.read(packages)
         return [p for p in packages if self.cooked.native(p) == "PrimalItem"]
 
     def structures(self):
         """Every structure an item builds."""
-        items = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("PrimalItemStructure*.uasset"))
+        items = sorted("/Game/" + p.relative_to(CONTENT).as_posix()[:-7] for p in CONTENT.rglob("PrimalItemStructure*.uasset"))
         self.cooked.read(items)
         built = {class_package(self.cooked.defaults(p).get(("StructureToBuild", 0), {"value": ""})["value"] or "") for p in items if self.cooked.native(p)}
         self.cooked.read(sorted(built - {""}))
