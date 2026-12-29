@@ -131,7 +131,7 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
-        self.private = image.cached("native-codeview-callbacks", lambda: native_codeview.signatures(ark))
+        self.private = image.cached("native-codeview-member-callbacks", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
@@ -196,6 +196,13 @@ class Program:
     def return_tables(self):
         from native_results import return_tables
         return return_tables(self)
+
+    @cached_property
+    def scalars(self):
+        data = image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+        counts = Counter(v[0] for v in data.values() if v)
+        return {BASE+r: v for r, v in data.items() if v and counts[v[0]] == 1
+                and re.fullmatch(r"[a-zA-Z]\w*(?:::\w+)*", v[0])}
 
     @cached_property
     def virtual_slots(self):
@@ -403,6 +410,11 @@ class Program:
             return signature(self.signatures.get(symbol, ""))
         except Unanswered:
             private = self.private.get((r, name.replace(" ", "_")))
+            if private is None and "<const " in name:
+                # CodeView puts a class template argument's const after
+                # the identifier and a space before the closing bracket.
+                suffix = re.sub(r"<const (\w+)>", r"<\1 const >", name)
+                private = self.private.get((r, suffix.replace(" ", "_")))
             if private is None:
                 raise
             if isinstance(private, str):

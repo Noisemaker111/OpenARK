@@ -97,6 +97,11 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 /var/tmp/native/client stock-answers /var/tmp/native/answers /var/tmp/native/diffs
 ```
 
+Use `--batch path/to/sheet.tsv` to re-ask the same set of functions in one fresh emulator. Only the headers
+choose the functions. The asker derives every input again and reports names outside the selected list.
+Keep the output separate until the complete sheet has been checked. The order matters for object indices
+and delegate counters, which are inputs to each question.
+
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
 with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
@@ -160,8 +165,11 @@ the stack slot discards that evidence. Folded names with the same argument layou
 For signatures with only addresses in their x64 input slots, the trace compares storage identities.
 A hidden result pointer can occupy the same slot as a constructor's receiver. Every alias must
 have a known signature. Calls with event parameters or frame results still require their exact types.
-When only some aliases have a trailing argument, the executed path must overwrite its register or
-return without reading it. An uncertain stack argument always stops the question.
+When only some aliases have a trailing pointer, a full-width read in the first block establishes
+a live address slot. Otherwise the path must discard its register before reading it. An uncertain
+stack argument always stops the question. The caller can pass a small class indirectly when it
+takes the address of its stack copy. A scalar slot still holding an address can only be omitted
+when the executed path proves it unused.
 A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
@@ -170,7 +178,15 @@ A shared body that only returns, clears the result or loads an immediate has no 
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
 counts of its aliases. A leaf copying only the second register into the result records a skipped
 first slot followed by the pointer identity or the 32 bits read. A callback parameter retains its
-return and argument types from CodeView.
+return and argument types from CodeView. A member callback also carries the declaring class and
+the PDB representation for single or multiple inheritance. Virtual dispatch thunks sharing one
+name have a stable one-based selector within that name.
+
+The existing object registry supplies the object array itself. Calling its constructor again would
+clear the global chunk that every weak reference uses. A temporary allocation freed before the call
+returns stays in the trace through its free. Its discarded contents are private. The asker rejects
+a second free, a subsequent write or a return pointing into released storage. A write to a uniquely
+named scalar global records its value before and after the call using the PDB type and width.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.

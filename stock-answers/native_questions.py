@@ -23,6 +23,7 @@ def options():
     parser.add_argument("--limit", type=int)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--listed", action="store_true", help="recheck the entire list, including names with previous answers")
+    scope.add_argument("--batch", type=Path, help="re-ask the function headers in a sheet without reading its answers")
     scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
@@ -108,6 +109,8 @@ class Ask:
     def __init__(self, p, skeleton=None):
         self.p, self.a = p, p.a
         self.active = False
+        self.builtin_names = {v: k.removeprefix("NAME_") for k, v in reversed(self.a.layouts.enum("EName").items())
+                              if k.startswith("NAME_")}
         self.defaults = {}
         self.places = {}
         self.scratch_states = {}
@@ -252,6 +255,10 @@ class Ask:
         a = self.a
         if kind in a.class_flags or kind in a.class_pointers:
             return construct(a, kind, before=(lambda obj: self.level.place(a, kind, obj)) if self.level else None)
+        # The program compiled this singleton's constructor to write GUObjectArray directly,
+        # regardless of RCX. The registry already installed and populated its only real instance.
+        if self.registry and kind == "FUObjectArray":
+            return BASE + a.rva("GUObjectArray")
         n = self.size(kind)
         if n > 1024*1024:
             raise Unanswered("object too large " + kind)
@@ -279,7 +286,7 @@ class Ask:
             return "@;"
         if t == "FName":
             index, number = v & 0xffffffff, v >> 32
-            label = self.a.name_of_index.get(index)
+            label = self.a.name_of_index.get(index) or self.builtin_names.get(index)
             if label is None:
                 raise Unanswered("unregistered name")
             return "n" + quoted(label + (f"_{number-1}" if number else "")) + ";"
@@ -307,7 +314,15 @@ class Ask:
         if v in self.a.class_names:
             return "@class " + quoted(self.a.class_names[v]) + ";"
         if BASE <= v < image.TRAPS:
-            return "@symbol " + quoted(self.a.name_of(v)) + ";"
+            symbol = self.a.name_of(v)
+            if symbol.startswith("0x") or "+0x" in symbol and not any(
+                    r <= v - BASE < r + n for r, n, _, _ in self.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
+                raise Unanswered("image pointer outside a named symbol")
+            if symbol.endswith("::`vcall'"):
+                thunks = sorted({r for r, _, k, _ in self.a.by_name[symbol] if k == "func"})
+                if len(thunks) > 1:
+                    symbol += "#" + str(thunks.index(v - BASE) + 1)
+            return "@symbol " + quoted(symbol) + ";"
         if image.STACK <= v < image.STACK + image.STACK_SIZE:
             return f"@stack{image.STACK + image.STACK_SIZE - v};"
         if HEAP <= v < HEAP + HEAP_SIZE:
@@ -656,6 +671,12 @@ class Ask:
                 answer = "-"
             else:
                 answer = self.describe(result, raw & ((1 << (8*self.size(result)))-1))
+            for ptr, length in self.trace.released.items():
+                if any(a.filled[ptr-HEAP:ptr-HEAP+length]):
+                    raise Unanswered("write after free")
+                if result.endswith(("*", "&")) and ptr <= raw < ptr+length:
+                    raise Unanswered("returned released storage")
+                self.payloads.add((ptr, length))
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
@@ -703,6 +724,15 @@ class Ask:
             if at == self.event_depth and size == 4 and changes.get((at, size)) == bytes(size):
                 # ProcessEvent balances the nesting count, including nested dispatches.
                 continue
+            if a.data_from <= at < a.unset_to and (at, size) in written and (entry := self.p.scalars.get(at)):
+                name, t = entry
+                if t in SIZES and SIZES[t] == size:
+                    old = scalar(t, int.from_bytes(a.read(at, size), "little"))
+                    new = scalar(t, int.from_bytes(changes[at, size], "little"))
+                    before.append(f".global.{name}={old}")
+                    if old != new:
+                        writes.append(f".global.{name}={new}")
+                    continue
             if self.registry and (at, size) not in written and (
                     self.registry.contains(at, size) or self.registry.registered_read(self, at, size)):
                 continue
@@ -1173,7 +1203,13 @@ def main(args, destination=None, fill=0):
             for line in rows:
                 if line.startswith("# "):
                     known.add(space + line.split("\t")[0][2:])
-    eligible = [n for n in names if args.filter in n and (args.program or args.listed or n not in known)
+    if args.batch:
+        with args.batch.open() as rows:
+            requested = {space + line.split("\t")[0][2:] for line in rows if line.startswith("# ")}
+        if not requested or requested - names:
+            raise SystemExit("empty batch or names outside this list: " + ", ".join(sorted(requested - names)))
+        names = requested
+    eligible = [n for n in names if args.filter in n and (args.program or args.listed or args.batch or n not in known)
                 and (not args.family or family.get(n) in args.family)
                 and (not args.overloads or len(p.variants(n)) > 1)]
     wanted = list(ranked(p, eligible, {} if args.program else family))[:args.limit]
