@@ -2103,7 +2103,7 @@ setting	AMissionType::bMissionPreventsFlyers
 setting	AMissionType::bMissionWeaponsHaveInfiniteAmmo	
 setting	AMissionType::bOnlyAllowMountsOnMission	
 setting	AMissionType::bPrepUseTargetingTeamOfStartingPlayer	
-setting	AMissionType::bPreventShowingMissionTime	
+setting	AMissionType::bPreventShowingMissionTime	only the player's own screen shows it
 setting	AMissionType::bRemovePlayerFromMissionOnDeath	
 setting	AMissionType::bRepeatableMission	
 setting	AMissionType::bRollExtraLootSetsPerPlayer	
@@ -3107,7 +3107,7 @@ setting	APrimalDinoCharacter::bGlideWhenMounted
 setting	APrimalDinoCharacter::bHandleUseButtonPressBP	
 setting	APrimalDinoCharacter::bHasInvisiableSaddle	
 setting	APrimalDinoCharacter::bHideAncestorsButton	only a player's own game looks at it: no code a server can run reads it
-setting	APrimalDinoCharacter::bHideFloatingName	
+setting	APrimalDinoCharacter::bHideFloatingName	only the player's own screen shows it
 setting	APrimalDinoCharacter::bHideSaddleInFPV	
 setting	APrimalDinoCharacter::bIKIgnoreSaddleStructures	
 setting	APrimalDinoCharacter::bIgnoreDestroyOnRapidDeath	
@@ -4131,16 +4131,16 @@ setting	AShooterWeapon::EquipAnim
 setting	AShooterWeapon::EquipNoAmmoClipAnim	
 setting	AShooterWeapon::EquipTime	
 setting	AShooterWeapon::FPVAccessoryToggleComponent	
-setting	AShooterWeapon::FPVEnterTargetingInterpSpeed	
-setting	AShooterWeapon::FPVExitTargetingInterpSpeed	
-setting	AShooterWeapon::FPVImmobilizedLocationOffset	
-setting	AShooterWeapon::FPVImmobilizedRotationOffset	
-setting	AShooterWeapon::FPVLookAtInterpSpeed	
-setting	AShooterWeapon::FPVLookAtInterpSpeed_Targeting	
-setting	AShooterWeapon::FPVLookAtMaximumOffset	
-setting	AShooterWeapon::FPVLookAtMaximumOffset_Targeting	
-setting	AShooterWeapon::FPVLookAtSpeedBase	
-setting	AShooterWeapon::FPVLookAtSpeedBase_Targeting	
+setting	AShooterWeapon::FPVEnterTargetingInterpSpeed	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVExitTargetingInterpSpeed	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVImmobilizedLocationOffset	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVImmobilizedRotationOffset	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVLookAtInterpSpeed	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVLookAtInterpSpeed_Targeting	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVLookAtMaximumOffset	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVLookAtMaximumOffset_Targeting	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVLookAtSpeedBase	it moves a player's camera, which a server leaves to the player's own game
+setting	AShooterWeapon::FPVLookAtSpeedBase_Targeting	it moves a player's camera, which a server leaves to the player's own game
 setting	AShooterWeapon::FPVMeleeTraceFXRange	
 setting	AShooterWeapon::FPVMoveOffscreenIdleRestoreInterval	
 setting	AShooterWeapon::FPVMoveOffscreenIdleRestoreSpeed	
@@ -4151,9 +4151,9 @@ setting	AShooterWeapon::FPVMoveOffscreenWhenTurningMinMoveWeaponSpeed
 setting	AShooterWeapon::FPVMoveOffscreenWhenTurningMinViewRotSpeed	
 setting	AShooterWeapon::FPVMuzzleLocationOffset	
 setting	AShooterWeapon::FPVRelativeLocation	
-setting	AShooterWeapon::FPVRelativeLocation_Targeting	
+setting	AShooterWeapon::FPVRelativeLocation_Targeting	it moves a player's camera, which a server leaves to the player's own game
 setting	AShooterWeapon::FPVRelativeRotation	
-setting	AShooterWeapon::FPVRelativeRotation_Targeting	
+setting	AShooterWeapon::FPVRelativeRotation_Targeting	it moves a player's camera, which a server leaves to the player's own game
 setting	AShooterWeapon::FinishBurstAnim	
 setting	AShooterWeapon::FireAnim	
 setting	AShooterWeapon::FireCameraShake	
@@ -4211,7 +4211,7 @@ setting	AShooterWeapon::TPVAccessoryToggleComponent
 setting	AShooterWeapon::TPVForcePlayAnim	
 setting	AShooterWeapon::TPVMuzzleLocationOffset	
 setting	AShooterWeapon::TargetingDelayTime	
-setting	AShooterWeapon::TargetingFOVInterpSpeed	
+setting	AShooterWeapon::TargetingFOVInterpSpeed	it moves a player's camera, which a server leaves to the player's own game
 setting	AShooterWeapon::TargetingFireAnim	
 setting	AShooterWeapon::TargetingInfoToolTipWidget	
 setting	AShooterWeapon::TargetingInfoTooltipPadding	only a player's own game looks at it: no code a server can run reads it
@@ -5460,8 +5460,8 @@ setting	UPrimitiveComponent::bHasPerInstanceHitProxies
 setting	UPrimitiveComponent::bIncludeBoundsRadiusInDrawDistances	it only says from how far off a thing is drawn
 setting	UPrimitiveComponent::bIsInForeground	it only changes the picture on the player's own screen
 setting	UPrimitiveComponent::bLightAttachmentsAsGroup	it only changes the picture on the player's own screen
-setting	UPrimitiveComponent::bOnlyOwnerSee	
-setting	UPrimitiveComponent::bOwnerNoSee	
+setting	UPrimitiveComponent::bOnlyOwnerSee	it only changes the picture on the player's own screen
+setting	UPrimitiveComponent::bOwnerNoSee	it only changes the picture on the player's own screen
 setting	UPrimitiveComponent::bPreventCharacterBasing	
 setting	UPrimitiveComponent::bPreventDamage	
 setting	UPrimitiveComponent::bReceivesDecals	it only changes the picture on the player's own screen
@@ -5489,8 +5489,8 @@ setting	URadialForceComponent::ForceStrength
 setting	URadialForceComponent::ImpulseStrength	
 setting	URadialForceComponent::Radius	
 setting	URadialSelectorHUD::ActionNames	
-setting	URadialSelectorHUD::CenterImageSizeX	
-setting	URadialSelectorHUD::CenterImageSizeY	
+setting	URadialSelectorHUD::CenterImageSizeX	only the player's own screen shows it
+setting	URadialSelectorHUD::CenterImageSizeY	only the player's own screen shows it
 setting	URadialSelectorHUD::OuterDistance	
 setting	URadialSelectorHUD::OuterDistanceScaleCountOffset	
 setting	URadialSelectorHUD::bUseAlternateStyle	
