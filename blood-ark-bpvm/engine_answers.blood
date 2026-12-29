@@ -201,20 +201,14 @@ fn call_engine_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: 
             if args.len() > 2u64 { args[2] = .Array(move out) }
             .None
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted_Float: std::sort of the places by what stands there
+        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted_Float (0x128ac10), SortInternal (0x12faa40)
         "getarrayindicessorted_float" => {
             let up = arg_at(args, 1).as_bool()
-            let places = Vec.new<i32>()
+            let vals = Vec.new<f64>()
             if first is .Array(list) {
-                for i in 0..list.len() {
-                    let at = places.len()
-                    while at > 0u64 {
-                        let other = list[places[at - 1u64].to_u64()].as_f32()
-                        if if up { list[i].as_f32() < other } else { list[i].as_f32() > other } { at -= 1u64 } else { break }
-                    }
-                    places.insert(at, i.to_i32()) catch { NotFound => {} }
-                }
+                for i in 0..list.len() { vals.push(list[i].as_f32().to_f64()) }
             }
+            let places = ue4_sort_indices_f64(vals, up)
             let out = Vec.new<Value>()
             for i in 0..places.len() { out.push(.Int(places[i])) }
             .Some(.Array(move out))

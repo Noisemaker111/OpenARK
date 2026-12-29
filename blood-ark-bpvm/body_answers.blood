@@ -18,7 +18,7 @@ fn has_body_answer(lower: str) -> bool {
         | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
         | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted"
         | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier"
-        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" | "ondinocheat" | "allowignorecharacterencroachment" | "bpgetextraspecialblueprintint" => true
+        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" | "ondinocheat" | "allowignorecharacterencroachment" | "bpgetextraspecialblueprintint" | "updateswimmingstate" => true
         _ => false
     }
 }
@@ -206,6 +206,19 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let part = host.mover_of(id)
             let stands = !host.held_flag(id, "bIsCrouched") && part is .Some(_) && host.moves_by(id, MOVE_WALKING)
             .Some(.Bool((stands && !host.held_flag(id, "bPreventJump") && !host.buffs_stop_jump(id)) || host.held_flag(id, "bAllowAirJump")))
+        }
+        // @derived ShooterGameServer.pdb APrimalRaft::UpdateSwimmingState (0x894150), APrimalCharacter::UpdateSwimmingState (0x4ebb30), UCharacterMovementComponent::SetMovementMode (HasValidData)
+        "updateswimmingstate" => {
+            if host.is_a(id, "PrimalRaft") {
+                if host.mover_of(id) is .Some(mv) {
+                    if host.held(mv, "UpdatedComponent").as_object().is_some() && host.held(mv, "CharacterOwner").as_object().is_some() {
+                        let in_water = host.way_of_moving(id) == MOVE_SWIMMING
+                        let next_mode: u8 = if in_water { MOVE_SWIMMING } else if host.held_flag(id, "bCanMoveOnLand") && host.moves_by(id, MOVE_WALKING) { MOVE_WALKING } else { MOVE_FALLING }
+                        host.keep(mv, "MovementMode", .Byte(next_mode))
+                    }
+                }
+            }
+            .None
         }
         // @derived ShooterGameServer.pdb ACharacter::Jump
         "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); host.leap(id); .None }
