@@ -74,6 +74,7 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
     let scm = ClassDef.new("ShooterCharacterMovement", .Some("CharacterMovementComponent"))
     scm.defaults = [
         PropertyEntry { name: "Buoyancy", val: .Float(0.94f32) },
+        PropertyEntry { name: "MaxSpeedMultiplier", val: .Float(1.0f32) },
         PropertyEntry { name: "DinoClientPositionErrorToleranceMovingFlying", val: .Float(122500.0f32) },
         PropertyEntry { name: "DinoClientPositionErrorToleranceStopped", val: .Float(3600.0f32) },
     ]
@@ -96,7 +97,14 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
     pc.defaults.push(PropertyEntry { name: "bDeathUseRagdoll", val: .Bool(true) })
     pc.defaults.push(PropertyEntry { name: "bEnableMultiUse", val: .Bool(true) })
     host.register_class(move pc)
-    host.register_class(ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter")))
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter: speed & rotation modifiers default to 1.0f
+    let pdc = ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter"))
+    let pdc_ones: [str; 8] = [
+        "RiderMaxSpeedModifier", "RiderExtraMaxSpeedModifier", "RiderMaxRunSpeedModifier", "RiderRotationRateModifier",
+        "UntamedWalkingSpeedModifier", "TamedWalkingSpeedModifier", "UntamedRunningSpeedModifier", "TamedRunningSpeedModifier",
+    ]
+    for i in 0..pdc_ones.len() { pdc.defaults.push(PropertyEntry { name: pdc_ones[i].clone(), val: .Float(1.0f32) }) }
+    host.register_class(move pdc)
     host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
     // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager: ViewPitchMin=-87, ViewPitchMax=87
     let pcm = ClassDef.new("PlayerCameraManager", .Some("Actor"))
