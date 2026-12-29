@@ -111,10 +111,9 @@ jobs:
           filter: blob:none
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: | # skip the 555 MB of answer TSVs, keeping only the four files server tests read
+          sparse-checkout: | # all but the server's answers (349 MB), keeping only the four files its tests read
             /*
             !/stock-answers/answers/
-            !/client-answers/answers/
             /stock-answers/answers/targets.tsv
             /stock-answers/answers/angry_targets.tsv
             /stock-answers/answers/attacks.tsv
