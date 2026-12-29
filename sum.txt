@@ -1,6 +1,6 @@
-32092 scripts: 29784 exact, 738 partly, 896 differs, 398 missing, 276 unasked
+32092 scripts: 29852 exact, 740 partly, 859 differs, 365 missing, 276 unasked
 144	differs	CreateDynamicMaterialInstance	/Game/Aberration/Environment/Sky/BP_AberrationSky_Sphere_ARK UserConstructionScript UserConstructionScript:216: ARK @new UMaterialInstanceDynamic;, ours Value.Object { 0: Option.None }
-54	differs	a step without a call	/Game/Aberration/Boss/Rockwell/BossArenaManager_Rockwell SpawnedBossTheEvent SetHurtAnimActive:109: ARK @asset /Game/Aberration/Boss/RockwellTentacle/Animations/Rockwell_Tent2_Hurt_Montage.Rockwell_Tent2_Hurt_Montage;, ours @Default__KismetSystemLibrary of KismetSystemLibrary;
+45	differs	a step without a call	/Game/Aberration/Boss/Rockwell/BossArenaManager_Rockwell SpawnedBossTheEvent SetHurtAnimActive:109: ARK @asset /Game/Aberration/Boss/RockwellTentacle/Animations/Rockwell_Tent2_Hurt_Montage.Rockwell_Tent2_Hurt_Montage;, ours @Default__KismetSystemLibrary of KismetSystemLibrary;
 38	partly	IsServer: access of 0x0 by UKismetSystemLibrary::execIsServer+0xc3	/Game/Mods/LethalReusable/BloodExtractor_LR BPPostInitializeItem 
 26	differs	ApplyDamage	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP TestBoss TestBoss: ARK runs BP_OnSetDeath, ours goes to 3410
 19	differs	SetCollisionProfileName	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP OnSuperminionAnimFinished DiveIdle:289: ours does not call it on @new USkeletalMeshComponent;
@@ -14,12 +14,11 @@
 12	missing	engine function BPCreateDropItemInventoryEmpty	/Game/Genesis2/Structures/LoadoutMannequin/Structure_LoadoutDummy AddAndEquipItem ours stopped after AddToOverflowDroppedInventory:726
 11	differs	CanPlayCompanionReaction	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA BPClientDoMultiUse CanPlayCompanionReaction:22: ARK T, ours Value.None
 10	partly	its own K2Node_DynamicCast2_CastSuccess is never true	/Game/Extinction/Dinos/DesertKaiju/AI/Task_DKaijuRoll ReceiveExecute 
+10	missing	engine function GenerateCrateItems	/Game/Extinction/Dinos/Gacha/Gacha_Character_BP DropCrystal ours stopped after DropCrystal:4381
 10	differs	Die	/Game/Extinction/Dinos/Scout/Scout_Character_BP BPAdjustDamage BPAdjustDamage:3336: ARK T, ours Value.None
 10	differs	Conv_VectorToRotator	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP BPModifyDesiredRotation BPModifyDesiredRotation:4922: at Yaw ours is Value.Float { 0: 100.00001 }; ARK (Rotator Pitch=f00000000,Yaw=f42c80000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 100.00001, roll: 0.0 } }
-10	partly	RunMissionModule: read of function RunMissionModule.0x90, which nothing filled, by UObject::CallFunction+0x46	/Game/Genesis2/Missions/ModularMission/Assault/MissionModule_zSubmodule_Assault RemoveIndicator 
-9	differs	handed to GetComponentBounds	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP BP_OnJumpPressed IsClimberNearWaterSurface:146 argument 1: ARK @new UBrushComponent;, ours Value.None
+10	partly	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	/Game/Genesis2/Missions/ModularMission/Assault/MissionModule_zSubmodule_Assault RemoveIndicator 
 9	missing	engine function SpawnCustomDino	/Game/Abyss/Dinos/Ships/HoverSkiff/PrimalItem_Spawner_ThalassianHoverSkiff SpawnCraftedSkiff ours stopped after ExecuteUbergraph_PrimalItem_Spawner_ThalassianHoverSkiff:1584
-9	missing	engine function GenerateCrateItems	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode CheatEndHordeMode ours stopped after GenerateLoot:235
 9	differs	ComposeRotators	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP BPModifyAimOffsetNoTarget BPModifyAimOffsetNoTarget:212: at Yaw ours is Value.Float { 0: 19.440046 }; ARK (Rotator Pitch=fc10d4140,Yaw=f419b8536,Roll=f3590f4f3), ours Value.Rotator { 0: Rotator { pitch: -8.82843, yaw: 19.440046, roll: 1.0800126e-6 } }
 9	partly	its own CallFunc_IsDedicatedServer_ReturnValue is never false	/Game/Fjordur/Effect/VfxManager_FjordurPostMassTeleport begin local client events 
 9	differs	InitGrappleBuff	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP BPDoAttack UpdateGrappleBuffRef: ARK runs OnGrappleTethersChanged, ours goes to 597
@@ -30,7 +29,7 @@
 8	differs	GetTransform	/Game/Abyss/Environment/Trench/Pipe_Spline UserConstructionScript UserConstructionScript:645: Rotation.at Y ours is Value.Float { 0: 0.0 }; ARK (Transform Rotation=(Quat X=f00000000,Y=f80000000,Z=f00000000,W=f3f800000),Translation=(Vector X=f00000000,Y=f00000000,Z=f00000000),Scale3D=(Vector X=f00000000,Y=f00000000,Z=f00000000)), ours Value.Transform { 0: Transform { rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, translation: Vec3 { x: 0.0, y: 0.0, z: 0.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
 8	differs	Conv_IntToFloat	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP BlueprintAdjustOutputDamage BlueprintAdjustOutputDamage:1361: ARK f4e82ce4a, ours Value.Float { 0: 0.0 }
 8	unasked	GetEnumeratorUserFriendlyName: read of enum /Script/Engine.EngineTypes.EMovementMode.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP GetDebugString 
-8	partly	ToUObject: read of function ToUObject.0x90, which nothing filled, by UObject::CallFunction+0x46	/Game/Mods/StructuresPlusMod/Items/MultiTool/BP_SplusMultiTool HandleMode_-_Model 
+8	partly	ToUObject: read of function ToUObject.0x70, which nothing filled, by UObject::CallFunction+0x309	/Game/Mods/StructuresPlusMod/Items/MultiTool/BP_SplusMultiTool HandleMode_-_Model 
 7	partly	GetLinearColorValue: read of asset CurveLinearColor'/Engine/EngineSky/C_Sky_Zenith_Color.C_Sky_Zenith_Color'.0xa0, which nothing filled, by FRichCurve::Eval+0x4	/Game/Extinction/Environment/Arkdome/BP_ProtoArkDome_Base Update Material 
 7	partly	BPProcessSplitscreenAndAddToViewport: read of global GUObjectAllocator+0x10, which nothing set, by FUObjectAllocator::AllocateUObject+0x32	/Game/Fjordur/Dinos/Desmodus/Desmodus_Character_BP ReceiveTick 
 7	differs	FindLookAtRotation	/Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternGoat_Character_BP_Escort BPOrderedMoveToLoc DoJetpackBurst:290: at Pitch ours is Value.Float { 0: -8.778135 }; ARK (Rotator Pitch=fc10c733f,Yaw=f42dad436,Roll=f3600ea5f), ours Value.Rotator { 0: Rotator { pitch: -8.778135, yaw: 109.414474, roll: 1.9209908e-6 } }
@@ -59,3 +58,4 @@
 5	differs	GetVectorParameterValue	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP ReceiveBeginPlay GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 5	differs	Clamp	/Game/EndGame/Dinos/Endboss/AI/EndBoss_HasReachedDestination ReceiveTick Find Next Wander Point Actor:900: ARK 0, ours Value.Int { 0: -1 }
 5	differs	GetShortName	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod BPItemBroken BPItemBroken:434: ARK sPlayer;, ours Value.Str { 0: PrimalCharacter }
+5	differs	Divide_FloatFloat	/Game/Extinction/Dinos/DesertKaiju/DKaijuFlock_AttackAIState_Slap OnTickEvent OnTickEvent:1870: ARK f00000004, ours Value.Float { 0: 0.0 }
