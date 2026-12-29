@@ -12,10 +12,16 @@ writes our numbers to `client-answers/mesh-shapes.tsv`, which goes in git and co
 Family `skinned_meshes` (`client-answers/skinned_questions.py`) runs ARK's own `USkeletalMesh::Serialize` on every skinned and every breakable mesh
 whose player's file is here, in the maps or in the player's copy: size, slots, bones and how they rest, and of every level the sections, bone lists,
 points, tangents, weights, texture places, colours, corners and cloth. A breakable mesh begins with the same reader and goes on with NVIDIA's physics
-data; ARK draws from the levels, so those are compared, and where they end (`left`). Not compared, and a part of its own on the list: the pieces it breaks into, which the physics library reads, so a breakable mesh is never exact by this alone. A mesh with cloth of its
+data; ARK draws from the levels, so those are compared, and where they end (`left`). A mesh with cloth of its
 own is named and not asked, because NVIDIA's library reads it. The free server's copies have no levels; from those our client takes a breakable mesh's
 unbroken piece out of the physics data, which is ARK's in a mirror and with its pictures upside down (`destructible_mesh.blood`).
 `decode_destructible_mesh` and `DecodedDestructibleMesh.chunk_mesh` in `destructible_mesh.blood` also read `UDestructibleMesh::Serialize` in full from the end of `USkeletalMesh::Serialize`, extracting the APEX asset name, chunk hierarchy, `ConvexHullParameters`, `partBounds` (including the pre-ver-132 Y-mirror), `depthParameters`, `firstChunkAtDepth`, and per-chunk submesh partitions for both intact and fractured pieces.
+
+Family `destructible_meshes` (`client-answers/destructible_questions.py`) runs ARK's own `UDestructibleMesh::Serialize` on every breakable mesh
+(`client-answers/answers/destructible_meshes.tsv`, all 1,613 assets) inside Unicorn with the seven PhysX 3.4 / APEX 1.3 Windows DLLs
+(`PxFoundation_x64`, `PhysX3Common_x64`, `PhysX3_x64`, `PhysX3Cooking_x64`, `ApexFramework_x64`, `APEX_Destructible_x64`, `APEX_Legacy_x64`),
+reading each asset's APEX `DestructibleAssetParameters` blob from the free server depot and recording the `DestructibleAssetProxy` fracture-piece
+queries (`chunk_count`, `depth_count`, chunk parents/depths/flags/parts/hull counts, local bounds, position/UV offsets, and cached overlaps per depth).
 Not compared of the static ones: the index lists for depth, wire frames and tessellation, and the 1,460 bytes of a SpeedTree's wind, which ours passes over.
 
 ```
