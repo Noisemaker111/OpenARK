@@ -11,7 +11,9 @@
 // The commands, their args and their text output all come from the panel's table
 // (ark-render/crates/panel/src/api, `GET /api/v1`); nothing here names a command except
 // `job wait`, which follows jobs. Token: OPENARK_SERVER_TOKEN or ~/.openark/secrets/ark-panel-token.
-// URL: OPENARK_SERVER_URL (default https://gameservers.noisemakerjon.com).
+// URL: --target <name> (from ~/.openark/servers.json), --prod, OPENARK_SERVER_TARGET,
+// or OPENARK_SERVER_URL (default target: `prod` -> https://gameservers.noisemakerjon.com).
+// Mutating commands against prod require explicit `--prod`.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,7 +21,180 @@ import { createInterface } from "node:readline";
 
 export const DEFAULT_URL = "https://gameservers.noisemakerjon.com";
 export const TOKEN_FILE = join(homedir(), ".openark", "secrets", "ark-panel-token");
+export const SERVERS_FILE = join(homedir(), ".openark", "servers.json");
 const ACTOR = "openark server (PC)";
+
+export interface ServerTarget {
+  name: string;
+  url: string;
+  prod: boolean;
+  tokenEnv?: string;
+  tokenFile?: string;
+}
+
+export interface TargetFlags {
+  targetName?: string;
+  explicitProd: boolean;
+  rest: string[];
+}
+
+export interface TargetConfigEntry {
+  url: string;
+  prod?: boolean;
+  tokenEnv?: string;
+  tokenFile?: string;
+}
+
+const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
+
+/** Read named server targets from `~/.openark/servers.json` (plus built-in `prod`). */
+export function loadTargets(file = SERVERS_FILE): Record<string, ServerTarget> {
+  const targets: Record<string, ServerTarget> = {
+    prod: { name: "prod", url: DEFAULT_URL, prod: true },
+  };
+  if (!existsSync(file)) return targets;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`Invalid JSON in ${file}: ${(e as Error).message}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Invalid ${file}: expected a JSON object mapping target names to URLs or target objects`);
+  }
+  for (const [name, raw] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof raw === "string") {
+      const url = normalizeUrl(raw);
+      if (!url) throw new Error(`Invalid target '${name}' in ${file}: empty URL`);
+      targets[name] = { name, url, prod: name === "prod" || url === normalizeUrl(DEFAULT_URL) };
+    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const entry = raw as Partial<TargetConfigEntry>;
+      if (typeof entry.url !== "string" || !normalizeUrl(entry.url)) {
+        throw new Error(`Invalid target '${name}' in ${file}: missing url`);
+      }
+      const url = normalizeUrl(entry.url);
+      targets[name] = {
+        name,
+        url,
+        prod: typeof entry.prod === "boolean" ? entry.prod : name === "prod" || url === normalizeUrl(DEFAULT_URL),
+        ...(entry.tokenEnv ? { tokenEnv: entry.tokenEnv } : {}),
+        ...(entry.tokenFile ? { tokenFile: entry.tokenFile } : {}),
+      };
+    } else {
+      throw new Error(`Invalid target '${name}' in ${file}: expected URL string or object`);
+    }
+  }
+  return targets;
+}
+
+/** Extract `--prod` and `--target <name>` / `--target=<name>` from argv, preserving other args. */
+export function parseTargetFlags(argv: string[]): TargetFlags {
+  let targetName: string | undefined;
+  let explicitProd = false;
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const tok = argv[i];
+    if (tok === "--") {
+      rest.push(...argv.slice(i));
+      break;
+    }
+    if (tok === "--prod") {
+      explicitProd = true;
+      continue;
+    }
+    if (tok === "--target") {
+      i++;
+      if (i >= argv.length || !argv[i]) throw new Error("Missing value for --target");
+      targetName = argv[i];
+      continue;
+    }
+    if (tok.startsWith("--target=")) {
+      const val = tok.slice("--target=".length).trim();
+      if (!val) throw new Error("Missing value for --target");
+      targetName = val;
+      continue;
+    }
+    rest.push(tok);
+  }
+  if (explicitProd && targetName && targetName !== "prod") {
+    throw new Error(`Conflicting flags: --prod cannot be combined with --target ${targetName}`);
+  }
+  return { targetName, explicitProd, rest };
+}
+
+/** Resolve the active ServerTarget from CLI flags, env vars, and `~/.openark/servers.json`. */
+export function resolveTarget(
+  flags: Pick<TargetFlags, "targetName" | "explicitProd">,
+  env: Record<string, string | undefined> = process.env,
+  file = SERVERS_FILE,
+): ServerTarget {
+  const targets = loadTargets(file);
+  const prodUrl = normalizeUrl(targets.prod?.url ?? DEFAULT_URL);
+  const requested = flags.targetName?.trim() || (flags.explicitProd ? "prod" : undefined) || env.OPENARK_SERVER_TARGET?.trim();
+  if (requested) {
+    const found = targets[requested];
+    if (!found) {
+      const known = Object.keys(targets).sort().join(", ");
+      throw new Error(`Unknown server target '${requested}' (configured in ${file}: ${known})`);
+    }
+    return found;
+  }
+  const envUrl = env.OPENARK_SERVER_URL?.trim();
+  if (envUrl) {
+    const url = normalizeUrl(envUrl);
+    const matching = Object.values(targets).find((t) => normalizeUrl(t.url) === url);
+    if (matching) return matching;
+    return { name: url === prodUrl ? "prod" : "custom", url, prod: url === prodUrl };
+  }
+  return targets.prod;
+}
+
+const READ_ONLY_COMMANDS = new Set([
+  "status",
+  "players",
+  "client-feed",
+  "dinos",
+  "logs",
+  "job wait",
+  "settings get",
+  "settings history",
+  "mods status",
+  "workshop search",
+  "workshop info",
+  "backups",
+  "env",
+  "wait",
+  "diag-reports",
+  "testmap list",
+  "testmap status",
+  "gate state",
+  "save-census",
+  "friends list",
+  "people",
+]);
+
+/** True if a panel command only reads state (default: false / mutating). */
+export function isReadOnlyCommand(cmdName: string, body: Record<string, unknown> = {}): boolean {
+  if (READ_ONLY_COMMANDS.has(cmdName)) return true;
+  const args = Array.isArray(body.args) ? body.args.map(String) : [];
+  const first = args[0] ?? (typeof body.action === "string" ? body.action : "");
+  if (cmdName === "staging") return first === "status";
+  if (cmdName === "gate") return first === "" || first === "status" || first === "log";
+  if (cmdName === "release") return first === "status" || first === "watch";
+  if (cmdName === "restore creature") return args.includes("--list");
+  if (cmdName === "vigil") return ["status", "players", "inspect", "watch"].includes(first);
+  return false;
+}
+
+/** Refuse mutating calls against a production target unless `--prod` was passed explicitly. */
+export function assertTargetAllowed(cmdName: string, body: Record<string, unknown>, target: ServerTarget | undefined, explicitProd: boolean): void {
+  if (!target?.prod) return;
+  if (isReadOnlyCommand(cmdName, body)) return;
+  if (explicitProd) return;
+  throw new Error(
+    `Refusing mutating command \`${cmdName}\` against production (${target.name}: ${target.url}) without explicit --prod. Re-run with --prod or target a non-prod server with --target <name>.`,
+  );
+}
 
 export type ArgKind = "flag" | "text" | "number" | "json" | "positional" | "optional" | "words" | "rest";
 export interface ArgSpec {
@@ -115,18 +290,24 @@ export function parseArgs(specs: ArgSpec[], tokens: string[]): Record<string, un
 }
 
 export interface Client {
+  target?: ServerTarget;
   table(): Promise<Table>;
   /** POST /api/v1/...; `text` asks for the same text `ark` prints. */
   call(path: string, body: unknown, text?: boolean): Promise<unknown>;
 }
 
-export function readToken(env: Record<string, string | undefined> = process.env, file = TOKEN_FILE): string {
-  const t = env.OPENARK_SERVER_TOKEN?.trim() || (existsSync(file) ? readFileSync(file, "utf8").trim() : "");
-  if (!t) throw new Error(`no server token: run \`openark server token-sync\` (writes ${file}) or set OPENARK_SERVER_TOKEN`);
+export function readToken(env: Record<string, string | undefined> = process.env, file = TOKEN_FILE, target?: ServerTarget): string {
+  const targetEnv = target?.tokenEnv ? env[target.tokenEnv]?.trim() : "";
+  const targetFile = target?.tokenFile && existsSync(target.tokenFile) ? readFileSync(target.tokenFile, "utf8").trim() : "";
+  const t = targetEnv || targetFile || env.OPENARK_SERVER_TOKEN?.trim() || (existsSync(file) ? readFileSync(file, "utf8").trim() : "");
+  if (!t) {
+    const hint = target?.tokenEnv ? ` or set ${target.tokenEnv}` : "";
+    throw new Error(`no server token: run \`openark server token-sync\` (writes ${file}) or set OPENARK_SERVER_TOKEN${hint}`);
+  }
   return t;
 }
 
-export function httpClient(url = process.env.OPENARK_SERVER_URL || DEFAULT_URL, token = readToken()): Client {
+export function httpClient(url = process.env.OPENARK_SERVER_URL || DEFAULT_URL, token = readToken(), target?: ServerTarget): Client {
   const base = url.replace(/\/+$/, "");
   const headers = { Authorization: `Bearer ${token}`, "X-Ark-Actor": ACTOR };
   let cached: Table | null = null;
@@ -139,6 +320,7 @@ export function httpClient(url = process.env.OPENARK_SERVER_URL || DEFAULT_URL, 
     return new Error(`${msg || res.statusText} (HTTP ${res.status})`);
   };
   return {
+    ...(target ? { target } : {}),
     async table() {
       if (cached) return cached;
       const res = await fetch(`${base}/api/v1`, { headers });
@@ -191,24 +373,39 @@ export function helpText(table: Table): string {
     "",
     "openark server mcp                            MCP stdio server: every command above as a tool",
     "openark server token-sync                     copy the owner token from the box (SSH, once)",
+    "Targeting: --target <name> (from ~/.openark/servers.json) or --prod (required for mutating prod commands).",
     "Add --json for raw output. Terminal-only commands (logs follow, testmap hold) need `openark vps sh`.",
   ].join("\n");
 }
 
+export interface RunCliOptions {
+  target?: ServerTarget;
+  explicitProd?: boolean;
+  notice?: (line: string) => void;
+}
+
 /** `openark server <words...>`: returns the text to print. */
-export async function runCli(client: Client, argv: string[]): Promise<string> {
+export async function runCli(client: Client, argv: string[], options: RunCliOptions = {}): Promise<string> {
+  const flags = parseTargetFlags(argv);
+  const target = options.target ?? client.target;
+  const explicitProd = options.explicitProd ?? flags.explicitProd;
+  const notice = options.notice ?? ((line: string) => console.error(line));
   const table = await client.table();
-  if (argv.length === 0) argv = ["status"];
-  if (["help", "--help", "-h"].includes(argv[0])) return helpText(table);
-  const m = matchWords(table, argv);
-  if (!m) throw new Error(`unknown command: ${argv.join(" ")}\n\n${helpText(table)}`);
+  const cmdArgv = flags.rest.length === 0 ? ["status"] : flags.rest;
+  if (["help", "--help", "-h"].includes(cmdArgv[0])) return helpText(table);
+  const m = matchWords(table, cmdArgv);
+  if (!m) throw new Error(`unknown command: ${cmdArgv.join(" ")}\n\n${helpText(table)}`);
   const { cmd } = m;
   if (!cmd.remote) throw new Error(`\`ark ${cmd.name}\` needs a terminal on the box: openark vps sh --cmd "ark ${cmd.name} ..."`);
-  let rest = argv.slice(m.n);
+  let rest = cmdArgv.slice(m.n);
   const hasOwnJson = cmd.args.some((a) => a.name === "json" || a.kind === "rest");
   const raw = rest.includes("--json") && !hasOwnJson;
   if (raw) rest = rest.filter((t) => t !== "--json");
   const body = parseArgs(cmd.args, rest);
+  assertTargetAllowed(cmd.name, body, target, explicitProd);
+  if (target?.prod) {
+    notice(`[PROD] ${target.url} -> ${cmd.name}`);
+  }
   if (cmd.job || raw) {
     const out = (await client.call(cmd.path, body)) as { job?: number; output?: string };
     if (raw) return JSON.stringify(out, null, 2);
@@ -227,7 +424,12 @@ const PROTOCOL_VERSION = "2025-06-18";
 
 type Rpc = { jsonrpc?: string; id?: unknown; method?: string; params?: Record<string, unknown> };
 
-export async function handleMcp(client: Client, msg: Rpc): Promise<unknown | null> {
+export interface McpOptions {
+  explicitProd?: boolean;
+  notice?: (line: string) => void;
+}
+
+export async function handleMcp(client: Client, msg: Rpc, options: McpOptions = {}): Promise<unknown | null> {
   if (msg.id === undefined) return null;
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id, result });
   const error = (code: number, message: string) => ({ jsonrpc: "2.0", id: msg.id, error: { code, message } });
@@ -255,6 +457,8 @@ export async function handleMcp(client: Client, msg: Rpc): Promise<unknown | nul
       if (!cmd) return error(-32602, `Unknown tool: ${name}`);
       const args = (msg.params?.arguments as Record<string, unknown> | undefined) ?? {};
       try {
+        assertTargetAllowed(cmd.name, args, client.target, options.explicitProd ?? false);
+        if (client.target?.prod) (options.notice ?? ((line: string) => console.error(line)))(`[PROD] ${client.target.url} -> ${cmd.name}`);
         let out = (await client.call(cmd.path, args)) as Record<string, unknown>;
         if (cmd.job && typeof out.job === "number") {
           const log: string[] = [];
@@ -274,7 +478,7 @@ export async function handleMcp(client: Client, msg: Rpc): Promise<unknown | nul
   }
 }
 
-async function serveMcp(client: Client) {
+async function serveMcp(client: Client, options: McpOptions = {}) {
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line.trim()) continue;
@@ -285,7 +489,7 @@ async function serveMcp(client: Client) {
       process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: `Parse error: ${(e as Error).message}` } })}\n`);
       continue;
     }
-    const r = await handleMcp(client, msg).catch((e: Error) => ({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: e.message } }));
+    const r = await handleMcp(client, msg, options).catch((e: Error) => ({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: e.message } }));
     if (r) process.stdout.write(`${JSON.stringify(r)}\n`);
   }
 }
@@ -304,13 +508,22 @@ async function tokenSync() {
 }
 
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
+  const rawArgv = process.argv.slice(2);
   try {
+    const flags = parseTargetFlags(rawArgv);
+    const argv = flags.rest;
     if (argv[0] === "token-sync") console.log(await tokenSync());
-    else if (argv[0] === "mcp") await serveMcp(httpClient());
     else {
-      const text = await runCli(httpClient(), argv);
-      if (text) console.log(text);
+      const target = resolveTarget(flags);
+      const token = readToken(process.env, TOKEN_FILE, target);
+      const client = httpClient(target.url, token, target);
+      if (argv[0] === "mcp") {
+        if (target.prod) console.error(`[PROD] MCP server targeting ${target.url}`);
+        await serveMcp(client, { explicitProd: flags.explicitProd });
+      } else {
+        const text = await runCli(client, argv, { target, explicitProd: flags.explicitProd });
+        if (text) console.log(text);
+      }
     }
   } catch (e) {
     console.error((e as Error).message);
