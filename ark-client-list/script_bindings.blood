@@ -223,6 +223,11 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str, content
                 && flag == "bAllowRiding" { ("APrimalDinoCharacter", "OnControllerInitiatedAttack") }
             else if (event == "BPOnStartJump" || event == "BPOnStopJump") && flag == "bAllowRiding" { ("APrimalDinoCharacter", flag.clone()) }
             else if (event == "BP_OnJumpPressed" || event == "BP_OnJumpReleased") && flag == "bUseBlueprintJumpInputEvents" { ("APrimalCharacter", flag.clone()) }
+            else if (event == "BPContainerActivated" || event == "BPContainerDeactivated") && flag == "bUseBPActivated" {
+                ("APrimalStructureItemContainer", "NetSetContainerActive")
+            }
+            else if event == "BPRefreshedStructureColors" && flag == "bUseBPRefreshedStructureColors" { ("APrimalStructure", "BPNetRefreshStructureColors") }
+            else if event == "BPOnVariantSwitch" && flag == "bUseBPOnVariantSwitch" { ("APrimalStructure", "MultiRefreshVariantSettings") }
             else if building { ("APrimalStructure", "IsAllowedToBuild") }
             else if event == "BPClientDoMultiUse" && flag == "bBlueprintMultiUseEntries"
                 && runs.contains("AShooterPlayerController::ClientDoMultiUse") { ("AActor", "ClientMultiUse") }

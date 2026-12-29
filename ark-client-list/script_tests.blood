@@ -245,6 +245,40 @@ test "a client use reply needs the controller while opening a menu needs an elig
     assert(actor_starts(client, runs, "$rows$child", "").len() == 1u64)
 }
 
+test "a structure message needs its own receiver, dispatch, enabled class and resolved event" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Box::BPContainerActivated", "APrimalStructureItemContainer", true),
+        client_entry("/Game/Box::BPContainerDeactivated", "APrimalStructureItemContainer", true),
+        client_entry("/Game/Wall::BPContainerActivated", "APrimalStructure", true),
+        client_entry("/Game/Wall::BPOnVariantSwitch", "APrimalStructure", true),
+        client_entry("/Game/Wall::BPRefreshedStructureColors", "APrimalStructure", true),
+        client_entry("/Game/Device::Other", "ADevice", false),
+        client_entry("/Game/Buff::BPRefreshedStructureColors", "APrimalBuff", true),
+    ] }
+    client.bases.insert("ADevice", "APrimalStructureItemContainer")
+    client.bases.insert("APrimalStructureItemContainer", "APrimalStructure")
+    let rows = "/Game/Device\tbUseBPActivated\t/Game/Box::BPContainerActivated\n/Game/Box\tbUseBPActivated\t/Game/Box::BPContainerDeactivated\n/Game/Wall\tbUseBPOnVariantSwitch\t/Game/Wall::BPOnVariantSwitch\n/Game/Device\tbUseBPRefreshedStructureColors\t/Game/Wall::BPRefreshedStructureColors"
+    let runs: Set<str> = Set.new()
+    let _ = runs.insert("AActor::UserConstructionScript")
+    assert(actor_starts(client, runs, rows, "").is_empty())
+    let _ = runs.insert("APrimalStructureItemContainer::NetSetContainerActive")
+    let boxes = actor_starts(client, runs, rows, "")
+    assert(boxes.len() == 2u64 && boxes.contains("/Game/Box::BPContainerActivated") && boxes.contains("/Game/Box::BPContainerDeactivated"))
+    let _ = runs.insert("APrimalStructure::BPNetRefreshStructureColors")
+    assert(actor_starts(client, runs, rows, "").len() == 3u64)
+    let _ = runs.insert("APrimalStructure::MultiRefreshVariantSettings")
+    assert(actor_starts(client, runs, rows, "").len() == 4u64)
+    for bad in ["/Game/Wall\tbUseBPActivated\t/Game/Wall::BPContainerActivated", "/Game/Box\tbUseBPActivated\t/Game/Wall::BPContainerActivated",
+                "/Game/Device\tbUseBPOnVariantSwitch\t/Game/Wall::BPRefreshedStructureColors", "/Game/Wall\tbUseBPRefreshedStructureColors\t/Game/Buff::BPRefreshedStructureColors",
+                "/Game/Buff\tbUseBPRefreshedStructureColors\t/Game/Buff::BPRefreshedStructureColors"] {
+        assert(actor_starts(client, runs, bad, "").is_empty())
+    }
+    let _ = runs.insert("not ADevice::NetSetContainerActive")
+    assert(actor_starts(client, runs, rows, "").len() == 3u64)
+    let _ = runs.insert("not ADevice::UserConstructionScript")
+    assert(actor_starts(client, runs, rows, "").len() == 2u64)
+}
+
 test "custom montage bindings need the right flag on a playable primary mesh" {
     let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
         client_entry("/Game/Dino::BlueprintAnimNotifyCustomEvent", "APrimalDinoCharacter", true),
