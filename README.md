@@ -2,7 +2,7 @@
 
 # OpenARK client: 4867 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](https://github.com/Noisemaker111/OpenARK/commit/a113d2cf45073061896e62eec5930e15aeaa5ccd), 2026-12-29 09:22 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](https://github.com/Noisemaker111/OpenARK/commit/a113d2cf45073061896e62eec5930e15aeaa5ccd), 2026-12-29 09:24 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,16 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](
 
 Trunk is missing, and still expected to have:
 
-- walks (building), since a merge that is being looked for
-- state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
-- shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
-- walks (crossbow), walks (storage), since a merge that is being looked for
-- answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), every request reaches its target (building), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, state Chalico_Character_BP_C, state ShooterGameState.NumTamedDinos, walks (rejoin-after), since a merge that is being looked for
-- joining PlayerControllerBlueprint_C.ClientAddActorItem, joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems, since a merge that is being looked for
-- answers ServerActorViewRemoteInventory (tame), answers ServerGiveDefaultWeapon (tame), answers ServerStopFire (tame), shows Dodo_Character_BP_C, walks (tame), since a merge that is being looked for
-- answers ServerStopAltFire (crafting), every request reaches its target (rejoin-after), every request reaches its target (save-after), sends nothing unreadable (save), shows Lystro_Character_BP_C, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (rejoin), shows no other thing stock never shows (save) and 6 more, since a merge that is being looked for
-- sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
-- state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
 - truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge nobody can name
 - truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
 - truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
@@ -38,3 +28,13 @@ Trunk is missing, and still expected to have:
 - a build that plays, since a merge that is being looked for
 - a build that plays, since a merge that is being looked for
 - tests: the Blood tests that read the game's files, since #542
+- walks (building), since a merge that is being looked for
+- state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
+- shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
+- walks (crossbow), walks (storage), since a merge that is being looked for
+- answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), every request reaches its target (building), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, state Chalico_Character_BP_C, state ShooterGameState.NumTamedDinos, walks (rejoin-after), since a merge that is being looked for
+- joining PlayerControllerBlueprint_C.ClientAddActorItem, joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems, since a merge that is being looked for
+- answers ServerActorViewRemoteInventory (tame), answers ServerGiveDefaultWeapon (tame), answers ServerStopFire (tame), shows Dodo_Character_BP_C, walks (tame), since a merge that is being looked for
+- answers ServerStopAltFire (crafting), every request reaches its target (rejoin-after), every request reaches its target (save-after), sends nothing unreadable (save), shows Lystro_Character_BP_C, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (rejoin), shows no other thing stock never shows (save) and 6 more, since a merge that is being looked for
+- sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
+- state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
