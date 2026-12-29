@@ -1070,7 +1070,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 if host.held(id, "CharacterMovement").as_object() is .Some(mc) {
                     host.keep(mc, "MovementMode", .Byte(3u8))
                 }
-                let _ = host.raise_if(id, "bUseBP_OnJumpPressed", "BP_OnJumpPressed", [])
+                let _ = host.raise(id, "BP_OnJumpPressed", [])
             }
             .None
         }
