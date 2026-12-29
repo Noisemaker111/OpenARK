@@ -494,6 +494,22 @@ class Calls:
                         and op.memory_base in (Register.RSP, Register.RBP) and not op.memory_index)
         return False
 
+    @lru_cache(maxsize=4096)
+    def boolean_byte(self, address, length, slot):
+        """A caller can set just the low byte while the high bytes still look like a pointer."""
+        byte = (Register.CL, Register.DL, Register.R8L, Register.R9L)[slot]
+        reg = RegisterExt.full_register(byte)
+        factory = InstructionInfoFactory()
+        assigned = False
+        for op in Decoder(64, self.a.read(address, length), ip=address):
+            if op.is_invalid:
+                return False
+            for operand in factory.info(op).used_registers():
+                if RegisterExt.full_register(operand.register) != reg or operand.access == OpAccess.READ:
+                    continue
+                assigned = operand.register == byte and operand.access == OpAccess.WRITE
+        return assigned
+
     def arguments(self, sig, forwarded, *, watched=False, caller=None):
         # Capture the actual ABI slots now, before the callee reuses any register.
         kinds = ["this *"] if sig.member else []
@@ -522,7 +538,15 @@ class Calls:
                 # just like the ABI's larger by-value aggregates.
                 t, n = t + " &", 8
             address = stack or BASE <= value < TRAPS
+            # An optimized call can leave a pointer in an unused Boolean slot.
+            # Truncating it first would turn arena alignment into a true/false
+            # answer. Require the executed path to discard the whole register.
+            if t == "bool" and i < 4 and HEAP <= value < HEAP+HEAP_SIZE and any(
+                    p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
+                address = True
             value &= (1 << (8*n))-1
+            if address and t == "bool" and value <= 1 and i < 4 and caller and self.boolean_byte(*caller, i):
+                address = False
             if (probe and probe.fill is not None and watched and value == int.from_bytes(bytes([probe.fill])*n, "little")
                     and not t.endswith(("*", "&")) and not self.a.layouts.known(t)):
                 if i >= 4:
@@ -534,7 +558,7 @@ class Calls:
                     continue
             # Optimisation can leave an old pointer in the register of an
             # unused scalar. Never publish the address as an integer.
-            if t in ("int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long"):
+            if t in ("bool", "int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long"):
                 if address or (HEAP <= value < HEAP+HEAP_SIZE and any(
                         p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting)):
                     why = f"address in scalar call argument {i} of {self.a.where()}"

@@ -38,6 +38,8 @@ def wide_format(program, at):
 
 
 class Outside:
+    check_comparison = False
+
     def __init__(self, ark, path=KEEP / "outside.json"):
         self.ark = ark
         self.rows = {}
@@ -206,6 +208,94 @@ class Outside:
             a.write(dst, self.transfers[key])
         return dst
 
+    def wide_transfer(self, frame, name):
+        """Key the shared CRT table by the UTF-16 units actually consumed, never by a pointer."""
+        a = self.ark
+        op = name.split("!")[1]
+        copy = op == "wcsncpy"
+        bounded = copy or op in ("wcsncmp", "_wcsnicmp")
+        count = a.arg(2) if bounded else 32768
+        if count > 32768:
+            raise Unanswered("oversize wide CRT operation " + name)
+        pointers = [a.arg(i) for i in range(1 if op == "wcslen" else 2)]
+        args = [frame.describe("wchar_t *", v) for v in pointers]
+        if bounded:
+            args.append(str(count))
+        frame.trace.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
+        if not count:
+            return pointers[0] if copy else 0
+
+        def units(start):
+            if start % 2:
+                raise Unanswered("unaligned wide CRT input")
+            heap = HEAP <= start < HEAP+HEAP_SIZE
+            if heap:
+                end = next((p+n for p, n, *_ in reversed(a.objects) if p <= start < p+n), 0)
+            elif STACK <= start < STACK+STACK_SIZE:
+                end = STACK+STACK_SIZE
+            else:
+                end = 0
+            for i in range(count):
+                at = start + i*2
+                if at+2 > end and not frame.p.constant_span(at, 2):
+                    raise Unanswered("wide CRT input outside storage")
+                if heap:
+                    if not all(a.filled[at-HEAP:at-HEAP+2]):
+                        raise Unanswered("uninitialized wide CRT input")
+                    frame.reads.add((at, 2))
+                unit = int.from_bytes(a.read(at, 2), "little")
+                yield unit
+                if not unit:
+                    return
+            if not bounded:
+                raise Unanswered("unterminated wide CRT input")
+
+        if copy:
+            dst, src = pointers
+            end = dst + 2*count
+            if dst % 2 or not (STACK <= dst and end <= STACK+STACK_SIZE or
+                    any(p <= dst and end <= p+n for p, n, *_ in reversed(a.objects))):
+                raise Unanswered("wide CRT copy outside destination")
+            data = tuple(units(src))
+            if src < end and dst < src + 2*len(data):
+                raise Unanswered("overlapping wide CRT copy")
+            key = name, count, data
+            if key not in self.transfers:
+                self.transfers[key] = struct.pack(f"<{len(data)}H", *data).ljust(count*2, b"\0")
+            a.write(dst, self.transfers[key])
+            return dst
+
+        if op == "wcslen":
+            data = tuple(units(pointers[0]))
+            return self.transfers.setdefault((name, data), len(data)-1)
+        if op == "wcsstr":
+            needle = tuple(units(pointers[1]))[:-1]
+            if not needle:
+                return pointers[0]
+            text = tuple(units(pointers[0]))[:-1]
+            key = name, text, needle
+            if key not in self.transfers:
+                self.transfers[key] = "".join(map(chr, text)).find("".join(map(chr, needle)))
+            index = self.transfers[key]
+            return 0 if index < 0 else pointers[0] + 2*index
+
+        # The C locale folds only A..Z. Refuse all locale-sensitive comparisons.
+        seen = []
+        result = 0
+        for x, y in zip(units(pointers[0]), units(pointers[1])):
+            seen.append((x, y))
+            if op == "_wcsnicmp":
+                if x > 127 or y > 127:
+                    raise Unanswered("locale-dependent wide CRT comparison")
+                x, y = (u+32 if 65 <= u <= 90 else u for u in (x, y))
+            if x != y:
+                result = (x > y) - (x < y)
+                break
+        # Only the sign is portable. The second emulator run also checks
+        # that changing the magnitude affects no path, call, write or result.
+        value = self.transfers.setdefault((name, count, tuple(seen)), result)
+        return value * 65535 if self.check_comparison else value
+
     def wide_print(self, frame, name, handler):
         """Use the shared CRT service only for its supported, non-truncating cases.
         Store replies by format and promoted values. No format text leaves this table."""
@@ -284,6 +374,9 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
+                    if name not in self.rows and name in ("MSVCR120!wcsncpy", "MSVCR120!wcslen", "MSVCR120!wcsstr",
+                                                          "MSVCR120!wcsncmp", "MSVCR120!_wcsnicmp"):
+                        return self.wide_transfer(frame, name)
                     if old and name == "MSVCR120!_vsnwprintf":
                         return self.wide_print(frame, name, old)
                     if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset", "MSVCR120!strncpy"):

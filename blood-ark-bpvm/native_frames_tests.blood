@@ -117,11 +117,26 @@ test "native component frames bind the right type before the first pointer and r
     let cast = Cast { ids: Map.new(), names: Map.new() }
     let names = Vec.new<str>()
     let parts = "exec|.RootComponent=@part2;|.part2.Class=@class USceneComponent;|.part2.bVisible=T".split("|")
-    assert frame_components(mut cast, mut host, parts, mut names)
+    assert frame_references(mut cast, mut host, parts, mut names)
     assert names == ["part2"]
     let .Some(id) = cast.ids.lookup("part2") else { assert false; return }
     let .Some(obj) = host.memory.objects.lookup(id.id) else { assert false; return }
     assert obj.class_name == "SceneComponent"
     assert cast.value(mut host, told_in("@part2;")) == .Object(.Some(id))
-    assert !frame_components(mut cast, mut host, parts, mut names)
+    assert !frame_references(mut cast, mut host, parts, mut names)
+}
+
+test "native frame references resolve forward links and preserve separate object identities" {
+    let host = ArkNativeHost.new()
+    let cast = Cast { ids: Map.new(), names: Map.new() }
+    let names = Vec.new<str>()
+    let parts = "exec|.Target=@peer1;|.peer0.Owner=@peer1;|.peer0.Class=@class UImage;|.peer1.Class=@class AActor;".split("|")
+    assert frame_references(mut cast, mut host, parts, mut names)
+    let .Some(image) = cast.ids.lookup("peer0") else { assert false; return }
+    let .Some(actor) = cast.ids.lookup("peer1") else { assert false; return }
+    assert image != actor && host.is_a(image, "Image") && host.is_a(actor, "Actor")
+    assert cast.value(mut host, told_in("@peer1;")) == .Object(.Some(actor))
+    for invalid in ["exec|.peer2.Class=@class FVector;", "exec|.part2.Class=@class UImage;", "exec|.peer01.Class=@class UImage;"] {
+        assert !frame_references(mut cast, mut host, invalid.split("|"), mut names)
+    }
 }
