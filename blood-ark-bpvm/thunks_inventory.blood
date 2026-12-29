@@ -171,9 +171,10 @@ pub fn call_inventory_thunk(
             }
             .Some(.Int(removed.to_i32()))
         }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetEquippedItemOfType (EPrimalEquipmentType 0..11)
         "getequippeditemoftype" => {
             let slot_u8 = arg_at(args, 0).as_u8()
-            let found: Option<ObjectId> = if slot_u8 <= 6u8 {
+            let found: Option<ObjectId> = if slot_u8 <= 11u8 {
                 match target {
                     .Some(inv_id) => {
                         let pair: Option<(u64, str)> = match host.inventories.get_view(inv_id.id) {
@@ -188,7 +189,16 @@ pub fn call_inventory_thunk(
                         }
                         match pair {
                             .Some(p) => .Some(host.ensure_item_object(inv_id, p.0, p.1))
-                            .None => .None
+                            .None => {
+                                if host.held(inv_id, "EquippedItems") is .Array(eqs) {
+                                    for i in 0..eqs.len() {
+                                        let .Some(oid) = eqs[i].as_object() else { continue }
+                                        let raw_eq = host.memory.resolve_choice(host.held(oid, "MyEquipmentType"))
+                                        let eq_type = match raw_eq { .None => 10u8, v => v.as_u8() }
+                                        if eq_type == slot_u8 { break .Some(oid) }
+                                    } else { .None }
+                                } else { .None }
+                            }
                         }
                     }
                     .None => .None

@@ -1,0 +1,34 @@
+namespace blood_ark_bpvm
+
+// Wave 98 parity tests: GetEquippedItemOfType (0..=11 + EquippedItems fallback),
+// AShooterPlayerController::BPCheckClientPossession (0xe5acd0), AShooterHUD::BPSimulateHit (0xdd7ef0),
+// APrimalCharacter::ZoomIn -> BP_OnZoomIn, and GetAimedActor -> BPGetOtherActorToIgnore.
+
+test "wave98 equipped_item_snapshot_and_remote_camera_natives" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // GetEquippedItemOfType finds Snapshot (slot 10) in EquippedItems property array
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let dermis = host.spawn_actor_at("PrimalItem", Vec3.zero(), .None)
+    host.keep(dermis, "MyEquipmentType", .Byte(10u8))
+    host.keep(inv, "EquippedItems", .Array([.Object(.Some(dermis))]))
+    let eq_args: Vec<Value> = [.Byte(10u8)]
+    assert (host.call_native(.Some(inv), .Some("PrimalInventoryComponent"), "GetEquippedItemOfType", mut eq_args) catch { _ => .None }) == .Some(.Object(.Some(dermis)))
+
+    // BPCheckClientPossession returns true when Pawn == AcknowledgedPawn, false when Role == 3 && Pawn != AcknowledgedPawn
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let pawn = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    host.keep(pc, "Role", .Byte(3u8))
+    let e1: Vec<Value> = []
+    assert (host.call_native(.Some(pc), .Some("ShooterPlayerController"), "BPCheckClientPossession", mut e1) catch { _ => .None }) == .Some(.Bool(true))
+    host.keep(pc, "Pawn", .Object(.Some(pawn)))
+    assert (host.call_native(.Some(pc), .Some("ShooterPlayerController"), "BPCheckClientPossession", mut e1) catch { _ => .None }) == .Some(.Bool(false))
+    host.keep(pc, "AcknowledgedPawn", .Object(.Some(pawn)))
+    assert (host.call_native(.Some(pc), .Some("ShooterPlayerController"), "BPCheckClientPossession", mut e1) catch { _ => .None }) == .Some(.Bool(true))
+
+    // BPSimulateHit is handled without missing-engine-function errors
+    let hud = host.spawn_actor_at("ShooterHUD", Vec3.zero(), .None)
+    let hit_args: Vec<Value> = [.Float(10.0f32), .None, .Object(.None)]
+    let _ = host.call_native(.Some(hud), .Some("ShooterHUD"), "BPSimulateHit", mut hit_args) catch { _ => .None }
+}

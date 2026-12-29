@@ -49,7 +49,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "bpistemplate" | "bpremovehudrichtextoverlaysbyinstigator"
         | "bpaddhudrichtextoverlay" | "bpaddhudrichtextoverlayatindex"
         | "bpgethudrichtextoverlays" | "bpsethudrichtextoverlayinstigator"
-        | "bpsethudrichtextoverlaydisplaytext" | "forcehudhidden"
+        | "bpsethudrichtextoverlaydisplaytext" | "forcehudhidden" | "bpsimulatehit"
         | "closewithanimation" | "setdesiredsizeinviewport"
         | "stopanimation" | "addcontrollerpitchinput"
         | "giveplayerxp" | "calculatemissionexperienceforplayer"
@@ -707,6 +707,8 @@ priv fn call_ark_ext4_world_math_ui(
             if args.len() > 2u64 { args[2u64] = updated }
             .None
         }
+        // @derived ShooterGameServer.pdb AShooterHUD::BPSimulateHit (0xdd7ef0)
+        "bpsimulatehit" => .None
         // @derived ShooterGame.pdb AShooterHUD::ForceHUDHidden
         "forcehudhidden" => {
             if target is .Some(id) { host.keep(id, "bForceHUDHidden", .Bool(arg_at(args, 0).as_bool())) }
@@ -939,9 +941,17 @@ priv fn call_ark_ext4_world_math_ui(
             let ok = match target { .Some(id) => !host.held_flag(id, "bDisableRemoteAddItems"), .None => false }
             .Some(.Bool(ok))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::BPCheckClientPossession, APrimalDinoCharacter::PreventAttackForTime, UntameDino, GetDinoDeathTime
+        // @derived ShooterGameServer.pdb AShooterPlayerController::BPCheckClientPossession (0xe5acd0): true unless Role == 3 && Pawn != AcknowledgedPawn
         "bpcheckclientpossession" => {
-            let ok = match target { .Some(id) => host.get_controller_of(id).is_some(), .None => false }
+            let ok = match target {
+                .Some(id) => {
+                    let role = host.held(id, "Role").as_u8()
+                    let pawn = host.held(id, "Pawn").as_object()
+                    let ack = host.held(id, "AcknowledgedPawn").as_object()
+                    !(role == 3u8 && pawn != ack)
+                }
+                .None => false
+            }
             .Some(.Bool(ok))
         }
         "preventattackfortime" => {

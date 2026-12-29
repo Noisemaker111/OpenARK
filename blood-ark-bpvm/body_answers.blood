@@ -564,9 +564,16 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb APawn::GetMovementBase, ACharacter::GetBasedMovement BasedMovement
         "getbasedmovementcomponent" => .Some(.Object(host.held(id, "BasedMovement").get_struct_field("MovementBase").as_object()))
-        // @derived ShooterGameServer.pdb APrimalCharacter::execGetAimedActor (0x17238e0), GetAimedActor (0x4f0ff0): trace from eyes in an empty world
+        // @derived ShooterGameServer.pdb APrimalCharacter::execGetAimedActor (0x17238e0), GetAimedActor (0x4f0ff0), APrimalDinoCharacter::BPGetOtherActorToIgnore (0x13a4ae0)
+        // @runs APrimalDinoCharacter::BPGetOtherActorToIgnore
         "getaimedactor" => {
             if !host.lists_nobody { return .None }
+            if host.is_a(id, "PrimalDinoCharacter") && host.held_flag(id, "bUseBPGetOtherActorToIgnore") {
+                let _ = host.raise(id, "BPGetOtherActorToIgnore", [])
+                if arg_at(args, 3).as_f32() > 0.0f32 {
+                    let _ = host.raise(id, "BPGetOtherActorToIgnore", [])
+                }
+            }
             if !args.is_empty() {
                 let (start, rot) = host.eyes_of(id)
                 let dist_arg = arg_at(args, 2).as_f32()
