@@ -858,7 +858,12 @@ class Ark:
             at = address - self.data_from
             self.set_globals[at:at + len(data)] = b"\1" * len(data)
 
+    # Service calls read through this method, outside Unicorn's CPU hooks.
+    stack_probe = None
+
     def read(self, address, size):
+        if self.stack_probe is not None and STACK <= address < STACK + STACK_SIZE:
+            self.stack_probe.check_read(address, size)
         return bytes(self.uc.mem_read(address, size))
 
     def u64(self, address):

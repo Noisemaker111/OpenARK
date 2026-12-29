@@ -1,4 +1,5 @@
 """The executable's call graph, PDB signatures and branch boundaries, shared by both askers."""
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
@@ -237,8 +238,37 @@ class Program:
         return return_tables(self)
 
     @cached_property
+    def variables(self):
+        return image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+
+    @cached_property
+    def variable_starts(self):
+        return sorted(self.variables)
+
+    def variable_at(self, address, size, sizeof):
+        """A local static's public name may be absent or duplicated. Use the
+        private data record, bounded by both its type and the next record."""
+        r = address - BASE
+        i = bisect_right(self.variable_starts, r)
+        if not i or size <= 0 or address < self.a.data_from or address+size > self.a.unset_to:
+            return None
+        start = self.variable_starts[i-1]
+        entry = self.variables[start]
+        if not entry:
+            return None
+        _, kind = entry
+        try:
+            end = start + sizeof(kind)
+        except Unanswered:
+            return None
+        if r+size > end or BASE+end > self.a.unset_to or (
+                i < len(self.variable_starts) and end > self.variable_starts[i]):
+            return None
+        return i, r-start, kind
+
+    @cached_property
     def scalars(self):
-        data = image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+        data = self.variables
         counts = Counter(v[0] for v in data.values() if v)
         return {BASE+r: v for r, v in data.items() if v and counts[v[0]] == 1
                 and re.fullmatch(r"[a-zA-Z]\w*(?:::\w+)*", v[0])}

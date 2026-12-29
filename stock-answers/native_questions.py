@@ -48,7 +48,7 @@ from native_inputs import Samples, contents
 from native_ranges import byte_range, index_limits
 from native_results import returned_fields
 from native_shader_map import GlobalShaders
-from native_calls import Calls
+from native_calls import Calls, StackProbe
 from native_outside import Outside
 from script_questions import WHOLE, quoted
 
@@ -330,6 +330,9 @@ class Ask:
                     r <= v - BASE < r + n for r, n, _, _ in self.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
                 if self.p.constant_span(v, 1) and (number := self.p.constant_ids.get(v)):
                     return f"@constant{number};"
+                if self.a.data_from <= v < self.a.unset_to and (place := self.p.variable_at(v, 1, self.size)):
+                    number, offset, _ = place
+                    return f"@static{number}" + (f"+{offset}" if offset else "") + ";"
                 raise Unanswered("image pointer outside a named symbol")
             if symbol.endswith("::`vcall'"):
                 thunks = sorted({r for r, _, k, _ in self.a.by_name[symbol] if k == "func"})
@@ -556,19 +559,21 @@ class Ask:
             return f"(Bytes Offset={self.offsets[i]},Data={value})"
         return value
 
-    def run(self, args):
+    def run(self, args, probe=False):
         """Unused registers and stack space are not inputs to a C++ function."""
         self.scratch(0)
-        first = self.observe(args)
+        first = self.observe(args, StackProbe(0) if probe else None)
         self.scratch(0x51)
         try:
-            second = self.observe(args)
+            second = self.observe(args, StackProbe(0x51) if probe else None)
         except image.UnmadeDefault:
             raise
         except FAULTS as e:
             raise Unanswered(f"changed scratch state: {e}") from e
         for what, left, right in zip(("inputs", "effects", "path"), first, second):
             if left != right:
+                if what == "effects" and not probe and first[2] == second[2]:
+                    return self.run(args, probe=True)
                 raise Unanswered(f"{what} depend on unused registers or stack")
         return first
 
@@ -628,7 +633,57 @@ class Ask:
             return f"(Container Data={value},Capacity={capacity},Storage={self.describe('void *', pointer)})"
         return value
 
-    def observe(self, args):
+    def static_change(self, at, size, changes):
+        """Reassemble split stores only for one complete, unambiguous PDB variable.
+        Each fragment is the final value captured before the emulator rolled back."""
+        place = self.p.variable_at(at, size, self.size)
+        if not place:
+            return
+        index, offset, kind = place
+        start, extent = at-offset, self.size(kind)
+        if not 0 < extent <= 256:
+            return
+        parts = set()
+        now, covered = bytearray(extent), bytearray(extent)
+        for (address, n), data in changes.items():
+            pos = address-start
+            if pos < extent and pos+n > 0:
+                if pos < 0 or pos+n > extent:
+                    return
+                parts.add((address, n))
+                now[pos:pos+n] = data
+                covered[pos:pos+n] = bytes([1])*n
+        if not all(covered):
+            return
+        old = self.a.read(start, extent)
+        if kind == "FString" or kind.startswith("TArray<"):
+            # A payload or spare capacity needs its own lifetime and identity.
+            if extent != 16 or any(old) or any(now):
+                return
+        elif not width(kind) and kind != "FName":
+            # No unions, bit padding, opaque tails or nested allocations.
+            end = 0
+            for _, pos, n, _, bits, t in sorted(self.fields(kind, 0, extent), key=lambda f: f[1]):
+                if pos != end or bits or SIZES.get(t) != n:
+                    return
+                end += n
+            if end != extent:
+                return
+
+        def value(data):
+            if kind.endswith(("*", "&")):
+                pointer = int.from_bytes(data, "little")
+                if self.p.constant_span(pointer, 1) and self.a.name_of(pointer) == "`string'":
+                    # The public name is shared by different string literals.
+                    if number := self.p.constant_ids.get(pointer):
+                        return f"@constant{number};"
+                    raise Unanswered("unnumbered literal in static storage")
+            return self.aggregate(kind, data)
+
+        name = self.p.scalars[start][0] if start in self.p.scalars else f"static{index}"
+        return parts, ".global."+name, value(old), value(bytes(now))
+
+    def observe(self, args, probe=None):
         a = self.a
         self.budget = 4096
         self.path, self.reads, self.last = set(), set(), 0
@@ -674,6 +729,7 @@ class Ask:
         # Capture writes to persistent allocations above the temporary arena as well.
         a.journal, a.began = {}, HEAP+HEAP_SIZE
         self.active = True
+        a.stack_probe = probe
         try:
             raw = a._call(self.start, given, "int", require_return=True)
             if any(self.outside.held.values()):
@@ -714,6 +770,7 @@ class Ask:
                 after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
             self.active = False
+            a.stack_probe = None
             self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
@@ -733,7 +790,10 @@ class Ask:
             before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
         members = {i: set() for i in sparse}
         surrounding = set()
+        static_parts = set()
         for at, size in sorted(self.reads | written):
+            if (at, size) in static_parts:
+                continue
             if string and self.obj <= at and at+size <= self.obj+16:
                 continue
             if any(p <= at and at+size <= p+n for p, n in payloads):
@@ -753,6 +813,15 @@ class Ask:
                     before.append(f".global.{name}={old}")
                     if old != new:
                         writes.append(f".global.{name}={new}")
+                    continue
+            if a.data_from <= at < a.unset_to and (at, size) in written:
+                change = self.static_change(at, size, changes)
+                if change:
+                    parts, name, old, new = change
+                    static_parts.update(parts)
+                    before.append(f"{name}={old}")
+                    if old != new:
+                        writes.append(f"{name}={new}")
                     continue
             if self.registry and (at, size) not in written and (
                     self.registry.contains(at, size) or self.registry.registered_read(self, at, size)):

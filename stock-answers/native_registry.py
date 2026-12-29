@@ -127,7 +127,7 @@ class Functions:
         self.classes = {}
         self.methods = {}
         self.parameters = {}
-        self.void_functions = set()
+        self.void_functions = {}
         self.no_result = (1 << (8 * a.layouts.field("UFunction", "ReturnValueOffset")[1])) - 1
         self.invoke = BASE + a.rva("UFunction::Invoke")
         self.start = a.top
@@ -144,8 +144,8 @@ class Functions:
                 label = kind + "::" + name
                 f = a.alloc(a.layouts.size("UFunction"), "UFunction", note=label, zero=False)
                 self.labels[f] = "function " + label
-                if not values["ParmsSize"] and values["ReturnValueOffset"] == self.no_result:
-                    self.void_functions.add(f)
+                if values["ReturnValueOffset"] == self.no_result:
+                    self.void_functions[f] = values["ParmsSize"]
                 if values["ParmsSize"]:
                     self.parameters[f] = (f"{kind[1:]}_event{name}_Parms", values["ParmsSize"])
                 a.write(f, struct.pack("<Q", BASE + a.by_mangled["??_7UFunction@@6B@"]))
@@ -256,15 +256,28 @@ class Functions:
             delta = offset - self.offset
             return self.labels[at-delta] + (f"+{delta}" if delta else "")
 
-    def empty_result(self, a, target, slot, value):
-        """A parameterless void event passes its return offset relative to null locals."""
-        if value != self.no_result or slot not in (2, 3):
+    def empty_result(self, a, target, slot, value, dispatch):
+        """A void event passes its return sentinel relative to the original argument block."""
+        if slot not in (2, 3) or value < self.no_result:
             return False
         at = a.arg(slot-1)
         if not image.STACK <= at <= image.STACK + image.STACK_SIZE - a.layouts.size("FFrame"):
             return False
         node = a.get(at, "FFrame", "Node")
-        if node not in self.void_functions or a.get(at, "FFrame", "Locals"):
+        if node not in self.void_functions:
+            return False
+        size = self.void_functions[node]
+        locals_at = a.get(at, "FFrame", "Locals")
+        if size:
+            if not dispatch or dispatch[-1][1] != node:
+                return False
+            params = dispatch[-1][2]
+            end = image.STACK + image.STACK_SIZE
+            if not all(image.STACK <= p <= end - size for p in (params, locals_at)):
+                return False
+            if value != params + self.no_result:
+                return False
+        elif locals_at or value != self.no_result:
             return False
         if slot == 3:
             return target == self.invoke and a.arg(0) == node

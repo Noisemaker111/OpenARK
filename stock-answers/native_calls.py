@@ -29,6 +29,34 @@ def spills_only(code):
     return False
 
 
+class StackProbe:
+    """Prove an outgoing slot still holding scratch or a stale pointer is unused.
+    Watch them until overwritten, including reads by nested calls and services."""
+
+    def __init__(self, fill):
+        self.fill = fill
+        self.written = set()
+        self.unused = set()
+
+    def omit(self, at, size, stale=False):
+        if not STACK + STACK_SIZE - 0x20000 <= at <= STACK + STACK_SIZE - 0x10000 - size:
+            return False
+        slot = range(at, at+size)
+        if not stale and not self.written.isdisjoint(slot):
+            return False
+        self.unused.update(slot)
+        return True
+
+    def write(self, address, size):
+        slot = range(address, address+size)
+        self.written.update(slot)
+        self.unused.difference_update(slot)
+
+    def check_read(self, address, size):
+        if self.unused and not self.unused.isdisjoint(range(address, address+size)):
+            raise Unanswered("read of unassigned stack argument")
+
+
 class Calls:
     def __init__(self, program, frame):
         self.frame = frame
@@ -41,6 +69,7 @@ class Calls:
         self.heard = []
         self.names = {}
         self.entered = []
+        self.dispatch = []
         self.parent = None
         self.service_reads = set()
         self.fresh = self.a.top
@@ -159,7 +188,17 @@ class Calls:
     def stack_access(self, uc, access, address, size, value, _):
         """A discarded register can still have a live copy. Require every byte to be
         overwritten by the program before it is read, passed to a service or left behind."""
-        if not self.frame.active or not (self.saves or self.spilled):
+        if not self.frame.active:
+            return
+        if self.a.stack_probe is not None:
+            if access == U.UC_MEM_READ:
+                try:
+                    self.a.stack_probe.check_read(address, size)
+                except Unanswered as error:
+                    self.a._stop(error)
+            else:
+                self.a.stack_probe.write(address, size)
+        if not (self.saves or self.spilled):
             return
         touched = range(address, address+size)
         if access == U.UC_MEM_READ:
@@ -251,6 +290,8 @@ class Calls:
         stack = self.a.uc.reg_read(X.UC_X86_REG_RSP)
         while self.entered and self.entered[-1][0] <= stack:
             self.entered.pop()
+        while self.dispatch and self.dispatch[-1][0] <= stack:
+            self.dispatch.pop()
         self.parent = None
         if self.entered:
             _, caller, obj = self.entered[-1]
@@ -281,6 +322,8 @@ class Calls:
                 self.heard.append(">" + quoted(name) + "()")
                 return
             raise Unanswered(f"no call signature for {name}: {error}") from None
+        if name == "UObject::ProcessEvent" and sig.member and sig.params[:2] == ("UFunction *", "void *"):
+            self.dispatch.append((stack, self.a.arg(1), self.a.arg(2)))
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
         args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
@@ -461,7 +504,13 @@ class Calls:
             if forwarded <= i < 4:
                 yield "~"
                 continue
-            value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
+            probe = getattr(self.a, "stack_probe", None)
+            if probe and i >= 4:
+                # Reading a slot for the trace is not an access by the program.
+                at = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8*(i+1)
+                value = int.from_bytes(self.a.uc.mem_read(at, 8), "little")
+            else:
+                value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
@@ -474,12 +523,30 @@ class Calls:
                 t, n = t + " &", 8
             address = stack or BASE <= value < TRAPS
             value &= (1 << (8*n))-1
+            if (probe and probe.fill is not None and watched and value == int.from_bytes(bytes([probe.fill])*n, "little")
+                    and not t.endswith(("*", "&")) and not self.a.layouts.known(t)):
+                if i >= 4:
+                    unused = probe.omit(at, n)
+                else:
+                    unused = self.register_use(*self.last, i) == ("dead", ())
+                if unused:
+                    yield "~"
+                    continue
             # Optimisation can leave an old pointer in the register of an
             # unused scalar. Never publish the address as an integer.
             if t in ("int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long"):
                 if address or (HEAP <= value < HEAP+HEAP_SIZE and any(
                         p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting)):
                     why = f"address in scalar call argument {i} of {self.a.where()}"
+                    if watched and i >= 4 and address and n == 4:
+                        # A complete 64-bit image/stack pointer left over in a
+                        # 32-bit slot is no scalar. Reject any subsequent use.
+                        if probe is None:
+                            probe = self.a.stack_probe = StackProbe(None)
+                        at = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8*(i+1)
+                        if probe.omit(at, 8, stale=True):
+                            yield "~"
+                            continue
                     if i >= 4 or not watched:
                         raise Unanswered(why)
                     # The trace is provisional until the executed instructions prove
@@ -497,7 +564,7 @@ class Calls:
                     yield "~"
                     continue
             if (self.frame.registry and t == "void *" and sig.params[-2:] == ("FFrame &", "void *")
-                    and self.frame.registry.empty_result(self.a, self.last[0], i, value)):
+                    and self.frame.registry.empty_result(self.a, self.last[0], i, value, self.dispatch)):
                 yield "@no result;"
                 continue
             arg = self.frame.describe(t, value)
