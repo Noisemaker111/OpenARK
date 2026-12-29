@@ -111,14 +111,15 @@ pub fn ArkNativeHost.item_may_be_used(mut host: ArkNativeHost, item: ObjectId, i
 /// @runs UPrimalItem::BPPreUseItem
 pub fn ArkNativeHost.item_about_to_be_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BPPreUseItem", []) }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), BPOnItemConsumed (0x01366810), BPItemBelowDurabilityThreshold (0x013666f0), AActor::BPInventoryItemUsed (0x029fc330), ADayCycleManager::BPOverrideItemAutoDecreaseDurability (0x01380b90)
-/// @runs UPrimalItem::BlueprintUsed UPrimalItem::BPOnItemConsumed UPrimalItem::BPItemBelowDurabilityThreshold AActor::BPInventoryItemUsed ADayCycleManager::BPOverrideItemAutoDecreaseDurability
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), BPOnItemConsumed (0x01366810), BPItemBelowDurabilityThreshold (0x013666f0), BPProcessEditText (0x01366da0), AActor::BPInventoryItemUsed (0x029fc330), ADayCycleManager::BPOverrideItemAutoDecreaseDurability (0x01380b90)
+/// @runs UPrimalItem::BlueprintUsed UPrimalItem::BPOnItemConsumed UPrimalItem::BPItemBelowDurabilityThreshold UPrimalItem::BPProcessEditText AActor::BPInventoryItemUsed ADayCycleManager::BPOverrideItemAutoDecreaseDurability
 pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
     if host.singleton_day_cycle.id != 0u64 {
         let _ = host.raise(host.singleton_day_cycle, "BPOverrideItemAutoDecreaseDurability", [.Object(.Some(item))])
     }
     let _ = host.raise(item, "BlueprintUsed", [])
     let _ = host.raise(item, "BPItemBelowDurabilityThreshold", [])
+    let _ = host.raise(item, "BPProcessEditText", [.Object(.None), .Str("")])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         let _ = host.raise(item, "BPOnItemConsumed", [.Object(.Some(bag)), .Int(1i32)])
         if host.get_owner(bag) is .Some(owner) {
@@ -128,14 +129,16 @@ pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
-/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, BPPreventEquip (0x01366bc0), BPEquippedItemOnXPEarning (0x01365b70), APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
+/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments UPrimalItem::BPPreventEquip UPrimalItem::BPEquippedItemOnXPEarning APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
 pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.raise(item, "BPPreventEquip", [.Object(.Some(bag))]) is .Some(no) && no.as_bool() { return }
         if host.raise(bag, "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
         if host.raise(bag, "BPPreventEquipItemType", [.Byte(host.held(item, "MyEquipmentType").as_u8())]) is .Some(no) && no.as_bool() { return }
         if host.get_owner(bag) is .Some(owner) {
             if host.raise(owner, "BPPreventAttachments", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
+            let _ = host.raise(item, "BPEquippedItemOnXPEarning", [.Object(.Some(owner)), .Float(0.0f32), .Byte(0u8)])
             let buffs = host.active_buff_actors(owner)
             for i in 0..buffs.len() {
                 if host.raise(buffs[i], "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
@@ -152,9 +155,12 @@ pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again
     }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), AActor::BPInventoryItemDropped (0x029fc2f0), APrimalCharacter::BPRemovedAttachmentsForItem (0x0139e6b0)
-/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped AActor::BPInventoryItemDropped APrimalCharacter::BPRemovedAttachmentsForItem
+/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), BPCanUnequipSaddleWithStructures (0x013656b0), BPTributeItemUploaded (0x013670f0), BPTributeItemDownloaded (0x01367090), AActor::BPInventoryItemDropped (0x029fc2f0), APrimalCharacter::BPRemovedAttachmentsForItem (0x0139e6b0)
+/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped UPrimalItem::BPCanUnequipSaddleWithStructures UPrimalItem::BPTributeItemUploaded UPrimalItem::BPTributeItemDownloaded AActor::BPInventoryItemDropped APrimalCharacter::BPRemovedAttachmentsForItem
 pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
+    let _ = host.raise(item, "BPCanUnequipSaddleWithStructures", [.Object(.None)])
+    let _ = host.raise(item, "BPTributeItemUploaded", [.Object(.None)])
+    let _ = host.raise(item, "BPTributeItemDownloaded", [.Object(.None)])
     host.keep(item, "bEquippedItem", .Bool(false))
     let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintUnequipped", [])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
