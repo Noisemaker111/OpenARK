@@ -118,10 +118,11 @@ def controls(fn, bound, kind, field, configured=False, length=None):
             choices = sorted({n for k, n in values.items() if not k.endswith("MAX") and 0 <= n < 1 << leaf.width})
             if choices:
                 yield name, choices
-        elif not configured and leaf.kind == "i32" and length:
-            # The constructor can leave an index at INDEX_NONE. Exercise
+        elif not configured and leaf.kind in ("i32", "u8") and length:
+            # The constructor can leave an index at INDEX_NONE (or 0xff for u8). Exercise
             # positions and the upper boundary of the actual cooked array.
-            yield name, sorted({0, length - 1, length})
+            cap = 255 if leaf.kind == "u8" else (1 << 31) - 1
+            yield name, sorted({v for v in (0, length - 1, length) if 0 <= v <= cap})
         elif configured and leaf.kind == "f32":
             yield name, (0, 1)
         elif configured and leaf.kind == "i32":
