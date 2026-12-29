@@ -1,0 +1,75 @@
+namespace blood_ark_bpvm
+
+// Wave 79 parity tests: ClearRider SpawnDefaultController/OnPossess guard,
+// fixed-array LevelExperienceRamps[i] / SinglePlayerLevelExperienceRamps[i] lookup.
+
+test "wave79 clear_rider_spawns_default_controller_and_fixed_level_ramps" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // ClearRider with rider + Role == 3 + SpawnDinoDefaultController=true spawns AIControllerClass
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let rider = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    host.keep(dino, "AIControllerClass", .Class(.Some("PrimalDinoAIController")))
+    host.keep(dino, "Role", .Byte(3u8))
+    host.keep(dino, "bHasRider", .Bool(true))
+    host.keep(dino, "Rider", .Object(.Some(rider)))
+    let a1: Vec<Value> = [.Bool(false), .Bool(false), .Bool(true), .Int(0i32), .Bool(false)]
+    let _ = call_ark_ext3_thunk(mut host, .Some(dino), "clearrider", mut a1)
+    assert(host.held(dino, "Controller").as_object().is_some())
+    assert(host.held(dino, "Rider").as_object().is_none())
+
+    // ClearRider without Role == 3 does NOT spawn default controller
+    let dino2 = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino2, "AIControllerClass", .Class(.Some("PrimalDinoAIController")))
+    host.keep(dino2, "Role", .Byte(2u8))
+    host.keep(dino2, "bHasRider", .Bool(true))
+    host.keep(dino2, "Rider", .Object(.Some(rider)))
+    let a2: Vec<Value> = [.Bool(false), .Bool(false), .Bool(true), .Int(0i32), .Bool(false)]
+    let _ = call_ark_ext3_thunk(mut host, .Some(dino2), "clearrider", mut a2)
+    assert(host.held(dino2, "Controller").as_object().is_none())
+
+    // ClearRider with SpawnDinoDefaultController=false does NOT spawn default controller
+    let dino3 = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino3, "AIControllerClass", .Class(.Some("PrimalDinoAIController")))
+    host.keep(dino3, "Role", .Byte(3u8))
+    host.keep(dino3, "bHasRider", .Bool(true))
+    host.keep(dino3, "Rider", .Object(.Some(rider)))
+    let a3: Vec<Value> = [.Bool(false), .Bool(false), .Bool(false), .Int(0i32), .Bool(false)]
+    let _ = call_ark_ext3_thunk(mut host, .Some(dino3), "clearrider", mut a3)
+    assert(host.held(dino3, "Controller").as_object().is_none())
+
+    // Fixed-array LevelExperienceRamps[1] lookup for dino status component
+    let status = host.memory.spawn_object("DinoStatus", "PrimalCharacterStatusComponent")
+    let ramp1: Vec<StructFieldEntry> = [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([.Float(10.0f32), .Float(30.0f32), .Float(60.0f32)]) }]
+    host.keep(host.singleton_game_data, "LevelExperienceRamps[1]", .Struct { type_name: "LevelExperienceRamp", fields: move ramp1 })
+    host.keep(status, "LevelExperienceRampType", .Byte(1u8))
+    host.keep(status, "ExtraCharacterLevel", .Int(0i32))
+    let (next0, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetExperienceRequiredForNextLevelUp", [])?
+    assert(next0 == .Some(.Float(10.0f32)))
+    host.keep(status, "ExtraCharacterLevel", .Int(1i32))
+    let (next1, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetExperienceRequiredForNextLevelUp", [])?
+    assert(next1 == .Some(.Float(30.0f32)))
+
+    // SetBabyAge returns early when bCanHaveBaby is false
+    let non_baby = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(non_baby, "bCanHaveBaby", .Bool(false))
+    host.keep(non_baby, "BabyAge", .Float(1.0f32))
+    let sb1: Vec<Value> = [.Float(0.25f32)]
+    let _ = call_primal_thunk(mut host, .Some(non_baby), "setbabyage", mut sb1)
+    assert(host.held_num(non_baby, "BabyAge") == 1.0f32)
+    assert(!host.held_flag(non_baby, "bIsBaby"))
+
+    // SetBabyAge transitions into baby (<1.0) and back to adult (>=1.0) when bCanHaveBaby is true
+    let baby = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(baby, "bCanHaveBaby", .Bool(true))
+    let sb2: Vec<Value> = [.Float(0.25f32)]
+    let _ = call_primal_thunk(mut host, .Some(baby), "setbabyage", mut sb2)
+    assert(host.held_num(baby, "BabyAge") == 0.25f32)
+    assert(host.held_flag(baby, "bIsBaby"))
+    assert(host.held_flag(baby, "bWasBaby"))
+    let sb3: Vec<Value> = [.Float(1.0f32)]
+    let _ = call_primal_thunk(mut host, .Some(baby), "setbabyage", mut sb3)
+    assert(host.held_num(baby, "BabyAge") == 1.0f32)
+    assert(!host.held_flag(baby, "bIsBaby"))
+}

@@ -1465,23 +1465,28 @@ pub fn call_primal_thunk(
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge (0x6c52c0), RefreshBabyScaling
-        // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling APrimalDinoCharacter::BPBecomeBaby
+        // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling APrimalDinoCharacter::BPBecomeBaby APrimalDinoCharacter::BPBecomeAdult
         "setbabyage" => {
             if target is .Some(dino_id) {
+                if !host.held_flag(dino_id, "bCanHaveBaby") { return .Some(.None) }
                 let raw_age = arg_at(args, 0).as_f32()
                 let age = clamp_f32_safe(raw_age, 0.0f32, 1.0f32)
                 let was_baby = host.held_flag(dino_id, "bIsBaby")
+                let had_been_baby = host.held_flag(dino_id, "bWasBaby")
                 host_set_prop_quiet(mut host, dino_id, "BabyAge", .Float(age))
                 host_set_prop_quiet(mut host, dino_id, "LastBabyAge", .Float(age))
                 if raw_age < 1.0f32 {
                     if !was_baby {
-                        host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(true))
                         let _ = host.raise(dino_id, "BPBecomeBaby", [])
                     }
-                } else if was_baby {
+                    host_set_prop_quiet(mut host, dino_id, "bWasBaby", .Bool(true))
+                    host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(true))
+                    let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
+                } else if had_been_baby || was_baby {
                     host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(false))
+                    let _ = host.raise(dino_id, "BPBecomeAdult", [])
+                    let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
                 }
-                let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
             }
             .None
         }

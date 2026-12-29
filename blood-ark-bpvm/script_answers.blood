@@ -372,17 +372,45 @@ struct AskedClass {
     files: Set<str>
     /// Where each package's file is.
     shelf: ScriptShelf
+    /// Cooked `PrimalGameData` defaults read once per run (`LevelExperienceRamps`, etc.).
+    game_data_defaults: Vec<PropertyEntry>
     /// The first thing ARK's side could not show.
     hidden: str
 }
 
 priv fn cells(line: str) -> Vec<str> { line.split("\t") }
 
+priv fn load_game_data_defaults(mut shelf: ScriptShelf) -> Vec<PropertyEntry> needs { std.sys.Fs } {
+    let out = Vec.new<PropertyEntry>()
+    let .Some(file) = shelf.file_of("/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP") else { return out }
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return out }
+    let all = placed_exports(raw.view_of()) catch { LoaderError { .. } => return out }
+    for i in 0..all.len() {
+        if !all[i].name.starts_with("Default__") { continue }
+        for j in 0..all[i].values.len() {
+            let n = all[i].values[j].name
+            if n.starts_with("LevelExperienceRamps")
+                || n.starts_with("SinglePlayerLevelExperienceRamps")
+                || n == "NamedTeamDefinitions"
+                || n == "ColorDefinitions"
+                || n == "ItemQualityDefinitions"
+            {
+                out.push(all[i].values[j].clone())
+            }
+        }
+        break
+    }
+    out
+}
+
 fn AskedClass.load(mut k: AskedClass) needs { std.sys.Fs } {
     k.host = ArkNativeHost.new()
     k.host.is_server = true
     k.host.is_dedicated_server = true
     k.host.memory.compiles_when_called = true
+    for i in 0..k.game_data_defaults.len() {
+        let _ = k.host.memory.try_set_property(k.host.singleton_game_data, k.game_data_defaults[i].name.clone(), k.game_data_defaults[i].val.clone())
+    }
     k.files = Set.new()
     k.load_files(k.chain.clone())
 }
@@ -667,7 +695,9 @@ priv fn step_text(o: WatchedStep) -> str {
 pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = Vec.new<str>()
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
-    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: ScriptShelf.new(content), hidden: "" }
+    let shelf = ScriptShelf.new(content)
+    let gd_defaults = load_game_data_defaults(mut shelf)
+    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, game_data_defaults: move gd_defaults, hidden: "" }
     let script = ""
     let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64

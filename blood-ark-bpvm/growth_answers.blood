@@ -86,6 +86,16 @@ priv fn steps_of(which: u64, lists: Value) -> Value {
     if lists is .Array(l) && which < l.len() { l[which].get_struct_field("ExperiencePointsForLevel") } else { Value.None }
 }
 
+/// What each level takes on a fixed C++ array (`Prop[i]`) or dynamic `TArray` (`Prop`).
+priv fn ramp_steps(host: ArkNativeHost, obj: ObjectId, name: str, which: u64) -> Value {
+    let fixed = host.held(obj, "${name}[${which}]")
+    if !(fixed is .None) { return fixed.get_struct_field("ExperiencePointsForLevel") }
+    let direct = host.held(obj, name)
+    if direct is .Array(_) { return steps_of(which, direct) }
+    if which == 0u64 && !(direct is .None) { return direct.get_struct_field("ExperiencePointsForLevel") }
+    Value.None
+}
+
 /// What the step into a level takes; past either end it is the last one there.
 priv fn step_at(steps: Vec<Value>, at: i32) -> f32 {
     let last = steps.len().to_i32() - 1i32
@@ -98,8 +108,8 @@ priv fn ArkNativeHost.level_steps(host: ArkNativeHost, status: ObjectId) -> Vec<
     let which = host.held(status, "LevelExperienceRampType").as_u8().to_u64()
     let state = host.singleton_game_state
     if steps_of(which, host.held(state, "LevelExperienceRampOverrides")) is .Array(own) && !own.is_empty() { return own.clone() }
-    if host.held_flag(state, "bUseSingleplayerSettings") && steps_of(which, host.held(host.singleton_game_data, "SinglePlayerLevelExperienceRamps")) is .Array(alone) && !alone.is_empty() { return alone.clone() }
-    if steps_of(which, host.held(host.singleton_game_data, "LevelExperienceRamps")) is .Array(usual) { return usual.clone() }
+    if host.held_flag(state, "bUseSingleplayerSettings") && ramp_steps(host, host.singleton_game_data, "SinglePlayerLevelExperienceRamps", which) is .Array(alone) && !alone.is_empty() { return alone.clone() }
+    if ramp_steps(host, host.singleton_game_data, "LevelExperienceRamps", which) is .Array(usual) { return usual.clone() }
     []
 }
 
