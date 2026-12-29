@@ -27,7 +27,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
         | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata"
-        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller"
+        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
         _ => false
     }
@@ -671,6 +671,34 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb FPointOfInterestData::GetPointWorldLocation PointTag, PointActor, PointLocation
         "getpointofinterestworldlocation" => {
             if first.get_struct_field("PointTag").as_str_value() == "None" { .Some(.Vector(Vec3.zero())) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APhysicsVolume::GetVolumeZAtPosition2D (0x2622940) BrushComponent
+        "getvolumezatposition2d" => {
+            let .Some(brush) = host.held(id, "BrushComponent").as_object() else { return .Some(.Some(.Float(0.0f32))) }
+            let bounds = host.held(brush, "Bounds")
+            let z = bounds.get_struct_field("Origin").as_vector().z + bounds.get_struct_field("BoxExtent").as_vector().z
+            .Some(.Float(z))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SetDinoSetupPointsPerStat (0x12b02a0) BasePointsPerStat, PlayerAddedPointsPerStat
+        "setdinosetuppointsperstat" => {
+            let stat = arg_at(args, 1).as_i32()
+            if stat >= 0i32 && stat < 12i32 {
+                let val = (arg_at(args, 2).as_i32() & 255i32).to_u8()
+                let is_player = arg_at(args, 3).as_bool()
+                let add = arg_at(args, 4).as_bool()
+                let field = if is_player { "PlayerAddedPointsPerStat" } else { "BasePointsPerStat" }
+                let setup = arg_at(args, 0)
+                let cur: Vec<Value> = match setup.get_struct_field(field) {
+                    .Array(l) => l.clone()
+                    _ => []
+                }
+                while cur.len() < 12u64 { cur.push(.Byte(0u8)) }
+                let idx = stat.to_u64()
+                let next_b: u8 = if add { cur[idx].as_u8().wrapping_add(val) } else { val }
+                cur[idx] = .Byte(next_b)
+                if !args.is_empty() { args[0] = setup.with_struct_field(field, .Array(move cur)) }
+            }
+            .None
         }
         _ => return .None
     }
