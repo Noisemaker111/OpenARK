@@ -530,6 +530,8 @@ class Asker:
                     if native == "UBlackboardData" and not any(p["name"] == "Parent" for p in exports[said]["props"]):
                         a.set(at, "UBlackboardData", "Parent", 0)
                     continue
+                if native == "UInterpData" and not any(p["name"] == "InterpGroups" for p in exports[said]["props"]):
+                    a.set(at, "UInterpData", "InterpGroups", bytes(16))
                 known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]}
                 for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
                     if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:

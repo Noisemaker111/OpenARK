@@ -87,6 +87,7 @@ class World:
         a.set_global("GIsOfficialServer", b"\0")
         a.set_global("GIsGarbageCollecting", b"\0")
         a.set_global("GIsUnloadingWorld", b"\0")
+        a.set_global("GUpdateStencilInfo", b"\0")
         a.set_global("Internal::GObjInitialized", b"\1")
         a.set_global("ObjectRestoreAfterInitProps", bytes(8))
         a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))

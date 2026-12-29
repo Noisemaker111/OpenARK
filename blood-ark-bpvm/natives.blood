@@ -1187,7 +1187,8 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "buildstring_name" | "buildstring_object" => {
             let s0 = arg_str_at(args, 0)
             let s1 = arg_str_at(args, 1)
-            let s2 = arg_str_at(args, 2)
+            let raw2 = arg_str_at(args, 2)
+            let s2 = if raw2.is_empty() { "None" } else { raw2 }
             let s3 = arg_str_at(args, 3)
             .Str("$s0$s1$s2$s3")
         }
