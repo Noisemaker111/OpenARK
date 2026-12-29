@@ -1,0 +1,73 @@
+namespace blood_ark_server
+
+test "restored native creature flags and clocks reach replication without a Blueprint extension" {
+    let save = build_synthetic_save(2u64)
+    let idx = SavePatchIndex.from_save(save)
+    ws_set_bool(mut save, mut idx, 0u64, "bIsCloneDino", 0i32, true)
+    ws_set_bool(mut save, mut idx, 0u64, "bIsInTurretMode", 0i32, true)
+    ws_set_bool(mut save, mut idx, 0u64, "bIsFlying", 0i32, true)
+    ws_set_f64(mut save, mut idx, 0u64, "DinoDownloadedAtTime", 123456789.125)
+    ws_set_bool(mut save, mut idx, 0u64, "bBonesHidden", 1i32, true)
+    ws_set_f32(mut save, mut idx, 0u64, "NextAllowedBedUseTime", 0i32, 2.0f32)
+    let bytes = write_ark_save(save)
+    let parsed = parse_ark_save(bytes.view_of()) catch { SaveError { .. } => { assert false; return } }
+    let srv = ArkServer.new("Restored", "TheIsland", 17777u16, spawn_dino_herd(2u64))
+    srv.gameplay.save_object_index[0] = 0i64
+    srv.gameplay.save_object_index[1] = 1i64
+    srv.actors.mode[0] = MODE_WALKING
+    srv.load_script_values(parsed)
+    let vals = srv.build_dino_props(0u64)
+    assert srv.layout_dino.get_by_name(vals, "bIsCloneDino") is .Some(.Bool { v: true })
+    assert srv.layout_dino.get_by_name(vals, "bIsInTurretMode") is .Some(.Bool { v: true })
+    let .Some(.Double { v: downloaded }) = srv.layout_dino.get_by_name(vals, "DinoDownloadedAtTime") else { assert false; return }
+    assert downloaded == 123456789.125
+    assert srv.layout_dino.get_by_name(vals, "bIsFlying") is .Some(.Bool { v: false })
+    assert srv.layout_dino.get_by_name(vals, "bBonesHidden") is .Some(.Bool { v: false })
+    let .Some(.Double { v: bed }) = srv.layout_dino.get_by_name(vals, "NextAllowedBedUseTime") else { assert false; return }
+    assert bed == 0.0
+    let other = srv.build_dino_props(1u64)
+    assert srv.layout_dino.get_by_name(other, "bIsCloneDino") is .Some(.Bool { v: false })
+    let k = srv.layout_dino.property_index("bIsCloneDino") ?? 0u64
+    let slot = srv.gameplay.species_id[0].to_u64()
+    while srv.script_values.unsent.len() <= slot { srv.script_values.unsent.push(Vec.new<u64>()) }
+    srv.script_values.unsent[slot].push(k)
+    srv.leave_out_unsent(0u64, mut vals)
+    assert srv.layout_dino.get_by_name(vals, "bIsCloneDino") is .Some(.Bool { v: false })
+    srv.load_script_values(build_synthetic_save(2u64))
+    let fresh = srv.build_dino_props(0u64)
+    assert srv.layout_dino.get_by_name(fresh, "bIsCloneDino") is .Some(.Bool { v: false })
+}
+
+test "a saved ballista sends its inherited fields and own scalars in handle order once" {
+    let save = build_synthetic_save(1u64)
+    let idx = SavePatchIndex.from_save(save)
+    ws_set_i32(mut save, mut idx, 0u64, "AmmoCount", 0i32, 3i32)
+    ws_set_bool(mut save, mut idx, 0u64, "bIsLoaded", 0i32, true)
+    ws_set_f32(mut save, mut idx, 0u64, "YawViewRotation", 0i32, -15.25f32)
+    ws_set_u32(mut save, mut idx, 0u64, "AttachedToDinoID1", 0i32, 1234u32)
+    let native = "PrimalStructureTurretBallista"
+    let layout = piece_layout(native)
+    let names = saved_native_names(saved_name_indices(save), layout, native)
+    let live = layout.default_values()
+    layout.apply_restored(mut live, restored_native_fields(save, save.objects[0], names))
+    let pm = PackageMapClient.new()
+    let cache = NetGuidCache.new()
+    let shadow = RepState.new(layout)
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    let w = BitWriter.new()
+    let _ = layout.send_properties(mut w, live, mut shadow, flags, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    let r = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let recv = layout.client_values()
+    let changed = layout.receive_properties(mut r, w.buf.view_of(), mut recv, PackageMapClient.new()) catch { NetError { .. } => { assert false; return } }
+    assert r.at_end()
+    assert changed.contains("AttachedToDinoID1")
+    assert changed[changed.len() - 3u64] == "YawViewRotation"
+    assert changed[changed.len() - 2u64] == "bIsLoaded"
+    assert changed[changed.len() - 1u64] == "AmmoCount"
+    assert layout.get_by_name(recv, "AmmoCount") == .Some(.Int32 { v: 3i32 })
+    assert layout.get_by_name(recv, "YawViewRotation") == .Some(.Float { v: -15.25f32 })
+    assert layout.get_by_name(recv, "AttachedToDinoID1") == .Some(.UInt32 { v: 1234u32 })
+    let again = BitWriter.new()
+    let count = layout.send_properties(mut again, live, mut shadow, flags, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    assert count == 0u64 && again.num_bits == 0u64
+}

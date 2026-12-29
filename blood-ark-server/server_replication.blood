@@ -116,6 +116,11 @@ pub fn ArkServer.trace_survivor_melee(srv: ArkServer, ai: u64, pitch_deg: f32, w
 
 fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValue> {
     let vals = srv.layout_dino.default_values()
+    if actor_idx < srv.gameplay.save_object_index.len() && srv.gameplay.save_object_index[actor_idx] >= 0i64 {
+        if srv.script_values.native_saved.get_view(srv.script_key(actor_idx)) is .Some(fields) {
+            srv.layout_dino.apply_restored(mut vals, fields)
+        }
+    }
     let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
