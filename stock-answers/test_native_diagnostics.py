@@ -1,5 +1,7 @@
 """Unit tests for native_blood diagnostic helpers (--audit / emitted_names)."""
 from pathlib import Path
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,6 +39,72 @@ class TestNativeDiagnostics(unittest.TestCase):
             self.assertEqual(added, ["A::NewDiff", "A::NewOk"])
             self.assertEqual(removed, ["A::Lost"])
             self.assertEqual(diffs, [("A::NewDiff", "asked 1 times, 1 answers differ")])
+
+    @unittest.skipUnless(hasattr(os, "fork"), "the parallel reader forks workers")
+    def test_parallel_cache_keeps_each_result_and_invalidates_changed_symbols(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(nb.image, "KEEP", Path(tmp)), \
+                mock.patch.object(nb.image, "PROGRAM", Path(tmp) / "ShooterGame.exe"):
+            nb.image.PROGRAM.write_bytes(b"exe")
+            pdb = nb.image.PROGRAM.with_suffix(".pdb")
+            pdb.write_bytes(b"one")
+            cache = nb.Unread()
+            names = [f"entry{i}" for i in range(80)]
+            made = mock.Mock(why={n: "unreadable" for n in names})
+            cache.find(made, names)
+            self.assertEqual(nb.Unread().known, made.why)
+            self.assertFalse(list(Path(tmp).glob("*.part*")))
+            stamp = pdb.stat()
+            pdb.write_bytes(b"two")
+            os.utime(pdb, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(nb.Unread().known, {})
+
+    def test_failed_function_undoes_only_its_own_fields_types_and_tables(self):
+        reader = mock.MagicMock()
+        made = nb.Made(reader)
+        leaf = nb.Leaf(0, 32, "i", ("before",), None)
+        made.field("Player", leaf)
+        made.rdata_tables[1] = "one"
+
+        def refuse(builder, meaning):
+            builder.field("Player", leaf)
+            builder.field("Player", leaf._replace(at=32))
+            builder.field("New", leaf)
+            builder.rdata_tables[2] = "two"
+            raise nb.NotPlain("rejected")
+
+        with mock.patch.object(nb, "Function", refuse):
+            self.assertIsNone(made.add("bad"))
+        self.assertEqual(made.fields, {"Player": {leaf: "before"}})
+        self.assertEqual(made.types, {"Player": "Player"})
+        self.assertEqual(made.rdata_tables, {1: "one"})
+        self.assertEqual(made.why, {"bad": "rejected"})
+
+    def test_selection_preserves_requested_order_duplicates_and_filter(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(nb, "ROOT", Path(tmp)):
+            stock = Path(tmp) / "ark-client-list"
+            stock.mkdir()
+            (stock / "stock.tsv").write_text("a\tAsk1\nb\tAsk2\na\tOther\na\tAsk1\nb\tAsk3\n")
+            names = nb.family_names(["b", "a", "empty"], {"Ask1", "Ask2", "Other"}, "Ask")
+            self.assertEqual(list(names.items()), [("b", ["Ask2"]), ("a", ["Ask1", "Ask1"]), ("empty", [])])
+
+    def test_same_sources_keep_their_dates_and_deleted_family_is_a_loss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = Path(tmp), Path(tmp) / "functions"
+            with mock.patch.object(nb, "ROOT", root), mock.patch.object(nb, "OUT", out):
+                files = {"sky.blood": "/// @derived ShooterGame.exe A::Sky\n",
+                         "sky_tied.blood": "/// @derived ShooterGame.exe O::Ignore\n"}
+                nb.write_package(files)
+                sky = out / "sky.blood"
+                os.utime(sky, (100, 100))
+                nb.write_package(files)
+                self.assertEqual(sky.stat().st_mtime, 100)
+                for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "base"]):
+                    subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                    "-c", "core.hooksPath=/dev/null", *args], cwd=root, check=True)
+                nb.write_package({"sky.blood": files["sky.blood"].replace("Sky", "Sun")})
+                self.assertEqual(nb.emitted_names(), {"A::Sun"})
+                sky.unlink()
+                self.assertEqual(nb.audit_against("HEAD")[1], ["A::Sky"])
 
 
 if __name__ == "__main__":
