@@ -547,25 +547,78 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
             return ZERO
         if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("eq", "slt", "ult")) and not n.hole:
             nn = no(n)
-            neg = n.op == "not"
-            eq = n.a[0] if neg else n
-            eq_xc = (eq.a[0], eq.a[1].a[0]) if eq.op == "eq" and eq.a[1].op == "const" else None
             for f in facts:
                 if f.op in ("eq", "slt", "ult") and not f.hole:
                     if is_const(both(n, f), 0):
                         return ZERO
                     if is_const(both(nn, f), 0):
                         return ONE
-                    if eq_xc is not None and f.op in ("slt", "ult"):
-                        x, k = eq_xc
-                        if f.a[1].op == "const" and f.a[0].op == "cat" and len(f.a[0].a) == 2 and f.a[0].a[0] is x and is_const(f.a[0].a[1], 0):
-                            m = f.a[1].a[0]
-                            if (f.op == "ult" or not (m >> (f.a[1].w - 1))) and k >= m:
-                                return ONE if neg else ZERO
-                        elif f.a[0].op == "const" and f.a[1].op == "cat" and len(f.a[1].a) == 2 and f.a[1].a[0] is x and is_const(f.a[1].a[1], 0):
-                            m = f.a[0].a[0]
-                            if (f.op == "ult" or not (m >> (f.a[0].w - 1))) and k <= m:
-                                return ONE if neg else ZERO
+            # Bidirectional unsigned/zero-extended interval check across mixed bit-widths (e.g. u8 Role vs zext32(Role)).
+            def _uatom(expr):
+                neg_e = expr.op == "not"
+                core = expr.a[0] if neg_e else expr
+                if core.op not in ("eq", "slt", "ult"):
+                    return None
+                a, b = core.a
+                a_z = a.op == "cat" and len(a.a) == 2 and is_const(a.a[1], 0)
+                b_z = b.op == "cat" and len(b.a) == 2 and is_const(b.a[1], 0)
+                if core.op == "eq":
+                    if b.op == "const":
+                        return (neg_e, "eq", a.a[0] if a_z else a, b.a[0])
+                    if a.op == "const":
+                        return (neg_e, "eq", b.a[0] if b_z else b, a.a[0])
+                    return None
+                if b.op == "const" and (core.op == "ult" or (a_z and not (b.a[0] >> (b.w - 1)))):
+                    return (neg_e, "lt", a.a[0] if a_z else a, b.a[0])
+                if a.op == "const" and (core.op == "ult" or (b_z and not (a.a[0] >> (a.w - 1)))):
+                    return (neg_e, "gt", b.a[0] if b_z else b, a.a[0])
+                return None
+            q = _uatom(n)
+            if q is not None:
+                qneg, qop, qx, qk = q
+                lo, hi, neq = 0, (1 << qx.w) - 1, set()
+                for f in facts:
+                    if f.hole:
+                        continue
+                    fa = _uatom(f)
+                    if fa is None or fa[2] is not qx:
+                        continue
+                    fneg, fop, _, fk = fa
+                    if fop == "eq":
+                        if fneg:
+                            neq.add(fk)
+                        else:
+                            lo, hi = max(lo, fk), min(hi, fk)
+                    elif fop == "lt":
+                        if fneg:
+                            lo = max(lo, fk)
+                        else:
+                            hi = min(hi, fk - 1)
+                    elif fop == "gt":
+                        if fneg:
+                            hi = min(hi, fk)
+                        else:
+                            lo = max(lo, fk + 1)
+                verdict = None
+                if lo > hi:
+                    verdict = False
+                elif qop == "eq":
+                    if qk < lo or qk > hi or qk in neq:
+                        verdict = False
+                    elif lo == hi == qk:
+                        verdict = True
+                elif qop == "lt":
+                    if hi < qk:
+                        verdict = True
+                    elif lo >= qk:
+                        verdict = False
+                elif qop == "gt":
+                    if lo > qk:
+                        verdict = True
+                    elif hi <= qk:
+                        verdict = False
+                if verdict is not None:
+                    return (ZERO if verdict else ONE) if qneg else (ONE if verdict else ZERO)
     seen = {} if seen is None else seen
     if n in seen:
         return seen[n]

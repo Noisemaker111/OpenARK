@@ -2958,6 +2958,7 @@ pub struct AShooterCharacter {
     pub b_can_drag: bool = false
     pub b_can_be_dragged: bool = false
     pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_current_frame_anim_prevent_input: bool = false
     pub current_frame_anim_prevent_input: i32 = 0
     pub b_sleeping_use_ragdoll: bool = false
@@ -2973,11 +2974,14 @@ pub struct AShooterCharacter {
     pub b_only_has_running_animation_when_walking: bool = false
     pub b_prevent_targeting_and_movement: bool = false
     pub b_force_prevent_all_input: bool = false
+    pub b_allow_run: bool = false
     pub carrying_dino_object_index: i32 = 0
     pub carrying_dino_object_serial_number: i32 = 0
     pub b_in_ragdoll: bool = false
+    pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
     pub b_use_bp_on_anim_played_notify: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
     pub b_use_bp_can_base_on_character: bool = false
     pub b_use_bp_allow_play_montage: bool = false
@@ -2994,6 +2998,8 @@ pub struct AShooterCharacter {
     pub animations_prevent_input_count: i32 = 0
     pub max_cursor_hud_distance: f32 = 0.0
     pub mesh_stop_force_updating_at_time: f64 = 0.0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
     pub client_transponders_info_data: u64 = 0
     pub client_transponders_info: Vec<FTransponderInfo> = []
     pub client_transponders_info_count: i32 = 0
@@ -3375,9 +3381,11 @@ pub struct AShooterWeapon {
     pub b_is_accessory_active: bool = false
     pub b_can_accessory_be_set_on: bool = false
     pub b_use_auto_reload: bool = false
+    pub b_client_looping_simulate_weapon_fire: bool = false
     pub b_use_bp_should_deal_damage: bool = false
     pub b_use_can_accessory_be_set_on: bool = false
     pub b_use_bp_is_valid_unstasis_actor: bool = false
+    pub b_fired_first_burst_shot: bool = false
     pub b_allow_use_harvesting: bool = false
     pub b_allow_targeting: bool = false
     pub b_hide_fpv_mesh_while_targeting: bool = false
@@ -3448,8 +3456,12 @@ pub struct AShooterWeapon_Activated {
 /// @derived ShooterGameServer.pdb AShooterWeapon_ChainSaw
 pub struct AShooterWeapon_ChainSaw {
     pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
+    pub role: u8 = 0
     pub b_can_be_damaged: bool = false
     pub next_allowed_melee_time: f64 = 0.0
+    pub my_pawn: u64 = 0
     pub b_allow_targeting_while_reloading: bool = false
     pub current_state: u32 = 0
     pub current_ammo: i32 = 0

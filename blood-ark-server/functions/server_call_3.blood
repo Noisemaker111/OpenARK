@@ -5012,125 +5012,128 @@ pub fn AShooterPlayerState.client_get_server_options_implementation(this: AShoot
     }
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_Instant::SimulateInstantHit_Implementation
-/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AShooterWeapon_Instant.simulate_instant_hit_implementation(this: AShooterWeapon_Instant, arg0: FVector, arg1: FVector_NetQuantizeNormal, arg2: bool, arg3: i32, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, mut heard: Heard) {
-    let v1 = this.my_pawn == 0u64
-    let v2 = this_my_pawn.controller == 0u64
-    let v3 = this_my_pawn_controller.remote_role == 2u8
-    if !(this.role.to_u32().to_i32() < 3i32) {
+/// @derived ShooterGameServer.exe AShooterWeapon_Instant::NetSimulateForceShot_Implementation
+/// Holds where a `AShooterWeapon_Instant` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterWeapon_Instant.net_simulate_force_shot_implementation(this: AShooterWeapon_Instant, arg0: FVector, arg1: FVector, this_outer: ULevel, mut heard: Heard) {
+    let v1 = ((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64)) {
         heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
     } else {
-        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
-        if this.my_pawn != 0u64 {
-            heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
-            if this_my_pawn.controller != 0u64 {
-                heard.call(">AController::IsLocalController(${heard.thing(this_my_pawn.controller)})")
-                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this_my_pawn.controller.wrapping_add(149u64))})")
-                if this_my_pawn_controller.remote_role != 2u8 {
-                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(this_my_pawn.controller.wrapping_add(304u64))},${"${3u32}"})")
-                }
-            }
-        }
-        if v1 || (v2 || (v3 || (this_my_pawn_controller.role != 3u8))) {
-            heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-        } else {
-            if arg2 {
-                heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-            }
-        }
+        heard.call(">UWorld::GetNetMode(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v1 { 0u64 } else { this_outer.owning_world }) }))})")
     }
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
-pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders_implementation(mut this: AShooterWeapon_PlacerTransGPS, arg0: bool) {
-    this.b_show_transponders_info = arg0
-}
-
-/// @derived ShooterGameServer.exe ATestBeaconClient::ClientPing
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `ATestBeaconClient` is taken to be of that class itself: one of a class made from it may do something else.
+/// @derived ShooterGameServer.exe AShooterWeapon_Instant::SimulateInstantHit
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterWeapon_Instant` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn ATestBeaconClient.client_ping(this: ATestBeaconClient, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_beacon_connection: UNetConnection, this_beacon_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let x1: u64 = 0
-    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v2 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
-    let v3 = this.role == 3u8
-    let v4 = this_beacon_connection.driver == 0u64
+pub fn AShooterWeapon_Instant.simulate_instant_hit(this: AShooterWeapon_Instant, arg0: FVector, arg1: FVector_NetQuantizeNormal, arg2: bool, arg3: i32, program: ArkProgram, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let v1 = if arg2 { 1u8 } else { 0u8 }
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v3 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v4 = this.my_pawn == 0u64
+    let v5 = this_my_pawn.controller == 0u64
+    let v6 = this_my_pawn_controller.remote_role == 2u8
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000084u64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 40))},${heard.name(0x80000084u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ATestBeaconClient;,@stack65560;,nClientPing;)")
-    heard.call(">folded-low32(nClientPing;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ATestBeaconClient+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map ATestBeaconClient;,1)")
-    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function ATestBeaconClient::ClientPing;"},${heard.thing(0u64)})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65672;,nSimulateInstantHit;)")
+    heard.call(">folded-low32(nSimulateInstantHit;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_Instant;,0)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_Instant::SimulateInstantHit;"},${"@stack65592;{Origin=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),ShootDir=(Vector_NetQuantizeNormal X=${heard.f32(arg1.x)},Y=${heard.f32(arg1.y)},Z=${heard.f32(arg1.z)}),bForceOnLocal=${if arg2 { "T" } else { "F" }},ShotIndex=${arg3}}"})")
     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if !v1 {
+    if !v2 {
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
     }
-    if if v1 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v2 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v2 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v2 }) }) }) } {
-        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function ATestBeaconClient::ClientPing;"},${heard.thing(0u64)})")
+    if if v2 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_Instant::SimulateInstantHit;"},${"@stack65592;{Origin=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),ShootDir=(Vector_NetQuantizeNormal X=${heard.f32(arg1.x)},Y=${heard.f32(arg1.y)},Z=${heard.f32(arg1.z)}),bForceOnLocal=${if arg2 { "T" } else { "F" }},ShotIndex=${arg3}}"})")
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function ATestBeaconClient::ClientPing;"},${heard.thing(0u64)},${heard.thing(0u64)})")
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_Instant::SimulateInstantHit;"},${"@stack65592;{Origin=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),ShootDir=(Vector_NetQuantizeNormal X=${heard.f32(arg1.x)},Y=${heard.f32(arg1.y)},Z=${heard.f32(arg1.z)}),bForceOnLocal=${if arg2 { "T" } else { "F" }},ShotIndex=${arg3}}"},${heard.thing(0u64)})")
             if !program.g_allow_actor_script_execution_in_editor {
                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                if !v1 {
+                if !v2 {
                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
                     if !((this.object_flags & 0x4000u32) != 0u32) {
-                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 304))},${"${3u32}"})")
-                        if this.role != 3u8 {
-                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
-                        } else {
-                            heard.call(">AOnlineBeacon::GetNetConnection(${heard.thing(ark_place(1, 0))})")
-                            if this.beacon_connection != 0u64 {
-                                if this_beacon_connection.driver != 0u64 {
-                                    if this_beacon_connection_driver.world != 0u64 {
-                                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
-                                    }
-                                }
-                            } else {
-                                heard.call(">AActor::GetNetOwningPlayer(${heard.thing(ark_place(1, 0))})")
-                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 304))},${"${3u32}"})")
-                                if this.owner != 0u64 {
-                                    heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this.owner)})")
-                                    x1 = this.owner
-                                    loop {
-                                        let v5 = (every_a_actor.lookup(x1) ?? AActor {}).owner
-                                        let v6 = ((every_a_actor.lookup(x1) ?? AActor {}).role != 3u8) || (v5 == 0u64)
-                                        heard.call(">one of several functions with the same code()")
-                                        if ((every_a_actor.lookup(x1) ?? AActor {}).role == 3u8) && (v5 != 0u64) {
-                                            heard.call(">AActor::GetNetOwningPlayer(${heard.thing(v5)})")
-                                        }
-                                        if v6 { break }
-                                        x1 = v5
-                                    }
-                                }
-                                heard.call(">AOnlineBeacon::HasNetOwner(${heard.thing(ark_place(1, 0))})")
-                            }
-                        }
+                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 149))})")
                     }
                 }
             }
-            if !program.g_allow_actor_script_execution_in_editor && (!v1 && (!((this.object_flags & 0x4000u32) != 0u32) && (if v3 { ((this.beacon_connection != 0u64) && ((this_beacon_connection.driver != 0u64) && ((this_beacon_connection_driver.world != 0u64) && (this.remote_role != 0u8)))) } else { (this.remote_role != 0u8) }))) {
-                heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function ATestBeaconClient::ClientPing;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor && (!v2 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast))) {
+                heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_Instant::SimulateInstantHit;"},${"@stack65592;{Origin=(Vector X=${heard.f32(arg0.x)},Y=${heard.f32(arg0.y)},Z=${heard.f32(arg0.z)}),ShootDir=(Vector_NetQuantizeNormal X=${heard.f32(arg1.x)},Y=${heard.f32(arg1.y)},Z=${heard.f32(arg1.z)}),bForceOnLocal=${if arg2 { "T" } else { "F" }},ShotIndex=${arg3}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             }
-            if program.g_allow_actor_script_execution_in_editor || (v1 || ((this.object_flags & 0x4000u32) != 0u32)) {
-                heard.call(">FFrame::FFrame(${"@stack65784;"},${heard.thing(ark_place(1, 0))},${"@function ATestBeaconClient::ClientPing;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65688;)")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65688;)")
-                heard.call(">MSVCR120%21memcpy(@;,@;,0)")
-                heard.call(">MSVCR120%21memset(@;,0,0)")
-                heard.call(">UFunction::Invoke(${"@function ATestBeaconClient::ClientPing;"},${heard.thing(ark_place(1, 0))},${"@stack65784;"},${"@no result;"})")
-                heard.call(">ATestBeaconClient::execClientPing(${heard.thing(ark_place(1, 0))},${"@stack65784;"},${"@no result;"})")
-                heard.call(">ATestBeaconClient::ClientPing_Implementation(${heard.thing(ark_place(1, 0))})")
-                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                heard.call(">FFrame::~FFrame(@stack65784;)")
-                heard.call(">KERNEL32%21GetCurrentThreadId()")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65688;)")
+            heard.call(">__chkstk(48)")
+            heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_Instant::SimulateInstantHit;"},${"@stack65952;"},${heard.thing(0u64)},${"@property AShooterWeapon_Instant::SimulateInstantHit.Origin;"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
+            heard.call(">MSVCR120%21memcpy(@stack65952;,@stack65592;,32)")
+            heard.call(">MSVCR120%21memset(@stack65920;,0,0)")
+            heard.call(">UFunction::Invoke(${"@function AShooterWeapon_Instant::SimulateInstantHit;"},${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
+            heard.call(">AShooterWeapon_Instant::execSimulateInstantHit(${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
+            heard.call(">FFrame::StepExplicitProperty(@stack65896;,@stack69488;,@property AShooterWeapon_Instant::SimulateInstantHit.Origin;)")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AShooterWeapon_Instant::SimulateInstantHit.Origin;"},${"@stack69488;"},${"@stack65952;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69488;"},${"@stack65952;"},${"${12u64}"})")
+            heard.call(">FFrame::StepExplicitProperty(@stack65896;,@stack69504;,@property AShooterWeapon_Instant::SimulateInstantHit.ShootDir;)")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property AShooterWeapon_Instant::SimulateInstantHit.ShootDir;"},${"@stack69504;"},${"@stack65940;"})")
+            heard.call(">UStructProperty::CopyValuesInternal(${"@property AShooterWeapon_Instant::SimulateInstantHit.ShootDir;"},${"@stack69504;"},${"@stack65940;"},${"${1i32}"})")
+            heard.call(">UScriptStruct::CopyScriptStruct(${"@struct Vector_NetQuantizeNormal;"},${"@stack69504;"},${"@stack65940;"},${"${1i32}"})")
+            heard.call(">Align<int%3e(${"${12i32}"},${"${4i32}"})")
+            heard.call(">TFieldIterator<UProperty%3e::TFieldIterator<UProperty%3e(${"@stack69672;"},${"@struct Vector_NetQuantizeNormal;"},${"${1u32}"},${"${1u32}"},${"${0u32}"})")
+            heard.call(">TFieldIterator<UProperty%3e::IterateToNext(${"@stack69672;"})")
+            heard.call(">folded%5bUClass::GetSuperClass/+6%5d(${"@struct Vector_NetQuantizeNormal;"})")
+            heard.call(">folded%5bUProperty::StaticClassCastFlags/+3%5d()")
+            heard.call(">folded%5bTFieldIterator<UProperty%3e::operator*/TFieldIterator<UProperty%3e::operator-%3e%5d(${"@stack69672;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69504;"},${"@stack65940;"},${"${4u64}"})")
+            heard.call(">TFieldIterator<UProperty%3e::operator++(${"@stack69672;"})")
+            heard.call(">TFieldIterator<UProperty%3e::IterateToNext(${"@stack69672;"})")
+            heard.call(">folded%5bUProperty::StaticClassCastFlags/+3%5d()")
+            heard.call(">folded%5bTFieldIterator<UProperty%3e::operator*/TFieldIterator<UProperty%3e::operator-%3e%5d(${"@stack69672;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69500;"},${"@stack65936;"},${"${4u64}"})")
+            heard.call(">TFieldIterator<UProperty%3e::operator++(${"@stack69672;"})")
+            heard.call(">TFieldIterator<UProperty%3e::IterateToNext(${"@stack69672;"})")
+            heard.call(">folded%5bUProperty::StaticClassCastFlags/+3%5d()")
+            heard.call(">folded%5bTFieldIterator<UProperty%3e::operator*/TFieldIterator<UProperty%3e::operator-%3e%5d(${"@stack69672;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69496;"},${"@stack65932;"},${"${4u64}"})")
+            heard.call(">TFieldIterator<UProperty%3e::operator++(${"@stack69672;"})")
+            heard.call(">TFieldIterator<UProperty%3e::IterateToNext(${"@stack69672;"})")
+            heard.call(">folded%5bUClass::GetSuperClass/+6%5d(${"@struct Vector;"})")
+            heard.call(">FFrame::StepExplicitProperty(@stack65896;,@stack69552;,@property AShooterWeapon_Instant::SimulateInstantHit.bForceOnLocal;)")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterWeapon_Instant::SimulateInstantHit.bForceOnLocal;,@stack69552;,@stack65928;)")
+            heard.call(">MSVCR120%21memcpy(@stack69552;,@stack65928;,1)")
+            heard.call(">FFrame::StepExplicitProperty(@stack65896;,@stack69556;,@property AShooterWeapon_Instant::SimulateInstantHit.ShotIndex;)")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterWeapon_Instant::SimulateInstantHit.ShotIndex;,@stack69556;,@stack65924;)")
+            heard.call(">MSVCR120%21memcpy(@stack69556;,@stack65924;,4)")
+            heard.call(">AShooterWeapon_Instant::SimulateInstantHit_Implementation(${heard.thing(ark_place(1, 0))},${"@stack69448;"},${"@stack69464;"},${(if arg2 { "T" } else { "F" })},${"${arg3}"})")
+            if !(this.role.to_u32().to_i32() < 3i32) {
+                heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+            } else {
+                heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+                if this.my_pawn != 0u64 {
+                    heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+                    if this_my_pawn.controller != 0u64 {
+                        heard.call(">AController::IsLocalController(${heard.thing(this_my_pawn.controller)})")
+                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this_my_pawn.controller.wrapping_add(149u64))})")
+                        if this_my_pawn_controller.remote_role != 2u8 {
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(this_my_pawn.controller.wrapping_add(304u64))},${"${3u32}"})")
+                        }
+                    }
+                }
+                if v4 || (v5 || (v6 || (this_my_pawn_controller.role != 3u8))) {
+                    heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+                } else {
+                    if arg2 {
+                        heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+                    }
+                }
             }
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FFrame::~FFrame(@stack65896;)")
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
         }
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
@@ -5170,16 +5173,10 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance_implementation(mut 
     if which1 < this.instances_visibility.len() { this.instances_visibility[which1] = left1 }
 }
 
-/// @derived ShooterGameServer.exe UPrimalCharacterStatusComponent::NetSyncMaxStatusValues
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// @derived ShooterGameServer.exe UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues_Implementation
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPrimalCharacterStatusComponent` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where an actor speaks through the game's own net driver.
-/// Holds where it is of its own class, with no script's class below it.
-/// Holds where the allocator is initialized.
-pub fn UPrimalCharacterStatusComponent.net_sync_max_status_values(mut this: UPrimalCharacterStatusComponent, arg0: TArray_float_TSizedDefaultAllocator_32, arg1: TArray_float_TSizedDefaultAllocator_32, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
+pub fn UPrimalCharacterStatusComponent.client_sync_max_status_values_implementation(mut this: UPrimalCharacterStatusComponent, arg0: TArray_float_TSizedDefaultAllocator_32, arg1: TArray_float_TSizedDefaultAllocator_32, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, mut heard: Heard) {
     let was_replicated_global_max_status_values_0 = this.replicated_global_max_status_values_0
     let was_replicated_global_max_status_values_1 = this.replicated_global_max_status_values_1
     let was_replicated_global_max_status_values_2 = this.replicated_global_max_status_values_2
@@ -5205,432 +5202,329 @@ pub fn UPrimalCharacterStatusComponent.net_sync_max_status_values(mut this: UPri
     let was_replicated_base_level_max_status_values_10 = this.replicated_base_level_max_status_values_10
     let was_replicated_base_level_max_status_values_11 = this.replicated_base_level_max_status_values_11
     let x1: u64 = 0
-    let v1 = this.cached_owner == 0u64
-    let v2 = was_b_has_cached_owner && (this.cached_owner != 0u64)
-    let v3 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
-    let v4 = v2 || ((v3 & 0x2u32) != 0u32)
-    let v5 = this_cached_owner.role == 3u8
-    let v6 = arg0.count == 0i32
-    let v7 = if v6 { 0u32 } else { arg0.count.to_u32() }
-    let v8 = if (0i32 < v7.to_i32()) { (arg0.items__.get_cloned(0u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_0 }
-    let v9 = if (1i32 < v7.to_i32()) { (arg0.items__.get_cloned(1u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_1 }
-    let v10 = if (2i32 < v7.to_i32()) { (arg0.items__.get_cloned(2u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_2 }
-    let v11 = if (3i32 < v7.to_i32()) { (arg0.items__.get_cloned(3u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_3 }
-    let v12 = if (4i32 < v7.to_i32()) { (arg0.items__.get_cloned(4u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_4 }
-    let v13 = if (5i32 < v7.to_i32()) { (arg0.items__.get_cloned(5u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_5 }
-    let v14 = if (6i32 < v7.to_i32()) { (arg0.items__.get_cloned(6u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_6 }
-    let v15 = if (7i32 < v7.to_i32()) { (arg0.items__.get_cloned(7u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_7 }
-    let v16 = if (8i32 < v7.to_i32()) { (arg0.items__.get_cloned(8u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_8 }
-    let v17 = if (9i32 < v7.to_i32()) { (arg0.items__.get_cloned(9u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_9 }
-    let v18 = if (10i32 < v7.to_i32()) { (arg0.items__.get_cloned(10u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_10 }
-    let v19 = if (11i32 < v7.to_i32()) { (arg0.items__.get_cloned(11u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_11 }
-    let v20 = arg1.count == 0i32
-    let v21 = if v20 { 0u32 } else { arg1.count.to_u32() }
-    let v22 = if (0i32 < v21.to_i32()) { (arg1.items.get_cloned(0u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_0 }
-    let v23 = if (1i32 < v21.to_i32()) { (arg1.items.get_cloned(1u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_1 }
-    let v24 = if (2i32 < v21.to_i32()) { (arg1.items.get_cloned(2u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_2 }
-    let v25 = if (3i32 < v21.to_i32()) { (arg1.items.get_cloned(3u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_3 }
-    let v26 = if (4i32 < v21.to_i32()) { (arg1.items.get_cloned(4u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_4 }
-    let v27 = if (5i32 < v21.to_i32()) { (arg1.items.get_cloned(5u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_5 }
-    let v28 = if (6i32 < v21.to_i32()) { (arg1.items.get_cloned(6u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_6 }
-    let v29 = if (7i32 < v21.to_i32()) { (arg1.items.get_cloned(7u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_7 }
-    let v30 = if (8i32 < v21.to_i32()) { (arg1.items.get_cloned(8u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_8 }
-    let v31 = if (9i32 < v21.to_i32()) { (arg1.items.get_cloned(9u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_9 }
-    let v32 = if (10i32 < v21.to_i32()) { (arg1.items.get_cloned(10u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_10 }
-    let v33 = if (11i32 < v21.to_i32()) { (arg1.items.get_cloned(11u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_11 }
-    let v34 = (arg0.count.to_i64().to_u64() & 0x3fffffffffffffffu64) == 0u64
-    let v35 = (arg1.count.to_i64().to_u64() & 0x3fffffffffffffffu64) == 0u64
-    let v36 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
-    let v37 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    let v38 = v20 || v35
-    let v39 = v6 || v34
-    heard.call(">one of several functions with the same code()")
-    heard.call(">one of several functions with the same code()")
-    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d(${"@stack65576;"},${heard.thing(ark_place(16, 0))},${"${0i32}"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${0i32}"},${"${arg0.count}"},${"${4u64}"})")
-    if arg0.count != 0i32 {
-        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((arg0.count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)}"},${"${0u32}"})")
+    let v1 = this_cached_owner.role == 3u8
+    let v2 = if (0i32 < arg0.count) { (arg0.items__.get_cloned(0u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_0 }
+    let v3 = if (1i32 < arg0.count) { (arg0.items__.get_cloned(1u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_1 }
+    let v4 = if (2i32 < arg0.count) { (arg0.items__.get_cloned(2u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_2 }
+    let v5 = if (3i32 < arg0.count) { (arg0.items__.get_cloned(3u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_3 }
+    let v6 = if (4i32 < arg0.count) { (arg0.items__.get_cloned(4u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_4 }
+    let v7 = if (5i32 < arg0.count) { (arg0.items__.get_cloned(5u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_5 }
+    let v8 = if (6i32 < arg0.count) { (arg0.items__.get_cloned(6u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_6 }
+    let v9 = if (7i32 < arg0.count) { (arg0.items__.get_cloned(7u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_7 }
+    let v10 = if (8i32 < arg0.count) { (arg0.items__.get_cloned(8u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_8 }
+    let v11 = if (9i32 < arg0.count) { (arg0.items__.get_cloned(9u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_9 }
+    let v12 = if (10i32 < arg0.count) { (arg0.items__.get_cloned(10u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_10 }
+    let v13 = if (11i32 < arg0.count) { (arg0.items__.get_cloned(11u64) ?? 0.0f32) } else { was_replicated_global_max_status_values_11 }
+    let v14 = if (0i32 < arg1.count) { (arg1.items.get_cloned(0u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_0 }
+    let v15 = if (1i32 < arg1.count) { (arg1.items.get_cloned(1u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_1 }
+    let v16 = if (2i32 < arg1.count) { (arg1.items.get_cloned(2u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_2 }
+    let v17 = if (3i32 < arg1.count) { (arg1.items.get_cloned(3u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_3 }
+    let v18 = if (4i32 < arg1.count) { (arg1.items.get_cloned(4u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_4 }
+    let v19 = if (5i32 < arg1.count) { (arg1.items.get_cloned(5u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_5 }
+    let v20 = if (6i32 < arg1.count) { (arg1.items.get_cloned(6u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_6 }
+    let v21 = if (7i32 < arg1.count) { (arg1.items.get_cloned(7u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_7 }
+    let v22 = if (8i32 < arg1.count) { (arg1.items.get_cloned(8u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_8 }
+    let v23 = if (9i32 < arg1.count) { (arg1.items.get_cloned(9u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_9 }
+    let v24 = if (10i32 < arg1.count) { (arg1.items.get_cloned(10u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_10 }
+    let v25 = if (11i32 < arg1.count) { (arg1.items.get_cloned(11u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_11 }
+    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+    if !this.b_has_cached_owner {
+        if this.outer != 0u64 {
+            x1 = this.outer
+            loop {
+                let v26 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                if v26 == 0u64 { break }
+                x1 = v26
+            }
+        }
     }
-    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d(${"@stack65560;"},${heard.thing(ark_place(17, 0))},${"${0i32}"})")
-    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${0i32}"},${"${arg1.count}"},${"${4u64}"})")
-    if arg1.count != 0i32 {
-        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((arg1.count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)}"},${"${0u32}"})")
-    }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000088u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 44))},${heard.name(0x80000088u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalCharacterStatusComponent;,@stack65688;,nNetSyncMaxStatusValues;)")
-    heard.call(">folded-low32(nNetSyncMaxStatusValues;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalCharacterStatusComponent+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalCharacterStatusComponent;,22)")
-    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalCharacterStatusComponent::NetSyncMaxStatusValues;"},${"@stack65576;{NetMaxStatusValues=${heard.list((if v6 { 0u64 } else { (if v34 { 0u64 } else { arg0.data }) }))},NetBaseMaxStatusValues=${heard.list((if v20 { 0u64 } else { (if v35 { 0u64 } else { arg1.data }) }))}}"})")
-    if !((this.object_flags & 0x4000u32) != 0u32) {
-        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalCharacterStatusComponent::NetSyncMaxStatusValues;"},${"@stack65576;{NetMaxStatusValues=${heard.list((if v6 { 0u64 } else { (if v34 { 0u64 } else { arg0.data }) }))},NetBaseMaxStatusValues=${heard.list((if v20 { 0u64 } else { (if v35 { 0u64 } else { arg1.data }) }))}}"},${heard.thing(0u64)})")
+    if this_cached_owner.role != 3u8 {
+        heard.call(">UPrimalCharacterStatusComponent::NetSyncMaxStatusValues_Implementation(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))})")
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
-            if this.outer != 0u64 {
-                x1 = this.outer
-                loop {
-                    let v40 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                    heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                    if v40 == 0u64 { break }
-                    x1 = v40
-                }
-            }
-        }
-        if v2 {
-            heard.call(">one of several functions with the same code()")
-            if !program.g_allow_actor_script_execution_in_editor {
-                heard.call(">AActor::GetWorld(${heard.thing(v36)})")
-                if !v37 {
-                    heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v36.wrapping_add(304u64))})")
-                    if !((this_cached_owner.object_flags & 0x4000u32) != 0u32) {
-                        heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v36.wrapping_add(149u64))})")
-                    }
-                }
-            }
-        }
-        if if v2 { (!program.g_allow_actor_script_execution_in_editor && (!v37 && (!((this_cached_owner.object_flags & 0x4000u32) != 0u32) && ((this_cached_owner.remote_role != 0u8) || this_cached_owner.b_force_allow_net_multicast)))) } else { ((v3 & 0x1u32) != 0u32) } {
-            heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function UPrimalCharacterStatusComponent::NetSyncMaxStatusValues;"},${"@stack65576;{NetMaxStatusValues=${heard.list((if v6 { 0u64 } else { (if v34 { 0u64 } else { arg0.data }) }))},NetBaseMaxStatusValues=${heard.list((if v20 { 0u64 } else { (if v35 { 0u64 } else { arg1.data }) }))}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
-            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if this.cached_owner != 0u64 {
-                heard.call(">AActor::GetNetDriver(${heard.thing(this.cached_owner)})")
-                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-            }
-        }
-        if v4 {
-            heard.call(">__chkstk(48)")
-            heard.call(">FFrame::FFrame(${"@stack65864;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalCharacterStatusComponent::NetSyncMaxStatusValues;"},${"@stack65920;"},${heard.thing(0u64)},${"@property UPrimalCharacterStatusComponent::NetSyncMaxStatusValues.NetMaxStatusValues;"})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65768;)")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65768;)")
-            heard.call(">MSVCR120%21memcpy(@stack65920;,@stack65576;,32)")
-            heard.call(">MSVCR120%21memset(@stack65888;,0,0)")
-            heard.call(">UFunction::Invoke(${"@function UPrimalCharacterStatusComponent::NetSyncMaxStatusValues;"},${heard.thing(ark_place(1, 0))},${"@stack65864;"},${"@no result;"})")
-            heard.call(">UPrimalCharacterStatusComponent::execNetSyncMaxStatusValues(${heard.thing(ark_place(1, 0))},${"@stack65864;"},${"@no result;"})")
-            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalCharacterStatusComponent::NetSyncMaxStatusValues.NetMaxStatusValues;"},${"@stack69408;"},${"@stack65920;"})")
-            heard.call(">UArrayProperty::CopyValuesInternal(${"@property UPrimalCharacterStatusComponent::NetSyncMaxStatusValues.NetMaxStatusValues;"},${"@stack69408;"},${"@stack65920;"},${"${1i32}"})")
-            if arg0.count != 0i32 {
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack69408;"},${"~"},${"${arg0.count}"},${"${4u64}"})")
-                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((arg0.count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)}"},${"${0u32}"})")
-                heard.call(">TScriptArray<TSizedHeapAllocator<32%2cFMemory%3e %3e::Add(${"@stack69408;"},${"${arg0.count}"},${"${4i32}"})")
-                heard.call(">folded%5bPrimalRichStyle::GetStyleSet/+4%5d(${"@stack65920;"})")
-                heard.call(">folded%5bPrimalRichStyle::GetStyleSet/+4%5d(${"@stack69408;"})")
-                heard.call(">MSVCR120%21memcpy(${(if v34 { heard.thing(0u64) } else { "@heap;" })},${(if v6 { heard.thing(0u64) } else { (if v34 { heard.thing(0u64) } else { "@heap;" }) })},${"${((arg0.count.to_u32() & 0x3fffffffu32) << 2u32).to_i32().to_i64().to_u64()}"})")
-            }
-            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalCharacterStatusComponent::NetSyncMaxStatusValues.NetBaseMaxStatusValues;"},${"@stack69424;"},${"@stack65904;"})")
-            heard.call(">UArrayProperty::CopyValuesInternal(${"@property UPrimalCharacterStatusComponent::NetSyncMaxStatusValues.NetBaseMaxStatusValues;"},${"@stack69424;"},${"@stack65904;"},${"${1i32}"})")
-            if arg1.count != 0i32 {
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack69424;"},${"~"},${"${arg1.count}"},${"${4u64}"})")
-                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((arg1.count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)}"},${"${0u32}"})")
-                heard.call(">TScriptArray<TSizedHeapAllocator<32%2cFMemory%3e %3e::Add(${"@stack69424;"},${"${arg1.count}"},${"${4i32}"})")
-                heard.call(">folded%5bPrimalRichStyle::GetStyleSet/+4%5d(${"@stack65904;"})")
-                heard.call(">folded%5bPrimalRichStyle::GetStyleSet/+4%5d(${"@stack69424;"})")
-                heard.call(">MSVCR120%21memcpy(${(if v35 { heard.thing(0u64) } else { "@heap;" })},${(if v20 { heard.thing(0u64) } else { (if v35 { heard.thing(0u64) } else { "@heap;" }) })},${"${((arg1.count.to_u32() & 0x3fffffffu32) << 2u32).to_i32().to_i64().to_u64()}"})")
-            }
-            heard.call(">UPrimalCharacterStatusComponent::NetSyncMaxStatusValues_Implementation(${heard.thing(ark_place(1, 0))},${"@stack69408;"},${"@stack69424;"})")
-            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if this_cached_owner.role != 3u8 {
-                heard.call(">UPrimalCharacterStatusComponent::OnRep_GlobalMaxStatusValues(${heard.thing(ark_place(1, 0))})")
-                heard.call(">UPrimalCharacterStatusComponent::OnRep_GlobalBaseLevelMaxStatusValues(${heard.thing(ark_place(1, 0))})")
-            }
-            if !v38 {
-                heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v20 { heard.thing(0u64) } else { (if v35 { heard.thing(0u64) } else { "@heap;" }) })})")
-            }
-            if !v39 {
-                heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v6 { heard.thing(0u64) } else { (if v34 { heard.thing(0u64) } else { "@heap;" }) })})")
-            }
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-            heard.call(">FFrame::~FFrame(@stack65864;)")
-            heard.call(">KERNEL32%21GetCurrentThreadId()")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65768;)")
-        }
+        heard.call(">UPrimalCharacterStatusComponent::OnRep_GlobalMaxStatusValues(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UPrimalCharacterStatusComponent::OnRep_GlobalBaseLevelMaxStatusValues(${heard.thing(ark_place(1, 0))})")
     }
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    heard.call(">one of several functions with the same code()")
-    if !v38 {
-        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v20 { heard.thing(0u64) } else { (if v35 { heard.thing(0u64) } else { "@heap;" }) })})")
-    }
-    heard.call(">one of several functions with the same code()")
-    if !v39 {
-        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v6 { heard.thing(0u64) } else { (if v34 { heard.thing(0u64) } else { "@heap;" }) })})")
-    }
-    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || was_b_has_cached_owner)
-    if !((this.object_flags & 0x4000u32) != 0u32) {
-        if v4 {
-            if this_cached_owner.role != 3u8 {
-                if 0i32 < v7.to_i32() {
-                    this.max_status_values_0 = (arg0.items__.get_cloned(0u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_0 = (arg0.items__.get_cloned(0u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_0 = was_replicated_global_max_status_values_0
-                }
-                if 1i32 < v7.to_i32() {
-                    this.max_status_values_1 = (arg0.items__.get_cloned(1u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_1 = (arg0.items__.get_cloned(1u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_1 = was_replicated_global_max_status_values_1
-                }
-                if 2i32 < v7.to_i32() {
-                    this.max_status_values_2 = (arg0.items__.get_cloned(2u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_2 = (arg0.items__.get_cloned(2u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_2 = was_replicated_global_max_status_values_2
-                }
-                if 3i32 < v7.to_i32() {
-                    this.max_status_values_3 = (arg0.items__.get_cloned(3u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_3 = (arg0.items__.get_cloned(3u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_3 = was_replicated_global_max_status_values_3
-                }
-                if 4i32 < v7.to_i32() {
-                    this.max_status_values_4 = (arg0.items__.get_cloned(4u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_4 = (arg0.items__.get_cloned(4u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_4 = was_replicated_global_max_status_values_4
-                }
-                if 5i32 < v7.to_i32() {
-                    this.max_status_values_5 = (arg0.items__.get_cloned(5u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_5 = (arg0.items__.get_cloned(5u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_5 = was_replicated_global_max_status_values_5
-                }
-                if 6i32 < v7.to_i32() {
-                    this.max_status_values_6 = (arg0.items__.get_cloned(6u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_6 = (arg0.items__.get_cloned(6u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_6 = was_replicated_global_max_status_values_6
-                }
-                if 7i32 < v7.to_i32() {
-                    this.max_status_values_7 = (arg0.items__.get_cloned(7u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_7 = (arg0.items__.get_cloned(7u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_7 = was_replicated_global_max_status_values_7
-                }
-                if 8i32 < v7.to_i32() {
-                    this.max_status_values_8 = (arg0.items__.get_cloned(8u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_8 = (arg0.items__.get_cloned(8u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_8 = was_replicated_global_max_status_values_8
-                }
-                if 9i32 < v7.to_i32() {
-                    this.max_status_values_9 = (arg0.items__.get_cloned(9u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_9 = (arg0.items__.get_cloned(9u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_9 = was_replicated_global_max_status_values_9
-                }
-                if 10i32 < v7.to_i32() {
-                    this.max_status_values_10 = (arg0.items__.get_cloned(10u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_10 = (arg0.items__.get_cloned(10u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_10 = was_replicated_global_max_status_values_10
-                }
-                if 11i32 < v7.to_i32() {
-                    this.max_status_values_11 = (arg0.items__.get_cloned(11u64) ?? 0.0f32)
-                    this.replicated_global_max_status_values_11 = (arg0.items__.get_cloned(11u64) ?? 0.0f32)
-                } else {
-                    this.max_status_values_11 = was_replicated_global_max_status_values_11
-                }
-                if 0i32 < v21.to_i32() {
-                    this.base_level_max_status_values_0 = (arg1.items.get_cloned(0u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_0 = (arg1.items.get_cloned(0u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_0 = was_replicated_base_level_max_status_values_0
-                }
-                if 1i32 < v21.to_i32() {
-                    this.base_level_max_status_values_1 = (arg1.items.get_cloned(1u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_1 = (arg1.items.get_cloned(1u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_1 = was_replicated_base_level_max_status_values_1
-                }
-                if 2i32 < v21.to_i32() {
-                    this.base_level_max_status_values_2 = (arg1.items.get_cloned(2u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_2 = (arg1.items.get_cloned(2u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_2 = was_replicated_base_level_max_status_values_2
-                }
-                if 3i32 < v21.to_i32() {
-                    this.base_level_max_status_values_3 = (arg1.items.get_cloned(3u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_3 = (arg1.items.get_cloned(3u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_3 = was_replicated_base_level_max_status_values_3
-                }
-                if 4i32 < v21.to_i32() {
-                    this.base_level_max_status_values_4 = (arg1.items.get_cloned(4u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_4 = (arg1.items.get_cloned(4u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_4 = was_replicated_base_level_max_status_values_4
-                }
-                if 5i32 < v21.to_i32() {
-                    this.base_level_max_status_values_5 = (arg1.items.get_cloned(5u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_5 = (arg1.items.get_cloned(5u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_5 = was_replicated_base_level_max_status_values_5
-                }
-                if 6i32 < v21.to_i32() {
-                    this.base_level_max_status_values_6 = (arg1.items.get_cloned(6u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_6 = (arg1.items.get_cloned(6u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_6 = was_replicated_base_level_max_status_values_6
-                }
-                if 7i32 < v21.to_i32() {
-                    this.base_level_max_status_values_7 = (arg1.items.get_cloned(7u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_7 = (arg1.items.get_cloned(7u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_7 = was_replicated_base_level_max_status_values_7
-                }
-                if 8i32 < v21.to_i32() {
-                    this.base_level_max_status_values_8 = (arg1.items.get_cloned(8u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_8 = (arg1.items.get_cloned(8u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_8 = was_replicated_base_level_max_status_values_8
-                }
-                if 9i32 < v21.to_i32() {
-                    this.base_level_max_status_values_9 = (arg1.items.get_cloned(9u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_9 = (arg1.items.get_cloned(9u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_9 = was_replicated_base_level_max_status_values_9
-                }
-                if 10i32 < v21.to_i32() {
-                    this.base_level_max_status_values_10 = (arg1.items.get_cloned(10u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_10 = (arg1.items.get_cloned(10u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_10 = was_replicated_base_level_max_status_values_10
-                }
-                if 11i32 < v21.to_i32() {
-                    this.base_level_max_status_values_11 = (arg1.items.get_cloned(11u64) ?? 0.0f32)
-                    this.replicated_base_level_max_status_values_11 = (arg1.items.get_cloned(11u64) ?? 0.0f32)
-                } else {
-                    this.base_level_max_status_values_11 = was_replicated_base_level_max_status_values_11
-                }
-            }
+    this.b_has_cached_owner = true
+    if this_cached_owner.role != 3u8 {
+        if 0i32 < arg0.count {
+            this.max_status_values_0 = (arg0.items__.get_cloned(0u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_0 = (arg0.items__.get_cloned(0u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_0 = was_replicated_global_max_status_values_0
+        }
+        if 1i32 < arg0.count {
+            this.max_status_values_1 = (arg0.items__.get_cloned(1u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_1 = (arg0.items__.get_cloned(1u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_1 = was_replicated_global_max_status_values_1
+        }
+        if 2i32 < arg0.count {
+            this.max_status_values_2 = (arg0.items__.get_cloned(2u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_2 = (arg0.items__.get_cloned(2u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_2 = was_replicated_global_max_status_values_2
+        }
+        if 3i32 < arg0.count {
+            this.max_status_values_3 = (arg0.items__.get_cloned(3u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_3 = (arg0.items__.get_cloned(3u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_3 = was_replicated_global_max_status_values_3
+        }
+        if 4i32 < arg0.count {
+            this.max_status_values_4 = (arg0.items__.get_cloned(4u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_4 = (arg0.items__.get_cloned(4u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_4 = was_replicated_global_max_status_values_4
+        }
+        if 5i32 < arg0.count {
+            this.max_status_values_5 = (arg0.items__.get_cloned(5u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_5 = (arg0.items__.get_cloned(5u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_5 = was_replicated_global_max_status_values_5
+        }
+        if 6i32 < arg0.count {
+            this.max_status_values_6 = (arg0.items__.get_cloned(6u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_6 = (arg0.items__.get_cloned(6u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_6 = was_replicated_global_max_status_values_6
+        }
+        if 7i32 < arg0.count {
+            this.max_status_values_7 = (arg0.items__.get_cloned(7u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_7 = (arg0.items__.get_cloned(7u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_7 = was_replicated_global_max_status_values_7
+        }
+        if 8i32 < arg0.count {
+            this.max_status_values_8 = (arg0.items__.get_cloned(8u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_8 = (arg0.items__.get_cloned(8u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_8 = was_replicated_global_max_status_values_8
+        }
+        if 9i32 < arg0.count {
+            this.max_status_values_9 = (arg0.items__.get_cloned(9u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_9 = (arg0.items__.get_cloned(9u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_9 = was_replicated_global_max_status_values_9
+        }
+        if 10i32 < arg0.count {
+            this.max_status_values_10 = (arg0.items__.get_cloned(10u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_10 = (arg0.items__.get_cloned(10u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_10 = was_replicated_global_max_status_values_10
+        }
+        if 11i32 < arg0.count {
+            this.max_status_values_11 = (arg0.items__.get_cloned(11u64) ?? 0.0f32)
+            this.replicated_global_max_status_values_11 = (arg0.items__.get_cloned(11u64) ?? 0.0f32)
+        } else {
+            this.max_status_values_11 = was_replicated_global_max_status_values_11
+        }
+        if 0i32 < arg1.count {
+            this.base_level_max_status_values_0 = (arg1.items.get_cloned(0u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_0 = (arg1.items.get_cloned(0u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_0 = was_replicated_base_level_max_status_values_0
+        }
+        if 1i32 < arg1.count {
+            this.base_level_max_status_values_1 = (arg1.items.get_cloned(1u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_1 = (arg1.items.get_cloned(1u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_1 = was_replicated_base_level_max_status_values_1
+        }
+        if 2i32 < arg1.count {
+            this.base_level_max_status_values_2 = (arg1.items.get_cloned(2u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_2 = (arg1.items.get_cloned(2u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_2 = was_replicated_base_level_max_status_values_2
+        }
+        if 3i32 < arg1.count {
+            this.base_level_max_status_values_3 = (arg1.items.get_cloned(3u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_3 = (arg1.items.get_cloned(3u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_3 = was_replicated_base_level_max_status_values_3
+        }
+        if 4i32 < arg1.count {
+            this.base_level_max_status_values_4 = (arg1.items.get_cloned(4u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_4 = (arg1.items.get_cloned(4u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_4 = was_replicated_base_level_max_status_values_4
+        }
+        if 5i32 < arg1.count {
+            this.base_level_max_status_values_5 = (arg1.items.get_cloned(5u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_5 = (arg1.items.get_cloned(5u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_5 = was_replicated_base_level_max_status_values_5
+        }
+        if 6i32 < arg1.count {
+            this.base_level_max_status_values_6 = (arg1.items.get_cloned(6u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_6 = (arg1.items.get_cloned(6u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_6 = was_replicated_base_level_max_status_values_6
+        }
+        if 7i32 < arg1.count {
+            this.base_level_max_status_values_7 = (arg1.items.get_cloned(7u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_7 = (arg1.items.get_cloned(7u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_7 = was_replicated_base_level_max_status_values_7
+        }
+        if 8i32 < arg1.count {
+            this.base_level_max_status_values_8 = (arg1.items.get_cloned(8u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_8 = (arg1.items.get_cloned(8u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_8 = was_replicated_base_level_max_status_values_8
+        }
+        if 9i32 < arg1.count {
+            this.base_level_max_status_values_9 = (arg1.items.get_cloned(9u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_9 = (arg1.items.get_cloned(9u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_9 = was_replicated_base_level_max_status_values_9
+        }
+        if 10i32 < arg1.count {
+            this.base_level_max_status_values_10 = (arg1.items.get_cloned(10u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_10 = (arg1.items.get_cloned(10u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_10 = was_replicated_base_level_max_status_values_10
+        }
+        if 11i32 < arg1.count {
+            this.base_level_max_status_values_11 = (arg1.items.get_cloned(11u64) ?? 0.0f32)
+            this.replicated_base_level_max_status_values_11 = (arg1.items.get_cloned(11u64) ?? 0.0f32)
+        } else {
+            this.base_level_max_status_values_11 = was_replicated_base_level_max_status_values_11
         }
     }
 }
 
-/// @derived ShooterGameServer.exe UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
-pub fn UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut this: UPrimalInventoryComponent, arg0: bool) {
-    this.b_free_crafting_mode = arg0
-}
-
-/// @derived ShooterGameServer.exe UPrimalInventoryComponent::SetNextItemConsumptionID
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::ClientItemMessageNotification
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPrimalInventoryComponent` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn UPrimalInventoryComponent.set_next_item_consumption_id(mut this: UPrimalInventoryComponent, arg0: FItemNetID, every_a_actor: Map<u64, AActor>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_owner: AActor, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
+pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPrimalInventoryComponent, arg0: FItemNetID, arg1: u32, every_a_actor: Map<u64, AActor>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: APrimalCharacter, this_cached_owner_controller: AShooterPlayerController, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_owner: AActor, this_equipped_items_each_at: Vec<UPrimalItem>, this_inventory_items_each_at: Vec<UPrimalItem>, mut heard: Heard) {
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
     let x4: u64 = 0
     let x5: u64 = 0
     let x6: u64 = 0
+    let x7: u32 = 0
+    let way1: u8 = 0
+    let x8: u32 = 0
+    let way2: u8 = 0
+    let x9: u32 = 0
+    let way3: u8 = 0
+    let x10: u32 = 0
+    let way4: u8 = 0
     let v1 = this.cached_owner == 0u64
-    let v2 = was_b_has_cached_owner && (this.cached_owner != 0u64)
-    let v3 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    let v4 = this_cached_owner.role == 3u8
-    let v5 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
-    let v6 = if v2 { (program.g_allow_actor_script_execution_in_editor || (v3 || (((this_cached_owner.object_flags & 0x4000u32) != 0u32) || v4))) } else { ((v5 & 0x2u32) != 0u32) }
-    let v7 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
-    let v8 = v7.wrapping_add(304u64)
-    let v9 = this_cached_owner.owner == 0u64
-    let v10 = this_cached_owner_owner.owner == 0u64
+    let v2 = this.b_has_cached_owner && (this.cached_owner != 0u64)
+    let v3 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v4 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
+    let v5 = v3.wrapping_add(304u64)
+    let v6 = this_cached_owner.role == 3u8
+    let v7 = this_cached_owner.owner == 0u64
+    let v8 = this_cached_owner_owner.owner == 0u64
+    let v9 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
+    let v10 = this_cached_owner.controller == 0u64
+    let v11 = heard.is_a(this_cached_owner_controller.class, "AShooterPlayerController")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008bu64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000008bu64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemConsumptionID;)")
-    heard.call(">folded-low32(nSetNextItemConsumptionID;)")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65640;,nClientItemMessageNotification;)")
+    heard.call(">folded-low32(nClientItemMessageNotification;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,12)")
-    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::SetNextItemConsumptionID;"},${"@stack65560;{NextItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2})}"})")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,65)")
+    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::ClientItemMessageNotification;"},${"@stack65568;{ItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2}),ItemMessageType=${arg1.to_u8()}}"})")
     if !((this.object_flags & 0x4000u32) != 0u32) {
-        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::SetNextItemConsumptionID;"},${"@stack65560;{NextItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2})}"},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::ClientItemMessageNotification;"},${"@stack65568;{ItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2}),ItemMessageType=${arg1.to_u8()}}"},${heard.thing(0u64)})")
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
+        if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x1 = this.outer
                 loop {
-                    let v11 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                    let v12 = (every_u_object.lookup(x1) ?? UObject {}).outer
                     heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                    if v11 == 0u64 { break }
-                    x1 = v11
+                    if v12 == 0u64 { break }
+                    x1 = v12
                 }
             }
         }
         if v2 {
             heard.call(">one of several functions with the same code()")
             if !program.g_allow_actor_script_execution_in_editor {
-                heard.call(">AActor::GetWorld(${heard.thing(v7)})")
-                if !v3 {
-                    heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v8)})")
+                heard.call(">AActor::GetWorld(${heard.thing(v3)})")
+                if !v4 {
+                    heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v5)})")
                     if !((this_cached_owner.object_flags & 0x4000u32) != 0u32) {
                         heard.call(">one of several functions with the same code()")
                         if this_cached_owner.role != 3u8 {
                             heard.call(">one of several functions with the same code()")
                         } else {
-                            heard.call(">AActor::GetNetConnection(${heard.thing(v7)})")
+                            heard.call(">AActor::GetNetConnection(${heard.thing(v3)})")
                             if this_cached_owner.owner != 0u64 {
                                 heard.call(">AActor::GetNetConnection(${heard.thing(this_cached_owner.owner)})")
                                 x2 = this_cached_owner.owner
                                 loop {
-                                    let v12 = (every_a_actor.lookup(x2) ?? AActor {}).owner
-                                    let v13 = v12 == 0u64
-                                    if v12 != 0u64 {
-                                        heard.call(">AActor::GetNetConnection(${heard.thing(v12)})")
+                                    let v13 = (every_a_actor.lookup(x2) ?? AActor {}).owner
+                                    let v14 = v13 == 0u64
+                                    if v13 != 0u64 {
+                                        heard.call(">AActor::GetNetConnection(${heard.thing(v13)})")
                                     }
-                                    if v13 { break }
-                                    x2 = v12
+                                    if v14 { break }
+                                    x2 = v13
                                 }
                             }
-                            heard.call(">AActor::GetNetOwningPlayer(${heard.thing(v7)})")
-                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(v8)},${"${3u32}"})")
+                            heard.call(">AActor::GetNetOwningPlayer(${heard.thing(v3)})")
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(v5)},${"${3u32}"})")
                             if this_cached_owner.owner != 0u64 {
                                 heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this_cached_owner.owner)})")
                                 x3 = this_cached_owner.owner
                                 loop {
-                                    let v14 = (every_a_actor.lookup(x3) ?? AActor {}).owner
-                                    let v15 = ((every_a_actor.lookup(x3) ?? AActor {}).role != 3u8) || (v14 == 0u64)
+                                    let v15 = (every_a_actor.lookup(x3) ?? AActor {}).owner
+                                    let v16 = ((every_a_actor.lookup(x3) ?? AActor {}).role != 3u8) || (v15 == 0u64)
                                     heard.call(">one of several functions with the same code()")
-                                    if ((every_a_actor.lookup(x3) ?? AActor {}).role == 3u8) && (v14 != 0u64) {
-                                        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(v14)})")
+                                    if ((every_a_actor.lookup(x3) ?? AActor {}).role == 3u8) && (v15 != 0u64) {
+                                        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(v15)})")
                                     }
-                                    if v15 { break }
-                                    x3 = v14
+                                    if v16 { break }
+                                    x3 = v15
                                 }
                             }
-                            heard.call(">AActor::HasNetOwner(${heard.thing(v7)})")
+                            heard.call(">AActor::HasNetOwner(${heard.thing(v3)})")
                             if this_cached_owner.owner != 0u64 {
                                 if this_cached_owner_owner.owner != 0u64 {
                                     x4 = this_cached_owner_owner.owner
                                     loop {
-                                        let v16 = (every_a_actor.lookup(x4) ?? AActor {}).owner
-                                        if v16 == 0u64 { break }
-                                        x4 = v16
+                                        let v17 = (every_a_actor.lookup(x4) ?? AActor {}).owner
+                                        if v17 == 0u64 { break }
+                                        x4 = v17
                                     }
                                 }
-                                let v17 = if v10 { this_cached_owner.owner } else { x4 }
-                                heard.call(">AActor::HasNetOwner(${heard.thing(v17)})")
-                                x5 = v17
+                                let v18 = if v8 { this_cached_owner.owner } else { x4 }
+                                heard.call(">AActor::HasNetOwner(${heard.thing(v18)})")
+                                x5 = v18
                                 loop {
-                                    let v18 = (every_a_actor.lookup(x5) ?? AActor {}).owner
-                                    let v19 = v18 == 0u64
-                                    let v20 = (every_a_actor.lookup(v18) ?? AActor {}).owner
-                                    let v21 = v20 == 0u64
-                                    if v18 != 0u64 {
-                                        if v20 != 0u64 {
-                                            x6 = v20
+                                    let v19 = (every_a_actor.lookup(x5) ?? AActor {}).owner
+                                    let v20 = v19 == 0u64
+                                    let v21 = (every_a_actor.lookup(v19) ?? AActor {}).owner
+                                    let v22 = v21 == 0u64
+                                    if v19 != 0u64 {
+                                        if v21 != 0u64 {
+                                            x6 = v21
                                             loop {
-                                                let v22 = (every_a_actor.lookup(x6) ?? AActor {}).owner
-                                                if v22 == 0u64 { break }
-                                                x6 = v22
+                                                let v23 = (every_a_actor.lookup(x6) ?? AActor {}).owner
+                                                if v23 == 0u64 { break }
+                                                x6 = v23
                                             }
                                         }
-                                        let v23 = if v21 { v18 } else { x6 }
-                                        heard.call(">AActor::HasNetOwner(${heard.thing(v23)})")
+                                        let v24 = if v22 { v19 } else { x6 }
+                                        heard.call(">AActor::HasNetOwner(${heard.thing(v24)})")
                                     }
-                                    let v24 = if v21 { v18 } else { x6 }
-                                    if v19 { break }
-                                    x5 = v24
+                                    let v25 = if v22 { v19 } else { x6 }
+                                    if v20 { break }
+                                    x5 = v25
                                 }
                             }
                         }
@@ -5638,26 +5532,195 @@ pub fn UPrimalInventoryComponent.set_next_item_consumption_id(mut this: UPrimalI
                 }
             }
         }
-        if if v2 { (!program.g_allow_actor_script_execution_in_editor && (!v3 && (!((this_cached_owner.object_flags & 0x4000u32) != 0u32) && ((this_cached_owner.role != 3u8) && (this_cached_owner.remote_role != 0u8))))) } else { ((v5 & 0x1u32) != 0u32) } {
-            heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::SetNextItemConsumptionID;"},${"@stack65560;{NextItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2})}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+        if if v2 { (!program.g_allow_actor_script_execution_in_editor && (!v4 && (!((this_cached_owner.object_flags & 0x4000u32) != 0u32) && ((this_cached_owner.role != 3u8) && (this_cached_owner.remote_role != 0u8))))) } else { ((v9 & 0x1u32) != 0u32) } {
+            heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::ClientItemMessageNotification;"},${"@stack65568;{ItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2}),ItemMessageType=${arg1.to_u8()}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
             heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
             if this.cached_owner != 0u64 {
                 heard.call(">AActor::GetNetDriver(${heard.thing(this.cached_owner)})")
                 heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
             }
         }
-        if v6 {
+        if if v2 { (program.g_allow_actor_script_execution_in_editor || (v4 || (((this_cached_owner.object_flags & 0x4000u32) != 0u32) || v6))) } else { ((v9 & 0x2u32) != 0u32) } {
             heard.call(">__chkstk(32)")
-            heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::SetNextItemConsumptionID;"},${"@stack65840;"},${heard.thing(0u64)},${"@property UPrimalInventoryComponent::SetNextItemConsumptionID.NextItemID;"})")
+            heard.call(">FFrame::FFrame(${"@stack65816;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::ClientItemMessageNotification;"},${"@stack65856;"},${heard.thing(0u64)},${"@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemID;"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65720;)")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65720;)")
+            heard.call(">MSVCR120%21memcpy(@stack65856;,@stack65568;,9)")
+            heard.call(">MSVCR120%21memset(@stack65847;,0,3)")
+            heard.call(">UFunction::Invoke(${"@function UPrimalInventoryComponent::ClientItemMessageNotification;"},${heard.thing(ark_place(1, 0))},${"@stack65816;"},${"@no result;"})")
+            heard.call(">UPrimalInventoryComponent::execClientItemMessageNotification(${heard.thing(ark_place(1, 0))},${"@stack65816;"},${"@no result;"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemID;"},${"@stack69296;"},${"@stack65856;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69296;"},${"@stack65856;"},${"${8u64}"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemMessageType;"},${"@stack69304;"},${"@stack65848;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69304;"},${"@stack65848;"},${"${1u64}"})")
+            heard.call(">UPrimalInventoryComponent::ClientItemMessageNotification_Implementation(${heard.thing(ark_place(1, 0))},${"(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2})"},${"${(arg1 & 0xffu32)}"})")
+            heard.call(">UPrimalInventoryComponent::FindItem(${heard.thing(ark_place(1, 0))},${"@stack69344;"},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })},${heard.thing(0u64)})")
+            if program.g_world_is_save_game {
+                x7 = 0u32
+                loop {
+                    let v26 = (this.equipped_items__.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+                    let v27 = x7.to_i32() == this.equipped_items_count
+                    way1 = if v27 { 1u8 } else if (x7.to_i32() != this.equipped_items_count) && (((this.equipped_items__.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_equipped_items_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x7 = x7.wrapping_add(1u32)
+                }
+                let v28 = way1 == 1u8
+                if v28 {
+                    x8 = 0u32
+                    loop {
+                        let v29 = (this.inventory_items__.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+                        let v30 = x8.to_i32() == this.inventory_items_count
+                        way2 = if v30 { 1u8 } else if (x8.to_i32() != this.inventory_items_count) && (((this.inventory_items__.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_inventory_items_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        x8 = x8.wrapping_add(1u32)
+                    }
+                }
+            } else {
+                x9 = 0u32
+                loop {
+                    let v31 = (this.equipped_items__.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+                    let v32 = x9.to_i32() == this.equipped_items_count
+                    way3 = if v32 { 1u8 } else if (x9.to_i32() != this.equipped_items_count) && (((this.equipped_items__.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_equipped_items_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    x9 = x9.wrapping_add(1u32)
+                }
+                let v33 = way3 == 1u8
+                if v33 {
+                    x10 = 0u32
+                    loop {
+                        let v34 = (this.inventory_items__.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+                        let v35 = x10.to_i32() == this.inventory_items_count
+                        way4 = if v35 { 1u8 } else if (x10.to_i32() != this.inventory_items_count) && (((this.inventory_items__.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64) != 0u64) && (((this_inventory_items_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way4 != 0u8 { break }
+                        x10 = x10.wrapping_add(1u32)
+                    }
+                }
+            }
+            let v36 = way1 == 1u8
+            let v37 = way3 == 1u8
+            let v38 = (this.inventory_items__.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+            let v39 = (this.equipped_items__.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+            let v40 = (this.inventory_items__.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+            let v41 = (this.equipped_items__.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
+            if !(if program.g_world_is_save_game { (if v36 { ((way2 == 1u8) || v38) } else { v39 }) } else { (if v37 { ((way4 == 1u8) || v40) } else { v41 }) }) {
+                heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(ark_place(1, 0))})")
+                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+                if this.cached_owner != 0u64 {
+                    if 1i32 < this_cached_owner.role.to_u32().to_i32() {
+                        heard.call(">APrimalCharacter::StaticClass()")
+                        heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.cached_owner)},${heard.thing(ark_place(5, 14))})")
+                        if heard.is_a(this_cached_owner.class, "APrimalCharacter") {
+                            heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+                            if 0.75f64 < (this_cached_owner_outer_owning_world.time_seconds - this_cached_owner.creation_time) {
+                                heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this_cached_owner.controller)})")
+                                if this_cached_owner.controller != 0u64 {
+                                    heard.call(">AShooterPlayerController::StaticClass()")
+                                    heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_cached_owner.controller)},${heard.thing(ark_place(5, 26))})")
+                                }
+                                if !(v10 || (!v11 || v10)) {
+                                    heard.call(">APlayerController::IsLocalController(${heard.thing((if v10 { 0u64 } else { (if v11 { this_cached_owner.controller } else { 0u64 }) }))})")
+                                    if program.g_is_console_server {
+                                        if this_cached_owner_controller.player != 0u64 {
+                                            heard.call(">UPlayer::IsLocalPlayer(${heard.thing(this_cached_owner_controller.player)})")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FFrame::~FFrame(@stack65816;)")
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65720;)")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || this.b_has_cached_owner)
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
+pub fn UPrimalInventoryComponent.set_next_item_spoiling_id_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID) {
+    this.next_item_spoiling_id_item_id1 = arg0.item_id1
+    this.next_item_spoiling_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::UpdateTribeGroupInventoryRank
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPrimalInventoryComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank(mut this: UPrimalInventoryComponent, arg0: u8, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
+    let was_b_has_cached_owner = this.b_has_cached_owner
+    let x1: u64 = 0
+    let v1 = this.cached_owner == 0u64
+    let v2 = was_b_has_cached_owner && (this.cached_owner != 0u64)
+    let v3 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
+    let v4 = v2 || ((v3 & 0x2u32) != 0u32)
+    let v5 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v6 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000044u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x80000044u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nUpdateTribeGroupInventoryRank;)")
+    heard.call(">folded-low32(nUpdateTribeGroupInventoryRank;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,0)")
+    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;"},${"@stack65560;{NewRank=${arg0}}"})")
+    if !((this.object_flags & 0x4000u32) != 0u32) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;"},${"@stack65560;{NewRank=${arg0}}"},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+        if !was_b_has_cached_owner {
+            if this.outer != 0u64 {
+                x1 = this.outer
+                loop {
+                    let v7 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                    heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                    if v7 == 0u64 { break }
+                    x1 = v7
+                }
+            }
+        }
+        if v2 {
+            heard.call(">one of several functions with the same code()")
+            if !program.g_allow_actor_script_execution_in_editor {
+                heard.call(">AActor::GetWorld(${heard.thing(v5)})")
+                if !v6 {
+                    heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v5.wrapping_add(304u64))})")
+                    if !((this_cached_owner.object_flags & 0x4000u32) != 0u32) {
+                        heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v5.wrapping_add(149u64))})")
+                    }
+                }
+            }
+        }
+        if if v2 { (!program.g_allow_actor_script_execution_in_editor && (!v6 && (!((this_cached_owner.object_flags & 0x4000u32) != 0u32) && ((this_cached_owner.remote_role != 0u8) || this_cached_owner.b_force_allow_net_multicast)))) } else { ((v3 & 0x1u32) != 0u32) } {
+            heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;"},${"@stack65560;{NewRank=${arg0}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+            if this.cached_owner != 0u64 {
+                heard.call(">AActor::GetNetDriver(${heard.thing(this.cached_owner)})")
+                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+            }
+        }
+        if v4 {
+            heard.call(">__chkstk(16)")
+            heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;"},${"@stack65824;"},${heard.thing(0u64)},${"@property UPrimalInventoryComponent::UpdateTribeGroupInventoryRank.NewRank;"})")
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
-            heard.call(">MSVCR120%21memcpy(@stack65840;,@stack65560;,8)")
-            heard.call(">MSVCR120%21memset(@stack65832;,0,0)")
-            heard.call(">UFunction::Invoke(${"@function UPrimalInventoryComponent::SetNextItemConsumptionID;"},${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
-            heard.call(">UPrimalInventoryComponent::execSetNextItemConsumptionID(${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
-            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalInventoryComponent::SetNextItemConsumptionID.NextItemID;"},${"@stack69288;"},${"@stack65840;"})")
-            heard.call(">MSVCR120%21memcpy(${"@stack69288;"},${"@stack65840;"},${"${8u64}"})")
-            heard.call(">UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation(${heard.thing(ark_place(1, 0))},${"(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2})"})")
+            heard.call(">MSVCR120%21memcpy(@stack65824;,@stack65560;,1)")
+            heard.call(">MSVCR120%21memset(@stack65823;,0,0)")
+            heard.call(">UFunction::Invoke(${"@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;"},${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
+            heard.call(">UPrimalInventoryComponent::execUpdateTribeGroupInventoryRank(${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
+            heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalInventoryComponent::UpdateTribeGroupInventoryRank.NewRank;"},${"@stack69272;"},${"@stack65824;"})")
+            heard.call(">MSVCR120%21memcpy(${"@stack69272;"},${"@stack65824;"},${"${1u64}"})")
+            heard.call(">UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation(${heard.thing(ark_place(1, 0))},${"${arg0}"})")
+            if this.cached_owner != 0u64 {
+                heard.call(">AActor::IsPrimalCharacter(${heard.thing(this.cached_owner)})")
+                heard.call(">AActor::IsPrimalStructure(${heard.thing(this.cached_owner)})")
+            }
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
             heard.call(">FFrame::~FFrame(@stack65800;)")
             heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -5667,38 +5730,13 @@ pub fn UPrimalInventoryComponent.set_next_item_consumption_id(mut this: UPrimalI
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || was_b_has_cached_owner)
     if !((this.object_flags & 0x4000u32) != 0u32) {
-        if v6 {
-            this.next_item_consumption_id_item_id1 = arg0.item_id1
-            this.next_item_consumption_id_item_id2 = arg0.item_id2
+        if v4 {
+            this.tribe_group_inventory_rank = arg0
         }
     }
 }
 
-/// @derived ShooterGameServer.exe UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UPrimalShipAbilityComponent.multicast_update_ability_state_implementation(mut this: UPrimalShipAbilityComponent, arg0: i32, arg1: u32, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, mut heard: Heard) {
-    let x1: u64 = 0
-    let v1 = this_cached_owner.role == 3u8
-    let v2 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
-    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-    if !this.b_has_cached_owner {
-        if this.outer != 0u64 {
-            x1 = this.outer
-            loop {
-                let v3 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                if v3 == 0u64 { break }
-                x1 = v3
-            }
-        }
-    }
-    heard.call(">AActor::HasAuthority(${heard.thing(v2)})")
-    heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(v2.wrapping_add(304u64))},${"${3u32}"})")
-    if this_cached_owner.role != 3u8 {
-        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(ark_place(1, 0))},${"${arg0}"},${"${arg1}"})")
-    }
-    let which1 = arg0.to_i64().to_u64()
-    let left1 = if v1 { (this.cached_ability_info.get_cloned(arg0.to_i64().to_u64()) ?? FAbilityData {}).ability_state } else { arg1.to_u8() }
-    this.b_has_cached_owner = true
-    if which1 < this.cached_ability_info.len() { this.cached_ability_info[which1].ability_state = left1 }
+/// @derived ShooterGameServer.exe UStructurePaintingComponent::ClientPaint_Implementation
+pub fn UStructurePaintingComponent.client_paint_implementation(this: UStructurePaintingComponent, arg0: u64, arg1: TArray_FPaintItem_TSizedDefaultAllocator_32, mut heard: Heard) {
+    heard.call(">UActorComponent::GetNetMode(${heard.thing(ark_place(1, 0))})")
 }

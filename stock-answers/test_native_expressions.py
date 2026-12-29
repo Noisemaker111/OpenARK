@@ -664,7 +664,11 @@ class Wave6Simplifications(TestCase):
             role = nm.node("leaf", 8, "this", nm.Leaf(2432, 8, "u8", (".Role",), ""))
             lt3 = nm.less("slt", nm.cat(role, nm.const(0, 24)), nm.const(3, 32))
             eq3 = nm.same(role, nm.const(3, 8))
+            eq2 = nm.same(role, nm.const(2, 8))
             self.assertIs(nm.given_facts(eq3, frozenset({lt3})), nm.ZERO)
             self.assertIs(nm.given_facts(nm.no(eq3), frozenset({lt3})), nm.ONE)
-            eq2 = nm.same(role, nm.const(2, 8))
             self.assertIs(nm.given_facts(eq2, frozenset({lt3})), eq2)
+            # Bidirectional: eq(Role, 3) proves !(zext(Role) < 3), and !(zext(Role) < 3) proves Role != 2
+            self.assertIs(nm.given_facts(lt3, frozenset({eq3})), nm.ZERO)
+            self.assertIs(nm.given_facts(eq2, frozenset({nm.no(lt3)})), nm.ZERO)
+            self.assertIs(nm.given_facts(nm.same(nm.cat(role, nm.const(0, 24)), nm.const(3, 32)), frozenset({eq3})), nm.ONE)
