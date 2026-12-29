@@ -334,31 +334,153 @@ pub fn celt_window120(i: u64) -> f32 {
     std.f64.sin(0.5 * pi * s * s).to_f32()
 }
 
-/// Inverse MDCT (Type-IV DCT synthesis) of `n` frequency bins (`n = 960` long or `120` short)
-/// into `n + overlap` time-domain samples, with Vorbis 120-sample overlap-add.
+/// Mixed-radix (2, 3, 5) recursive Cooley-Tukey complex forward DFT:
+/// `out[m] = sum_{k=0}^{n-1} in[k] * exp(-i * 2*pi * m * k / n)`.
+/// Handles `n = 480 = 2^5 * 3 * 5` (960-bin long CELT IMDCT) and `n = 60 = 2^2 * 3 * 5` (120-bin short IMDCT)
+/// in `O(n log n)` (~600x faster than direct `O(n^2)` cosine evaluation).
+priv fn celt_fft_rec(re: [f64], im: [f64], off: u64, stride: u64, n: u64, mut out_re: Vec<f64>, mut out_im: Vec<f64>, out_off: u64) {
+    if n == 1u64 {
+        out_re[out_off] = re[off]
+        out_im[out_off] = im[off]
+        return
+    }
+    let two_pi = 6.283185307179586
+    if (n & 1u64) == 0u64 {
+        let half = n >> 1u64
+        celt_fft_rec(re, im, off, stride * 2u64, half, mut out_re, mut out_im, out_off)
+        celt_fft_rec(re, im, off + stride, stride * 2u64, half, mut out_re, mut out_im, out_off + half)
+        let step = -two_pi / n.to_f64()
+        for k in 0u64..half {
+            let ang = step * k.to_f64()
+            let wr = std.f64.cos(ang)
+            let wi = std.f64.sin(ang)
+            let er = out_re[out_off + k]
+            let ei = out_im[out_off + k]
+            let or = out_re[out_off + half + k]
+            let oi = out_im[out_off + half + k]
+            let tr = wr * or - wi * oi
+            let ti = wr * oi + wi * or
+            out_re[out_off + k] = er + tr
+            out_im[out_off + k] = ei + ti
+            out_re[out_off + half + k] = er - tr
+            out_im[out_off + half + k] = ei - ti
+        }
+        return
+    }
+    let radix = if n % 3u64 == 0u64 { 3u64 } else if n % 5u64 == 0u64 { 5u64 } else { n }
+    if radix == n {
+        // Prime base case (n = 3 or n = 5): direct DFT
+        let step = -two_pi / n.to_f64()
+        for m in 0u64..n {
+            let sr = 0.0
+            let si = 0.0
+            for k in 0u64..n {
+                let ang = step * (m * k).to_f64()
+                let wr = std.f64.cos(ang)
+                let wi = std.f64.sin(ang)
+                let xr = re[off + k * stride]
+                let xi = im[off + k * stride]
+                sr += xr * wr - xi * wi
+                si += xr * wi + xi * wr
+            }
+            out_re[out_off + m] = sr
+            out_im[out_off + m] = si
+        }
+        return
+    }
+    let sub = n / radix
+    for r in 0u64..radix {
+        celt_fft_rec(re, im, off + r * stride, stride * radix, sub, mut out_re, mut out_im, out_off + r * sub)
+    }
+    let tmp_r = Vec.with_capacity<f64>(radix)
+    let tmp_i = Vec.with_capacity<f64>(radix)
+    for _ in 0u64..radix { tmp_r.push(0.0); tmp_i.push(0.0) }
+    let step_n = -two_pi / n.to_f64()
+    let step_r = -two_pi / radix.to_f64()
+    for k in 0u64..sub {
+        for r in 0u64..radix {
+            let ang = step_n * (r * k).to_f64()
+            let wr = std.f64.cos(ang)
+            let wi = std.f64.sin(ang)
+            let xr = out_re[out_off + r * sub + k]
+            let xi = out_im[out_off + r * sub + k]
+            tmp_r[r] = xr * wr - xi * wi
+            tmp_i[r] = xr * wi + xi * wr
+        }
+        for q in 0u64..radix {
+            let sr = 0.0
+            let si = 0.0
+            for r in 0u64..radix {
+                let ang = step_r * (q * r).to_f64()
+                let wr = std.f64.cos(ang)
+                let wi = std.f64.sin(ang)
+                sr += tmp_r[r] * wr - tmp_i[r] * wi
+                si += tmp_r[r] * wi + tmp_i[r] * wr
+            }
+            out_re[out_off + q * sub + k] = sr
+            out_im[out_off + q * sub + k] = si
+        }
+    }
+}
+
+/// Evaluates the 4N-periodic even/odd extension of a length-`n` Type-IV DCT `dct4[0..n]` at index `u`.
+priv fn celt_dct4_ext(dct4: [f32], n: u64, u: u64) -> f32 {
+    let q = u % (4u64 * n)
+    if q < n {
+        dct4[q]
+    } else if q < 2u64 * n {
+        -dct4[2u64 * n - 1u64 - q]
+    } else if q < 3u64 * n {
+        -dct4[q - 2u64 * n]
+    } else {
+        dct4[4u64 * n - 1u64 - q]
+    }
+}
+
+/// Fast `O(n log n)` Inverse MDCT (Type-IV DCT synthesis via `n/2`-point mixed-radix FFT)
+/// of `n` frequency bins (`n = 960` long or `120` short) with Vorbis 120-sample overlap-add.
+/// Matches `clt_mdct_backward` (RFC 6716 Section 4.3.6 / `ShooterGame.exe` `0x16440`).
 pub fn celt_imdct_overlap_add(spec: [f32], n: u64, mut overlap_buf: Vec<f32>) -> Vec<f32> {
     let pi = 3.141592653589793
+    let m = n >> 1u64
     let n_f = n.to_f64()
-    let half = n / 2u64
-    let out = Vec.with_capacity<f32>(n)
-    // Direct IMDCT for the 120-sample overlap region + body (exact reference formula)
-    let raw = Vec.with_capacity<f32>(2u64 * n)
-    let scale = (2.0 / n_f).to_f32()
-    for t in 0u64..(2u64 * n) {
-        let ang_base = pi * (t.to_f64() + 0.5 + 0.5 * n_f) / n_f
-        let acc = 0.0
-        for k in 0u64..n {
-            let v = spec[k]
-            if v != 0.0f32 {
-                acc += v.to_f64() * std.f64.cos(ang_base * (k.to_f64() + 0.5))
-            }
-        }
-        raw.push(acc.to_f32() * scale)
+    let in_re = Vec.with_capacity<f64>(m)
+    let in_im = Vec.with_capacity<f64>(m)
+    let out_re = Vec.with_capacity<f64>(m)
+    let out_im = Vec.with_capacity<f64>(m)
+    // Pre-twiddle: z[k] = (X[2k] + i * X[N - 1 - 2k]) * exp(-i * pi * (k + 0.125) / N)
+    for k in 0u64..m {
+        let a = spec[2u64 * k].to_f64()
+        let b = spec[n - 1u64 - 2u64 * k].to_f64()
+        let ang = -pi * (k.to_f64() + 0.125) / n_f
+        let c = std.f64.cos(ang)
+        let s = std.f64.sin(ang)
+        in_re.push(a * c - b * s)
+        in_im.push(a * s + b * c)
+        out_re.push(0.0)
+        out_im.push(0.0)
     }
+    celt_fft_rec(in_re.view_of(), in_im.view_of(), 0u64, 1u64, m, mut out_re, mut out_im, 0u64)
+    // Post-twiddle -> Type-IV DCT Y[0..n]: Y[2k] = Re(W[k]), Y[n-1-2k] = -Im(W[k])
+    let dct4 = Vec.with_capacity<f32>(n)
+    for _ in 0u64..n { dct4.push(0.0f32) }
+    let scale = 2.0 / n_f
+    for k in 0u64..m {
+        let ang = -pi * (k.to_f64() + 0.125) / n_f
+        let c = std.f64.cos(ang)
+        let s = std.f64.sin(ang)
+        let wr = out_re[k] * c - out_im[k] * s
+        let wi = out_re[k] * s + out_im[k] * c
+        dct4[2u64 * k] = (wr * scale).to_f32()
+        dct4[n - 1u64 - 2u64 * k] = (-wi * scale).to_f32()
+    }
+    // Unfold Y[0..n] into raw[t] = (2/N) * Y_ext[t + n/2] over the overlap+body window
     let ov = 120u64
+    let half = n >> 1u64
     let left_start = half - ov / 2u64
+    let out = Vec.with_capacity<f32>(n)
     for i in 0u64..n {
-        let s = raw[left_start + i]
+        let s = celt_dct4_ext(dct4.view_of(), n, left_start + i + half)
         if i < ov {
             let w = celt_window120(i)
             let w_prev = celt_window120(ov - 1u64 - i)
@@ -368,9 +490,49 @@ pub fn celt_imdct_overlap_add(spec: [f32], n: u64, mut overlap_buf: Vec<f32>) ->
         }
     }
     for i in 0u64..ov {
-        overlap_buf[i] = raw[left_start + n + i]
+        overlap_buf[i] = celt_dct4_ext(dct4.view_of(), n, left_start + n + i + half)
     }
     out
+}
+
+/// RFC 6716 Section 4.3.4.5 `haar1`: 1-level orthonormal Haar wavelet transform (in-place).
+pub fn celt_haar1(mut x: Vec<f32>, off: u64, n0: u64, stride: u64) {
+    let n = n0 >> 1u64
+    let inv_sqrt2 = 0.7071067811865476f32
+    for i in 0u64..stride {
+        for j in 0u64..n {
+            let idx0 = off + stride * (2u64 * j) + i
+            let idx1 = off + stride * (2u64 * j + 1u64) + i
+            let a = x[idx0] * inv_sqrt2
+            let b = x[idx1] * inv_sqrt2
+            x[idx0] = a + b
+            x[idx1] = a - b
+        }
+    }
+}
+
+/// RFC 6716 Section 4.3.4.5 `stereo_merge`: recombines mid (`x`) and side (`y`) unit vectors
+/// into L/R normalized spectra with exact unit-energy renormalization.
+pub fn celt_stereo_merge(mut x: Vec<f32>, mut y: Vec<f32>, off: u64, n: u64, mid: f32) {
+    let xp = 0.0f32
+    let side = 0.0f32
+    for i in 0u64..n {
+        let xi = x[off + i]
+        let yi = y[off + i]
+        xp += xi * yi
+        side += yi * yi
+    }
+    let mid2 = mid * mid
+    let el = mid2 + side - 2.0f32 * xp * mid
+    let er = mid2 + side + 2.0f32 * xp * mid
+    let lgain = if el > 1e-12f32 { 1.0f32 / std.f32.sqrt(el) } else { 0.0f32 }
+    let rgain = if er > 1e-12f32 { 1.0f32 / std.f32.sqrt(er) } else { 0.0f32 }
+    for i in 0u64..n {
+        let l = mid * x[off + i]
+        let r = y[off + i]
+        x[off + i] = (l - r) * lgain
+        y[off + i] = (l + r) * rgain
+    }
 }
 
 /// RFC 6716 Section 4.3.4.3 PRNG (`celt_lcg_rand`) for uncoded-band folding/anti-collapse.
