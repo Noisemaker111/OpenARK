@@ -3,9 +3,12 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
+import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 import capstone
 from capstone import x86
@@ -16,10 +19,42 @@ import native_codeview
 from ark_image import BASE, Unanswered
 
 
-def demangle(names):
+def _find_undname():
+    override = os.environ.get("OPENARK_UNDNAME", "").strip()
+    if override and os.access(override, os.X_OK):
+        return override
     tool = shutil.which("llvm-undname") or next((p for v in range(22, 14, -1) if (p := shutil.which(f"llvm-undname-{v}"))), None)
-    if not tool:
-        raise SystemExit("Install LLVM's llvm-undname to read the PDB signatures.")
+    if tool:
+        return tool
+    cached = Path.home() / ".cache" / "openark" / "openark-undname"
+    if cached.is_file() and os.access(cached, os.X_OK):
+        return str(cached)
+    local = Path.home() / ".local" / "bin" / "openark-undname"
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    crate = Path(__file__).resolve().parent / "undname" / "Cargo.toml"
+    cargo = shutil.which("cargo")
+    if cargo and crate.is_file():
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        target_dir = cached.parent / "undname-target"
+        res = subprocess.run(
+            [cargo, "build", "--release", "--quiet", "--manifest-path", str(crate), "--target-dir", str(target_dir)],
+            capture_output=True,
+            text=True,
+        )
+        built = target_dir / "release" / ("openark-undname.exe" if os.name == "nt" else "openark-undname")
+        if res.returncode == 0 and built.is_file():
+            fd, tmp_name = tempfile.mkstemp(dir=str(cached.parent), prefix=".openark-undname-")
+            os.close(fd)
+            shutil.copy2(built, tmp_name)
+            os.chmod(tmp_name, 0o755)
+            os.replace(tmp_name, cached)
+            return str(cached)
+    raise SystemExit("Install LLVM's llvm-undname or Rust's cargo (to auto-build stock-answers/undname) to read PDB signatures.")
+
+
+def demangle(names):
+    tool = _find_undname()
     # llvm-undname echoes its input, so even one name it cannot read cannot shift the rest.
     out = subprocess.run([tool], input="\n".join(names), text=True, capture_output=True)
     return {pair[0]: pair[1] for entry in out.stdout.split("\n\n") if len(pair := entry.splitlines()) == 2}
