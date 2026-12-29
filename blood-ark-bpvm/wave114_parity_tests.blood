@@ -1,0 +1,16 @@
+namespace blood_ark_bpvm
+
+// Wave 114 parity test: APrimalDinoCharacter::SetBabyAge (0x6c52c0) checks C++ bWasBaby
+// (not a Blueprint bIsBaby variable) before transitioning to adult / raising BPBecomeAdult.
+
+test "wave114 set_baby_age_adult_requires_was_baby" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "bCanHaveBaby", .Bool(true))
+    host.keep(dino, "bWasBaby", .Bool(false))
+    host.keep(dino, "bIsBaby", .Bool(true))
+    let args: Vec<Value> = [.Float(1.0f32)]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "SetBabyAge", mut args) catch { _ => .None }
+    assert host.held(dino, "BabyAge") == .Float(1.0f32)
+    assert host.held_flag(dino, "bIsBaby")
+}
