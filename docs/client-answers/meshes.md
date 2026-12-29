@@ -23,3 +23,45 @@ bash tools/client-answers.sh FStaticMeshLODResources::Serialize      # the shape
 bash tools/client-answers.sh Mesh                                    # all of them, skinned ones too: after a change to a reader
 bash tools/client-answers.sh ask meshes                              # asks ARK again, under a minute
 ```
+
+## Index a large private player copy once
+
+Use an uncompressed tar. Keep the paths below ShooterGame/Content and Engine/Content. A leading
+installation directory and Windows capitalization are fine. Only ordinary files matching a listed
+mesh or SoundWave are copied into the private batch. The manifest is the set of paths needed.
+Neither the full installation nor a game process is required on the worker.
+
+```
+bash tools/prove-player-copy.sh --manifest > /var/tmp/player-packages.txt
+bash tools/prove-player-copy.sh --private --batches 1
+bash tools/prove-player-copy.sh --archive /var/tmp/player-copy.tar --work /var/tmp/local-index
+```
+
+The private command reads player-copy.tar from the T3 private store by byte range. The archive
+command reads a local copy instead. Use a box without an existing player copy mounted at
+`/var/tmp/openark-player-copy/files`. The tool refuses to overwrite one. The default batch holds
+at most 256 MiB and 6,000 packages. Set `--mib` or `--limit` to change these. A single file
+larger than the byte limit stops the run with its size. Increase the limit and resume.
+The scan also saves progress after crossing 1 GiB of archive headers and data, even with no
+matching package. The small-copy downloader checks space before unpacking. A comparison
+without room for both copies uses the stamped numbers when no copy is mounted.
+
+Repeat the same command to continue from the next tar header. Each completed batch has both the
+ARK answers and Blood's numbers, a verdict for each comparison and a private list of unasked
+packages. Files are released after each batch. A changed archive, list or reader requires a new
+work directory. Only the final batch assembles the combined sheets. Conflicting answers under
+the same key stop the merge. Existing map copies and standalone copies keep separate identities.
+
+The tool replays every batch with the files gone and requires the same numbers and verdicts.
+`--batches` bounds each phase. For example, a limit of one reads at most one new archive
+batch and verifies at most one cached batch per invocation. Repeat the same command through
+the message confirming the cached replay. The checkpoint covers the comparison binary,
+all five combined tables and the batch's answers, numbers and verdicts. A change to any
+of these invalidates the corresponding check. The result folder appears only after every
+comparison agrees. A previous result with different numbers is left untouched.
+Only after that check, review the five tables in `/var/tmp/openark-player-copy/index/result`
+(or the chosen work directory's result folder). The three answers go in `client-answers/answers`
+and the two reader caches in `client-answers`. Commit them together as answers. Never commit the
+archive, unpacked files, private reports or checkpoints. CI reads the numeric tables through
+the existing comparer. It still requires every part of a package, including separate evidence
+for destruction physics. A decoder disagreement stays a difference.

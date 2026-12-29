@@ -6,10 +6,11 @@ else
     how=--release
     [[ UStaticMesh::Serialize != *"${1:-}"* ]] || bash tools/mesh-files.sh
     # Asked about these by name, a T3 box fetches the player's copy as well.
-    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh
+    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh --compare
     # The players' copies may not be on GitHub: there the numbers count that this checkout's code gave on a T3 box.
     export SHAPES_KEPT=$PWD/client-answers/mesh-shapes.tsv
-    SHAPES_CODE=$(cat blood-ark-client/{ue4_mesh,ue4_skel,stock_answers_meshes,stock_answers_skinned}.blood | sha256sum | cut -c1-16)
+    source tools/player-answer-stamps.sh
+    SHAPES_CODE=$(mesh_reader_stamp)
     export SHAPES_CODE
   fi
 fi

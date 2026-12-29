@@ -21,3 +21,8 @@ The same command proves a fuller copy once it lies there. Commit the two files i
 - **On GitHub:** the players' files may not be there, nor a sample of them. `client-answers/recording-samples.tsv` has our numbers, which count for
   as long as our decoder and ARK's answers are what they were. After a change of the decoder run the command again.
 - **Not ARK's:** `sin`, `cos` and the like come from this machine's C library, in both ways of running it, not from Microsoft's.
+
+For a large private archive, [index the player copy in batches](meshes.md#index-a-large-private-player-copy-once).
+Each batch checks its own shortest stream per sample rate and channel count against the emulator.
+The final cache stamp includes the combined recording answer sheet. Replay without the archive
+must give the same decoded checksums and verdicts for each batch.

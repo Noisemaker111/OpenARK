@@ -140,14 +140,15 @@ PARTS = 64
 def stored(path):
     """The Ogg Vorbis stream in the file of a sound, as long as the file says it is; nothing for another file."""
     raw = path.read_bytes()
-    at = raw.find(b"OggS")
-    if at < 0:
-        return None
-    # Before it: how it is kept, its length twice, where it is in the file, and the 16 bytes that name it.
-    count, on_disk = struct.unpack_from("<ii", raw, at - 32)
-    if count != on_disk or count <= 0 or at + count > len(raw):
-        raise ValueError(f"{path}: a stream of {count} bytes, {on_disk} of them in the file")
-    return raw[at:at + count]
+    pos = 0
+    while (at := raw.find(b"OggS\x00\x02", pos)) >= 0:
+        if at >= 32:
+            # Before it: how it is kept, its length twice, where it is in the file, and the 16 bytes that name it.
+            count, on_disk = struct.unpack_from("<ii", raw, at - 32)
+            if count == on_disk and count > 0 and at + count <= len(raw):
+                return raw[at:at + count]
+        pos = at + 1
+    return None
 
 
 def halves(data, count):
@@ -227,13 +228,13 @@ def some(k):
 
 
 @family("player_recordings")
-def player_recordings(a, s):
+def player_recordings(a, s, files=None):
     """Every recording there is, whole."""
     global DECODER, FILES
     s.function(DECODES, "bytes.high bytes.low", "stream.1 stream.2 stream.3 stream.4 rate.low rate.high channels size.high size.low " + " ".join(f"sound.{k + 1}" for k in range(8)))
     calls = libraries(a)
     a.answer("USoundWave::GetResourceSize", lambda a: 0)
-    FILES = sorted(("/Game/" + str(p.relative_to(COPY).with_suffix("")), p) for p in COPY.rglob("*.uasset"))
+    FILES = sorted(files) if files is not None else sorted(("/Game/" + str(p.relative_to(COPY).with_suffix("")), p) for p in COPY.rglob("*.uasset"))
     # The shortest of each rate and number of channels goes through the emulator, which has to say the same.
     first = {}
     for name, path in FILES:
