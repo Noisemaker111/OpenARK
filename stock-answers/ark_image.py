@@ -158,6 +158,69 @@ def native_lib():
     return ctypes.CDLL(str(lib.resolve()))
 
 
+_NATIVE_LIFTER = None
+_PARSE_TYPE_BUF = None
+
+
+def native_lifter():
+    """Builds and caches the in-repo compiled Blood `native-lifter` cdylib."""
+    global _NATIVE_LIFTER
+    if _NATIVE_LIFTER is not None:
+        return _NATIVE_LIFTER
+    import ctypes
+    import hashlib
+    import tempfile
+    source = Path(__file__).resolve().parent / "native-lifter"
+    identity = hashlib.sha256()
+    identity.update(subprocess.check_output(["blood", "--version"]))
+    for path in sorted(source.glob("*.blood")):
+        if not path.is_file() or path.name.endswith("_tests.blood"):
+            continue
+        identity.update(path.name.encode())
+        identity.update(path.read_bytes())
+    lib_path = KEEP / f"native-lifter-{identity.hexdigest()[:20]}.so"
+    if not lib_path.exists():
+        KEEP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=KEEP) as d:
+            part = Path(d).resolve() / "lifter.so"
+            subprocess.run(
+                ["blood", "build", "native_lifter.parse_type", "--release", "--emit", "cdylib", "-o", part],
+                cwd=source, check=True, stdout=subprocess.DEVNULL,
+            )
+            part.replace(lib_path)
+    lib = ctypes.CDLL(str(lib_path.resolve()))
+    lib.ark_parse_type.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64]
+    lib.ark_parse_type.restype = ctypes.c_uint64
+    lib.ark_template_keys.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64]
+    lib.ark_template_keys.restype = ctypes.c_uint64
+    lib.ark_layout_keys.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64]
+    lib.ark_layout_keys.restype = ctypes.c_uint64
+    _NATIVE_LIFTER = lib
+    return lib
+
+
+def batch_template_keys(names):
+    """Applies `Layouts.template_key` to a list of strings in one compiled Blood call."""
+    if not names:
+        return []
+    import ctypes
+    blob = "\n".join(names).encode("utf-8")
+    out = ctypes.create_string_buffer(len(blob))
+    w = native_lifter().ark_template_keys(blob, len(blob), out, len(blob))
+    return out.raw[:w].decode("utf-8").split("\n")
+
+
+def batch_layout_keys(names):
+    """Applies `native_program.layout_key` to a list of strings in one compiled Blood call."""
+    if not names:
+        return []
+    import ctypes
+    blob = "\n".join(names).encode("utf-8")
+    out = ctypes.create_string_buffer(len(blob))
+    w = native_lifter().ark_layout_keys(blob, len(blob), out, len(blob))
+    return out.raw[:w].decode("utf-8").split("\n")
+
+
 def read_references():
     """Every place in ARK's code that may name an address of its own data by how far away it is: (that address, less what is
     left of the instruction, and where the distance stands), by address."""
@@ -201,8 +264,8 @@ def read_types():
     return every, places
 
 
-def type_from(text):
-    """One type of that text: `(kind, size, fields, bases, values)`."""
+def _type_from_py(text):
+    """Reference Python parser for one type block."""
     head, *lines = text.splitlines()
     fields, bases, values = {}, [], {}
     for line in lines:
@@ -216,6 +279,64 @@ def type_from(text):
         elif m := re.match(r"  (\w+) = (-?\d+)$", line):
             values[m[1]] = int(m[2])
     return head.split(" ")[0], int(re.search(r"// size 0x([0-9a-f]+)", head)[1], 16), fields, bases, values
+
+
+def type_from(text):
+    """One type of that text: `(kind, size, fields, bases, values)`."""
+    global _PARSE_TYPE_BUF
+    from array import array
+    if _PARSE_TYPE_BUF is None:
+        _PARSE_TYPE_BUF = array("q", [0]) * 65536
+    buf = _PARSE_TYPE_BUF
+    is_ascii = text.isascii()
+    raw = text.encode("ascii" if is_ascii else "utf-8")
+    parse = native_lifter().ark_parse_type
+    ptr, cap = buf.buffer_info()
+    used = parse(raw, len(raw), ptr, cap)
+    if used == 0:
+        return _type_from_py(text)
+    if used > cap:
+        buf.extend([0] * (used - cap))
+        ptr, cap = buf.buffer_info()
+        used = parse(raw, len(raw), ptr, cap)
+    kind = text[:buf[0]] if is_ascii else raw[:buf[0]].decode("utf-8")
+    size = buf[1]
+    recs = buf[2]
+    fields, bases, values = {}, [], {}
+    idx = 3
+    if is_ascii:
+        for _ in range(recs):
+            tag = buf[idx]
+            if tag == 1:
+                np = buf[idx + 5]
+                fname = text[np >> 32 : np & 0xFFFFFFFF]
+                if fname not in fields:
+                    dp = buf[idx + 6]
+                    fields[fname] = (buf[idx + 1], buf[idx + 2], buf[idx + 3], buf[idx + 4], text[dp >> 32 : dp & 0xFFFFFFFF])
+            elif tag == 2:
+                bp = buf[idx + 2]
+                bases.append((buf[idx + 1], text[bp >> 32 : bp & 0xFFFFFFFF]))
+            elif tag == 3:
+                ep = buf[idx + 2]
+                values[text[ep >> 32 : ep & 0xFFFFFFFF]] = buf[idx + 1]
+            idx += 8
+    else:
+        for _ in range(recs):
+            tag = buf[idx]
+            if tag == 1:
+                np = buf[idx + 5]
+                fname = raw[np >> 32 : np & 0xFFFFFFFF].decode("utf-8")
+                if fname not in fields:
+                    dp = buf[idx + 6]
+                    fields[fname] = (buf[idx + 1], buf[idx + 2], buf[idx + 3], buf[idx + 4], raw[dp >> 32 : dp & 0xFFFFFFFF].decode("utf-8"))
+            elif tag == 2:
+                bp = buf[idx + 2]
+                bases.append((buf[idx + 1], raw[bp >> 32 : bp & 0xFFFFFFFF].decode("utf-8")))
+            elif tag == 3:
+                ep = buf[idx + 2]
+                values[raw[ep >> 32 : ep & 0xFFFFFFFF].decode("utf-8")] = buf[idx + 1]
+            idx += 8
+    return kind, size, fields, bases, values
 
 
 class Layouts:
@@ -240,12 +361,18 @@ class Layouts:
     @cached_property
     def template_names(self):
         aliases = {}
-        for name in self.places:
-            if "<" not in name:
-                continue
-            # The list encodes spaces in a method's receiver as underscores.
-            keys = [self.template_key(name), self.template_key(name.replace(" ", "_"))]
-            for key in keys:
+        names = [name for name in self.places if "<" in name]
+        if not names:
+            return aliases
+        keys1 = batch_template_keys(names)
+        for name, key in zip(names, keys1):
+            if aliases.setdefault(key, name) != name:
+                aliases[key] = None
+        # The list encodes spaces in a method's receiver as underscores.
+        spaced = [(name, name.replace(" ", "_")) for name in names if " " in name]
+        if spaced:
+            keys2 = batch_template_keys([s for _, s in spaced])
+            for (name, _), key in zip(spaced, keys2):
                 if aliases.setdefault(key, name) != name:
                     aliases[key] = None
         return aliases
@@ -597,16 +724,56 @@ class Ark:
         """Answers calls of ARK function `name` with `handler(ark)`: its return value is the call's."""
         self._divert(self.rva(name), name, handler)
 
+    @cached_property
+    def _sorted_by_name(self):
+        return sorted(self.by_name)
+
     def answer_all(self, pattern, make):
         """Answers every function whose full name matches `pattern` with `make(match)`, a handler of its own."""
+        import bisect
         want = re.compile(pattern)
         done = set()
-        for name, places in self.by_name.items():
-            m = want.fullmatch(name)
-            for rva, _, kind, _ in places if m else ():
-                if kind == "func" and rva not in done:
-                    done.add(rva)
-                    self._divert(rva, name, make(m))
+        # Narrow to a sorted prefix range when the regex has no top-level alternation.
+        prefix = ""
+        depth = 0
+        has_top_alt = False
+        for ch in pattern:
+            if ch == "(":
+                depth += 1
+            elif ch == ")" and depth > 0:
+                depth -= 1
+            elif ch == "|" and depth == 0:
+                has_top_alt = True
+                break
+        if not has_top_alt:
+            pm = re.match(r"([^^$.*+?()\[\]{}|\\]+)", pattern)
+            if pm:
+                prefix = pm[1]
+                if pm.end() < len(pattern) and pattern[pm.end()] in "?*{":
+                    prefix = prefix[:-1]
+        if len(prefix) >= 2:
+            names = self._sorted_by_name
+            i = bisect.bisect_left(names, prefix)
+            by_name = self.by_name
+            n = len(names)
+            while i < n:
+                name = names[i]
+                if not name.startswith(prefix):
+                    break
+                i += 1
+                m = want.fullmatch(name)
+                if m:
+                    for rva, _, kind, _ in by_name[name]:
+                        if kind == "func" and rva not in done:
+                            done.add(rva)
+                            self._divert(rva, name, make(m))
+        else:
+            for name, places in self.by_name.items():
+                m = want.fullmatch(name)
+                for rva, _, kind, _ in places if m else ():
+                    if kind == "func" and rva not in done:
+                        done.add(rva)
+                        self._divert(rva, name, make(m))
         if not done:
             raise KeyError(pattern)
 

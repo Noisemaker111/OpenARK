@@ -163,17 +163,29 @@ class Program:
     def __init__(self, ark):
         self.a = ark
         self.funcs = defaultdict(list)
-        self.max_size = {}
-        self.names = {}
-        self.folded = defaultdict(set)
+        funcs = self.funcs
+        max_size = self.max_size = {}
+        names = self.names = {}
+        folded = self.folded = defaultdict(set)
         for name, places in ark.by_name.items():
+            key = name.replace(" ", "_") if " " in name else name
+            bucket = None
             for r, size, kind, symbol in places:
                 if kind == "func" and size:
-                    self.funcs[name.replace(" ", "_")].append((r, size, symbol))
-                    if size > self.max_size.get(r, 0):
-                        self.max_size[r] = size
-                    if self.names.setdefault(r, (name, symbol)) != (name, symbol):
-                        self.folded[r].update((self.names[r], (name, symbol)))
+                    if bucket is None:
+                        bucket = funcs[key]
+                    bucket.append((r, size, symbol))
+                    prev_size = max_size.get(r, 0)
+                    if size > prev_size:
+                        max_size[r] = size
+                    pair = (name, symbol)
+                    first = names.get(r)
+                    if first is None:
+                        names[r] = pair
+                    elif first != pair:
+                        fset = folded[r]
+                        fset.add(first)
+                        fset.add(pair)
         # The private and public symbol streams spell pointer types differently.
         # Pair only identical addresses and names, never unrelated folded callees.
         self.typed = defaultdict(set)
@@ -182,18 +194,25 @@ class Program:
                 r, _, symbol = places[0]
                 if r in self.folded:
                     self.typed[r, name.replace("___ptr64", "")].add(symbol)
-        self.signatures = image.cached("native-signatures", lambda: demangle(
-            sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
-        # Some public records have the decorated spelling in the name
-        # column alone. Let LLVM read it just like a separate mangled field.
-        self.signatures.update(image.cached("native-decorated-names", lambda: demangle(
-            sorted({k for k, items in ark.by_name.items() if k.startswith("?")
-                    and any(kind == "func" and size and not m for _, size, kind, m in items)}))))
-        self.private = image.cached("native-codeview-member-callbacks", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
+
+    @cached_property
+    def signatures(self):
+        sigs = image.cached("native-signatures", lambda: demangle(
+            sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
+        # Some public records have the decorated spelling in the name
+        # column alone. Let LLVM read it just like a separate mangled field.
+        sigs.update(image.cached("native-decorated-names", lambda: demangle(
+            sorted({k for k, items in self.a.by_name.items() if k.startswith("?")
+                    and any(kind == "func" and size and not m for _, size, kind, m in items)}))))
+        return sigs
+
+    @cached_property
+    def private(self):
+        return image.cached("native-codeview-member-callbacks", lambda: native_codeview.signatures(self.a))
 
     @cached_property
     def constants(self):
@@ -374,8 +393,9 @@ class Program:
     @cached_property
     def layout_aliases(self):
         names = defaultdict(list)
-        for t in self.a.layouts.places:
-            names[layout_key(t)].append(t)
+        all_types = list(self.a.layouts.places)
+        for t, key in zip(all_types, image.batch_layout_keys(all_types)):
+            names[key].append(t)
         return names
 
     @lru_cache(maxsize=4096)
