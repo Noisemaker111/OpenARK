@@ -69,7 +69,7 @@ pub fn empty_hit_result_value() -> Value {
         fields: [
             StructFieldEntry { name: "bBlockingHit", val: .Bool(false) },
             StructFieldEntry { name: "bStartPenetrating", val: .Bool(false) },
-            StructFieldEntry { name: "Time", val: .Float(1.0f32) },
+            StructFieldEntry { name: "Time", val: .Float(0.0f32) },
             StructFieldEntry { name: "Distance", val: .Float(0.0f32) },
             StructFieldEntry { name: "Location", val: .Vector(Vec3.zero()) },
             StructFieldEntry { name: "ImpactPoint", val: .Vector(Vec3.zero()) },
@@ -79,7 +79,7 @@ pub fn empty_hit_result_value() -> Value {
             StructFieldEntry { name: "Actor", val: .Object(.None) },
             StructFieldEntry { name: "Component", val: .Object(.None) },
             StructFieldEntry { name: "BoneName", val: .Name("None") },
-            StructFieldEntry { name: "Item", val: .Int(-1i32) },
+            StructFieldEntry { name: "Item", val: .Int(0i32) },
         ],
     }
 }

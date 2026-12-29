@@ -520,12 +520,14 @@ class Asker:
         a.keeping = True
         try:
             # What the file is made of names its other things: each is there before any is filled.
-            for said, e in exports.items() if kind in ("InterpData", "ParticleSystem") else [(f"{own['name']} ({kind})", own)]:
+            for said, e in exports.items() if kind in ("InterpData", "ParticleSystem", "BehaviorTree", "BlackboardData") else [(f"{own['name']} ({kind})", own)]:
                 made[said] = a.assets[said] = construct(a, self.b.native_class(e["class"]))
             for said, at in made.items():
                 native = self.b.native_class(exports[said]["class"])
                 apply(a, at, native, {(p["name"], p["index"]): p for p in exports[said]["props"]})
-                known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)}
+                if native == "UBlackboardData" or native.startswith("UBlackboardKeyType"):
+                    continue
+                known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]}
                 for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
                     if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
                         a.unfill(at + place, size)

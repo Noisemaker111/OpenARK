@@ -224,7 +224,8 @@ pub fn call_ark_ext3_thunk(
             let source = host.default_object(item)
             let class = class_arg_name(arg_at(args, 6))
             if class.is_empty() { class = class_arg_name(host.held(source, "DroppedItemTemplateOverride")) }
-            if class.is_empty() { class = "DroppedItem" }
+            if class.is_empty() { class = class_arg_name(host.held(host.singleton_game_data, "GenericDroppedItemTemplate")) }
+            if class.is_empty() { class = "DroppedItemGeneric_C" }
             let override_tf = arg_at(args, 8).as_bool()
             let loc = if override_tf { arg_at(args, 9).as_vector() } else { host.get_actor_location(for_actor) }
             let actor = host.spawn_actor_at(class, loc, .None)
