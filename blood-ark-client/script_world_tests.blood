@@ -192,8 +192,8 @@ test "placement snap checks, movement axis interception, buff postprocess, float
 
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMount", .Some("PrimalDinoCharacter")))
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestBuff", .Some("PrimalBuff")))
-        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale", "BP_GetCustomModifier_MaxSpeed", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPDrawToRiderHUD", "BPGetHealthBarColor"] { make_bp_event(mut s, "TestMount", ev) }
-        for ev in ["BPCheckPreventInput", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "GetBuffDescription", "BPGetGravityZScale"] {
+        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale", "BP_GetCustomModifier_MaxSpeed", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPDrawToRiderHUD", "BPGetHealthBarColor", "BPGetCrosshairAlpha", "BPGetHUDOverrideBuffProgressBarPercent", "AllowGrappling"] { make_bp_event(mut s, "TestMount", ev) }
+        for ev in ["BPCheckPreventInput", "BPOnInputEvent", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "GetBuffDescription", "BPGetGravityZScale", "BPPreventflight", "BPGetDebugInfoString", "BP_OverrideCharacterSwimmingVelocity"] {
             make_bp_event(mut s, "TestBuff", ev)
         }
         let mount = s.host.memory.spawn_object("Mount0", "TestMount")
@@ -215,16 +215,24 @@ test "placement snap checks, movement axis interception, buff postprocess, float
         assert(s.host.has_run("TestBuff", "GetBuffPostprocessIntensity"))
 
         s.host.keep(mount, "bHasRider", .Bool(true))
+        s.host.keep(mount, "bIsSwimming", .Bool(true))
         s.sync_pawn_frame(mount)
         assert(s.host.has_run("TestBuff", "GetBuffDescription"))
         assert(s.host.has_run("TestBuff", "DrawBuffFloatingHUD"))
         assert(s.host.has_run("TestBuff", "BPGetGravityZScale"))
+        assert(s.host.has_run("TestBuff", "BPPreventflight"))
+        assert(s.host.has_run("TestBuff", "BPGetDebugInfoString"))
+        assert(s.host.has_run("TestBuff", "BP_OverrideCharacterSwimmingVelocity"))
+        assert(s.host.has_run("TestBuff", "BPOnInputEvent"))
         assert(s.host.has_run("TestMount", "BPGetGravityZScale"))
         assert(s.host.has_run("TestMount", "BP_GetCustomModifier_MaxSpeed"))
         assert(s.host.has_run("TestMount", "BP_GetCustomModifier_RotationRate"))
         assert(s.host.has_run("TestMount", "BlueprintOverrideWantsToRun"))
         assert(s.host.has_run("TestMount", "BPDrawToRiderHUD"))
         assert(s.host.has_run("TestMount", "BPGetHealthBarColor"))
+        assert(s.host.has_run("TestMount", "BPGetCrosshairAlpha"))
+        assert(s.host.has_run("TestMount", "BPGetHUDOverrideBuffProgressBarPercent"))
+        assert(s.host.has_run("TestMount", "AllowGrappling"))
     }
 }
 
@@ -326,5 +334,18 @@ test "weapon fire, secondary action, unequip, item net exec and seating release 
         tree.text_committed(mut s.host, 9u64, "hello", 1u8)
         assert(s.host.has_run("TestTextUI", "OnEditChanged"))
         assert(s.host.has_run("TestTextUI", "OnEditCommitted"))
+
+        make_bp_event(mut s, "TestTextUI", "OnKeyDown")
+        tree.opened = true
+        tree.members.push(ScreenMember { id: ui, scope: "tui_0", package: "/Game/Test/TUI" })
+        tree.key_down(mut s.host, "Escape")
+        assert(s.host.has_run("TestTextUI", "OnKeyDown"))
+
+        make_bp_event(mut s, "TestMount2", "BP_OnCryo")
+        let dino_layout = wire_class("APrimalDinoCharacter")
+        s.actor_calls.insert("TestMount2", dino_layout.clone())
+        let cryo_w = actor_request(dino_layout, "Multi_OnCryo", [wire_object(0u32)])?
+        s.actor_message(drop_content(""), mount2, false, ClientNetGuidCache.new(), cryo_w.num_bits, cryo_w.buf.view_of())
+        assert(s.host.has_run("TestMount2", "BP_OnCryo"))
     }
 }

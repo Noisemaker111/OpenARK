@@ -49,8 +49,8 @@ fn ClientScripts.play_dying(mut s: ClientScripts, files: DropContent, cache: Cli
 
 fn projectile_call(name: str) -> bool { name == "ClientNetExplode" || name == "ClientNetDestroy" }
 
-/// @derived ShooterGame.pdb AShooterProjectile::ClientNetExplode_Implementation, ClientNetDestroy_Implementation
-/// @runs AShooterProjectile::Explode AShooterProjectile::OnExplode
+/// @derived ShooterGame.pdb AShooterProjectile::ClientNetExplode_Implementation, ClientNetDestroy_Implementation, BP_IgnoreProjectileImpact
+/// @runs AShooterProjectile::Explode AShooterProjectile::OnExplode AShooterProjectile::BP_IgnoreProjectileImpact
 fn ClientScripts.projectile_message(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h: WireHeard) {
     if !s.host.is_a(id, "ShooterProjectile") || s.host.held(id, "Role").as_i32() == 3i32 { return }
     if h.call.name == "ClientNetDestroy" {
@@ -62,5 +62,6 @@ fn ClientScripts.projectile_message(mut s: ClientScripts, id: blood_ark_bpvm.Obj
         let _ = s.faults.insert("ClientNetExplode  unresolved impact reference")
         return
     }
+    if s.host.raise(id, "BP_IgnoreProjectileImpact", [hit.clone()]) is .Some(.Bool(ignore)) && ignore { return }
     s.host.client_explosion(id, move hit)
 }

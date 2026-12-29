@@ -25,6 +25,7 @@ fn ClientScripts.container_active(mut s: ClientScripts, files: DropContent, cach
     s.host.keep(id, "ReplicatedFuelItemColorIndex", .Int(colour))
     s.host.keep(id, "LastActiveStateChangeTime", .Double(s.host.world_time))
     let active = h.word("bSetActive").n != 0u64
+    if active && !s.day_cycle_allows_structure(id) { return }
     if active == s.host.held(id, "bContainerActivated").as_bool() { return }
     s.host.keep(id, "bContainerActivated", .Bool(active))
     if !s.host.held(id, "bReplicateLastActivatedTime").as_bool() {

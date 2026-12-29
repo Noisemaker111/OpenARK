@@ -27,6 +27,7 @@ struct ScriptControls {
     fire: AttackButton = AttackButton {}
     target: AttackButton = AttackButton {}
     jump_keys: u32 = 0u32
+    reload_keys: u32 = 0u32
     jump_owner: Option<blood_ark_bpvm.ObjectId> = .None
 }
 
@@ -105,6 +106,7 @@ fn ScriptControls.configure(mut c: ScriptControls, text: str) {
     for k in c.keys {
         if k.axis { continue }
         if k.action == "Jump" { c.jump_keys = c.jump_keys | k.mask }
+        if k.action == "Reload" { c.reload_keys = c.reload_keys | k.mask }
         if k.action == "Fire" { c.fire.keys = c.fire.keys | k.mask }
         if k.action == "Targeting" { c.target.keys = c.target.keys | k.mask }
     }
@@ -222,16 +224,21 @@ fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNative
 }
 
 /// Check whether any active buff blocks a client input type, and let a ridden dino intercept movement axes.
-/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight
-/// @runs APrimalBuff::BPCheckPreventInput APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight
+/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput
+/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput
 fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                             input_type: u8, forward: f32, right: f32) -> (bool, bool) {
     if !host.is_valid_object(who) { return (true, true) }
     for buff in host.active_buff_actors(who) {
         if !host.is_valid_object(buff) { continue }
+        let _ = host.raise(buff, "BPOnInputEvent", [.Byte(input_type)])
         if host.raise(buff, "BPCheckPreventInput", [.Byte(input_type)]) is .Some(.Bool(blocked)) && blocked {
             return (true, true)
         }
+    }
+    if host.is_a(who, "PrimalCharacter") && forward != 0.0f32 {
+        let _ = host.raise(who, "BPShouldLimitForwardDirection", [])
+        let _ = host.raise(who, "BPModifyForwardDirectionInput", [.Vector(blood_ark_bpvm.Vec3.new(forward, right, 0.0f32))])
     }
     if !host.is_a(who, "PrimalDinoCharacter") { return (false, false) }
     let block_fwd = forward != 0.0f32 && match host.raise(who, "BP_InterceptMoveForward", [.Float(forward)]) {
@@ -250,8 +257,8 @@ fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.Ar
     c.jump_owner = .None
 }
 
-/// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart, APrimalDinoCharacter::BPHandleUseButtonPress
-/// @runs APawn::InputDelegateBinding APrimalDinoCharacter::BPHandleUseButtonPress
+/// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart, APrimalDinoCharacter::BPHandleUseButtonPress, AShooterWeapon::BP_OnReloadNotify
+/// @runs APawn::InputDelegateBinding APrimalDinoCharacter::BPHandleUseButtonPress AShooterWeapon::BP_OnReloadNotify
 fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, files: DropContent,
                            pc: Option<blood_ark_bpvm.ObjectId>, pawn: Option<blood_ark_bpvm.ObjectId>, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
     if c.fire.owner != pawn || blocked { c.fire.cancel(mut host, true) }
@@ -297,6 +304,11 @@ fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNa
             if fwd != 0.0f32 || right != 0.0f32 { let _ = ScriptControls.move_axes(mut host, actor, 0u8, fwd, right) }
             if (frame.key_mask & WIN_KEY_E) != 0u32 && (c.previous & WIN_KEY_E) == 0u32 && host.is_a(actor, "PrimalDinoCharacter") {
                 let _ = host.raise(actor, "BPHandleUseButtonPress", [.Object(pc)])
+            }
+            if c.reload_keys != 0u32 && (frame.key_mask & c.reload_keys) != 0u32 && (c.previous & c.reload_keys) == 0u32 && host.is_a(actor, "ShooterCharacter") {
+                if host.held(actor, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
+                    let _ = host.raise(weapon, "BP_OnReloadNotify", [])
+                }
             }
             c.jump(mut host, actor, frame.key_mask, consumed)
         }
