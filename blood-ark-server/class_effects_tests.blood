@@ -215,3 +215,39 @@ test "a mixed-case class export resolves through its actual cooked native parent
         assert item.method_effect(name, state).is_none()
     }
 }
+
+test "a class method reads the inherited struct even when given an older whole struct" {
+    let gun = native_settings("ShooterWeapon")
+    let method = "AShooterWeapon::UsesAmmo"
+    assert gun.method_effect(method, "member") == .Some("T")
+    gun.values.insert("WeaponConfig", .Row { fields: [("AmmoPerClip", Setting.Whole { v: 7i32 })].to_vec() })
+    assert gun.method_effect(method, "member|.WeaponConfig=(WeaponData bUsesAmmo=F)") == .Some("T")
+    assert gun.method_effect(method, "member|.WeaponConfig.bUsesAmmo=F").is_none()
+    assert gun.member_property("WeaponConfig.AmmoPerClip") == .Some(.Whole { v: 7i32 })
+    gun.values.insert("WeaponConfig", .Row { fields: [("bUsesAmmo", Setting.Flag { v: false })].to_vec() })
+    assert gun.method_effect(method, "member") == .Some("F")
+    gun.values.insert("WeaponConfig", .Row { fields: [("bUsesAmmo", Setting.Whole { v: 1i32 })].to_vec() })
+    assert gun.method_effect(method, "member").is_none()
+}
+
+test "a class method reads named and binary components with the same layout" {
+    let shape = native_settings("BoxComponent")
+    let method = "UBoxComponent::IsZeroExtent"
+    assert shape.method_effect(method, "member") == .Some("F")
+    let zero = Setting.Number { v: 0.0f32 }
+    shape.values.insert("BoxExtent", .List { items: [zero.clone(), zero.clone(), zero.clone()] })
+    assert shape.method_effect(method, "member") == .Some("T")
+    shape.values.insert("BoxExtent", .List { items: [zero.clone(), zero] })
+    assert shape.method_effect(method, "member").is_none()
+}
+
+@tag("game-files")
+test "cooked weapon and buff struct members reach their generated methods" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let buff = read_class_settings(roots, "/Game/Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitterStructure")
+        assert buff.method_effect("APrimalBuff::GetBuffType_Implementation", "member") == .Some("2")
+        let net = read_class_settings(roots, "/Game/Abyss/CoreBlueprints/Weapons/WeapDippingNet")
+        assert net.method_effect("AShooterWeapon::UsesAmmo", "exec") == .Some("T")
+    }
+}

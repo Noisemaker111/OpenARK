@@ -31,6 +31,29 @@ priv fn Setting.effect_input(v: Setting, kind: str) -> Option<str> {
     }
 }
 
+/// Read an inline member from a registered struct. Cooked vectors and
+/// rotations store three floats in order instead of tagged fields.
+/// @derived UE4.5 UStructProperty::SerializeItem, FVector and FRotator
+fn ClassSettings.member_property(s: ClassSettings, key: str) -> Option<Setting> {
+    let dot = key.find(".") catch { NotFound => return s.property(key) }
+    let root = s.property(key[0u64..dot].clone()) ?? return .None
+    let member = key[dot + 1u64..key.len()].clone()
+    if root is .Row { fields } {
+        for i in 0..fields.len() {
+            if fields[i].0 == member { return .Some(fields[i].1.clone()) }
+        }
+        return .None
+    }
+    let index = match member {
+        "X" | "Pitch" => 0u64
+        "Y" | "Yaw" => 1u64
+        "Z" | "Roll" => 2u64
+        _ => return .None
+    }
+    let n = root.vector_field(member, index) ?? return .None
+    .Some(.Number { v: n })
+}
+
 /// Combine a native argument and actor-state frame with the settings of this
 /// receiver. Return the result, writes and calls in the generated method's order.
 /// State may supply other fields but cannot replace any bound class input.
@@ -54,10 +77,13 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
             if eq <= 1u64 || names.contains(p[1u64..eq].clone()) { return .None }
             let key = p[1u64..eq].clone()
             let word = p[eq + 1u64..p.len()].clone()
-            // Older frames carry the whole TArray or TSubclassOf descriptor
-            // even for methods reading just the count or class. Discard that
-            // descriptor. Only the property's independently loaded value runs.
+            // Older frames carry whole containers or structs. Discard these
+            // descriptors when every read comes from the loaded property.
             let composite = for j in 0..required.len() {
+                if required[j].0.starts_with("$key.") {
+                    if !word.starts_with("(") || !word.ends_with(")") { return .None }
+                    break true
+                }
                 if required[j].0 != key { continue }
                 let ty = required[j].1
                 break (ty == "count" && (word == "[]" || word.starts_with("(Container ")))
@@ -77,7 +103,7 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
     }
     for i in 0..required.len() {
         let (key, kind) = required[i]
-        let value = s.property(key) ?? return .None
+        let value = s.member_property(key) ?? return .None
         let word = if kind.starts_with("u") && value is .Text { v: label } {
             blood_ark_server_functions.setting_enum(source, key, label) ?? return .None
         } else { value.effect_input(kind) ?? return .None }

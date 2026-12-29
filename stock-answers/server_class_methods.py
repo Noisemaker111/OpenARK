@@ -1,9 +1,11 @@
 """Bind the native server reader's full effects to reflected class inputs."""
 from collections import Counter, defaultdict
+from functools import lru_cache
 import io
 import re
 
-from native_blood import ROOT, Unread
+from native_blood import ROOT, Unread, image
+from setting_properties import checked_field, registered
 from server_queries import member_path
 from setting_readers import touched
 from setting_sites import direct
@@ -49,6 +51,60 @@ def method_inputs(fn, settings):
                 yield name, leaf.kind
 
 
+@lru_cache(maxsize=1)
+def struct_properties():
+    return image.cached("server-setting-properties", registered)
+
+
+def struct_inputs(fn, settings):
+    """A struct can leave the frame only if the loader supplies every leaf the method reads."""
+    layouts = fn.made.reader.a.layouts
+    reads = [leaf for leaf in fn.touched.get("this", ()) if ("this", leaf) in fn.m.reads]
+    for key in sorted(touched(fn, layouts, settings)):
+        owner, field = key.split("::")
+        prefix = "." + field + "."
+        if not any(p.startswith(prefix) for leaf in reads for p in leaf.paths):
+            continue
+        prop = struct_properties().get(key.lower())
+        if not prop or prop["kind"] != "StructProperty" or prop["ArrayDim"] != 1:
+            continue
+        try:
+            name, info = checked_field(layouts, owner, prop)
+        except image.Unanswered:
+            continue
+        if name != field or layouts.field(fn.m.kind, field) != info:
+            continue
+        offset, size, _, _, decl = info
+        start, end = offset * 8, (offset + size) * 8
+        if any(base == "this" and start <= leaf.at < end for base, leaf in fn.m.writes):
+            continue
+        members = []
+        for leaf in reads:
+            if leaf.at + leaf.width <= start or leaf.at >= end:
+                continue
+            if len(leaf.paths) != 1 or not leaf.paths[0].startswith(prefix):
+                break
+            path = leaf.paths[0][1:]
+            if path.count(".") != 1 or not member_path(layouts, fn.m.kind, leaf, path):
+                break
+            kind = leaf.kind
+            if kind == "obj":
+                member = layouts.field(decl.split()[0], path.split(".")[1])[-1]
+                if not re.fullmatch(r"U\w+\* \w+", member):
+                    break
+                kind = "asset"
+            elif kind not in ("bool", "i32", "f32", "name"):
+                break
+            members.append((path, kind))
+        else:
+            yield from members
+
+
+def bound_inputs(fn, settings):
+    yield from method_inputs(fn, settings)
+    yield from struct_inputs(fn, settings)
+
+
 def extend(made, groups):
     """Keep RPC dispatch separate. Only the server's class API can select additional bodies."""
     settings = {key for line in (ROOT / "ark-server-list/stock.tsv").read_text().splitlines()
@@ -74,7 +130,7 @@ def extend(made, groups):
         if not fn:
             stops[made.why[name]] += 1
             continue
-        fields = sorted(set(method_inputs(fn, settings)))
+        fields = sorted(set(bound_inputs(fn, settings)))
         if not fields:
             continue
         extra.append(made.functions[-1])
@@ -170,13 +226,13 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
     for name, original in sorted(dependent.items()):
         owner, fields, _ = methods[name]
         receivers = {kind for base in reader.events.parents(owner) for field, _ in fields
-                     for kind in by_key.get(base + "::" + field, ())
+                     for kind in by_key.get(base + "::" + field.partition(".")[0], ())
                      if kind != owner and owner in reader.events.parents(kind)}
         for kind in sorted(receivers):
             fn = made.add(name, receiver=kind)
             label = f"{name}@{kind}"
             arm = f'        ("{name}", "{kind[1:]}") => '
-            actual = sorted(set(method_inputs(fn, settings))) if fn else []
+            actual = sorted(set(bound_inputs(fn, settings))) if fn else []
             if not fn or not actual:
                 out.append(arm + ".None")
                 blocked += 1
