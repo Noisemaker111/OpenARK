@@ -172,14 +172,18 @@ pub fn call_primal_thunk(
 ) -> Option<Option<Value>> {
     let v: Option<Value> = match lower_name {
         // --- PrimalCharacter & PrimalDinoCharacter ---
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPIsTamed TargetingTeam > 49999
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPIsTamed (0x6d13f0): 49999 < TargetingTeam
         "bpistamed" | "istamed" => {
             let tamed = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") {
                     .Some(pv) => pv.as_i32() >= 50_000i32
-                    .None => match host.statuses.get_view(id.id) {
-                        .Some(st) => st.is_tamed
-                        .None => false
+                    .None => if host.lists_nobody {
+                        false
+                    } else {
+                        match host.statuses.get_view(id.id) {
+                            .Some(st) => st.is_tamed
+                            .None => false
+                        }
                     }
                 }
                 .None => false
@@ -246,9 +250,13 @@ pub fn call_primal_thunk(
             let wild = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") {
                     .Some(pv) => pv.as_i32() < 50_000i32
-                    .None => match host.statuses.get_view(id.id) {
-                        .Some(st) => !st.is_tamed
-                        .None => true
+                    .None => if host.lists_nobody {
+                        true
+                    } else {
+                        match host.statuses.get_view(id.id) {
+                            .Some(st) => !st.is_tamed
+                            .None => true
+                        }
                     }
                 }
                 .None => false
@@ -1763,7 +1771,7 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(in_range))
         }
-        // @derived ShooterGameServer.pdb AAIController::MoveToActor (EPathFollowingRequestResult: 0=Failed, 1=AlreadyAtGoal, 2=RequestSuccessful)
+        // @derived ShooterGameServer.pdb AAIController::MoveToActor (0x2257c80), HasReached (0x22584e0): null Pawn => AlreadyAtGoal (1)
         "movetoactor" => {
             let tgt = arg_at(args, 0).as_object()
             let radius = arg_at(args, 1).as_f32()
@@ -1774,14 +1782,18 @@ pub fn call_primal_thunk(
                 host.ai_controllers.insert(ai_id.id, move st)
                 host_set_prop_quiet(mut host, ai_id, "MoveAcceptanceRadius", .Float(radius))
                 if tgt is .Some(goal) {
-                    let pawn = host.held(ai_id, "Pawn").as_object() ?? ai_id
-                    let a = host.get_actor_location(pawn)
-                    let b = host.get_actor_location(goal)
-                    let dx = a.x - b.x
-                    let dy = a.y - b.y
-                    let dz = a.z - b.z
-                    let r = if radius < 0.0f32 { 50.0f32 } else { radius }
-                    res = if (dx * dx + dy * dy + dz * dz) <= r * r { 1u8 } else { 2u8 }
+                    res = match host.held(ai_id, "Pawn").as_object() {
+                        .None => 1u8
+                        .Some(pawn) => {
+                            let a = host.get_actor_location(pawn)
+                            let b = host.get_actor_location(goal)
+                            let dx = a.x - b.x
+                            let dy = a.y - b.y
+                            let dz = a.z - b.z
+                            let r = if radius < 0.0f32 { 50.0f32 } else { radius }
+                            if (dx * dx + dy * dy + dz * dz) <= r * r { 1u8 } else { 2u8 }
+                        }
+                    }
                 }
             }
             .Some(.Byte(res))
