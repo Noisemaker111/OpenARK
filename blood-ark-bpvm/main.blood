@@ -360,11 +360,18 @@ priv fn cmd_disasm(uasset: str, filter: str) -> u8 needs { std.sys.Fs, std.sys.S
 /// Each package's lines under a line with its file. A file that cannot be read says so in its place.
 priv fn cmd_in_memory(files: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let failed = false
-    for i in 1..files.len() {
+    let scan = files[0] == "script-inputs"
+    let stride = if scan { 2u64 } else { 1u64 }
+    for n in 0..((files.len() - 1u64) / stride) {
+        let i = (n + 1u64) * stride
         write_line("package\t${files[i]}")
         try {
             let raw = std.sys.Fs.read(files[i])?
             let lines = package_in_memory(raw.view_of())?
+            if scan {
+                let deps = script_inputs(files[i - 1u64], lines)
+                for k in 0..deps.len() { write_line(deps[k]) }
+            }
             for k in 0..lines.len() { write_line(lines[k]) }
         } catch {
             std.sys.IoError { .. } => { failed = true; write_line("error\tcould not read it") }
@@ -1339,7 +1346,7 @@ pub fn main() -> u8 {
         if sub == "disasm" && args.len() >= 2 {
             return cmd_disasm(args[1], if args.len() > 2 { args[2].clone() } else { "" })
         }
-        if sub == "in-memory" && args.len() >= 2 {
+        if (sub == "in-memory" && args.len() >= 2) || (sub == "script-inputs" && args.len() >= 3 && args.len() % 2u64 == 1u64) {
             return cmd_in_memory(args)
         }
         if sub == "script-answers" && args.len() >= 3 {

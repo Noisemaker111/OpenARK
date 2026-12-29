@@ -194,6 +194,167 @@ pub fn shift_clocks(bytes: &mut [u8], clocks: &[usize], by: f64) -> Result<(), S
     Ok(())
 }
 
+/// How a property's UE4 type affects `FObjectReader` deserialization.
+///
+/// World saves are written by `FSaveFileObjectWriter` (`UsingSaveOverride() == true`), where
+/// `UWeakObjectProperty::SerializeItem` routes through `operator<<(FArchive&, FWeakObjectPtr&)`
+/// and writes an 8-byte `(kind=0, index)` object link. `FObjectReader` inherits
+/// `FArchive::UsingSaveOverride() == false`, so `UWeakObjectProperty::SerializeItem` reads only
+/// a 4-byte `i32` object index. Leaving 8 bytes in the stream leaves 4 unread bytes before the
+/// next `FPropertyTag`, desyncing `FObjectReader` and setting `ArIsError = true` for the rest
+/// of the record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind<S> {
+    Other,
+    WeakObject,
+    WeakObjectArray,
+    Struct(S),
+    StructArray(S),
+}
+
+fn adapt_properties<S: Copy>(
+    r: &mut Reader<'_>,
+    owner: S,
+    lookup: &mut impl FnMut(S, &str) -> FieldKind<S>,
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    loop {
+        let tag_start = r.at;
+        let name = r.text()?;
+        if name == "None" {
+            out.extend_from_slice(&r.all[tag_start..r.at]);
+            return Ok(());
+        }
+        let kind = r.text()?;
+        out.extend_from_slice(&r.all[tag_start..r.at]);
+        let size = r.count()?;
+        let index = r.i32()?;
+        let size_out_pos = out.len();
+        out.extend_from_slice(&(size as i32).to_le_bytes());
+        out.extend_from_slice(&index.to_le_bytes());
+        if kind == "BoolProperty" {
+            out.extend_from_slice(r.take(1)?);
+            continue;
+        }
+        let sub = if matches!(kind.as_str(), "StructProperty" | "ArrayProperty" | "ByteProperty") {
+            let sub_start = r.at;
+            let s = r.text()?;
+            out.extend_from_slice(&r.all[sub_start..r.at]);
+            s
+        } else {
+            String::new()
+        };
+        let val_start_in = r.at;
+        let val_start_out = out.len();
+        match (kind.as_str(), lookup(owner, &name)) {
+            ("ObjectProperty", FieldKind::WeakObject) => {
+                if size == 4 {
+                    out.extend_from_slice(r.take(4)?);
+                } else if size == 8 {
+                    let link_kind = r.i32()?;
+                    let target = r.i32()?;
+                    if link_kind != 0 {
+                        return Err(format!("{name}: weak object link has non-index kind {link_kind}"));
+                    }
+                    out.extend_from_slice(&target.to_le_bytes());
+                } else {
+                    return Err(format!("{name}: weak object link of {size} bytes"));
+                }
+            }
+            ("ArrayProperty", FieldKind::WeakObjectArray) if sub == "ObjectProperty" => {
+                let count = r.count()?;
+                out.extend_from_slice(&(count as i32).to_le_bytes());
+                if size == 4 + count * 4 {
+                    out.extend_from_slice(r.take(count * 4)?);
+                } else {
+                    for i in 0..count {
+                        let link_kind = r.i32()?;
+                        let target = r.i32()?;
+                        if link_kind != 0 {
+                            return Err(format!("{name}[{i}]: weak object link has non-index kind {link_kind}"));
+                        }
+                        out.extend_from_slice(&target.to_le_bytes());
+                    }
+                }
+            }
+            ("StructProperty", FieldKind::Struct(inner)) if !PLAIN_STRUCTS.contains(&sub.as_str()) => {
+                adapt_properties(r, inner, lookup, out).map_err(|e| format!("{name}.{e}"))?;
+            }
+            ("ArrayProperty", FieldKind::StructArray(inner)) if sub == "StructProperty" => {
+                let count = r.count()?;
+                out.extend_from_slice(&(count as i32).to_le_bytes());
+                for i in 0..count {
+                    adapt_properties(r, inner, lookup, out).map_err(|e| format!("{name}[{i}].{e}"))?;
+                }
+            }
+            _ => {
+                out.extend_from_slice(r.take(size)?);
+            }
+        }
+        if r.at != val_start_in + size {
+            return Err(format!("{name}: its value is {} bytes, not {size}", r.at - val_start_in));
+        }
+        let new_size = (out.len() - val_start_out) as i32;
+        out[size_out_pos..size_out_pos + 4].copy_from_slice(&new_size.to_le_bytes());
+    }
+}
+
+/// Rewrites a world-save record into the byte layout `FObjectReader` (`UsingSaveOverride() == false`)
+/// expects, shrinking `WeakObjectProperty` links from 8 bytes `(0, index)` to 4 bytes `index` and
+/// recomputing all affected `FPropertyTag` sizes and part `DataOffset`s.
+pub fn adapt_for_object_reader<S: Copy>(
+    bytes: &[u8],
+    part_structs: &[S],
+    mut lookup: impl FnMut(S, &str) -> FieldKind<S>,
+) -> Result<Vec<u8>, String> {
+    let mut r = Reader { all: bytes, at: 0 };
+    let n = r.count()?;
+    if n == 0 || n > MAX_PARTS {
+        return Err(format!("record of {n} parts"));
+    }
+    if part_structs.len() != n {
+        return Err(format!("expected {n} part schemas, got {}", part_structs.len()));
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&bytes[..r.at]);
+    let mut offset_slots = Vec::with_capacity(n);
+    let mut old_starts = Vec::with_capacity(n);
+    for _ in 0..n {
+        let head_start = r.at;
+        r.take(16)?;
+        let _class = r.text()?;
+        let _is_item = r.i32()?;
+        let name_count = r.count()?;
+        for _ in 0..name_count {
+            let _ = r.text()?;
+        }
+        r.take(8)?;
+        if r.i32()? != 0 {
+            r.take(24)?;
+        }
+        out.extend_from_slice(&bytes[head_start..r.at]);
+        offset_slots.push(out.len());
+        let old_off = u64::from_le_bytes(r.take(8)?.try_into().unwrap()) as usize;
+        if old_off > bytes.len() {
+            return Err(format!("part offset {old_off} past end of record ({})", bytes.len()));
+        }
+        old_starts.push(old_off);
+        out.extend_from_slice(&0u64.to_le_bytes());
+    }
+    for (i, (&old_start, &schema)) in old_starts.iter().zip(part_structs).enumerate() {
+        let next_start = old_starts.iter().copied().filter(|&s| s > old_start).min().unwrap_or(bytes.len());
+        let new_start = out.len() as u64;
+        out[offset_slots[i]..offset_slots[i] + 8].copy_from_slice(&new_start.to_le_bytes());
+        r.at = old_start;
+        adapt_properties(&mut r, schema, &mut lookup, &mut out).map_err(|e| format!("part {i}: {e}"))?;
+        if r.at > next_start {
+            return Err(format!("part {i}: properties ran past next part ({} > {next_start})", r.at));
+        }
+        out.extend_from_slice(&bytes[r.at..next_start]);
+    }
+    Ok(out)
+}
+
 impl Part {
     /// The two halves of an item's or a creature's ID, when it has one.
     pub fn number(&self, name: &str) -> Option<u32> {
@@ -221,7 +382,7 @@ pub use live::{bring_back, is_creature_alive};
 
 #[cfg(target_os = "linux")]
 mod live {
-    use super::{Part, Property, Value, parse_record};
+    use super::{FieldKind, Part, Property, Value, adapt_for_object_reader, parse_record};
     use crate::offsets::*;
     use crate::reflect;
     use crate::ue::{FRotator, FVector, WeakPtr, is_canonical_ptr, is_pending_kill, is_valid_uobj, make_fstring, read_fstring, read_tarray, weak_get};
@@ -528,13 +689,47 @@ mod live {
         }
     }
 
+    fn field_kind(ustruct: usize, name: &str) -> FieldKind<usize> {
+        if !is_canonical_ptr(ustruct) {
+            return FieldKind::Other;
+        }
+        let prop = reflect::property(ustruct, name);
+        if !is_canonical_ptr(prop) {
+            return FieldKind::Other;
+        }
+        match reflect::class_name(prop).as_str() {
+            "WeakObjectProperty" => FieldKind::WeakObject,
+            "StructProperty" => {
+                let s = unsafe { *((prop + STRUCT_PROP_STRUCT) as *const usize) };
+                if is_canonical_ptr(s) { FieldKind::Struct(s) } else { FieldKind::Other }
+            }
+            "ArrayProperty" => {
+                let inner = unsafe { *((prop + ARRAY_INNER) as *const usize) };
+                if !is_canonical_ptr(inner) {
+                    return FieldKind::Other;
+                }
+                match reflect::class_name(inner).as_str() {
+                    "WeakObjectProperty" => FieldKind::WeakObjectArray,
+                    "StructProperty" => {
+                        let s = unsafe { *((inner + STRUCT_PROP_STRUCT) as *const usize) };
+                        if is_canonical_ptr(s) { FieldKind::StructArray(s) } else { FieldKind::Other }
+                    }
+                    _ => FieldKind::Other,
+                }
+            }
+            _ => FieldKind::Other,
+        }
+    }
+
     /// The steps `UWorld::LoadFromFile` takes with one actor once it is spawned.
     unsafe fn load_into(actor: usize, record: &[u8], parts: &[Part], transient: usize, loading: &Loading) -> Result<Vec<String>, String> {
         let sleeps = unsafe { *((actor + ACTOR_STASIS_CHECK_COMPONENT) as *const usize) } != 0;
         if sleeps {
             unsafe { vcall(actor, SLOT_STASIS) };
         }
-        deserialize(actor, record, &parts[0].names[0])?;
+        let classes: Vec<usize> = parts.iter().map(|p| class_named(&p.class)).collect::<Result<_, _>>()?;
+        let adapted = adapt_for_object_reader(record, &classes, field_kind)?;
+        deserialize(actor, &adapted, &parts[0].names[0])?;
         let live = live_parts(parts, actor, transient)?;
         let wrong = differences(parts, &live);
         if !wrong.is_empty() {
@@ -678,5 +873,205 @@ mod tests {
         odd[at..at + 14].copy_from_slice(b"UInt99Property");
         let e = parse_record(&odd).unwrap_err();
         assert!(e.contains("DinoID1") && e.contains("UInt99Property"), "{e}");
+    }
+
+    /// Simulates `FObjectReader` + `UStruct::SerializeTaggedProperties` (no seek past `Tag.Size`):
+    /// reads 4 bytes for `WeakObjectProperty` and 8 bytes for `ObjectProperty`, and fails if any
+    /// property desyncs the stream.
+    fn simulate_object_reader(
+        bytes: &[u8],
+        schemas: &[&str],
+        lookup: &mut impl FnMut(&str, &str) -> FieldKind<&'static str>,
+    ) -> Result<Vec<(usize, Vec<(String, i32)>)>, String> {
+        let mut r = Reader { all: bytes, at: 0 };
+        let n = r.count()?;
+        let mut starts = Vec::with_capacity(n);
+        for _ in 0..n {
+            r.take(16)?;
+            let _ = r.text()?;
+            let _ = r.i32()?;
+            for _ in 0..r.count()? {
+                let _ = r.text()?;
+            }
+            r.take(8)?;
+            if r.i32()? != 0 {
+                r.take(24)?;
+            }
+            starts.push(u64::from_le_bytes(r.take(8)?.try_into().unwrap()) as usize);
+        }
+        fn read_props(
+            r: &mut Reader<'_>,
+            schema: &str,
+            lookup: &mut impl FnMut(&str, &str) -> FieldKind<&'static str>,
+            weak_targets: &mut Vec<(String, i32)>,
+        ) -> Result<(), String> {
+            loop {
+                let name = r.text()?;
+                if name == "None" {
+                    return Ok(());
+                }
+                let kind = r.text()?;
+                let size = r.count()?;
+                let _index = r.count()?;
+                if kind == "BoolProperty" {
+                    r.take(1)?;
+                    continue;
+                }
+                let sub = if matches!(kind.as_str(), "StructProperty" | "ArrayProperty" | "ByteProperty") { r.text()? } else { String::new() };
+                match (kind.as_str(), lookup(schema, &name)) {
+                    ("ObjectProperty", FieldKind::WeakObject) => {
+                        // FObjectReader (`UsingSaveOverride() == false`): reads 4 bytes ONLY.
+                        let idx = r.i32()?;
+                        weak_targets.push((name, idx));
+                    }
+                    ("ArrayProperty", FieldKind::WeakObjectArray) if sub == "ObjectProperty" => {
+                        let count = r.count()?;
+                        for i in 0..count {
+                            let idx = r.i32()?;
+                            weak_targets.push((format!("{name}[{i}]"), idx));
+                        }
+                    }
+                    ("StructProperty", FieldKind::Struct(inner)) if !PLAIN_STRUCTS.contains(&sub.as_str()) => {
+                        read_props(r, inner, lookup, weak_targets)?;
+                    }
+                    ("ArrayProperty", FieldKind::StructArray(inner)) if sub == "StructProperty" => {
+                        let count = r.count()?;
+                        for _ in 0..count {
+                            read_props(r, inner, lookup, weak_targets)?;
+                        }
+                    }
+                    _ => {
+                        r.take(size)?;
+                    }
+                }
+            }
+        }
+        let mut results = Vec::new();
+        // `UObjectSerializer::DeSerializeObject` deserializes parts in reverse order (`n-1` down to `0`).
+        for i in (0..n).rev() {
+            r.at = starts[i];
+            let mut weak_targets = Vec::new();
+            read_props(&mut r, schemas[i], lookup, &mut weak_targets).map_err(|e| format!("part {i}: {e}"))?;
+            let next_start = starts.iter().copied().filter(|&s| s > starts[i]).min().unwrap_or(bytes.len());
+            let trailing = next_start - r.at;
+            if trailing != 4 && trailing != 8 {
+                return Err(format!("part {i}: unexpected trailing length {trailing}"));
+            }
+            results.push((i, weak_targets));
+        }
+        Ok(results)
+    }
+
+    #[test]
+    fn adapt_for_object_reader_shrinks_weak_object_links_for_multi_part_creature_with_items() {
+        let mut b = 5i32.to_le_bytes().to_vec();
+        let mut starts = Vec::new();
+        for (class, item, names, stands) in [
+            ("Argent_Character_BP_C", 0, vec!["Argent_1"], true),
+            ("DinoCharacterStatusComponent_BP_Argent_C", 0, vec!["Status_0", "Argent_1"], false),
+            ("DinoTamedInventoryComponent_Argent_C", 0, vec!["Inv_0", "Argent_1"], false),
+            ("PrimalItemArmor_ArgentavisSaddle_C", 1, vec!["Saddle_1000"], false),
+            ("PrimalItemConsumable_RawMeat_C", 1, vec!["Meat_1001"], false),
+        ] {
+            b.extend([7u8; 16]);
+            text(&mut b, class);
+            b.extend(i32::to_le_bytes(item));
+            b.extend((names.len() as i32).to_le_bytes());
+            names.iter().for_each(|n| text(&mut b, n));
+            b.extend([0u8; 8]);
+            b.extend(i32::from(stands).to_le_bytes());
+            if stands {
+                [1f32, 2., 3., 0., 90., 0.].iter().for_each(|f| b.extend(f.to_le_bytes()));
+            }
+            starts.push(b.len());
+            b.extend([0u8; 8]);
+        }
+        let begin = |b: &mut Vec<u8>, i: usize| {
+            let at = b.len() as u64;
+            b[starts[i]..starts[i] + 8].copy_from_slice(&at.to_le_bytes());
+        };
+        begin(&mut b, 0);
+        tag(&mut b, "MyCharacterStatusComponent", "ObjectProperty", 8, 0);
+        b.extend(0i32.to_le_bytes());
+        b.extend(1i32.to_le_bytes());
+        tag(&mut b, "MyInventoryComponent", "ObjectProperty", 8, 0);
+        b.extend(0i32.to_le_bytes());
+        b.extend(2i32.to_le_bytes());
+        text(&mut b, "None");
+        b.extend([0, 0, 0, 0, 1, 0, 0, 0]);
+        begin(&mut b, 1);
+        tag(&mut b, "BaseCharacterLevel", "IntProperty", 4, 0);
+        b.extend(261i32.to_le_bytes());
+        text(&mut b, "None");
+        b.extend([0u8; 4]);
+        begin(&mut b, 2);
+        tag(&mut b, "InventoryItems", "ArrayProperty", 20, 0);
+        text(&mut b, "ObjectProperty");
+        b.extend(2i32.to_le_bytes());
+        b.extend(0i32.to_le_bytes());
+        b.extend(3i32.to_le_bytes());
+        b.extend(0i32.to_le_bytes());
+        b.extend(4i32.to_le_bytes());
+        text(&mut b, "None");
+        b.extend([0u8; 4]);
+        for (part_idx, qty) in [(3usize, 1i32), (4usize, 20i32)] {
+            begin(&mut b, part_idx);
+            let mut id = Vec::new();
+            tag(&mut id, "ItemID1", "UInt32Property", 4, 0);
+            id.extend((part_idx as u32).to_le_bytes());
+            tag(&mut id, "ItemID2", "UInt32Property", 4, 0);
+            id.extend(99u32.to_le_bytes());
+            text(&mut id, "None");
+            tag(&mut b, "ItemId", "StructProperty", id.len() as i32, 0);
+            text(&mut b, "ItemNetID");
+            b.extend(id);
+            tag(&mut b, "OwnerInventory", "ObjectProperty", 8, 0);
+            b.extend(0i32.to_le_bytes());
+            b.extend(2i32.to_le_bytes());
+            tag(&mut b, "ItemQuantity", "IntProperty", 4, 0);
+            b.extend(qty.to_le_bytes());
+            text(&mut b, "None");
+            b.extend([0u8; 4]);
+        }
+
+        let schemas = ["Dino", "Status", "Inventory", "Item", "Item"];
+        let mut lookup = |cls: &str, prop: &str| match (cls, prop) {
+            ("Item", "OwnerInventory") => FieldKind::WeakObject,
+            ("Item", "ItemId") => FieldKind::Struct("ItemNetID"),
+            _ => FieldKind::Other,
+        };
+
+        assert!(simulate_object_reader(&b, &schemas, &mut lookup).is_err());
+
+        let adapted = adapt_for_object_reader(&b, &schemas, &mut lookup).unwrap();
+        assert_eq!(adapted.len(), b.len() - 8);
+        let decoded = simulate_object_reader(&adapted, &schemas, &mut lookup).unwrap();
+        assert_eq!(decoded.len(), 5);
+        assert_eq!(decoded[0], (4, vec![("OwnerInventory".to_string(), 2)]));
+        assert_eq!(decoded[1], (3, vec![("OwnerInventory".to_string(), 2)]));
+    }
+
+    #[test]
+    fn adapt_for_object_reader_handles_real_lost_dino_record() {
+        let req = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../openark-mod-check/lost_dino.req")).unwrap();
+        let body = &req[req.windows(2).position(|w| w == b"\n\n").unwrap() + 2..];
+        let parts = parse_record(body).unwrap();
+        assert_eq!(parts.len(), 23);
+        let schemas: Vec<&str> = parts.iter().map(|p| if p.is_item { "Item" } else { "Other" }).collect();
+        let mut lookup = |cls: &str, prop: &str| match (cls, prop) {
+            ("Item", "OwnerInventory") => FieldKind::WeakObject,
+            ("Item", "ItemId") => FieldKind::Struct("ItemNetID"),
+            _ => FieldKind::Other,
+        };
+        assert!(simulate_object_reader(body, &schemas, &mut lookup).is_err());
+        let adapted = adapt_for_object_reader(body, &schemas, &mut lookup).unwrap();
+        let item_count = parts.iter().filter(|p| p.is_item).count();
+        assert_eq!(item_count, 20);
+        assert_eq!(adapted.len(), body.len() - item_count * 4);
+        let decoded = simulate_object_reader(&adapted, &schemas, &mut lookup).unwrap();
+        assert_eq!(decoded.len(), 23);
+        for (part_idx, weak_links) in decoded.iter().take(item_count) {
+            assert_eq!(weak_links.as_slice(), &[("OwnerInventory".to_string(), 2)], "part {part_idx}");
+        }
     }
 }

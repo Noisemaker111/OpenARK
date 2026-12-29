@@ -1924,7 +1924,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             if target is .Some(id) {
                 let pin = arg_at(args, 1).as_i32()
                 let cur_pin = host.held(id, "CurrentPinCode").as_i32()
-                if cur_pin == 0i32 || cur_pin == pin {
+                if cur_pin != 0i32 && cur_pin == pin {
                     host.keep(id, "bIsActivated", .Bool(arg_at(args, 2).as_bool()))
                     ok = true
                 }

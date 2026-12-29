@@ -122,7 +122,7 @@ fn ScriptControls.load(mut c: ScriptControls, root: str) needs { std.sys.Fs } {
 }
 
 /// @derived ShooterGame.pdb UInputDelegateBinding::BindInputDelegates, UInputActionDelegateBinding::BindToInputComponent,
-/// UInputAxisDelegateBinding::BindToInputComponent. Siblings do not override one another.
+/// UInputAxisDelegateBinding::BindToInputComponent, UInputKeyDelegateBinding::BindToInputComponent. Siblings do not override one another.
 fn actor_listeners(files: DropContent, package: str) -> Vec<InputListener> needs { std.sys.Fs } {
     let out = Vec.new<InputListener>()
     let at = package.clone()
@@ -144,14 +144,21 @@ fn actor_listeners(files: DropContent, package: str) -> Vec<InputListener> needs
                 for item in pkg.exports {
                     if item.object_name != name || pkg.resolve_object_name(item.outer) != ex.object_name { continue }
                     let kind = pkg.class_of(item)
-                    if kind != "InputActionDelegateBinding" && kind != "InputAxisDelegateBinding" { continue }
+                    if kind != "InputActionDelegateBinding" && kind != "InputAxisDelegateBinding" && kind != "InputKeyDelegateBinding" { continue }
                     if item.serial_offset > raw.len() || item.serial_size > raw.len() - item.serial_offset { continue }
                     let v = Reader.at(item.serial_offset, item.serial_offset + item.serial_size)
                     let data = drop_read_stream(pkg, raw.view_of(), mut v) catch { Ue4Error { .. } => continue }
                     let axis = kind == "InputAxisDelegateBinding"
+                    let direct_key = kind == "InputKeyDelegateBinding"
                     for value in drop_items(drop_prop(data, "${kind}s")) {
                         let f = drop_inside(.Some(value.clone()))
-                        let action = drop_text(drop_prop(f, if axis { "InputAxisName" } else { "InputActionName" }))
+                        let action = if direct_key {
+                            let chord = drop_inside(drop_prop(f, "InputChord"))
+                            let k_inner = drop_inside(drop_prop(chord, "Key"))
+                            drop_text(drop_prop(k_inner, "KeyName"))
+                        } else {
+                            drop_text(drop_prop(f, if axis { "InputAxisName" } else { "InputActionName" }))
+                        }
                         let method = drop_text(drop_prop(f, "FunctionNameToBind"))
                         let event = if axis { "Axis" } else { drop_text(drop_prop(f, "InputKeyEvent")) }
                         if action.is_empty() || method.is_empty() || event != "Axis" && event != "IE_Pressed" && event != "IE_Released" { continue }
@@ -202,9 +209,9 @@ fn ScriptControls.deliver(c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeH
 
 /// The native binding belongs to the controlled pawn. Holding a key while changing
 /// mounts or closing a menu must never synthesize a press or release on another pawn.
-/// @derived ShooterGame.pdb APrimalCharacter::SetupPlayerInputComponent, OnStartJump, OnStopJump, ACharacter::OnJumped
+/// @derived ShooterGame.pdb APrimalCharacter::SetupPlayerInputComponent, OnStartJump, OnStopJump, ACharacter::CanJumpInternal, ACharacter::OnJumped
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnStartJump, OnStopJump
-/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents ACharacter::OnJumped
+/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents ACharacter::CanJumpInternal ACharacter::OnJumped
 /// @runs APrimalBuff::bUseBPPreventOnStartJump
 fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId, mask: u32, consumed: u32) {
     if !host.is_a(who, "PrimalCharacter") || !host.is_valid_object(who) { return }
@@ -214,6 +221,7 @@ fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNative
     if was == down { return }
     if down {
         if (mask & keys & ~consumed) == 0u32 { return }
+        if host.raise(who, "CanJumpInternal", []) is .Some(.Bool(ok)) && !ok { return }
         c.jump_owner = .Some(who)
         let _ = host.try_native(who, "OnStartJump", [])
         if host.is_valid_object(who) { let _ = host.raise(who, "OnJumped", []) }
@@ -258,7 +266,7 @@ fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.Ar
 }
 
 /// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart, APrimalDinoCharacter::BPHandleUseButtonPress, AShooterWeapon::BP_OnReloadNotify
-/// @runs APawn::InputDelegateBinding APrimalDinoCharacter::BPHandleUseButtonPress AShooterWeapon::BP_OnReloadNotify
+/// @runs APawn::InputDelegateBinding APrimalBuff::InputDelegateBinding APrimalDinoCharacter::BPHandleUseButtonPress AShooterWeapon::BP_OnReloadNotify
 fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, files: DropContent,
                            pc: Option<blood_ark_bpvm.ObjectId>, pawn: Option<blood_ark_bpvm.ObjectId>, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
     if c.fire.owner != pawn || blocked { c.fire.cancel(mut host, true) }
@@ -272,6 +280,11 @@ fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNa
     for i in 0..host.enabled_input.len() {
         let row = host.enabled_input[host.enabled_input.len() - 1u64 - i]
         if pc == .Some(row.0) { receivers.push(row.1) }
+    }
+    if pawn is .Some(body) {
+        for buff in host.active_buff_actors(body) {
+            if !receivers.contains(buff) { receivers.push(buff) }
+        }
     }
     if pc is .Some(controller) && !receivers.contains(controller) { receivers.push(controller) }
     if pawn is .Some(body) && !receivers.contains(body) { receivers.push(body) }

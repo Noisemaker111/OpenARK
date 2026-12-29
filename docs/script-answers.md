@@ -4,6 +4,11 @@
 interpreter, inside the emulator of [stock-answers](stock-answers.md), and in ours (`blood-ark-bpvm`). Both start from the
 same object in the same state with the same inputs and the same dice. Nobody names a script to it: it walks the list.
 
+File discovery sends up to 64 packages at a time to the compiled Blood Blueprint reader. It returns the libraries,
+classes and enum packages referenced by the script alongside the original interpreter rows. The next pass uses those
+same rows, keyed by the package name, file identity and reader source. A failed or incomplete batch stops discovery
+before any of its rows are saved. The ordinary command builds this reader automatically.
+
 ## Which scripts the client starts
 
 Put `/// @runs Class::Event` on the shipped client code that dispatches the event. This covers event
@@ -281,8 +286,12 @@ instances bind cooked `ActorDelegateBinding` PostProcessVolume enter/leave handl
 as the client camera enters or exits volume bounds.
 Per-frame client HUD, movement, and mission updates also evaluate `HideBuffFromHUD`,
 `PreventActorTargeting`, `PreventJump`, `BPModifyFOV`, `OnLanded`, `BPIsHidden`,
-`BPNotifyLevelUp`, `GetSocketForMeleeTraceForHitBlockers`, `GetPerPlayerWorldIndicators`,
-and `HandleMissionGetPerPlayerIndicators`.
+`BPNotifyLevelUp`, `GetSocketForMeleeTraceForHitBlockers`, `BPGetDebugInfoString`,
+`CanJumpInternal`, `GetPerPlayerWorldIndicators`, `GetCurrentWorldIndicators`,
+`BPGetMissionTimerText`, `OnMissionPhaseEnded`, `HandleMissionGetPerPlayerIndicators`,
+`GetModuleRequirementsMessage`, `BPFormatLeaderboardRow`, `BPFiredWeapon`,
+`BPAccessedInventory`, and `BPUsedOntoItem`, and the client input stack delivers
+`InputKeyDelegateBinding` and active `APrimalBuff` input delegates.
 
 ## Client animation events
 
