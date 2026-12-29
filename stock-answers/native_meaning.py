@@ -2824,6 +2824,18 @@ class Reader:
         out.facts = s.facts | {fact}
         return out
 
+    @staticmethod
+    def split_ite(p):
+        """Peels outer `add`s to find an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
+        base_p, more = p, const(0, 64)
+        while base_p.op == "add":
+            if base_p.a[0].op == "ite":
+                return base_p.a[0], add(base_p.a[1], more)
+            if base_p.a[1].op == "ite":
+                return base_p.a[1], add(base_p.a[0], more)
+            base_p, more = base_p.a[0], add(base_p.a[1], more)
+        return (base_p, more) if base_p.op == "ite" else (None, None)
+
     def fetch(self, p, n, s):
         if p.op == "const":
             at = p.a[0]
@@ -2859,12 +2871,14 @@ class Reader:
                 return self.load(s, "program", at - BASE, n)
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)
         # Read through one of two pointers: one of two values. Nobody reads through nothing.
-        more = const(0, 64)
-        if p.op == "add" and p.a[0].op == "ite":
-            p, more = p.a
-        if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
-            return ite(p.a[0], self.fetch(add(p.a[1], more), n, self.where(s, p.a[0])), self.fetch(add(p.a[2], more), n, self.where(s, no(p.a[0]))))
-        some, off = linear(add(p, more))
+        base_p, more = self.split_ite(p)
+        if base_p is not None:
+            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+                return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
+            if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
+                live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
+                return self.fetch(add(live, more), n, self.where(s, fact))
+        some, off = linear(p)
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "property":
@@ -2873,12 +2887,12 @@ class Reader:
             return node("gmalloc_vt", 64)
         if len(some) == 1 and next(iter(some)).op == "gmalloc_vt" and n == 8:
             return node("gmalloc_fn", 64, off)
-        if row := self.picks(add(p, more), n, s):
+        if row := self.picks(p, n, s):
             v = self.fetch(row[-1][1], n, s)
             for c, one in reversed(row[:-1]):
                 v = ite(c, self.fetch(one, n, s), v)
             return v
-        base, off = self.deeper(*self.reach(add(p, more), s), n)
+        base, off = self.deeper(*self.reach(p, s), n)
         return self.load(s, base, off, n)
 
     # -- instructions
@@ -2912,6 +2926,23 @@ class Reader:
             raise NullRead("reads the null page")
         return self.fetch(at, (w or 8 * op.size) // 8, s)
 
+    def write_at(self, at, v, s, guard=ONE):
+        """Stores `v` at `at` (conditionally under `guard`), splitting `ite` pointers."""
+        n = v.w // 8
+        base_p, more = self.split_ite(at)
+        if base_p is not None:
+            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+                self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
+                self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+                return
+            if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
+                live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
+                self.write_at(add(live, more), v, self.where(s, fact), guard)
+                return
+        for c, one in self.picks(at, n, s) or [(ONE, at)]:
+            cond = both(guard, c)
+            self.store(s, *self.deeper(*self.reach(one, s), n), v if cond is ONE else ite(cond, v, self.fetch(one, n, s)))
+
     def put(self, op, insn, s, v):
         if op.type == x86.X86_OP_REG:
             self.set_reg(s, insn.reg_name(op.reg), v)
@@ -2924,8 +2955,7 @@ class Reader:
                 return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const":
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
-            for c, one in self.picks(at, v.w // 8, s) or [(ONE, at)]:
-                self.store(s, *self.deeper(*self.reach(one, s), v.w // 8), v if c is ONE else ite(c, v, self.fetch(one, v.w // 8, s)))
+            self.write_at(at, v, s)
 
     def condition(self, cc, s):
         if cc not in CONDITIONS:
