@@ -44,41 +44,90 @@ priv fn hex_digits_u64(bits: u64, count: u64) -> str {
 priv fn frame_f32(v: f32) -> str { "f${hex_digits_u64(std.f32.to_bits(v).to_u64(), 8u64)}" }
 priv fn frame_f64(v: f64) -> str { "d${hex_digits_u64(std.f64.to_bits(v), 16u64)}" }
 
-/// Formats a decoded wire RPC argument for `blood_ark_server_functions`.
-/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC argument marshalling
-pub fn rep_value_to_frame(val: RepPropValue) -> str {
+/// Serialize a decoded property in the shape ARK registered for this RPC.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC, UFunction::Children
+priv fn rpc_value(kind: str, val: RepPropValue) -> Option<str> {
     match val {
-        .Bool { v } => if v { "T" } else { "F" }
-        .Byte { v } => "${v}"
-        .Int8 { v } => "${v}"
-        .Int16 { v } => "${v}"
-        .Int32 { v } => "${v}"
-        .Int64 { v } => "${v}"
-        .UInt16 { v } => "${v}"
-        .UInt32 { v } => "${v}"
-        .UInt64 { v } => "${v}"
-        .Float { v } => frame_f32(v)
-        .Double { v } => frame_f64(v)
-        .Name { v } => match v {
-            .Dynamic { text, .. } => "n${text};"
-            .Hardcoded { .. } => "nNone;"
-        }
-        .Str { v } => "s${v};"
-        .Object { v } => if v.is_valid() { "@obj${v.val};" } else { "@;" }
-        .NetworkGuid { v } => if v.is_valid() { "@obj${v.val};" } else { "@;" }
-        .Vector { v } => "(Vector X=${frame_f32(v.x)},Y=${frame_f32(v.y)},Z=${frame_f32(v.z)})"
-        .Vector2D { x, y } => "(Vector2D X=${frame_f32(x)},Y=${frame_f32(y)})"
-        .Rotator { v } => "(Rotator Pitch=${frame_f32(v.pitch)},Yaw=${frame_f32(v.yaw)},Roll=${frame_f32(v.roll)})"
-        .Struct { fields } => {
-            if fields.len() == 2u64 {
-                if fields[0] is .UInt32 { v: id1 } && fields[1] is .UInt32 { v: id2 } {
-                    return "(ItemNetID ItemID1=${id1},ItemID2=${id2})"
+        .Bool { v } => if kind == "Bool" { .Some(if v { "T" } else { "F" }) } else { .None }
+        .Byte { v } => if kind == "Byte" { .Some("$v") } else { .None }
+        .Int8 { v } => if kind == "Int8" { .Some("$v") } else { .None }
+        .Int16 { v } => if kind == "Int16" { .Some("$v") } else { .None }
+        .Int32 { v } => if kind == "Int" { .Some("$v") } else { .None }
+        .Int64 { v } => if kind == "Int64" { .Some("$v") } else { .None }
+        .UInt16 { v } => if kind == "UInt16" { .Some("$v") } else { .None }
+        .UInt32 { v } => if kind == "UInt32" { .Some("$v") } else { .None }
+        .UInt64 { v } => if kind == "UInt64" { .Some("$v") } else { .None }
+        .Float { v } => if kind == "Float" { .Some(frame_f32(v)) } else { .None }
+        .Double { v } => if kind == "Double" { .Some(frame_f64(v)) } else { .None }
+        .Name { v } => {
+            if kind != "Name" { return .None }
+            let name = match v {
+                .Hardcoded { index } => {
+                    if index >= MAX_NETWORKED_HARDCODED_NAME { return .None }
+                    blood_ark_server_functions.builtin_name(index) ?? return .None
+                }
+                .Dynamic { text, number } => {
+                    if number < 0i32 { return .None }
+                    if number == 0i32 { text.clone() } else { "${text}_${number - 1i32}" }
                 }
             }
-            "0"
+            .Some("n${blood_ark_bpvm.frame_quote(name)};")
         }
-        _ => "0"
+        .Str { v } => if kind == "Str" { .Some("s${blood_ark_bpvm.frame_quote(v)};") } else { .None }
+        .Object { v } => {
+            if kind != "Object" && kind != "WeakObject" && kind != "Class" { return .None }
+            .Some(if v.is_valid() { "@obj${v.val};" } else { "@;" })
+        }
+        .NetworkGuid { v } => if kind == "NetworkGUID" { .Some("(NetworkGUID Value=${v.val})") } else { .None }
+        .Vector { v } => {
+            if kind != "Vector" && !kind.starts_with("Vector_NetQuantize") { return .None }
+            .Some("($kind X=${frame_f32(v.x)},Y=${frame_f32(v.y)},Z=${frame_f32(v.z)})")
+        }
+        .Vector2D { x, y } => if kind == "Vector2D" { .Some("(Vector2D X=${frame_f32(x)},Y=${frame_f32(y)})") } else { .None }
+        .Rotator { v } => {
+            if kind != "Rotator" && !kind.starts_with("Rotator_NetQuantize") { return .None }
+            .Some("($kind Pitch=${frame_f32(v.pitch)},Yaw=${frame_f32(v.yaw)},Roll=${frame_f32(v.roll)})")
+        }
+        .Struct { fields } => {
+            let layout = blood_ark_server_functions.rpc_fields(kind) ?? return .None
+            if fields.len() != layout.len() { return .None }
+            let words = Vec.new<str>()
+            for i in 0..fields.len() {
+                let slot = layout[i].split(":")
+                let text = rpc_value(slot[1], fields[i]) ?? return .None
+                words.push("${slot[0]}=$text")
+            }
+            .Some("($kind ${std.text.join(words, ",")})")
+        }
+        .Array { items } => {
+            if !kind.starts_with("[") || !kind.ends_with("]") { return .None }
+            let inner = kind[1u64..kind.len() - 1u64].clone()
+            let words = Vec.new<str>()
+            for i in 0..items.len() { words.push(rpc_value(inner, items[i]) ?? return .None) }
+            .Some("[${std.text.join(words, ",")}]")
+        }
+        .RepMovement { .. } | .UniqueNetId { .. } => .None
     }
+}
+
+/// @derived ShooterGameServer.pdb UFunction::ParmsSize, UClass::FindFunctionByName
+priv fn rpc_inputs(function: str, args: Vec<RepPropValue>) -> Option<str> {
+    let name = function.clone()
+    for suffix in ["_Validate", "_Implementation"] {
+        if name.ends_with(suffix) {
+            name = name[0u64..name.len() - suffix.len()].clone()
+            break
+        }
+    }
+    let .Some(kinds) = blood_ark_server_functions.rpc_parameters(name) else {
+        // Native timer callbacks are not necessarily UFunctions.
+        if name == function && args.is_empty() { return .Some("member") }
+        return .None
+    }
+    if kinds.len() != args.len() { return .None }
+    let words: Vec<str> = ["member"]
+    for i in 0..args.len() { words.push(rpc_value(kinds[i], args[i]) ?? return .None) }
+    .Some(std.text.join(words, "|"))
 }
 
 /// Returns the live field value stored for `actor_guid`, if any.
@@ -107,15 +156,22 @@ pub fn NativeServerRuntime.run_call(
 ) -> Option<str> {
     if !blood_ark_server_functions.has_function(function) { return .None }
     let frame = std.bytes.Bytes.new()
-    frame.push_str("member")
+    frame.push_str(rpc_inputs(function, args) ?? return .None)
+    // The frame addresses a referenced object's fields by its identity. Preserve
+    // aliases when two parameters point to the same pawn or component.
+    let refs = Map.new<str, NetworkGuid>()
+    refs.insert("", actor_guid)
     for i in 0..args.len() {
-        frame.push_str("|${rep_value_to_frame(args[i])}")
+        if args[i] is .Object { v } && v.is_valid() { refs.insert("obj${v.val}.", v) }
     }
-    if rt.actors.lookup(actor_guid.val) is .Some(fields) {
+    let prefixes = refs.keys_view()
+    for j in 0..prefixes.len() {
+        let guid = refs.lookup(prefixes[j]) ?? continue
+        let fields = rt.actors.lookup(guid.val) ?? continue
         let keys = fields.keys_view()
         for i in 0..keys.len() {
             if fields.lookup(keys[i]) is .Some(val) {
-                frame.push_str("|.${keys[i]}=$val")
+                frame.push_str("|.${prefixes[j]}${keys[i]}=$val")
             }
         }
     }
@@ -123,15 +179,20 @@ pub fn NativeServerRuntime.run_call(
     let out = blood_ark_server_functions.run_live(function, text) ?? return .None
     rt.calls_run += 1u64
     let parts = out.split("|")
-    let updated = rt.actors.remove(actor_guid.val) ?? Map.new<str, str>()
     for i in 1..parts.len() {
         let p = parts[i]
         if !p.starts_with(".") { continue }
         let eq = p.find("=") catch { NotFound => continue }
         if eq <= 1u64 { continue }
-        updated.insert(p[1u64..eq].clone(), p[eq + 1u64..p.len()].clone())
+        let key = p[1u64..eq].clone()
+        let dot = key.find(".") catch { NotFound => key.len() }
+        let prefix = if dot < key.len() { key[0u64..dot + 1u64].clone() } else { "" }
+        if !prefix.is_empty() && refs.lookup(prefix) is .Some(target) {
+            rt.set_field(target, key[prefix.len()..key.len()].clone(), p[eq + 1u64..p.len()].clone())
+        } else {
+            rt.set_field(actor_guid, key, p[eq + 1u64..p.len()].clone())
+        }
     }
-    rt.actors.insert(actor_guid.val, move updated)
     .Some(if parts.is_empty() { "-".clone() } else { parts[0].clone() })
 }
 
@@ -184,7 +245,7 @@ pub fn NativeServerRuntime.step_timers(mut rt: NativeServerRuntime, now_secs: f6
 }
 
 /// Validates an incoming client RPC against generated `_Validate` bodies along `classes`.
-/// Returns false only when a generated validator explicitly rejects the call.
+/// A generated validator must accept the decoded arguments before dispatch.
 /// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC validate before dispatch
 pub fn ArkServer.validate_native_rpc(
     mut srv: ArkServer,
@@ -194,13 +255,10 @@ pub fn ArkServer.validate_native_rpc(
 ) -> bool {
     for i in 0..classes.len() {
         let name = "${classes[i]}::${rpc.function_name}_Validate"
-        if srv.native_runtime.run_call(name, actor_guid, rpc.args.clone()) is .Some(ret) {
-            if ret == "F" {
-                srv.native_runtime.validations_rejected += 1u64
-                return false
-            }
-            return true
-        }
+        if !blood_ark_server_functions.has_function(name) { continue }
+        if srv.native_runtime.run_call(name, actor_guid, rpc.args.clone()) == .Some("T") { return true }
+        srv.native_runtime.validations_rejected += 1u64
+        return false
     }
     true
 }

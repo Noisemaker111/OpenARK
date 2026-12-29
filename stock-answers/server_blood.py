@@ -175,7 +175,9 @@ SERVER_NAMESPACE = "blood_ark_server_functions"
 def write_package(made, groups, out=SERVER_OUT):
     """Write the generated server Blood package beside `blood-ark-server`."""
     out.mkdir(parents=True, exist_ok=True)
+    from server_arguments import arguments
     generated = package(made, groups, namespace=SERVER_NAMESPACE, include_lookup=True)
+    generated["arguments.blood"] = arguments()
     for name, text in generated.items():
         (out / name).write_text(text)
     for name in ("frame.blood", "numbers.blood"):
