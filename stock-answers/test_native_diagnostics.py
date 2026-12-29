@@ -100,6 +100,24 @@ class TestNativeDiagnostics(unittest.TestCase):
         self.assertEqual(made.rdata_tables, {1: "one"})
         self.assertEqual(made.why, {"bad": "rejected"})
 
+    def test_native_flow_meets_loops_and_irreducible_edges(self):
+        from native_meaning import Ways, NotPlain
+
+        def ways(edges):
+            return Ways(0, {k: ((), v) for k, v in edges.items()}, {})
+
+        # Cross two bit-set word boundaries. The branch arms meet at block 129.
+        edges = {i: (i + 1,) for i in range(129)}
+        edges.update({0: (1, 129), 129: (130, 131), 130: (129,), 131: ()})
+        graph = ways(edges)
+        self.assertEqual(graph.meet[0], 129)
+        self.assertEqual(graph.meet[129], 131)
+        self.assertEqual(graph.loops, {129: ({129, 130}, frozenset({131}))})
+        self.assertIsNone(ways({0: (1, 2), 1: (), 2: ()}).meet[0])
+        self.assertEqual(ways({0: (0,)}).loops, {0: ({0}, frozenset())})
+        with self.assertRaisesRegex(NotPlain, "two ways in"):
+            ways({0: (1, 2), 1: (2,), 2: (1,)})
+
     def test_instruction_stream_stops_at_branch_and_resumes_across_windows(self):
         import capstone
         from types import SimpleNamespace
