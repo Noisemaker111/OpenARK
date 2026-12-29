@@ -562,8 +562,8 @@ class Function:
                 deep[n] = 1
 
         def view(n):
-            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
-                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") else "u"
+            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "elem" and n.a[2].kind in ("f32", "f64") or n.op == "ite" and self.is_float(n, set()) else \
+                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") or n.op == "elem" and n.a[2].kind in SIGNED else "u"
 
         def reach(told, ends):
             """Everything those statements and values need, with what their loops do inside."""
@@ -581,11 +581,12 @@ class Function:
         def block(told, ends, known):
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
+            put_bases = {b for b, _ in puts(told)}
 
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -974,6 +975,8 @@ class Made:
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
+            if fn.text.count("if ") > 700:
+                raise NotPlain("too many branches to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
             self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding))
