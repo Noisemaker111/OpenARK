@@ -102,19 +102,23 @@ if [ -n "$ask" ]; then
       steam windows "$ARK_DIR"
     fi
     # The Workshop mods, when a class of theirs is asked about.
-    if "$venv/bin/python" stock-answers/script_questions.py files "$one" "$of" "$part" >"$want" && grep -q '^ShooterGame/Content/Mods/' "$want"; then
+    missing_files() { "$venv/bin/python" stock-answers/script_questions.py files "$one" "$of" "$part" >"$want"; }
+    missing_files
+    if grep -q '^ShooterGame/Content/Mods/' "$want"; then
       workshop "$ARK_CONTENT/Mods"
+      missing_files
     fi
-    # A class's file names its parents and the classes its scripts speak of, so each round asks for what the last one named.
+    # Recompute only after fetching files. A class can name parents and other classes.
     : >"$want.before"
-    while "$venv/bin/python" stock-answers/script_questions.py files "$one" "$of" "$part" >"$want" && grep -q . "$want" && ! cmp -s "$want" "$want.before"; do
+    while grep -q . "$want" && ! cmp -s "$want" "$want.before"; do
       cp "$want" "$want.before"
       steam linux "$cache/content"
+      missing_files
     done
   fi
   rm -f "$out"/*.gz
   # What is worked out from ARK's program once is kept, so the first process does it alone.
-  [ -e "$cache/worked-out" ] || { "$venv/bin/python" stock-answers/script_questions.py ask 0 1 "no class has this in its path" "$out/none.gz" && touch "$cache/worked-out"; }
+  [ -e "$cache/worked-out" ] || { "$venv/bin/python" stock-answers/script_questions.py prime && touch "$cache/worked-out"; }
   asked=() cores=$(nproc)
   for k in $(seq 0 $((cores - 1))); do
     "$venv/bin/python" stock-answers/script_questions.py ask $((one + k * of)) $((of * cores)) "$part" "$out/$k.gz" &
