@@ -1,7 +1,7 @@
 // 4thwall check: this PC
 // check.ts - every test in the repo. Pull requests run it in parts (.github/workflows/checks.yml).
 //
-//   bun tools/check.ts [--list] [--no-rust | --rust-only [--changed=<commit>]]
+//   bun tools/check.ts [--list] [--rust | --rust-only [--changed=<commit>] | --no-rust]
 //
 // Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
 //   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;
@@ -11,7 +11,8 @@
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
 //     a workspace marked `paused` in its Cargo.toml (replaced by Blood) is left out, and named;
-//   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
+//   - Cargo is skipped by default so Blood workers never fill 16 GB boxes with `target/`;
+//     pass `--rust` to include Cargo alongside TS/lints, `--rust-only` for just Cargo, or `--no-rust` (default);
 //     `--changed=<commit>` tests only the crates built from what changed since then (what the queue runs on main);
 //   - on Linux, a non-test build of each Linux-only server crate the change reaches, so code only tests use
 //     fails here and not when the server library is built. Nothing is built or tested on the game host.
@@ -251,8 +252,8 @@ if (import.meta.main) {
     if (code !== 0) process.exit(code);
   }
   const os = gateOs();
-  const rust = !process.argv.includes("--no-rust");
   const rustOnly = process.argv.includes("--rust-only");
+  const rust = (process.argv.includes("--rust") || rustOnly) && !process.argv.includes("--no-rust");
   const all = rust ? cargoWorkspaces(cwd, os) : [];
   const changed = process.argv.find((a) => a.startsWith("--changed="))?.slice("--changed=".length);
   const workspaces = changed ? onlyReached(cwd, all, changedSince(cwd, changed)) : all;

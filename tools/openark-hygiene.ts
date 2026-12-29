@@ -5,7 +5,7 @@
 //   (c) No new raw offset arithmetic on a game pointer in feature code (diff vs origin/main): name the
 //       field in games/evolved/ark-server-abi or the generated PDB map instead (offset-lint.ts).
 //   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
-//       < 0x10000 validity literals in .rs under ark-render/ + installer/ only, in
+//       < 0x10000 validity literals in .rs under ark-render/ only, in
 //       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
 //   (e2) Heuristics ratchet: per-file ceilings for string-literal `.contains("...")` heuristics in
 //       non-test .rs under games/evolved/ark-server/src/, in tools/hygiene-heuristics-baseline.json
@@ -40,7 +40,7 @@ export const BANNED_DOC_PHRASES = [
 ] as const;
 
 export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
-const RAILS_ROOTS = ["ark-render", "installer"] as const;
+const RAILS_ROOTS = ["ark-render"] as const;
 
 export const HYGIENE_HEURISTICS_BASELINE_FILE = "tools/hygiene-heuristics-baseline.json";
 const HEURISTICS_SRC_ROOT = "games/evolved/ark-server/src";
@@ -182,7 +182,7 @@ export function isRailsExemptPath(relPath: string): boolean {
   return base.startsWith("test") || base.includes("_test");
 }
 
-/** Rails scope: .rs files under ark-render/ or installer/ only, minus exempt paths. */
+/** Rails scope: .rs files under ark-render/ only, minus exempt paths. */
 export function isRailsScopedPath(relPath: string): boolean {
   const r = relPath.replace(/\\/g, "/");
   if (!r.endsWith(".rs") || isRailsExemptPath(r)) return false;
@@ -373,7 +373,7 @@ export function scanHeuristicCounts(root: string, opts: {
 export const FSTRING_HOME = "ark-render/crates/ark-render/src/ue/";
 /** Its Linux-server counterpart (UTF-32 `make_fstring`). */
 const FSTRING_SERVER_HOME = "games/evolved/ark-server-abi/src/ue.rs";
-const FSTRING_ROOTS = ["ark-render", "games", "helpers", "installer"] as const;
+const FSTRING_ROOTS = ["ark-render", "games", "helpers"] as const;
 const FSTRING_LITERAL = /\bFString\s*\{([^{}]*)\}/g;
 const NULL_DATA = /^(?:(?:std|core)::)?(?:ptr::)?null(?:_mut)?\(\)$/;
 export const FSTRING_FIX =
@@ -608,8 +608,8 @@ export const COMMAND_SOURCES = {
   openark: "tools/openark.ts", // REGISTRY `{ name: "x"` + INTERNAL `x: { blurb:`
   vps: "ark-render/tools/vps.ts", // dispatch `case "x":`
   ark: "ark-render/crates/panel/src/api", // command table rows: `const NAME: &'static str = "x"` and `sh("x"` / `terminal("x"`
-  exe: "installer/src/api", // `const NAME: &'static str = "x"` per OpenARK.exe API command
-  exeFlags: "installer/src/cli.rs", // `"--x"` global flags
+  exe: "openark-blood-ui/api.blood", // `ApiCommand { name: "x"` per OpenARK.exe API command
+  exeFlags: "openark-blood-ui/drive.blood", // `"--x"` flags
   scripts: "package.json", // `bun run <script>`
 } as const;
 type CommandKind = keyof typeof COMMAND_SOURCES;
@@ -646,7 +646,8 @@ export function loadCommandSets(root: string, opts: {
     return names;
   };
   const NAME_RE = /const NAME: &'static str = "([^"]+)"/g;
-  const exe = tableNames(S.exe, ["mcp"], [NAME_RE]);
+  const exeText = read(S.exe);
+  const exe = exeText === null ? null : new Set(["mcp", ...[...exeText.matchAll(/ApiCommand\s*\{\s*name:\s*"([^"]+)"/g)].map((m) => m[1]!)]);
   // `ark` checks the first word, so keep each row's first word.
   const arkRows = tableNames(S.ark, ["mcp", "serve"], [NAME_RE, /\b(?:sh|terminal)\(\s*"([^"]+)"/g]);
   const ark = arkRows === null ? null : new Set([...arkRows].map((n) => n.split(" ")[0]!));

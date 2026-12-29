@@ -382,7 +382,6 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
 /** Canonical fast-check manifests: the `--lib`-checkable OpenARK workspaces (all carry `warnings = "deny"` lints where applicable). */
 export const FAST_CHECK_MANIFESTS = [
   "helpers/game-toolkit/Cargo.toml",
-  "installer/Cargo.toml",
   "ark-render/Cargo.toml",
 ] as const;
 

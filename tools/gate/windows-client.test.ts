@@ -84,8 +84,8 @@ describe("run and proofs", () => {
 
   test("one cargo check per workspace, each with its own target dir, filtered to door's -p crates so parallel entries never contend on the same target lock", () => {
     const cmds = checkCommands(spec, "/c/t");
-    expect(cmds.map((c) => c.ws)).toEqual(["ark-render", "installer"]);
-    expect(new Set(cmds.map((c) => c.targetDir)).size).toBe(2);
+    expect(cmds.map((c) => c.ws)).toEqual(["ark-render"]);
+    expect(new Set(cmds.map((c) => c.targetDir)).size).toBe(1);
     for (const c of cmds) {
       expect(c.argv.slice(0, 2)).toEqual(["cargo", "check"]);
       expect(c.argv).toContain("x86_64-pc-windows-msvc");
@@ -95,9 +95,7 @@ describe("run and proofs", () => {
     // Filtering by `-p` keeps only the workspace(s) that match, avoiding 2x parallel compiles on the same target dir.
     const onlyRender = checkCommands(spec, "/c/t", ["ark-render"]);
     expect(onlyRender.map((c) => c.ws)).toEqual(["ark-render"]);
-    const onlyInstaller = checkCommands(spec, "/c/t", ["ark-patcher"]);
-    expect(onlyInstaller.map((c) => c.ws)).toEqual(["installer"]);
-    expect(onlyInstaller[0]!.targetDir).toBe("/c/t-installer");
+    expect(onlyRender[0]!.targetDir).toBe("/c/t");
   });
 
   test("formatCargoErrors strips progress chatter and preserves all error headlines on long output", () => {

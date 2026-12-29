@@ -89,7 +89,7 @@ export const payloadInputs = (root: string) => [...payloadCode(root), PAYLOAD_MO
 /** The score's replay driver, whose own crates a change can break without anything shipped noticing. */
 const SCORER_CRATES = ["truth/openark-server"];
 /** The crates something we ship or score with is built from; any other is tested only when a change is in it. */
-export const shippedCrates = (root: string) => pathDepClosure(root, [...SERVER_CRATES, ...PANEL_CRATES, ...PAYLOAD_CRATES, ...SCORER_CRATES, "installer"]);
+export const shippedCrates = (root: string) => pathDepClosure(root, [...SERVER_CRATES, ...PANEL_CRATES, ...PAYLOAD_CRATES, ...SCORER_CRATES]);
 
 /** The cooked files of the built-in mods, as the game server loads them. */
 export function modInputs(root: string): string[] {

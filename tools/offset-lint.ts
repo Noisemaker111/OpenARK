@@ -17,7 +17,7 @@ export interface AddedLine {
 export const OFFSET_FIX =
   "name the field once in games/evolved/ark-server-abi (offsets.rs / reflect.rs, or the generated PDB map) and use that constant or reflect lookup here";
 
-const SCOPED_ROOTS = ["ark-render/crates/", "installer/", "tools/"];
+const SCOPED_ROOTS = ["ark-render/crates/", "tools/"];
 
 /** Feature code the lint covers: .rs/.ts under the scoped roots, minus tests and generated code. */
 export function offsetLintScoped(file: string): boolean {
