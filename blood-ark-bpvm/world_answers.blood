@@ -450,6 +450,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let dt = class_arg_name(first.get_struct_field("DinoType"))
             let cls = if !dt.is_empty() {
                 dt
+            } else if host.lists_nobody {
+                ""
             } else {
                 let soft = first.get_struct_field("DinoSoftReference")
                 match soft {
@@ -1514,6 +1516,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0), BPGetAmmoBoxReloadPercent (0x013864a0), APrimalDinoCharacter::BPForceTurretFastTargeting (0x013a4650), APrimalStructureTurretBallista::BPGetDamageMultiplier (0x013b68e0), BPCanFire (0x013b6820)
         // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure APrimalStructure::BPGetAmmoBoxReloadPercent APrimalDinoCharacter::BPForceTurretFastTargeting APrimalStructureTurretBallista::BPGetDamageMultiplier APrimalStructureTurretBallista::BPCanFire
         "bpturretpreventstargeting" => {
+            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
             let prev = match target {
                 .Some(id) => {
                     let _ = host.raise(id, "BPGetAmmoBoxReloadPercent", [])
