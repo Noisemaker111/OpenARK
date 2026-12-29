@@ -104,6 +104,25 @@ def _read_batch(p, reader, settings, names, queries):
     return out
 
 
+def worker_count(mem_gib=None):
+    """Cap forked reader workers by CPU count and RAM (~3 GiB/worker) to avoid swap thrashing on 8 GiB boxes."""
+    import os
+
+    cpus = os.cpu_count() or 2
+    if mem_gib is None:
+        try:
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    if line.startswith("MemTotal:"):
+                        mem_gib = int(line.split()[1]) // (1024 * 1024)
+                        break
+        except OSError:
+            pass
+    if mem_gib is not None:
+        return max(1, min(4, cpus, max(1, mem_gib // 3)))
+    return min(4, cpus)
+
+
 def _parallel_read(p, reader, settings, names, queries):
     """Read candidates across forked workers with dynamic chunk scheduling.
 
@@ -120,7 +139,7 @@ def _parallel_read(p, reader, settings, names, queries):
     native_flow()  # Build and bind once before forking the worker pool.
     gc.collect()
     gc.freeze()
-    workers = min(4, os.cpu_count() or 2)
+    workers = worker_count()
     chunk = 16
     total = len(names)
     collected = []

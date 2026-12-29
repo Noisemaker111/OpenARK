@@ -1626,5 +1626,9 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: if told { s.water } else { gp.water[idx] } })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: if told { s.temperature } else { gp.temperature[idx] } })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: if told { s.weight } else { gp.weight[idx] } })
+    let _ = layout.set_by_name(mut vals, "AdditionalStatusValues", .Float { v: 0.0f32 })
+    for k in 1u64..12u64 {
+        let _ = layout.set_by_name(mut vals, "AdditionalStatusValues[$k]", .Float { v: 0.0f32 })
+    }
     vals
 }

@@ -52,8 +52,18 @@ def read_all():
         pending.extend(keys)
     # Reuse the client reader's forked worker pool for reader.meaning(), then
     # replay Function()/bind() sequentially in sorted order for byte-identical output.
+    # Cap workers by physical RAM (~3 GiB/worker) so 8 GiB boxes stay out of swap.
+    import os
+    from setting_readers import worker_count
+
     image.KEEP.mkdir(parents=True, exist_ok=True)
-    computed = parallel_meanings(made, pending, None)
+    orig_cpu_count = os.cpu_count
+    capped = worker_count()
+    os.cpu_count = lambda: capped
+    try:
+        computed = parallel_meanings(made, pending, None)
+    finally:
+        os.cpu_count = orig_cpu_count
     gc.freeze()
     gc_was_enabled = gc.isenabled()
     gc.disable()
