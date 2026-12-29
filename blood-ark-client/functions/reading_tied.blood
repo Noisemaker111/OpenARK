@@ -7852,6 +7852,23 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.TangentZ.Vector.Packed"], "${(this.tangent_z_vector_x.to_u32() | (this.tangent_z_vector_y.to_u32() << 8u32) | (this.tangent_z_vector_z.to_u32() << 16u32) | (this.tangent_z_vector_w.to_u32() << 24u32))}")
             f.give("-")
         }
+        "FStreamingManagerCollection::AddStreamingManager" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_data: f.thing(["this.StreamingManagers#data"]), streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32(), streaming_managers_room: f.number(["this.StreamingManagers#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            FStreamingManagerCollection.add_streaming_manager(mut this, arg0, mut f.heard)
+            f.grow_list("this.StreamingManagers", this.streaming_managers.len())
+            for i in 0..this.streaming_managers.len() {
+                f.put(["this.StreamingManagers.$i"], f.heard.thing(this.streaming_managers[i]))
+            }
+            f.put(["this.StreamingManagers#data"], f.heard.thing(this.streaming_managers_data))
+            f.put(["this.StreamingManagers#num"], "${this.streaming_managers_count}")
+            f.put(["this.StreamingManagers#max"], "${this.streaming_managers_room}")
+            f.give("-")
+        }
         "FStreamingManagerCollection::BlockTillAllRequestsFinished" => {
             let this = FStreamingManagerCollection {  }
             let arg0 = f.f32(["arg0"])
@@ -8572,6 +8589,13 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg1*.Ticks"], "${arg1_at.ticks}")
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FIndexedCurve>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FIndexedCurve {  }
             let arg0 = f.thing(["arg0"])
@@ -8588,13 +8612,6 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FIntegralCurve>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FIntegralCurve {  }
             let arg0 = f.thing(["arg0"])
