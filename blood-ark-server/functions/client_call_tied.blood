@@ -336,16 +336,12 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "AShooterPlayerController::ServerRemovePawnItem_Implementation" => {
-            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_server_remove_pawn_item_time: f.f64(["this.LastServerRemovePawnItemTime"]) }
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_server_remove_pawn_item_time: f.f64(["this.LastServerRemovePawnItemTime"]) }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.bool(["arg1"])
             let every_a_actor: Map<u64, AActor> = Map.new()
             for who in f.holders() {
                 every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
-            }
-            let every_a_game_state: Map<u64, AGameState> = Map.new()
-            for who in f.holders() {
-                every_a_game_state.insert(f.holder(who), AGameState { primary_actor_tick_target: f.thing(["$who.PrimaryActorTick.Target"]) })
             }
             let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
             for who in f.holders() {
@@ -381,7 +377,7 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.EquippedItems") {
                     row2.push(f.thing(["$who.EquippedItems.$i"]))
                 }
-                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]), inventory_items: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["$who.EquippedItems#num"]).to_i32(), b_remote_inventory_allow_remove_items: f.bool(["$who.bRemoteInventoryAllowRemoveItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["$who.bBPForceCustomRemoteInventoryAllowRemoveItems"]) })
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]), inventory_items_: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["$who.EquippedItems#num"]).to_i32(), b_can_equip_items: f.bool(["$who.bCanEquipItems"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["$who.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["$who.bBPForceCustomRemoteInventoryAllowRemoveItems"]) })
             }
             let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
             for who in f.holders() {
@@ -394,13 +390,42 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            AShooterPlayerController.server_remove_pawn_item_implementation(mut this, arg0, arg1, every_a_actor, every_a_game_state, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_outer, this_outer_owning_world, mut f.heard)
+            AShooterPlayerController.server_remove_pawn_item_implementation(mut this, arg0, arg1, every_a_actor, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_outer, this_outer_owning_world, mut f.heard)
             f.put(["this.LastServerRemovePawnItemTime"], f.heard.f64(this.last_server_remove_pawn_item_time))
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
                 }
             }
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItemWithActor_Implementation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FItemNetID {  }
+            let arg3 = f.number(["arg3"]).to_i32()
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let arg1_at = UPrimalInventoryComponent { outer: f.thing(["arg1*.Outer"]), b_has_cached_owner: f.bool(["arg1*.bHasCachedOwner"]), cached_owner: f.thing(["arg1*.CachedOwner"]), world: f.thing(["arg1*.World"]), b_can_equip_items: f.bool(["arg1*.bCanEquipItems"]), b_can_inventory_items: f.bool(["arg1*.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg1*.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["arg1*.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg1*.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
+            let arg1_at_cached_owner = AActor { object_flags: f.number(["arg1*.CachedOwner.ObjectFlags"]).to_u32() }
+            let arg1_at_cached_owner_outer = ULevel { object_flags: f.number(["arg1*.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg1*.CachedOwner.Outer.OwningWorld"]) }
+            let arg1_at_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["arg1*.CachedOwner.Outer.OwningWorld.GameState"]) }
+            let arg1_at_outer = UWorld { game_state: f.thing(["arg1*.Outer.GameState"]) }
+            let arg1_at_world = UWorld { game_state: f.thing(["arg1*.World.GameState"]) }
+            let program = ArkProgram {}
+            AShooterPlayerController.server_request_inventory_use_item_with_actor_implementation(this, arg0, arg1, arg2, arg3, every_a_shooter_character, every_fu_object_item, every_u_object, mut arg1_at, arg1_at_cached_owner, arg1_at_cached_owner_outer, arg1_at_cached_owner_outer_owning_world, arg1_at_outer, arg1_at_world, program, mut f.heard)
+            f.put(["arg1*.bHasCachedOwner"], if arg1_at.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestSetPin_Implementation" => {
@@ -597,6 +622,13 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.server_move_dual_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UCharacterMovementComponent::ServerMoveOldWithRotation_Validate" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = f.f32(["arg0"])
@@ -606,13 +638,6 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.server_move_old_with_rotation_validate(this, arg0, arg1, arg2, arg3)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UCharacterMovementComponent::ServerMoveOld_Validate" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = f.f32(["arg0"])

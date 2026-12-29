@@ -5,6 +5,7 @@ import struct
 import ark_image as image
 import engine_calls
 from ark_image import BASE, Unanswered
+from native_interfaces import interface_table
 
 
 class Structs:
@@ -86,6 +87,20 @@ def properties(registry, function, structs=None, owner=None):
     return links, values
 
 
+def restore_interfaces(a, rows):
+    """Rebuild in the watched registry region. Leave padding and excess capacity unreadable."""
+    kind = "FImplementedInterface"
+    stride = a.layouts.size(kind)
+    for name, (entries, capacity) in rows.items():
+        data = a.alloc(capacity * stride, note=name + ".Interfaces", zero=False) if capacity else 0
+        for index, (target, offset, script) in enumerate(entries):
+            item = data + index * stride
+            a.set(item, kind, "Class", a.classes[target])
+            a.set(item, kind, "PointerOffset", offset)
+            a.set(item, kind, "bImplementedByK2", script)
+        a.set(a.classes[name], "UClass", "Interfaces", struct.pack("<Qii", data, len(entries), capacity))
+
+
 def registrations(with_structs=False):
     from registry import Registry
     registry = Registry()
@@ -93,7 +108,8 @@ def registrations(with_structs=False):
     classes = {}
     structs = Structs(registry) if with_structs else None
     incomplete = []
-    for kind, cls in registry.all_classes().items():
+    registered = registry.all_classes()
+    for kind, cls in registered.items():
         if with_structs:
             for link in ("PropertyLink", "PostConstructLink", "DestructorLink", "RefLink"):
                 if a.get(cls, "UClass", link):
@@ -104,13 +120,17 @@ def registrations(with_structs=False):
                 continue
             values = {key: a.get(child, "UFunction", key) for key in
                       ("ObjectFlags", "FunctionFlags", "ParmsSize", "NumParms", "ReturnValueOffset", "PropertiesSize", "Func")}
+            # A null parent is a real result of registration. Never carry a
+            # non-null address into a different heap.
+            if with_structs and not a.get(child, "UFunction", "SuperStruct"):
+                values["SuperStruct"] = 0
             if a.get(child, "UFunction", "Outer") != cls or a.u32(child + a.layouts.field("UFunction", "Script")[0] + 8):
                 raise Unanswered("unexpected registration for " + kind + "::" + registry.name(child))
             name = registry.name(child)
             props = properties(registry, child, structs, kind + "::" + name)
             functions.append((name, values, props))
         classes[kind] = functions
-    return (classes, structs.entries, structs.uses, incomplete) if with_structs else classes
+    return (classes, structs.entries, structs.uses, incomplete, interface_table(a, registered)) if with_structs else classes
 
 
 class Functions:
@@ -131,7 +151,7 @@ class Functions:
         self.no_result = (1 << (8 * a.layouts.field("UFunction", "ReturnValueOffset")[1])) - 1
         self.invoke = BASE + a.rva("UFunction::Invoke")
         self.start = a.top
-        functions, structs, uses, self.incomplete = image.cached("native-registered-heads", lambda: registrations(True))
+        functions, structs, uses, self.incomplete, interfaces = image.cached("native-registered-interfaces", lambda: registrations(True))
         offset, size, *_ = a.layouts.field("UClass", "FuncMap")
         pending = []
         for kind, entries in functions.items():
@@ -157,6 +177,7 @@ class Functions:
                 a.set(f, "UFunction", "Script", bytes(16))
                 pending.append((f, label, label, links, props))
                 a.call("UClass::AddFunctionToFunctionMap", cls, f)
+        restore_interfaces(a, interfaces)
         # All structs must have storage before fields can point at them.
         layouts = []
         for index, (name, table, fields, operation, parent, children) in enumerate(structs):

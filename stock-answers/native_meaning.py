@@ -437,6 +437,9 @@ def shift_left(a, k):
     return cat(const(0, k), ext(a, 0, a.w - k)) if k else a
 
 
+REGISTERED = frozenset(("class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc"))
+
+
 def same(a, b):
     """a == b"""
     if a is b and not a.hole:
@@ -445,7 +448,7 @@ def same(a, b):
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
         a, b = b, a
-    if a.op in ("class", "function", "property", "gmalloc") and b.op in ("class", "function", "property", "gmalloc", "const"):
+    if a.op in REGISTERED and (b.op in REGISTERED or b.op == "const"):
         return ZERO
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
@@ -457,7 +460,7 @@ def same(a, b):
                 return ZERO
         for x, y in ((a, b), (b, a)):
             if x.op == "ptr" and x.a[0] == "stack" and x.a[1] < 0 and (
-                    y.op in ("const", "class", "function", "property", "gmalloc")
+                    y.op == "const" or y.op in REGISTERED
                     or points(y) and not any(p.op == "ptr" and p.a[0] == "stack" for p in linear(y)[0])):
                 return ZERO
     if a.op == "ite" and b.op == "const" and (a.a[1].op in ("const", "ptr") or a.a[2].op in ("const", "ptr")):
@@ -932,6 +935,54 @@ class Events:
             return node("function", 64, *self.find(above, self.classes[of][at][0])[1]) if above else const(0, 64)
         raise NotPlain(f"reads more of an event than its registration says: +{off:#x}")
 
+    @cached_property
+    def structures(self):
+        return image.cached("native-struct-links", lambda: registrations(True)[1:3])
+
+    def registered(self, what, off, n):
+        """Read a registered struct or one of its declared properties by index, never a heap address."""
+        structs, uses = self.structures
+        if what.op == "property_class":
+            kind, = what.a
+            values = {}
+            if kind in self.a.class_flags:
+                target = engine_calls.class_of(self.a, kind)
+                values = {key: self.a.get(target, "UClass", key) for key in ("ClassFlags", "ClassCastFlags")}
+            return self.member("UClass", values, off, n)
+        index = what.a[0]
+        _, table, fields, operation, parent, (links, children) = structs[index]
+        if what.op == "struct_ops":
+            vtable, values = operation
+            if 0 <= off and off + n <= 8:
+                return ext(const(vtable, 64), 8 * off, 8 * n)
+            return self.member("UScriptStruct::ICppStructOps", values, off, n)
+        if what.op == "struct":
+            if 0 <= off and off + n <= 8:
+                return ext(const(table, 64), 8 * off, 8 * n)
+            first = links["Children"]
+            values = dict(fields, CppStructOps=node("struct_ops", 64, index) if operation else 0,
+                          SuperStruct=node("struct", 64, parent) if parent is not None else 0,
+                          Children=node("child", 64, index, first) if first else 0)
+            return self.member("UScriptStruct", values, off, n)
+        i = what.a[1]
+        _, kind, table, data, chain = children[i - 1]
+        if 0 <= off and off + n <= 8:
+            return ext(const(table, 64), 8 * off, 8 * n)
+        values = dict(data, Class=node("property_class", 64, kind))
+        for key, link in chain.items():
+            values[key] = node("child", 64, index, link) if link else 0
+        if i - 1 in uses.get(index, {}):
+            values["Struct"] = node("struct", 64, uses[index][i - 1])
+        return self.member(kind, values, off, n)
+
+    def member(self, kind, values, off, n):
+        for key, value in values.items():
+            lo, size, *_ = self.a.layouts.field(kind, key)
+            if lo <= off and off + n <= lo + size:
+                v = const(value, 8 * size) if isinstance(value, int) else value
+                return ext(v, 8 * (off - lo), 8 * n)
+        raise NotPlain(f"unknown registration member of {kind} at {off:#x}")
+
     def property(self, what, off, n):
         """A number the registration left in one of an event's arguments."""
         of, at, i = what.a
@@ -943,6 +994,10 @@ class Events:
             if lo <= off and off + n <= lo + size:
                 v = (node("property", 64, of, at, value) if value else const(0, 64)) if key in chain else const(value, 8 * size)
                 return ext(v, 8 * (off - lo), 8 * n)
+        if kind == "UStructProperty" and (off, n) == self.a.layouts.field(kind, "Struct")[:2]:
+            owner = of + "::" + self.classes[of][at][0]
+            if i - 1 in self.structures[1].get(owner, {}):
+                return node("struct", 64, self.structures[1][owner][i - 1])
         raise NotPlain("reads more of an event's argument than its registration says")
 
     def handed(self, of, at):
@@ -1788,7 +1843,9 @@ class Reader:
         back = [data["PropertyFlags"] & 0x500 for _, _, _, data, _ in props if data["PropertyFlags"] & 0x100]
         low -= 0x30 * len(back) if 0x100 in back else 0
         gives = values["ReturnValueOffset"]
-        result = ptr(block_at + gives) if block_at is not None else const(0, 64)
+        result = ptr(block_at + gives) if block_at is not None else const(gives, 64)
+        width = self.a.layouts.field("UFunction", "ReturnValueOffset")[1]
+        returned = ("nothing", result) if gives == (1 << (8 * width)) - 1 else void(result)
         for label in ("UFunction::Invoke", None):
             if label:
                 args = (("UFunction *", what), ("this *", this), void(ptr(frame)))
@@ -1796,7 +1853,7 @@ class Reader:
                 rva = values["Func"] - BASE if values["Func"] >= BASE else values["Func"]
                 label = f"{of}::exec{name}"
                 args = (("this *", this), void(ptr(frame)))
-            on.calls += ((">" + quoted(label), args + ((void(result),) if block_at is not None else (("nothing", const(0, 64)),))),)
+            on.calls += ((">" + quoted(label), args + (returned,)),)
         on.regs.update(rcx=this, rdx=ptr(frame), r8=result, rsp=ptr(low - 8 - self.pushed("UFunction::Invoke") - 8))
         self.frames[frame] = of, at, block_at
         on = self.whole(rva, on, this)
@@ -1843,6 +1900,9 @@ class Reader:
         say = lambda text: s.calls.__add__(((">" + text, ()),))
         stack = lambda off: f"@stack{0x10000 - off};"
         s.calls = say(f"FFrame::StepExplicitProperty({stack(frame.a[1])},{stack(to.a[1]) if to.op == 'ptr' else '@;'},@property {label};)")
+        # For a by-value struct the virtual copy can traverse inherited fields.
+        if kind == "UStructProperty" and not data["PropertyFlags"] & 0x100:
+            return self.whole(self.a.rva("FFrame::StepExplicitProperty"), s, frame)
         off, size = data["Offset_Internal"], data["ElementSize"] * data["ArrayDim"]
         recent = frame.a[1] + self.a.layouts.field("FFrame", "MostRecentPropertyAddress")[0]
         if data["PropertyFlags"] & 0x100:
@@ -3074,6 +3134,8 @@ class Reader:
         some, off = linear(p)
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)
+        if len(some) == 1 and next(iter(some)).op in ("struct", "struct_ops", "child", "property_class"):
+            return self.events.registered(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "property":
             return self.events.property(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "gmalloc" and off == 0 and n == 8:
