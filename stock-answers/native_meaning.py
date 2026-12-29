@@ -2560,7 +2560,8 @@ class Reader:
             if leaf is None:
                 if piece.op == "unk" or base == "result":
                     continue
-                if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'"):
+                if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
+                        and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
                     continue
                 raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
             was = s.mem.get((base, leaf)) or self.initial(base, leaf)
