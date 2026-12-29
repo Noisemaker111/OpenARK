@@ -170,3 +170,11 @@ When a method uses the receiver’s virtual table, interface or event map, the r
 For calls with several symbols at one address, the reader examines the first instruction block for a full-width read of a pointer argument. It can omit that argument only if every path discards it. A constant function reached through a null receiver uses the shared symbol name. A whole body that only saves incoming registers to their own stack slots and returns also keeps its shared name, with no consumed arguments. Calls and their arguments are part of the result, so different calls remain a difference even when both methods return the same number.
 
 Blood computes math library calls itself. When a frame includes math annotations, the server checks the function names, operands and order against its own calls. It never takes the recorded numeric results as input.
+
+## Runtime evidence
+
+The matcher asks Blood for the declarations reachable from the dedicated server entry point. It runs `blood lint --dead --entry blood_ark_server.main --json blood-ark-server blood-ark-bpvm blood-ark-core` from the checkout. The first run can take a minute. The compiler reuses the report while the source stays unchanged. A failed or incomplete report stops the count.
+
+The matcher removes both unused and test-only declarations, including their documentation, before reading event tags, references to cooked properties, call names and replication writers. It also ignores inline tests and test files. A rule reader called only from its tests therefore supplies no evidence. This checks reachability. The native and script comparisons still decide whether the behavior matches.
+
+The pull request hygiene check audits the implementation arms in every `thunks_ark_ext*.blood` file. It lists existing names with empty or constant results for review and rejects new ones, including new alternatives grouped under an old result. A block that writes state before returning nothing needs an effect comparison. The syntax check alone cannot prove the write correct.
