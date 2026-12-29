@@ -1,0 +1,22 @@
+namespace blood_ark_bpvm
+
+test "ark ext5 thunks: BT/AI-state and top server script thunks are registered and behave cleanly" {
+    assert has_ark_ext5_thunk("getcurrentattackindex")
+    assert has_ark_ext5_thunk("setrider")
+    assert has_ark_ext5_thunk("findvalidlocationnexttotarget")
+    assert has_ark_ext5_thunk("missionai_findpathtotarget")
+    assert !has_ark_ext5_thunk("nonexistent_thunk_xyz")
+
+    let host = ArkNativeHost.new()
+    let dino = host.memory.spawn_object("TestDino", "PrimalDinoCharacter")
+    let rider = host.memory.spawn_object("TestPlayer", "ShooterCharacter")
+    let args: Vec<Value> = [.Object(.Some(rider))]
+    let res = call_ark_ext5_thunk(mut host, .Some(dino), "setrider", mut args)
+    assert res is .Some(.None)
+    assert host.held(dino, "Rider").as_object() == .Some(rider)
+    assert host.held(rider, "RidingDino").as_object() == .Some(dino)
+
+    let loc_args: Vec<Value> = [.Str("TestFile.uasset")]
+    let loc_res = call_ark_ext5_thunk(mut host, .None, "findlocalizedversionoffilename", mut loc_args)
+    assert loc_res is .Some(.Some(.Str("TestFile.uasset")))
+}
