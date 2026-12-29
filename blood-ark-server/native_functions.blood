@@ -384,7 +384,7 @@ pub fn ArkServer.dispatch_generated_client_rpc(mut srv: ArkServer, actor_guid: N
     let classes: Vec<str> = match rpc.function_name {
         "ServerSetRiderMountedWeaponRotation" | "ServerUpdateAttackTargets" => ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]
         "ServerPrepareMountedDinoForLaunch" | "ServerReleaseGrapHookCable" | "ServerSeatingStructureAction" => ["AShooterCharacter", "APrimalCharacter", "AActor"]
-        "ServerCharacterUploadWithItems_CharaterPayload" | "ServerCharacterUploadWithItems_FinishAndCreateCharacter" | "ServerCharacterUploadWithItems_Start" | "ServerCharacterUploadWithItems_UploadItem" | "ServerRecieveSpectatorLocationAndRotation" => ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
+        "ServerCharacterUploadWithItems_CharaterPayload" | "ServerCharacterUploadWithItems_FinishAndCreateCharacter" | "ServerCharacterUploadWithItems_Start" | "ServerCharacterUploadWithItems_UploadItem" | "ServerRecieveSpectatorLocationAndRotation" | "ServerPause" | "ServerRequestRemoveDinoFromTamingListByID" => ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
         "ServerSetColorizeRegion" => ["AShooterWeapon", "AActor"]
         "ServerRequestClimbMove" | "ServerSetClimbingLeftArm" => ["AShooterWeapon_Climb", "AShooterWeapon", "AActor"]
         "ServerSetCharging" => ["AShooterWeapon_InstantCharging", "AShooterWeapon_Instant", "AShooterWeapon", "AActor"]
@@ -423,6 +423,7 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("MultiMissionPhaseStarted", ["AMissionType", "AActor"]),
         ("MultiMissionSpawnCosmetic", ["AMissionType_ModularMissionBase", "AMissionType", "AActor"]),
         ("ClientReservationResponse", ["APartyBeaconClient", "AActor"]),
+        ("ClientMessage", ["APlayerController", "AActor"]),
         ("ClientProcessNetExecCommand", ["APlayerController", "AActor"]),
         ("ClientProcessNetExecCommandBP", ["APlayerController", "AActor"]),
         ("ClientProcessNetExecCommandUnreliableBP", ["APlayerController", "AActor"]),
@@ -438,17 +439,23 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("ClientToggleForceMonologue", ["APrimalBuff_Companion", "APrimalBuff", "AActor"]),
         ("ClientSpawnEmitter", ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]),
         ("MultiClearParticleIndicator", ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]),
+        ("NetUpdateTribeName", ["APrimalCharacter", "AActor"]),
         ("ClientShouldNotifyLanded", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
         ("MulticastSetMovementSpeedVariables", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
+        ("NetUpdateDinoNameStrings", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
+        ("NetUpdateDinoOwnerData", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
         ("PlayHardEndChargingShake", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
         ("Multicast_SpawnVFX", ["APrimalShip", "APrimalDinoCharacter", "AActor"]),
+        ("ClientUpdateLinkedStructures", ["APrimalStructure", "AActor"]),
         ("MultiAddStructuresPlacedOnFloor", ["APrimalStructure", "AActor"]),
         ("NetResetClientReceivedStructuersPlacedOnFloors", ["APrimalStructure", "AActor"]),
         ("NetUpdateOriginalOwnerNameAndID", ["APrimalStructure", "AActor"]),
         ("ClientHasPlatform", ["APrimalStructureElevatorTrack", "APrimalStructure", "AActor"]),
         ("NetIgnoreDestructionEvents", ["APrimalStructureExplosive", "APrimalStructure", "AActor"]),
         ("NetSetFuelEmitter", ["APrimalStructureItemContainer", "APrimalStructure", "AActor"]),
+        ("NetUpdateBoxName", ["APrimalStructureTripwire", "APrimalStructureItemContainer", "APrimalStructure", "AActor"]),
         ("SetPortholeLocked", ["APrimalStructureUnderwaterBase", "APrimalStructure", "AActor"]),
+        ("ClientNotifyTribeRequest", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientReceiveNextWeaponID", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientSetExpectedBase", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
         ("ClientsSpawnHexagonVFX", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
@@ -460,7 +467,9 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("NetUpdateOfflinePvPExpiringTeams", ["AShooterGameState", "AActor"]),
         ("NetUpdateOfflinePvPLiveTeams", ["AShooterGameState", "AActor"]),
         ("ClientAddFloatingDamageText", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientAddFolderToInventoryComponent", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientDrawUndermeshSphere", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientGetMessageOfTheDay", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientNotifyPaintFinished", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientProcessItemNetExecCommandBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientProcessItemNetExecCommandUnreliableBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
@@ -572,6 +581,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalStructureExplosive::",
         "APrimalStructureItemContainer::",
         "APrimalStructurePortableLadder::",
+        "APrimalStructureTripwire::",
         "APrimalStructureTurret::",
         "APrimalStructureUnderwaterBase::",
         "APrimalWeaponBoomerang::",

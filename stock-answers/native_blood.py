@@ -2064,6 +2064,7 @@ def parallel_meanings(made, names, unread, with_state=False):
                                         tuple(reader.assumed),
                                         tuple(getattr(reader, "virtual_args", ())),
                                         bool(getattr(reader, "receiver_dependent", False)),
+                                        dict(getattr(reader, "name_statics", {})),
                                     )
                                 else:
                                     payload = (m, tuple(reader.assumed))

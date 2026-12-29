@@ -116,11 +116,12 @@ class TestNativeDiagnostics(unittest.TestCase):
                 self.assertEqual(payload, f"stop_{idx}")
             else:
                 self.assertTrue(ok)
-                m, assumed, vargs, rdep = payload
+                m, assumed, vargs, rdep, name_statics = payload
                 self.assertEqual(m, {"name": name, "receiver": receiver, "self_arg": None})
                 self.assertEqual(assumed, (f"a{idx}",))
                 self.assertEqual(vargs, (0,) if idx % 3 == 0 else ())
                 self.assertEqual(rdep, idx % 2 == 0)
+                self.assertEqual(name_statics, {})
 
     def test_failed_function_undoes_only_its_own_fields_types_and_tables(self):
         reader = mock.MagicMock()

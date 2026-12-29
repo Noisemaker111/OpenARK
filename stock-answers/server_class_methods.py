@@ -159,10 +159,11 @@ def extend(made, groups):
             if computed is not None:
                 ok, payload = computed[name]
                 if ok:
-                    m, assumed, virtual_args, receiver_dependent = payload
+                    m, assumed, virtual_args, receiver_dependent, name_statics = payload
                     register_nodes(m)
                     reader.virtual_args = set(virtual_args)
                     reader.receiver_dependent = receiver_dependent
+                    reader.name_statics = dict(name_statics)
                     fn = made.add_meaning(name, m, assumed)
                 else:
                     made.why[name] = payload
@@ -306,7 +307,7 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
             label = f"{name}@{kind}"
             planned.append((name, original, owner, fields, kind, label))
             tasks.append((label, name, kind, None))
-    computed = parallel_meanings(made, tasks, None)
+    computed = parallel_meanings(made, tasks, None, with_state=True)
     gc.freeze()
     gc_was_enabled = gc.isenabled()
     gc.disable()
@@ -315,8 +316,9 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
             if computed is not None:
                 ok, payload = computed[label]
                 if ok:
-                    m, assumed = payload
+                    m, assumed, _, _, name_statics = payload
                     register_nodes(m)
+                    reader.name_statics = dict(name_statics)
                     fn = made.add_meaning(name, m, assumed, receiver=kind)
                 else:
                     made.why[label] = payload
@@ -374,7 +376,7 @@ pub fn setting_self_body(function: str, native: str) -> Option<str> {
             key = f"{name}@{kind}#self_{slot}"
             planned.append((name, slot, owner, fields, arity, kind, receiver, key))
             tasks.append((key, name, receiver, slot))
-    computed = parallel_meanings(made, tasks, None)
+    computed = parallel_meanings(made, tasks, None, with_state=True)
     shared_by_name = defaultdict(dict)
     gc.freeze()
     gc_was_enabled = gc.isenabled()
@@ -386,8 +388,9 @@ pub fn setting_self_body(function: str, native: str) -> Option<str> {
             if computed is not None:
                 ok, payload = computed[key]
                 if ok:
-                    m, assumed = payload
+                    m, assumed, _, _, name_statics = payload
                     register_nodes(m)
+                    reader.name_statics = dict(name_statics)
                     fn = made.add_meaning(name, m, assumed, receiver=receiver)
                 else:
                     made.why[name if receiver is None else f"{name}@{receiver}"] = payload

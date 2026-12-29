@@ -2,7 +2,7 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_server_functions
 
-const TIED_NAMES: [str; 1249] = [
+const TIED_NAMES: [str; 1311] = [
     "AActor::ActorPlaySoundUnreliable_Implementation",
     "AActor::ActorPlaySound_Implementation",
     "AActor::AllowSaving",
@@ -42,6 +42,9 @@ const TIED_NAMES: [str; 1249] = [
     "AActor::ForceAllowsInventoryUse",
     "AActor::ForceAllowsInventoryUse@APrimalDinoCharacter",
     "AActor::ForceAllowsInventoryUse@APrimalStructureItemContainer_CropPlot",
+    "AActor::GetMultiUseCenterText",
+    "AActor::GetMultiUseCenterText@APrimalStructureItemContainer",
+    "AActor::GetMultiUseCenterText@APrimalStructureItemContainer_VisualItems",
     "AActor::GetNetPriority",
     "AActor::GetNetStasisAndRangeMultiplier",
     "AActor::InventoryItemDropped",
@@ -70,6 +73,7 @@ const TIED_NAMES: [str; 1249] = [
     "AActor::MulticastDrawDebugPoint_Implementation",
     "AActor::MulticastDrawDebugSphere",
     "AActor::MulticastDrawDebugSphere_Implementation",
+    "AActor::MulticastDrawDebugString",
     "AActor::MulticastDrawDebugString_Implementation",
     "AActor::PreNetReceive",
     "AActor::PreventCharacterBasing",
@@ -116,6 +120,7 @@ const TIED_NAMES: [str; 1249] = [
     "ADayCycleManager::OverrideItemAutoDecreaseDurability",
     "ADroppedItemEgg::NetSpawnDinoEmitter",
     "ADroppedItemEgg::NetSpawnDinoEmitter_Implementation",
+    "ADroppedItemMission::IsAllowedToPickupItem_Implementation",
     "ADroppedItemTorch::GetDroppedItemLifeTime",
     "AFadingDestructibleActor::SetupFade",
     "AGameMode::GetDefaultPawnClassForController_Implementation",
@@ -145,10 +150,13 @@ const TIED_NAMES: [str; 1249] = [
     "APawn::GetNetPriority",
     "APawn::GetPawnViewLocation",
     "APawn::ShouldTakeDamage",
+    "APlayerController::ClientMessage",
     "APlayerController::ClientMessage_Implementation",
     "APlayerController::ClientNetGUIDActorDeletion_Implementation",
     "APlayerController::ClientNotifyReconnected_Implementation",
     "APlayerController::ClientNotifyRespawned_Implementation",
+    "APlayerController::ClientProcessNetExecCommandBP_Implementation",
+    "APlayerController::ClientProcessNetExecCommandUnreliableBP_Implementation",
     "APlayerController::ClientProcessNetExecCommandUnreliable_Implementation",
     "APlayerController::ClientProcessNetExecCommand_Implementation",
     "APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation",
@@ -168,6 +176,7 @@ const TIED_NAMES: [str; 1249] = [
     "APlayerController::ServerCamera_Implementation",
     "APlayerController::ServerChangeName_Validate",
     "APlayerController::ServerCheckClientPossession_Validate",
+    "APlayerController::ServerPause_Implementation",
     "APlayerController::ServerPause_Validate",
     "APlayerController::ServerReceivedPlayerControllerAck_Implementation",
     "APlayerController::ServerRestartPlayer_Validate",
@@ -185,6 +194,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalBuff::AnimNotifyCustomState_Begin@APrimalBuff_Companion",
     "APrimalBuff::AnimNotifyCustomState_End",
     "APrimalBuff::AnimNotifyCustomState_End@APrimalBuff_Companion",
+    "APrimalBuff::DinoRefreshColorization",
     "APrimalBuff::ExcludeAoEActor",
     "APrimalBuff::GetBuffTickClientDeltaTime",
     "APrimalBuff::GetBuffTickServerDeltaTime",
@@ -202,6 +212,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalBuff::NetResetBuffStart",
     "APrimalBuff::NetResetBuffStart_Implementation",
     "APrimalBuff::NetSyncBuffLifetime",
+    "APrimalBuff::OnCapsuleHitCallback",
     "APrimalBuff::OverrideCharacterFlyingVelocity",
     "APrimalBuff::OverrideCharacterNewFallVelocity",
     "APrimalBuff::OverrideCharacterNewFallVelocity@APrimalBuff_Grappled",
@@ -244,10 +255,19 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalCharacter::AnimationPreventsInput",
     "APrimalCharacter::BP_AnimationPreventsInput",
     "APrimalCharacter::CanBeBaseForCharacter",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalBotCharacter_self0",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalCharacter_self0",
     "APrimalCharacter::CanBeBaseForCharacter@APrimalDinoCharacter",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalDinoCharacter_self0",
     "APrimalCharacter::CanBeBaseForCharacter@APrimalRaft",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalRaft_self0",
     "APrimalCharacter::CanBeBaseForCharacter@APrimalShip",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalShip_self0",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalStingerShip_self0",
     "APrimalCharacter::CanBeBaseForCharacter@APrimalWheeledVehicleCharacter",
+    "APrimalCharacter::CanBeBaseForCharacter@APrimalWheeledVehicleCharacter_self0",
+    "APrimalCharacter::CanBeBaseForCharacter@AShooterCharacter_self0",
+    "APrimalCharacter::CanBeBaseForCharacter@AVRMainBoss_Character_self0",
     "APrimalCharacter::CanBeDragged",
     "APrimalCharacter::CanBeDragged@AShooterCharacter",
     "APrimalCharacter::CanBePainted",
@@ -307,6 +327,10 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalCharacter::InventoryItemUsed",
     "APrimalCharacter::InventoryItemUsed@APrimalDinoCharacter",
     "APrimalCharacter::IsAlliedWithOtherTeam",
+    "APrimalCharacter::IsBlockedByShield",
+    "APrimalCharacter::IsBlockedByShield@APrimalDinoCharacter",
+    "APrimalCharacter::IsHostileOrAggressiveTo",
+    "APrimalCharacter::IsHostileOrAggressiveTo@APrimalCharacter_self0",
     "APrimalCharacter::IsHostileTo",
     "APrimalCharacter::IsHostileTo@APrimalCharacter_self0",
     "APrimalCharacter::IsInvincible",
@@ -323,6 +347,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalCharacter::NetDidLand_Implementation",
     "APrimalCharacter::NetPlaySoundOnCharacter",
     "APrimalCharacter::NetPlaySoundOnCharacter_Implementation",
+    "APrimalCharacter::NetUpdateTribeName",
     "APrimalCharacter::NetUpdateTribeName_Implementation",
     "APrimalCharacter::NotifyBumpedByPawn",
     "APrimalCharacter::NotifyBumpedByPawn@APrimalDinoCharacter",
@@ -387,6 +412,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalDinoAIController::IsForceTargetDinoRider@APrimalBotAIController",
     "APrimalDinoAIController::NotifyTakeDamage",
     "APrimalDinoAIController::ShouldForceRunWhenAttacking",
+    "APrimalDinoAIController::UpdateAggro",
     "APrimalDinoCharacter::AddBasedPawn",
     "APrimalDinoCharacter::AddBasedPawn@APrimalRaft",
     "APrimalDinoCharacter::AddFlyerTakeOffImpulse",
@@ -413,9 +439,16 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalDinoCharacter::BPIsTamed",
     "APrimalDinoCharacter::BlueprintOverrideHarvestDamageType_Implementation",
     "APrimalDinoCharacter::CanBeBaseForCharacter",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalBotCharacter_self0",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalDinoCharacter_self0",
     "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalRaft",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalRaft_self0",
     "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalShip",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalShip_self0",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalStingerShip_self0",
     "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalWheeledVehicleCharacter",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@APrimalWheeledVehicleCharacter_self0",
+    "APrimalDinoCharacter::CanBeBaseForCharacter@AVRMainBoss_Character_self0",
     "APrimalDinoCharacter::CanBeCarried",
     "APrimalDinoCharacter::CanBePainted",
     "APrimalDinoCharacter::CanDragCharacter",
@@ -473,7 +506,9 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalDinoCharacter::MulticastSetMovementSpeedVariables",
     "APrimalDinoCharacter::MulticastSetMovementSpeedVariables_Implementation",
     "APrimalDinoCharacter::MulticastUpdateAllColorSets_Implementation",
+    "APrimalDinoCharacter::NetUpdateDinoNameStrings",
     "APrimalDinoCharacter::NetUpdateDinoNameStrings_Implementation",
+    "APrimalDinoCharacter::NetUpdateDinoOwnerData",
     "APrimalDinoCharacter::NetUpdateDinoOwnerData_Implementation",
     "APrimalDinoCharacter::NotifyClientsEmbryoTerminated",
     "APrimalDinoCharacter::NotifyClientsEmbryoTerminated_Implementation",
@@ -505,6 +540,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalDinoCharacter::SpecialActorWantsPerFrameTicking",
     "APrimalDinoCharacter::TurnInput",
     "APrimalDinoCharacter::UpdateAttackTargets",
+    "APrimalDinoCharacter::UpdateImprintingDetails",
     "APrimalDinoCharacter::UpdateImprintingDetails_Implementation",
     "APrimalDinoCharacter::UpdateImprintingQuality",
     "APrimalDinoCharacter::UpdateImprintingQuality_Implementation",
@@ -527,6 +563,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalShip::OnRep_CurrentGear",
     "APrimalShip::PreventCharacterBasing",
     "APrimalShip::PreventCharacterBasing@APrimalShip_self0",
+    "APrimalShip::SetCharacterMeshesMaterialScalarParamValue",
     "APrimalStingerShip::CanConsumeFuel",
     "APrimalStingerShip::GetCurrentFuelInterval",
     "APrimalStructure::AllowCreateDynamicMaterials",
@@ -542,6 +579,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalStructure::CanPickupStructureFromRecentPlacement",
     "APrimalStructure::ClearCustomColors",
     "APrimalStructure::ClearCustomColors_Implementation",
+    "APrimalStructure::ClientUpdateLinkedStructures_Implementation",
     "APrimalStructure::FinalLoadedFromSaveGame",
     "APrimalStructure::FinalLoadedFromSaveGame@APrimalStructureExplosiveTransGPS",
     "APrimalStructure::FinalLoadedFromSaveGame@APrimalStructureItemContainer",
@@ -561,6 +599,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation",
     "APrimalStructure::NetSetIgnoreDestructionEffects",
     "APrimalStructure::NetSetIgnoreDestructionEffects_Implementation",
+    "APrimalStructure::NetUpdateOriginalOwnerNameAndID",
     "APrimalStructure::NetUpdateOriginalOwnerNameAndID_Implementation",
     "APrimalStructure::OnFailedToAttachToValidShip",
     "APrimalStructure::OnFailedToAttachToValidShip@APrimalStructureSeating_DriverSeat",
@@ -621,6 +660,9 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalStructure::UpdateTribeGroupStructureRank",
     "APrimalStructure::UpdateTribeGroupStructureRank_Implementation",
     "APrimalStructure::UseDynamicMobility",
+    "APrimalStructureBearTrap::AllowPickupForItem",
+    "APrimalStructureDoor::AllowPickupForItem",
+    "APrimalStructureDoor::AllowPickupForItem@APrimalStructureSkeletalDoor",
     "APrimalStructureDoor::AllowStructureAccess",
     "APrimalStructureDoor::CanOpen",
     "APrimalStructureDoor::PreventCharacterBasing",
@@ -652,6 +694,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalStructureItemContainer::IsValidWaterSourceForPipe",
     "APrimalStructureItemContainer::NetSetFuelEmitter",
     "APrimalStructureItemContainer::NetSetFuelEmitter_Implementation",
+    "APrimalStructureItemContainer::NetUpdateBoxName",
     "APrimalStructureItemContainer::NetUpdateBoxName_Implementation",
     "APrimalStructureItemContainer::OverrideHasWaterSource",
     "APrimalStructureItemContainer::RemoteInventoryAllowViewing",
@@ -687,6 +730,7 @@ const TIED_NAMES: [str; 1249] = [
     "APrimalStructureSeating::GetNumTakenSeats",
     "APrimalStructureSeating::HasAvailableSeat",
     "APrimalStructureSign::RefreshStructureColors",
+    "APrimalStructureTripwire::NetUpdateBoxName",
     "APrimalStructureTripwire::NetUpdateBoxName_Implementation",
     "APrimalStructureTurret::CanFire",
     "APrimalStructureTurret::FinishWarning",
@@ -720,6 +764,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterCharacter::ClearSpawnAnim",
     "AShooterCharacter::ClientClearTribeRequest",
     "AShooterCharacter::ClientClearTribeRequest_Implementation",
+    "AShooterCharacter::ClientNotifyTribeRequest",
     "AShooterCharacter::ClientNotifyTribeRequest_Implementation",
     "AShooterCharacter::ClientReceiveNextWeaponID",
     "AShooterCharacter::ClientReceiveNextWeaponID_Implementation",
@@ -749,6 +794,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterCharacter::NetSetOverrideHeadHairColor_Implementation",
     "AShooterCharacter::PlayFootstep",
     "AShooterCharacter::PlayeReloadBallistaAnimation",
+    "AShooterCharacter::RenamePlayer",
     "AShooterCharacter::RenamePlayer_Implementation",
     "AShooterCharacter::ServerPrepareMountedDinoForLaunch_Implementation",
     "AShooterCharacter::ServerReleaseGrapHookCable_Implementation",
@@ -763,6 +809,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation",
     "AShooterPlayerController::ClientAddFloatingDamageText",
     "AShooterPlayerController::ClientAddFloatingDamageText_Implementation",
+    "AShooterPlayerController::ClientAddFolderToInventoryComponent",
     "AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation",
     "AShooterPlayerController::ClientDoMultiUse",
     "AShooterPlayerController::ClientDoMultiUse_Implementation",
@@ -770,6 +817,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterPlayerController::ClientDrawUndermeshSphere_Implementation",
     "AShooterPlayerController::ClientFinishedLoadArkItems",
     "AShooterPlayerController::ClientFinishedLoadArkItems_Implementation",
+    "AShooterPlayerController::ClientGetMessageOfTheDay",
     "AShooterPlayerController::ClientGetMessageOfTheDay_Implementation",
     "AShooterPlayerController::ClientNotifyAdmin",
     "AShooterPlayerController::ClientNotifyAdmin_Implementation",
@@ -779,6 +827,8 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation",
     "AShooterPlayerController::ClientPlayLocalSound",
     "AShooterPlayerController::ClientPlayLocalSound_Implementation",
+    "AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation",
+    "AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP_Implementation",
     "AShooterPlayerController::ClientReceiveActiveMissionTags_Implementation",
     "AShooterPlayerController::ClientReceiveDinoCharStats_Implementation",
     "AShooterPlayerController::ClientResetRespawningFlag",
@@ -800,6 +850,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterPlayerController::Client_ReceivePingResponse_Implementation",
     "AShooterPlayerController::Client_ReceivePing_Implementation",
     "AShooterPlayerController::FinalFlushLevelStreaming",
+    "AShooterPlayerController::FlushPrimalStats",
     "AShooterPlayerController::RPCStayAlive",
     "AShooterPlayerController::RPCStayAlive_Implementation",
     "AShooterPlayerController::ServerCharacterUploadWithItems_CharaterPayload_Implementation",
@@ -809,6 +860,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation_Implementation",
     "AShooterPlayerController::ServerRemovePawnItem_Implementation",
     "AShooterPlayerController::ServerRequestInventoryUseItemWithActor_Implementation",
+    "AShooterPlayerController::ServerRequestRemoveDinoFromTamingListByID_Implementation",
     "AShooterPlayerController::ServerRequestSetPin_Implementation",
     "AShooterPlayerController::ServerSetSupressAdminIcon_Implementation",
     "AShooterPlayerController::ServerStayAlive_Implementation",
@@ -820,6 +872,7 @@ const TIED_NAMES: [str; 1249] = [
     "AShooterPlayerState::IsAlliedWith",
     "AShooterPlayerState::IsFriendly",
     "AShooterPlayerState::ServerSetSelectedDinoOrderGroup_Implementation",
+    "AShooterProjectile::ClientNetImpactFX",
     "AShooterProjectile::ClientNetImpactFX_Implementation",
     "AShooterProjectile::Colorize",
     "AShooterProjectile::IgnoreRadialDamageToActor",
@@ -1039,6 +1092,7 @@ const TIED_NAMES: [str; 1249] = [
     "UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation",
     "UPawnAction_BlueprintBase::Tick",
     "UPlaneReflectionCaptureComponent::UpdatePreviewShape",
+    "UPoseableMeshComponent::FillSpaceBases",
     "UPrimalAIState::CanUseState",
     "UPrimalAIState::CanUseState@UPrimalAIStateBPBase",
     "UPrimalAIState::CanUseState@UPrimalAIStateDinoRangedState",
@@ -1171,6 +1225,7 @@ const TIED_NAMES: [str; 1249] = [
     "UProjectileMovementComponent::ComputeBounceResult",
     "UProjectileMovementComponent::ComputeHomingAcceleration",
     "UProjectileMovementComponent::GetMaxSpeed",
+    "URCONServer::Tick",
     "URadialSelectorHUD::UpdateFromMousePosition",
     "UReflectionCaptureComponent::SendRenderTransform_Concurrent",
     "USceneCaptureComponentCube::SendRenderTransform_Concurrent",
@@ -1191,6 +1246,7 @@ const TIED_NAMES: [str; 1249] = [
     "UShooterDamageType::OverrideBuffToGiveVictimCharacter_Implementation",
     "UShooterGameInstance::Tick",
     "USkeletalMeshComponent::AllocateTransformData",
+    "USkeletalMeshComponent::BPSetBoneModifiers",
     "USkeletalMeshComponent::CalcNewComponentToWorld",
     "USkeletalMeshComponent::CanEditSimulatePhysics",
     "USkeletalMeshComponent::GetBodyInstance",
@@ -1214,8 +1270,11 @@ const TIED_NAMES: [str; 1249] = [
     "USkinnedMeshComponent::GetSkeletalMeshResource",
     "USkinnedMeshComponent::GetSocketByName",
     "USkinnedMeshComponent::GetStreamingTextureInfo",
+    "USkinnedMeshComponent::GetUsedMaterials",
     "USkinnedMeshComponent::HasAnySockets",
     "USkinnedMeshComponent::HideBoneByName",
+    "USkinnedMeshComponent::InitLODInfos",
+    "USkinnedMeshComponent::QuerySupportedSockets",
     "USkinnedMeshComponent::ShouldTickPose",
     "USkinnedMeshComponent::ShouldUpdateTransform",
     "USkinnedMeshComponent::TransformFromBoneSpace",
@@ -1231,6 +1290,7 @@ const TIED_NAMES: [str; 1249] = [
     "UStaticMeshComponent::AdditionalStatObject",
     "UStaticMeshComponent::DoesSocketExist",
     "UStaticMeshComponent::GetBodySetup",
+    "UStaticMeshComponent::GetLightAndShadowMapMemoryUsage",
     "UStaticMeshComponent::GetLightMapResolution",
     "UStaticMeshComponent::GetLocalBounds",
     "UStaticMeshComponent::GetMaterial",
@@ -1239,9 +1299,11 @@ const TIED_NAMES: [str; 1249] = [
     "UStaticMeshComponent::GetSocketTransform",
     "UStaticMeshComponent::GetStaticLightMapResolution",
     "UStaticMeshComponent::GetStaticLightingType",
+    "UStaticMeshComponent::GetUsedMaterials",
     "UStaticMeshComponent::HasAnySockets",
     "UStaticMeshComponent::HasLightmapTextureCoordinates",
     "UStaticMeshComponent::HasValidSettingsForStaticLighting",
+    "UStaticMeshComponent::QuerySupportedSockets",
     "UStaticMeshComponent::UsesOnlyUnlitMaterials",
     "UStaticMeshComponent::UsesTextureLightmaps",
     "UStructurePaintingComponent::ClientPaint_Implementation",
@@ -1254,91 +1316,94 @@ const TIED_NAMES: [str; 1249] = [
     "UWheeledVehicleMovementComponent::ServerUpdateState_Validate",
 ]
 
-const TIED_GROUPS: [u64; 1249] = [
-    1u64, 1u64, 10u64, 15u64, 24u64, 16u64, 26u64, 24u64, 8u64, 26u64, 16u64, 8u64, 24u64, 13u64, 26u64, 24u64,
-    16u64, 8u64, 26u64, 13u64, 24u64, 16u64, 8u64, 26u64, 13u64, 24u64, 16u64, 8u64, 26u64, 13u64, 24u64, 16u64,
-    8u64, 26u64, 13u64, 18u64, 18u64, 24u64, 8u64, 23u64, 18u64, 7u64, 16u64, 21u64, 26u64, 15u64, 13u64, 16u64,
-    24u64, 8u64, 13u64, 21u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64,
-    1u64, 1u64, 1u64, 1u64, 20u64, 20u64, 0u64, 15u64, 16u64, 26u64, 8u64, 24u64, 13u64, 21u64, 16u64, 26u64,
-    8u64, 24u64, 13u64, 21u64, 16u64, 26u64, 8u64, 13u64, 24u64, 21u64, 16u64, 26u64, 8u64, 13u64, 24u64, 21u64,
-    16u64, 26u64, 8u64, 19u64, 13u64, 24u64, 21u64, 5u64, 7u64, 26u64, 21u64, 12u64, 15u64, 20u64, 23u64, 1u64,
-    1u64, 8u64, 0u64, 25u64, 1u64, 1u64, 25u64, 13u64, 12u64, 1u64, 1u64, 20u64, 15u64, 7u64, 25u64, 23u64,
-    18u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 19u64, 20u64, 23u64, 8u64, 1u64, 1u64,
-    1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 7u64,
-    5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 7u64, 7u64, 25u64,
-    8u64, 16u64, 8u64, 26u64, 12u64, 8u64, 8u64, 15u64, 20u64, 13u64, 21u64, 24u64, 15u64, 13u64, 25u64, 23u64,
-    7u64, 25u64, 1u64, 1u64, 1u64, 1u64, 7u64, 23u64, 18u64, 19u64, 15u64, 15u64, 15u64, 23u64, 18u64, 15u64,
-    23u64, 25u64, 23u64, 1u64, 1u64, 1u64, 1u64, 13u64, 15u64, 8u64, 10u64, 25u64, 13u64, 1u64, 1u64, 2u64,
-    2u64, 21u64, 18u64, 8u64, 8u64, 16u64, 16u64, 26u64, 7u64, 8u64, 16u64, 15u64, 13u64, 26u64, 16u64, 13u64,
-    12u64, 10u64, 19u64, 21u64, 24u64, 25u64, 16u64, 20u64, 23u64, 22u64, 24u64, 9u64, 18u64, 8u64, 26u64, 13u64,
-    16u64, 18u64, 2u64, 2u64, 2u64, 2u64, 23u64, 26u64, 8u64, 2u64, 2u64, 7u64, 10u64, 7u64, 20u64, 12u64,
-    8u64, 13u64, 16u64, 26u64, 8u64, 10u64, 19u64, 24u64, 19u64, 21u64, 21u64, 21u64, 21u64, 21u64, 12u64, 20u64,
-    21u64, 21u64, 23u64, 13u64, 16u64, 13u64, 20u64, 12u64, 20u64, 10u64, 12u64, 7u64, 15u64, 13u64, 21u64, 23u64,
-    26u64, 9u64, 15u64, 25u64, 10u64, 13u64, 12u64, 20u64, 12u64, 16u64, 12u64, 13u64, 2u64, 2u64, 2u64, 2u64,
-    2u64, 23u64, 26u64, 18u64, 9u64, 24u64, 8u64, 22u64, 24u64, 9u64, 22u64, 11u64, 26u64, 13u64, 20u64, 10u64,
-    15u64, 16u64, 7u64, 19u64, 23u64, 21u64, 25u64, 10u64, 26u64, 20u64, 10u64, 20u64, 21u64, 25u64, 26u64, 0u64,
-    13u64, 19u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64,
-    7u64, 15u64, 19u64, 15u64, 16u64, 18u64, 15u64, 24u64, 12u64, 15u64, 12u64, 7u64, 18u64, 8u64, 8u64, 20u64,
-    15u64, 24u64, 0u64, 2u64, 2u64, 23u64, 26u64, 13u64, 25u64, 18u64, 10u64, 23u64, 25u64, 12u64, 15u64, 12u64,
-    21u64, 21u64, 23u64, 8u64, 12u64, 10u64, 7u64, 7u64, 20u64, 13u64, 16u64, 19u64, 26u64, 8u64, 13u64, 8u64,
-    24u64, 19u64, 9u64, 26u64, 22u64, 11u64, 13u64, 7u64, 15u64, 2u64, 2u64, 18u64, 2u64, 2u64, 23u64, 2u64,
-    2u64, 18u64, 10u64, 13u64, 25u64, 23u64, 18u64, 23u64, 21u64, 24u64, 23u64, 23u64, 20u64, 25u64, 8u64, 23u64,
-    20u64, 20u64, 13u64, 0u64, 25u64, 8u64, 15u64, 12u64, 20u64, 24u64, 16u64, 12u64, 7u64, 23u64, 12u64, 25u64,
-    21u64, 8u64, 8u64, 2u64, 2u64, 20u64, 2u64, 2u64, 2u64, 2u64, 7u64, 16u64, 2u64, 2u64, 8u64, 19u64,
-    25u64, 18u64, 23u64, 10u64, 12u64, 0u64, 13u64, 5u64, 5u64, 20u64, 12u64, 18u64, 12u64, 20u64, 10u64, 16u64,
-    26u64, 19u64, 18u64, 7u64, 10u64, 0u64, 2u64, 2u64, 2u64, 15u64, 2u64, 2u64, 18u64, 15u64, 23u64, 23u64,
-    0u64, 15u64, 10u64, 13u64, 12u64, 24u64, 25u64, 2u64, 2u64, 25u64, 18u64, 24u64, 15u64, 23u64, 18u64, 10u64,
-    23u64, 10u64, 21u64, 8u64, 19u64, 18u64, 16u64, 23u64, 25u64, 2u64, 2u64, 23u64, 16u64, 26u64, 16u64, 26u64,
-    10u64, 8u64, 20u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 8u64,
-    16u64, 10u64, 21u64, 26u64, 8u64, 10u64, 19u64, 16u64, 21u64, 25u64, 24u64, 19u64, 9u64, 22u64, 26u64, 11u64,
-    14u64, 17u64, 26u64, 9u64, 19u64, 10u64, 22u64, 26u64, 11u64, 24u64, 17u64, 24u64, 14u64, 19u64, 9u64, 8u64,
-    22u64, 11u64, 26u64, 17u64, 24u64, 14u64, 9u64, 26u64, 19u64, 22u64, 17u64, 11u64, 16u64, 15u64, 19u64, 21u64,
-    16u64, 19u64, 21u64, 16u64, 19u64, 7u64, 7u64, 2u64, 2u64, 23u64, 16u64, 10u64, 15u64, 24u64, 14u64, 26u64,
-    16u64, 19u64, 15u64, 2u64, 2u64, 2u64, 18u64, 25u64, 21u64, 16u64, 19u64, 13u64, 26u64, 8u64, 10u64, 24u64,
-    21u64, 16u64, 25u64, 19u64, 13u64, 12u64, 12u64, 2u64, 2u64, 2u64, 10u64, 24u64, 26u64, 8u64, 18u64, 10u64,
-    18u64, 24u64, 25u64, 24u64, 21u64, 24u64, 16u64, 2u64, 2u64, 18u64, 13u64, 23u64, 21u64, 20u64, 12u64, 15u64,
-    23u64, 13u64, 23u64, 8u64, 0u64, 18u64, 19u64, 13u64, 24u64, 20u64, 23u64, 19u64, 3u64, 23u64, 0u64, 13u64,
-    10u64, 8u64, 3u64, 3u64, 15u64, 12u64, 26u64, 0u64, 20u64, 18u64, 23u64, 21u64, 15u64, 0u64, 25u64, 15u64,
-    10u64, 7u64, 10u64, 5u64, 23u64, 16u64, 0u64, 13u64, 21u64, 19u64, 0u64, 3u64, 3u64, 3u64, 3u64, 3u64,
-    3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 18u64, 10u64, 12u64, 25u64, 7u64, 25u64, 20u64, 23u64, 10u64, 20u64,
-    20u64, 20u64, 8u64, 10u64, 16u64, 21u64, 3u64, 3u64, 0u64, 10u64, 3u64, 5u64, 5u64, 5u64, 5u64, 5u64,
-    5u64, 3u64, 3u64, 0u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64,
-    3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64,
-    3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 0u64, 3u64, 4u64, 5u64,
-    5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 5u64, 4u64, 4u64, 4u64, 4u64, 12u64, 18u64,
-    5u64, 4u64, 18u64, 18u64, 16u64, 19u64, 9u64, 26u64, 22u64, 17u64, 11u64, 19u64, 24u64, 9u64, 4u64, 13u64,
-    7u64, 18u64, 7u64, 10u64, 16u64, 10u64, 21u64, 16u64, 10u64, 21u64, 16u64, 10u64, 21u64, 19u64, 16u64, 12u64,
-    13u64, 26u64, 13u64, 10u64, 21u64, 0u64, 4u64, 4u64, 4u64, 4u64, 0u64, 8u64, 8u64, 19u64, 16u64, 26u64,
-    10u64, 21u64, 13u64, 8u64, 19u64, 16u64, 26u64, 8u64, 12u64, 10u64, 20u64, 20u64, 23u64, 15u64, 12u64, 21u64,
-    15u64, 13u64, 19u64, 16u64, 23u64, 8u64, 26u64, 24u64, 25u64, 10u64, 21u64, 5u64, 18u64, 22u64, 9u64, 17u64,
-    14u64, 11u64, 19u64, 24u64, 13u64, 26u64, 17u64, 9u64, 22u64, 19u64, 11u64, 16u64, 19u64, 14u64, 26u64, 9u64,
-    26u64, 24u64, 9u64, 17u64, 22u64, 14u64, 26u64, 20u64, 4u64, 4u64, 4u64, 4u64, 25u64, 11u64, 5u64, 5u64,
-    4u64, 4u64, 0u64, 12u64, 5u64, 7u64, 15u64, 24u64, 4u64, 4u64, 4u64, 4u64, 5u64, 13u64, 13u64, 0u64,
-    0u64, 4u64, 4u64, 0u64, 5u64, 5u64, 18u64, 4u64, 4u64, 5u64, 5u64, 7u64, 18u64, 10u64, 23u64, 0u64,
-    15u64, 23u64, 15u64, 7u64, 0u64, 13u64, 19u64, 12u64, 25u64, 18u64, 15u64, 0u64, 8u64, 18u64, 20u64, 12u64,
-    19u64, 8u64, 12u64, 20u64, 18u64, 18u64, 18u64, 21u64, 7u64, 19u64, 5u64, 5u64, 6u64, 6u64, 6u64, 6u64,
-    6u64, 6u64, 25u64, 25u64, 6u64, 6u64, 0u64, 19u64, 10u64, 7u64, 7u64, 15u64, 10u64, 20u64, 10u64, 18u64,
-    0u64, 10u64, 21u64, 25u64, 23u64, 10u64, 23u64, 23u64, 25u64, 21u64, 13u64, 7u64, 4u64, 4u64, 21u64, 7u64,
-    12u64, 23u64, 18u64, 12u64, 12u64, 7u64, 7u64, 7u64, 7u64, 6u64, 0u64, 19u64, 7u64, 11u64, 21u64, 25u64,
-    15u64, 12u64, 7u64, 12u64, 7u64, 10u64, 20u64, 15u64, 25u64, 12u64, 18u64, 7u64, 4u64, 25u64, 23u64, 13u64,
-    19u64, 25u64, 11u64, 26u64, 10u64, 21u64, 16u64, 4u64, 12u64, 12u64, 18u64, 20u64, 20u64, 18u64, 25u64, 25u64,
-    24u64, 25u64, 7u64, 4u64, 4u64, 4u64, 4u64, 7u64, 10u64, 16u64, 15u64, 10u64, 16u64, 9u64, 21u64, 24u64,
-    23u64, 15u64, 9u64, 10u64, 23u64, 24u64, 7u64, 25u64, 7u64, 10u64, 9u64, 18u64, 20u64, 24u64, 4u64, 4u64,
-    4u64, 4u64, 4u64, 4u64, 16u64, 12u64, 25u64, 23u64, 10u64, 15u64, 12u64, 8u64, 25u64, 21u64, 25u64, 7u64,
-    22u64, 25u64, 16u64, 25u64, 25u64, 7u64, 23u64, 12u64, 25u64, 20u64, 20u64, 12u64, 25u64, 15u64, 12u64, 13u64,
-    18u64, 20u64, 23u64, 25u64, 18u64, 18u64, 12u64, 21u64, 18u64, 7u64, 7u64, 10u64, 8u64, 18u64, 15u64, 23u64,
-    10u64, 7u64, 13u64, 4u64, 4u64, 6u64, 0u64, 21u64, 25u64, 12u64, 26u64, 15u64, 12u64, 20u64, 8u64, 7u64,
-    7u64, 13u64, 18u64, 10u64, 12u64, 26u64, 24u64, 17u64, 20u64, 7u64, 20u64, 7u64, 12u64, 25u64, 21u64, 13u64,
-    25u64, 12u64, 0u64, 13u64, 15u64, 20u64, 20u64, 15u64, 23u64, 21u64, 12u64, 18u64, 15u64, 18u64, 20u64, 25u64,
-    12u64, 18u64, 8u64, 10u64, 10u64, 15u64, 20u64, 18u64, 20u64, 15u64, 13u64, 20u64, 16u64, 7u64, 15u64, 8u64,
-    21u64, 23u64, 15u64, 12u64, 7u64, 20u64, 12u64, 20u64, 20u64, 20u64, 21u64, 15u64, 7u64, 15u64, 18u64, 7u64,
-    25u64, 18u64, 16u64, 23u64, 12u64, 25u64, 25u64, 20u64, 21u64, 4u64, 23u64, 21u64, 0u64, 15u64, 20u64, 6u64,
-    6u64,
+const TIED_GROUPS: [u64; 1311] = [
+    1u64, 1u64, 20u64, 8u64, 25u64, 25u64, 25u64, 16u64, 25u64, 16u64, 25u64, 16u64, 25u64, 16u64, 25u64, 25u64,
+    16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64, 25u64, 22u64, 16u64,
+    25u64, 23u64, 16u64, 18u64, 13u64, 23u64, 25u64, 24u64, 16u64, 23u64, 24u64, 18u64, 8u64, 25u64, 21u64, 16u64,
+    22u64, 25u64, 11u64, 25u64, 21u64, 16u64, 23u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64,
+    1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 10u64, 20u64, 0u64, 8u64, 11u64, 25u64, 21u64, 16u64,
+    23u64, 19u64, 11u64, 21u64, 23u64, 16u64, 25u64, 19u64, 11u64, 23u64, 25u64, 21u64, 16u64, 19u64, 11u64, 23u64,
+    25u64, 21u64, 16u64, 19u64, 11u64, 23u64, 26u64, 21u64, 16u64, 19u64, 11u64, 6u64, 15u64, 25u64, 9u64, 15u64,
+    20u64, 20u64, 22u64, 1u64, 1u64, 25u64, 24u64, 0u64, 11u64, 1u64, 1u64, 13u64, 16u64, 20u64, 1u64, 1u64,
+    20u64, 15u64, 24u64, 8u64, 8u64, 24u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 16u64,
+    16u64, 8u64, 24u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64,
+    1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 24u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64,
+    6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 11u64, 13u64, 16u64, 24u64, 23u64, 25u64, 26u64, 15u64, 21u64, 18u64,
+    20u64, 8u64, 13u64, 18u64, 16u64, 9u64, 8u64, 19u64, 13u64, 18u64, 10u64, 13u64, 1u64, 1u64, 1u64, 1u64,
+    15u64, 8u64, 22u64, 8u64, 23u64, 11u64, 10u64, 22u64, 13u64, 13u64, 11u64, 10u64, 24u64, 13u64, 1u64, 1u64,
+    2u64, 2u64, 8u64, 22u64, 20u64, 18u64, 13u64, 13u64, 2u64, 2u64, 2u64, 2u64, 22u64, 13u64, 13u64, 25u64,
+    11u64, 26u64, 19u64, 13u64, 11u64, 21u64, 13u64, 26u64, 19u64, 25u64, 25u64, 13u64, 21u64, 9u64, 16u64, 9u64,
+    9u64, 21u64, 23u64, 9u64, 21u64, 21u64, 19u64, 17u64, 9u64, 15u64, 11u64, 8u64, 8u64, 26u64, 14u64, 21u64,
+    13u64, 19u64, 26u64, 11u64, 26u64, 13u64, 2u64, 2u64, 2u64, 2u64, 25u64, 19u64, 11u64, 2u64, 2u64, 15u64,
+    9u64, 10u64, 22u64, 10u64, 20u64, 19u64, 11u64, 16u64, 26u64, 9u64, 23u64, 21u64, 25u64, 19u64, 11u64, 13u64,
+    19u64, 16u64, 10u64, 20u64, 26u64, 11u64, 18u64, 13u64, 19u64, 16u64, 10u64, 10u64, 24u64, 20u64, 10u64, 8u64,
+    24u64, 25u64, 9u64, 8u64, 13u64, 13u64, 21u64, 17u64, 25u64, 17u64, 18u64, 18u64, 15u64, 18u64, 24u64, 20u64,
+    15u64, 19u64, 24u64, 16u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 11u64, 23u64, 24u64, 21u64, 19u64, 19u64,
+    9u64, 17u64, 14u64, 26u64, 23u64, 19u64, 21u64, 8u64, 11u64, 13u64, 26u64, 20u64, 13u64, 18u64, 9u64, 13u64,
+    23u64, 11u64, 18u64, 9u64, 25u64, 23u64, 15u64, 21u64, 0u64, 8u64, 11u64, 6u64, 6u64, 6u64, 6u64, 6u64,
+    6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 8u64, 20u64, 9u64, 8u64, 13u64, 24u64, 10u64,
+    26u64, 20u64, 15u64, 20u64, 15u64, 22u64, 19u64, 20u64, 18u64, 8u64, 13u64, 26u64, 0u64, 2u64, 2u64, 11u64,
+    25u64, 11u64, 20u64, 11u64, 9u64, 25u64, 22u64, 15u64, 13u64, 15u64, 16u64, 13u64, 25u64, 23u64, 24u64, 15u64,
+    8u64, 8u64, 10u64, 18u64, 17u64, 9u64, 16u64, 26u64, 11u64, 14u64, 9u64, 19u64, 12u64, 19u64, 25u64, 11u64,
+    25u64, 17u64, 23u64, 21u64, 26u64, 14u64, 9u64, 12u64, 18u64, 11u64, 2u64, 2u64, 18u64, 2u64, 2u64, 25u64,
+    2u64, 2u64, 10u64, 15u64, 16u64, 18u64, 22u64, 18u64, 18u64, 25u64, 26u64, 8u64, 18u64, 8u64, 22u64, 11u64,
+    22u64, 10u64, 13u64, 21u64, 0u64, 25u64, 24u64, 10u64, 15u64, 24u64, 25u64, 22u64, 15u64, 10u64, 18u64, 24u64,
+    20u64, 23u64, 13u64, 25u64, 2u64, 2u64, 11u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 8u64, 22u64, 2u64,
+    2u64, 8u64, 19u64, 22u64, 20u64, 18u64, 9u64, 10u64, 0u64, 8u64, 6u64, 6u64, 18u64, 20u64, 20u64, 15u64,
+    8u64, 9u64, 16u64, 19u64, 11u64, 11u64, 13u64, 10u64, 0u64, 2u64, 2u64, 2u64, 2u64, 15u64, 2u64, 2u64,
+    24u64, 24u64, 25u64, 16u64, 0u64, 24u64, 16u64, 11u64, 18u64, 19u64, 24u64, 2u64, 2u64, 22u64, 19u64, 19u64,
+    18u64, 18u64, 8u64, 18u64, 8u64, 18u64, 9u64, 23u64, 13u64, 11u64, 22u64, 16u64, 20u64, 24u64, 2u64, 2u64,
+    2u64, 8u64, 16u64, 19u64, 16u64, 19u64, 9u64, 25u64, 22u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 2u64,
+    2u64, 2u64, 2u64, 2u64, 2u64, 2u64, 25u64, 16u64, 9u64, 23u64, 13u64, 19u64, 9u64, 12u64, 16u64, 23u64,
+    11u64, 23u64, 17u64, 21u64, 19u64, 26u64, 14u64, 12u64, 9u64, 14u64, 21u64, 17u64, 19u64, 19u64, 26u64, 9u64,
+    23u64, 14u64, 12u64, 23u64, 17u64, 21u64, 9u64, 26u64, 14u64, 19u64, 9u64, 12u64, 23u64, 21u64, 19u64, 17u64,
+    26u64, 9u64, 12u64, 19u64, 13u64, 12u64, 23u64, 16u64, 12u64, 23u64, 16u64, 12u64, 8u64, 10u64, 3u64, 3u64,
+    24u64, 9u64, 13u64, 23u64, 22u64, 19u64, 13u64, 14u64, 23u64, 16u64, 16u64, 11u64, 18u64, 3u64, 3u64, 3u64,
+    16u64, 13u64, 21u64, 16u64, 12u64, 14u64, 9u64, 19u64, 26u64, 21u64, 17u64, 12u64, 18u64, 14u64, 9u64, 10u64,
+    15u64, 3u64, 3u64, 3u64, 3u64, 8u64, 13u64, 19u64, 26u64, 24u64, 21u64, 22u64, 17u64, 13u64, 12u64, 17u64,
+    12u64, 17u64, 3u64, 3u64, 20u64, 16u64, 20u64, 12u64, 25u64, 15u64, 13u64, 8u64, 25u64, 18u64, 18u64, 0u64,
+    15u64, 17u64, 22u64, 17u64, 8u64, 10u64, 19u64, 3u64, 3u64, 16u64, 0u64, 25u64, 10u64, 20u64, 3u64, 3u64,
+    15u64, 20u64, 22u64, 0u64, 11u64, 22u64, 18u64, 16u64, 22u64, 0u64, 13u64, 11u64, 10u64, 8u64, 24u64, 6u64,
+    24u64, 22u64, 0u64, 22u64, 22u64, 17u64, 0u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64,
+    3u64, 3u64, 3u64, 20u64, 10u64, 15u64, 20u64, 10u64, 24u64, 11u64, 20u64, 16u64, 10u64, 20u64, 20u64, 13u64,
+    19u64, 22u64, 22u64, 3u64, 3u64, 0u64, 22u64, 3u64, 3u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 3u64,
+    3u64, 0u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64,
+    3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 3u64, 4u64, 4u64, 4u64,
+    4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 0u64, 0u64,
+    4u64, 4u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 6u64, 4u64, 4u64,
+    4u64, 4u64, 10u64, 13u64, 6u64, 4u64, 4u64, 13u64, 20u64, 12u64, 17u64, 19u64, 26u64, 9u64, 21u64, 12u64,
+    14u64, 17u64, 21u64, 4u64, 16u64, 20u64, 20u64, 10u64, 21u64, 12u64, 21u64, 12u64, 14u64, 21u64, 9u64, 12u64,
+    19u64, 14u64, 21u64, 26u64, 10u64, 9u64, 12u64, 19u64, 12u64, 9u64, 0u64, 4u64, 4u64, 4u64, 4u64, 0u64,
+    18u64, 14u64, 21u64, 19u64, 26u64, 12u64, 9u64, 14u64, 21u64, 19u64, 17u64, 26u64, 25u64, 15u64, 9u64, 10u64,
+    10u64, 8u64, 22u64, 15u64, 12u64, 8u64, 14u64, 19u64, 21u64, 10u64, 17u64, 26u64, 9u64, 11u64, 12u64, 19u64,
+    6u64, 24u64, 26u64, 9u64, 21u64, 12u64, 23u64, 14u64, 17u64, 14u64, 19u64, 26u64, 21u64, 9u64, 21u64, 23u64,
+    17u64, 14u64, 12u64, 26u64, 9u64, 17u64, 19u64, 9u64, 26u64, 21u64, 12u64, 19u64, 8u64, 4u64, 4u64, 4u64,
+    4u64, 13u64, 23u64, 6u64, 6u64, 4u64, 4u64, 0u64, 15u64, 6u64, 8u64, 8u64, 12u64, 4u64, 4u64, 4u64,
+    4u64, 6u64, 11u64, 18u64, 0u64, 0u64, 4u64, 4u64, 0u64, 6u64, 6u64, 8u64, 4u64, 4u64, 6u64, 6u64,
+    10u64, 8u64, 10u64, 18u64, 0u64, 15u64, 11u64, 20u64, 10u64, 0u64, 16u64, 14u64, 20u64, 11u64, 8u64, 15u64,
+    0u64, 13u64, 10u64, 22u64, 15u64, 19u64, 22u64, 11u64, 18u64, 24u64, 24u64, 18u64, 18u64, 15u64, 11u64, 7u64,
+    7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 7u64, 11u64, 25u64, 7u64, 7u64, 0u64, 11u64, 22u64, 24u64, 10u64,
+    15u64, 20u64, 18u64, 20u64, 18u64, 0u64, 20u64, 18u64, 24u64, 15u64, 10u64, 18u64, 8u64, 24u64, 25u64, 16u64,
+    20u64, 4u64, 4u64, 18u64, 24u64, 10u64, 25u64, 20u64, 15u64, 24u64, 15u64, 24u64, 24u64, 8u64, 7u64, 0u64,
+    19u64, 13u64, 11u64, 19u64, 21u64, 11u64, 24u64, 15u64, 22u64, 15u64, 15u64, 20u64, 20u64, 15u64, 20u64, 10u64,
+    20u64, 24u64, 4u64, 8u64, 18u64, 14u64, 26u64, 20u64, 19u64, 17u64, 10u64, 9u64, 21u64, 4u64, 10u64, 13u64,
+    22u64, 13u64, 15u64, 8u64, 24u64, 22u64, 21u64, 22u64, 8u64, 4u64, 4u64, 4u64, 4u64, 20u64, 10u64, 16u64,
+    8u64, 10u64, 25u64, 12u64, 18u64, 12u64, 18u64, 22u64, 9u64, 10u64, 24u64, 21u64, 24u64, 24u64, 15u64, 10u64,
+    21u64, 22u64, 13u64, 21u64, 4u64, 4u64, 4u64, 4u64, 4u64, 4u64, 25u64, 20u64, 13u64, 8u64, 9u64, 11u64,
+    15u64, 24u64, 18u64, 18u64, 22u64, 15u64, 9u64, 22u64, 12u64, 22u64, 24u64, 24u64, 22u64, 20u64, 22u64, 13u64,
+    20u64, 10u64, 22u64, 15u64, 10u64, 20u64, 11u64, 10u64, 21u64, 24u64, 22u64, 13u64, 20u64, 19u64, 10u64, 15u64,
+    10u64, 8u64, 20u64, 11u64, 18u64, 20u64, 15u64, 15u64, 13u64, 4u64, 4u64, 7u64, 0u64, 18u64, 13u64, 13u64,
+    25u64, 10u64, 15u64, 16u64, 22u64, 24u64, 0u64, 15u64, 11u64, 16u64, 9u64, 18u64, 17u64, 19u64, 26u64, 15u64,
+    10u64, 24u64, 15u64, 24u64, 22u64, 16u64, 25u64, 22u64, 10u64, 0u64, 11u64, 10u64, 11u64, 20u64, 8u64, 24u64,
+    22u64, 19u64, 15u64, 8u64, 24u64, 10u64, 8u64, 18u64, 15u64, 24u64, 13u64, 18u64, 9u64, 8u64, 15u64, 18u64,
+    13u64, 22u64, 18u64, 15u64, 10u64, 16u64, 15u64, 8u64, 8u64, 10u64, 11u64, 18u64, 25u64, 13u64, 18u64, 20u64,
+    24u64, 15u64, 22u64, 10u64, 10u64, 16u64, 24u64, 15u64, 20u64, 8u64, 22u64, 24u64, 24u64, 11u64, 22u64, 20u64,
+    8u64, 20u64, 11u64, 18u64, 16u64, 11u64, 25u64, 5u64, 18u64, 25u64, 0u64, 15u64, 24u64, 7u64, 7u64,
 ]
 
 priv fn tied_group(function: str) -> Option<u64> {
     let lo = 0u64
-    let hi = 1249u64
+    let hi = 1311u64
     while lo < hi {
         let mid = (lo + hi) / 2u64
         if TIED_NAMES[mid] == function { return .Some(TIED_GROUPS[mid]) }
@@ -1354,16 +1419,16 @@ priv fn tied(group: u64, function: str, mut f: Frame) -> bool {
         2u64 => server_call_tied_2(function, mut f)
         3u64 => server_call_tied_3(function, mut f)
         4u64 => server_call_tied_4(function, mut f)
-        5u64 => client_call_tied_1(function, mut f)
-        6u64 => client_call_tied_2(function, mut f)
-        7u64 => setting_methods_0_tied_1(function, mut f)
-        8u64 => setting_methods_0_tied_2(function, mut f)
-        9u64 => setting_methods_0_tied_3(function, mut f)
+        5u64 => server_call_tied_5(function, mut f)
+        6u64 => client_call_tied_1(function, mut f)
+        7u64 => client_call_tied_2(function, mut f)
+        8u64 => setting_methods_0_tied_1(function, mut f)
+        9u64 => setting_methods_0_tied_2(function, mut f)
         10u64 => setting_methods_1_tied_1(function, mut f)
         11u64 => setting_methods_1_tied_2(function, mut f)
-        12u64 => setting_methods_2_tied_1(function, mut f)
-        13u64 => setting_methods_2_tied_2(function, mut f)
-        14u64 => setting_methods_2_tied_3(function, mut f)
+        12u64 => setting_methods_1_tied_3(function, mut f)
+        13u64 => setting_methods_2_tied_1(function, mut f)
+        14u64 => setting_methods_2_tied_2(function, mut f)
         15u64 => setting_methods_3_tied_1(function, mut f)
         16u64 => setting_methods_3_tied_2(function, mut f)
         17u64 => setting_methods_3_tied_3(function, mut f)
@@ -1371,11 +1436,11 @@ priv fn tied(group: u64, function: str, mut f: Frame) -> bool {
         19u64 => setting_methods_4_tied_2(function, mut f)
         20u64 => setting_methods_5_tied_1(function, mut f)
         21u64 => setting_methods_5_tied_2(function, mut f)
-        22u64 => setting_methods_5_tied_3(function, mut f)
-        23u64 => setting_methods_6_tied_1(function, mut f)
-        24u64 => setting_methods_6_tied_2(function, mut f)
-        25u64 => setting_methods_7_tied_1(function, mut f)
-        26u64 => setting_methods_7_tied_2(function, mut f)
+        22u64 => setting_methods_6_tied_1(function, mut f)
+        23u64 => setting_methods_6_tied_2(function, mut f)
+        24u64 => setting_methods_7_tied_1(function, mut f)
+        25u64 => setting_methods_7_tied_2(function, mut f)
+        26u64 => setting_methods_7_tied_3(function, mut f)
         _ => false
     }
 }
@@ -1399,6 +1464,7 @@ pub fn has_function(function: str) -> bool {
         "AActor::MulticastDrawDebugPoint_Implementation" => true
         "AActor::MulticastDrawDebugSphere" => true
         "AActor::MulticastDrawDebugSphere_Implementation" => true
+        "AActor::MulticastDrawDebugString" => true
         "AActor::MulticastDrawDebugString_Implementation" => true
         "AActor::ReceiveTick" => true
         "ABasePlayerController::ServerCheat_Validate" => true
@@ -1418,10 +1484,13 @@ pub fn has_function(function: str) -> bool {
         "AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic_Implementation" => true
         "APartyBeaconClient::ClientReservationResponse" => true
         "APartyBeaconClient::ClientReservationResponse_Implementation" => true
+        "APlayerController::ClientMessage" => true
         "APlayerController::ClientMessage_Implementation" => true
         "APlayerController::ClientNetGUIDActorDeletion_Implementation" => true
         "APlayerController::ClientNotifyReconnected_Implementation" => true
         "APlayerController::ClientNotifyRespawned_Implementation" => true
+        "APlayerController::ClientProcessNetExecCommandBP_Implementation" => true
+        "APlayerController::ClientProcessNetExecCommandUnreliableBP_Implementation" => true
         "APlayerController::ClientProcessNetExecCommandUnreliable_Implementation" => true
         "APlayerController::ClientProcessNetExecCommand_Implementation" => true
         "APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation" => true
@@ -1440,6 +1509,7 @@ pub fn has_function(function: str) -> bool {
         "APlayerController::ServerCamera_Implementation" => true
         "APlayerController::ServerChangeName_Validate" => true
         "APlayerController::ServerCheckClientPossession_Validate" => true
+        "APlayerController::ServerPause_Implementation" => true
         "APlayerController::ServerPause_Validate" => true
         "APlayerController::ServerReceivedPlayerControllerAck_Implementation" => true
         "APlayerController::ServerRestartPlayer_Validate" => true
@@ -1470,6 +1540,7 @@ pub fn has_function(function: str) -> bool {
         "APrimalCharacter::NetDidLand_Implementation" => true
         "APrimalCharacter::NetPlaySoundOnCharacter" => true
         "APrimalCharacter::NetPlaySoundOnCharacter_Implementation" => true
+        "APrimalCharacter::NetUpdateTribeName" => true
         "APrimalCharacter::NetUpdateTribeName_Implementation" => true
         "APrimalCharacter::PlayFootstep" => true
         "APrimalCharacter::ServerCallAggressive_Implementation" => true
@@ -1498,7 +1569,9 @@ pub fn has_function(function: str) -> bool {
         "APrimalDinoCharacter::InternalRemoveDinoFromTamingArray" => true
         "APrimalDinoCharacter::MulticastSetMovementSpeedVariables" => true
         "APrimalDinoCharacter::MulticastSetMovementSpeedVariables_Implementation" => true
+        "APrimalDinoCharacter::NetUpdateDinoNameStrings" => true
         "APrimalDinoCharacter::NetUpdateDinoNameStrings_Implementation" => true
+        "APrimalDinoCharacter::NetUpdateDinoOwnerData" => true
         "APrimalDinoCharacter::NetUpdateDinoOwnerData_Implementation" => true
         "APrimalDinoCharacter::NotifyClientsEmbryoTerminated" => true
         "APrimalDinoCharacter::NotifyClientsEmbryoTerminated_Implementation" => true
@@ -1508,6 +1581,7 @@ pub fn has_function(function: str) -> bool {
         "APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation_Implementation" => true
         "APrimalDinoCharacter::ServerUpdateAttackTargets_Implementation" => true
         "APrimalDinoCharacter::UpdateAttackTargets" => true
+        "APrimalDinoCharacter::UpdateImprintingDetails" => true
         "APrimalDinoCharacter::UpdateImprintingDetails_Implementation" => true
         "APrimalDinoCharacter::UpdateImprintingQuality" => true
         "APrimalDinoCharacter::UpdateImprintingQuality_Implementation" => true
@@ -1518,6 +1592,7 @@ pub fn has_function(function: str) -> bool {
         "APrimalShip::Multicast_SpawnVFX_Implementation" => true
         "APrimalStructure::ClearCustomColors" => true
         "APrimalStructure::ClearCustomColors_Implementation" => true
+        "APrimalStructure::ClientUpdateLinkedStructures_Implementation" => true
         "APrimalStructure::MultiAddStructuresPlacedOnFloor" => true
         "APrimalStructure::MultiAddStructuresPlacedOnFloor_Implementation" => true
         "APrimalStructure::MultiRefreshVariantSettings" => true
@@ -1529,6 +1604,7 @@ pub fn has_function(function: str) -> bool {
         "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation" => true
         "APrimalStructure::NetSetIgnoreDestructionEffects" => true
         "APrimalStructure::NetSetIgnoreDestructionEffects_Implementation" => true
+        "APrimalStructure::NetUpdateOriginalOwnerNameAndID" => true
         "APrimalStructure::NetUpdateOriginalOwnerNameAndID_Implementation" => true
         "APrimalStructure::UpdateTribeGroupStructureRank" => true
         "APrimalStructure::UpdateTribeGroupStructureRank_Implementation" => true
@@ -1537,10 +1613,12 @@ pub fn has_function(function: str) -> bool {
         "APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation" => true
         "APrimalStructureItemContainer::NetSetFuelEmitter" => true
         "APrimalStructureItemContainer::NetSetFuelEmitter_Implementation" => true
+        "APrimalStructureItemContainer::NetUpdateBoxName" => true
         "APrimalStructureItemContainer::NetUpdateBoxName_Implementation" => true
         "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank" => true
         "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank_Implementation" => true
         "APrimalStructurePortableLadder::PlaySetupAnimation" => true
+        "APrimalStructureTripwire::NetUpdateBoxName" => true
         "APrimalStructureTripwire::NetUpdateBoxName_Implementation" => true
         "APrimalStructureTurret::FinishWarning" => true
         "APrimalStructureUnderwaterBase::SetPortholeLocked" => true
@@ -1552,6 +1630,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterCharacter::ClearSpawnAnim" => true
         "AShooterCharacter::ClientClearTribeRequest" => true
         "AShooterCharacter::ClientClearTribeRequest_Implementation" => true
+        "AShooterCharacter::ClientNotifyTribeRequest" => true
         "AShooterCharacter::ClientNotifyTribeRequest_Implementation" => true
         "AShooterCharacter::ClientReceiveNextWeaponID" => true
         "AShooterCharacter::ClientReceiveNextWeaponID_Implementation" => true
@@ -1564,6 +1643,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterCharacter::NetSetOverrideFacialHairColor_Implementation" => true
         "AShooterCharacter::NetSetOverrideHeadHairColor_Implementation" => true
         "AShooterCharacter::PlayFootstep" => true
+        "AShooterCharacter::RenamePlayer" => true
         "AShooterCharacter::RenamePlayer_Implementation" => true
         "AShooterCharacter::ServerPrepareMountedDinoForLaunch_Implementation" => true
         "AShooterCharacter::ServerReleaseGrapHookCable_Implementation" => true
@@ -1578,6 +1658,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation" => true
         "AShooterPlayerController::ClientAddFloatingDamageText" => true
         "AShooterPlayerController::ClientAddFloatingDamageText_Implementation" => true
+        "AShooterPlayerController::ClientAddFolderToInventoryComponent" => true
         "AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation" => true
         "AShooterPlayerController::ClientDoMultiUse" => true
         "AShooterPlayerController::ClientDoMultiUse_Implementation" => true
@@ -1585,6 +1666,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerController::ClientDrawUndermeshSphere_Implementation" => true
         "AShooterPlayerController::ClientFinishedLoadArkItems" => true
         "AShooterPlayerController::ClientFinishedLoadArkItems_Implementation" => true
+        "AShooterPlayerController::ClientGetMessageOfTheDay" => true
         "AShooterPlayerController::ClientGetMessageOfTheDay_Implementation" => true
         "AShooterPlayerController::ClientNotifyAdmin" => true
         "AShooterPlayerController::ClientNotifyAdmin_Implementation" => true
@@ -1594,6 +1676,8 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation" => true
         "AShooterPlayerController::ClientPlayLocalSound" => true
         "AShooterPlayerController::ClientPlayLocalSound_Implementation" => true
+        "AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation" => true
+        "AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP_Implementation" => true
         "AShooterPlayerController::ClientReceiveActiveMissionTags_Implementation" => true
         "AShooterPlayerController::ClientReceiveDinoCharStats_Implementation" => true
         "AShooterPlayerController::ClientResetRespawningFlag" => true
@@ -1615,6 +1699,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerController::Client_ReceivePingResponse_Implementation" => true
         "AShooterPlayerController::Client_ReceivePing_Implementation" => true
         "AShooterPlayerController::FinalFlushLevelStreaming" => true
+        "AShooterPlayerController::FlushPrimalStats" => true
         "AShooterPlayerController::RPCStayAlive" => true
         "AShooterPlayerController::RPCStayAlive_Implementation" => true
         "AShooterPlayerController::ServerCharacterUploadWithItems_CharaterPayload_Implementation" => true
@@ -1624,6 +1709,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation_Implementation" => true
         "AShooterPlayerController::ServerRemovePawnItem_Implementation" => true
         "AShooterPlayerController::ServerRequestInventoryUseItemWithActor_Implementation" => true
+        "AShooterPlayerController::ServerRequestRemoveDinoFromTamingListByID_Implementation" => true
         "AShooterPlayerController::ServerRequestSetPin_Implementation" => true
         "AShooterPlayerController::ServerSetSupressAdminIcon_Implementation" => true
         "AShooterPlayerController::ServerStayAlive_Implementation" => true
@@ -1633,6 +1719,7 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerState::BroadcastDeath_Implementation" => true
         "AShooterPlayerState::ClientGetServerOptions_Implementation" => true
         "AShooterPlayerState::ServerSetSelectedDinoOrderGroup_Implementation" => true
+        "AShooterProjectile::ClientNetImpactFX" => true
         "AShooterProjectile::ClientNetImpactFX_Implementation" => true
         "AShooterProjectile_Swarm::MultiSyncSwarm_Implementation" => true
         "AShooterWeapon::ClearClientReload" => true
@@ -1703,6 +1790,7 @@ pub fn has_function(function: str) -> bool {
         "UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation" => true
         "UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation" => true
         "UPrimalWorldBuffCustomImplement::Tick" => true
+        "URCONServer::Tick" => true
         "UShooterGameInstance::Tick" => true
         "UStructurePaintingComponent::ClientPaint_Implementation" => true
         "UStructurePaintingComponent::TryPaintExtraPaintingComponent" => true
