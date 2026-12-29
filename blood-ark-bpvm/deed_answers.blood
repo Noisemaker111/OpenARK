@@ -254,11 +254,14 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // Lines drawn for whoever looks: it only goes to the players' own screens.
         // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCapsuleWithExtents
         "multicastdrawdebugcapsulewithextents" => .None
-        // @derived ShooterGameServer.pdb AActor::TryMultiUse bBlueprintMultiUseEntries
+        // @derived ShooterGameServer.pdb AActor::TryMultiUse (0x2474cd0), APrimalStructureElevatorPlatform::TryMultiUse (0x99c690)
         // @runs AActor::BPTryMultiUse
-        // @derived ShooterGameServer.pdb AActor::TryMultiUse (0x2474cd0): returns true when !bBlueprintMultiUseEntries, else BPTryMultiUse
         "trymultiuse" => {
             if !host.lists_nobody { return .None }
+            let use_idx = arg_at(args, 1).as_i32()
+            if host.is_a(id, "PrimalStructureElevatorPlatform") && (use_idx == 204i32 || use_idx == 205i32 || use_idx == 206i32) {
+                return .Some(.Some(.Bool(true)))
+            }
             let ok = if host.held_flag(id, "bBlueprintMultiUseEntries") {
                 (host.raise(id, "BPTryMultiUse", [first.clone(), arg_at(args, 1)]) ?? .Bool(false)).as_bool()
             } else {

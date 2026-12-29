@@ -1,0 +1,15 @@
+namespace blood_ark_bpvm
+
+// Wave 110 parity test: APrimalStructureElevatorPlatform::TryMultiUse (0x99c690)
+// handles UseIndex 204/205/206 (0xcc/0xcd/0xce) directly and returns true before BPTryMultiUse.
+
+test "wave110 elevator_platform_try_multi_use" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let plat = host.spawn_actor_at("PrimalStructureElevatorPlatform", Vec3.zero(), .None)
+    host.keep(plat, "bBlueprintMultiUseEntries", .Bool(true))
+    let args206: Vec<Value> = [.Object(.None), .Int(206i32)]
+    assert (host.call_native(.Some(plat), .Some("PrimalStructureElevatorPlatform"), "TryMultiUse", mut args206) catch { _ => .None }) == .Some(.Bool(true))
+    let args204: Vec<Value> = [.Object(.None), .Int(204i32)]
+    assert (host.call_native(.Some(plat), .Some("PrimalStructureElevatorPlatform"), "TryMultiUse", mut args204) catch { _ => .None }) == .Some(.Bool(true))
+}

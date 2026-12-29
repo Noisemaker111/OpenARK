@@ -256,28 +256,37 @@ pub fn call_inventory_thunk(
             }
             .Some(.Array(move out))
         }
-        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObjectEx (0x796610): duplicates item via GetItemNetInfo into a new UPrimalItem and runs BPInitFromItemNetInfo
-        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObjectEx (0x796610), AddItem, BPPreventEquipItemType (0x0136c2c0), BPNotifyInventoryItemChange (0x01388a60)
-        // @runs UPrimalItem::BPInitFromItemNetInfo UPrimalInventoryComponent::BPPreventEquipItemType APrimalCharacter::BPNotifyInventoryItemChange APrimalStructureItemContainer::BPNotifyInventoryItemChange
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObjectEx (0x796610), AddItem, BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), BPNotifyInventoryItemChange (0x01388a60)
+        // @runs UPrimalItem::BPInitFromItemNetInfo UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalCharacter::BPNotifyInventoryItemChange APrimalStructureItemContainer::BPNotifyInventoryItemChange
         "additemobjectex" => {
             let item_obj = arg_at(args, 0).as_object()
             let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
             let .Some(obj_id) = item_obj else { return .Some(.Some(.Object(.None))) }
             let b_equip = arg_at(args, 1).as_bool()
-            if b_equip {
-                let raw_eq = host.memory.resolve_choice(host.held(obj_id, "MyEquipmentType"))
-                let eq_type = match raw_eq { .None => 10u8, v => v.as_u8() }
-                if host.raise(inv_id, "BPPreventEquipItemType", [.Byte(eq_type)]) is .Some(no) && no.as_bool() {
-                    b_equip = false
-                }
-            }
             let item_cls = match host.memory.get_class_name(obj_id) {
                 .Some(c) => c
                 .None => "PrimalItem"
             }
+            // AddItemObjectEx calls CreateItemFromNetInfo once on a temporary item to recalc spoiling,
+            // then AddItem calls CreateItemFromNetInfo again on a fresh item for the inventory.
+            let temp_obj = host.spawn_actor_at(item_cls, Vec3.zero(), .Some(inv_id))
+            host.set_owner(temp_obj, inv_id)
+            host.keep(temp_obj, "OwnerInventory", .Object(.Some(inv_id)))
+            if host.custom_item_data.get_view(obj_id.id) is .Some(cid_map) {
+                host.custom_item_data.insert(temp_obj.id, cid_map.to_owned())
+            }
+            let cids_prop = host.held(obj_id, "CustomItemDatas")
+            if !(cids_prop is .None) { host.keep(temp_obj, "CustomItemDatas", cids_prop.clone()) }
+            let _ = host.raise(temp_obj, "BPInitFromItemNetInfo", [])
+
             let new_obj = host.spawn_actor_at(item_cls, Vec3.zero(), .Some(inv_id))
             host.set_owner(new_obj, inv_id)
             host.keep(new_obj, "OwnerInventory", .Object(.Some(inv_id)))
+            if host.custom_item_data.get_view(temp_obj.id) is .Some(cid_map2) {
+                host.custom_item_data.insert(new_obj.id, cid_map2.to_owned())
+            }
+            let cids_prop2 = host.held(temp_obj, "CustomItemDatas")
+            if !(cids_prop2 is .None) { host.keep(new_obj, "CustomItemDatas", cids_prop2) }
             if host.lookup_item(obj_id) is .Some(existing) {
                 let cls = existing.class_name.clone()
                 let inv = host.take_or_init_inventory(inv_id)
@@ -290,8 +299,19 @@ pub fn call_inventory_thunk(
                 }
             }
             let _ = host.raise(new_obj, "BPInitFromItemNetInfo", [])
+            if host.held_flag(new_obj, "bUseBPInitializeItem") {
+                let _ = host.raise(new_obj, "BPPreInitializeItem", [.Object(.Some(inv_id))])
+                let _ = host.raise(new_obj, "BPPostInitializeItem", [.Object(.Some(inv_id))])
+            }
             if b_equip {
                 if host.raise(inv_id, "BPPreventEquipItem", [.Object(.Some(new_obj))]) is .Some(no) && no.as_bool() {
+                    b_equip = false
+                }
+            }
+            if b_equip {
+                let raw_eq = host.memory.resolve_choice(host.held(obj_id, "MyEquipmentType"))
+                let eq_type = match raw_eq { .None => 10u8, v => v.as_u8() }
+                if host.raise(inv_id, "BPPreventEquipItemType", [.Byte(eq_type)]) is .Some(no) && no.as_bool() {
                     b_equip = false
                 }
             }
@@ -300,6 +320,7 @@ pub fn call_inventory_thunk(
                 let eq_arr: Vec<Value> = match host.held(inv_id, "EquippedItems") { .Array(l) => l.clone(), _ => [] }
                 eq_arr.push(.Object(.Some(new_obj)))
                 host.keep(inv_id, "EquippedItems", .Array(move eq_arr))
+                let _ = host.raise_if(new_obj, "bUseBlueprintEquippedNotifications", "BlueprintEquipped", [.Bool(false)])
             }
             if host.get_owner(inv_id) is .Some(owner) {
                 let _ = host.raise(owner, "BPNotifyInventoryItemChange", [.Bool(true), .Object(.Some(new_obj)), .Bool(b_equip)])
@@ -666,6 +687,7 @@ pub fn call_inventory_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (falls back to BaseItemWeight / ItemQuantity on CDOs and unlinked items)
         "getitemweight" => {
             let ignore_qty = arg_at(args, 0).as_bool()
             let ignore_bp_engram = arg_at(args, 1).as_bool()
@@ -681,7 +703,17 @@ pub fn call_inventory_thunk(
                             it.base_weight * qty
                         }
                     }
-                    .None => 0.0f32
+                    .None => {
+                        if !ignore_bp_engram && host.held_flag(id, "bIsEngram") {
+                            0.0f32
+                        } else if !ignore_bp_engram && host.held_flag(id, "bIsBlueprint") {
+                            0.01f32
+                        } else {
+                            let raw_qty = host.held(id, "ItemQuantity").as_i32()
+                            let qty = if ignore_qty || raw_qty < 1i32 { 1.0f32 } else { raw_qty.to_f32() }
+                            host.held(id, "BaseItemWeight").as_f32() * qty
+                        }
+                    }
                 }
                 .None => 0.0f32
             }

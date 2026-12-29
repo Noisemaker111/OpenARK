@@ -1,0 +1,29 @@
+namespace blood_ark_bpvm
+
+// Wave 111 parity test: UPrimalInventoryComponent::AddItemObjectEx (0x796610) copies
+// CustomItemDatas / custom_item_data from the source UPrimalItem onto the created item
+// via GetItemNetInfo -> CreateItemFromNetInfo before BPInitFromItemNetInfo runs.
+
+test "wave111 add_item_object_ex_copies_custom_item_data" {
+    let host = ArkNativeHost.new()
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let src = host.spawn_actor_at("PrimalItem", Vec3.zero(), .None)
+    let cid = Value.Struct {
+        type_name: "CustomItemData",
+        fields: [
+            StructFieldEntry { name: "CustomDataName", val: .Name("PropagatorEggData_Stats") },
+            StructFieldEntry { name: "CustomDataStrings", val: .Array([.Str("Rex")]) },
+        ],
+    }
+    let set_args: Vec<Value> = [cid]
+    let _ = host.call_native(.Some(src), .Some("PrimalItem"), "SetCustomItemData", mut set_args) catch { _ => .None }
+
+    let add_args: Vec<Value> = [.Object(.Some(src)), .Bool(false)]
+    let out = host.call_native(.Some(inv), .Some("PrimalInventoryComponent"), "AddItemObjectEx", mut add_args) catch { _ => .None }
+    assert out is .Some(.Object(.Some(_)))
+    if out is .Some(.Object(.Some(new_item))) {
+        let get_args: Vec<Value> = [.Name("PropagatorEggData_Stats"), .None]
+        let ok = host.call_native(.Some(new_item), .Some("PrimalItem"), "GetCustomItemData", mut get_args) catch { _ => .None }
+        assert ok == .Some(.Bool(true))
+    }
+}

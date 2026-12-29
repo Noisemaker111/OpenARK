@@ -1,0 +1,22 @@
+namespace blood_ark_bpvm
+
+// Wave 112 parity tests:
+// - UPrimalItem::GetItemWeight reads BaseItemWeight/ItemQuantity on CDOs and unlinked items.
+// - Value.ue_eq treats null Object/WeakObject/Class/None as equal (fixing Array_Contains([@;], @;)).
+
+test "wave112 get_item_weight_cdo_fallback" {
+    let host = ArkNativeHost.new()
+    let cdo = host.default_object("PrimalItemConsumable_DinoPoopLarge")
+    host.keep(cdo, "BaseItemWeight", .Float(4.0f32))
+    let args: Vec<Value> = [.Bool(false), .Bool(false)]
+    let out = host.call_native(.Some(cdo), .Some("PrimalItem"), "GetItemWeight", mut args) catch { _ => .None }
+    assert out == .Some(.Float(4.0f32))
+}
+
+test "wave112 ue_eq_null_object_and_class_equivalence" {
+    assert Value.Object(.None).ue_eq(Value.None)
+    assert Value.None.ue_eq(Value.Object(.None))
+    assert Value.Class(.None).ue_eq(Value.Object(.None))
+    assert Value.Object(.None).ue_eq(Value.Class(.None))
+    assert !Value.Object(.Some(ObjectId { id: 1u64 })).ue_eq(Value.None)
+}
