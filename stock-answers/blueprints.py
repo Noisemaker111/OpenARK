@@ -20,7 +20,21 @@ from cooked import _bytes, asset, element_type, package_file
 from engine_calls import class_of, construct, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
-READER_CODE = hashlib.sha256(b"".join((BPVM / f"{name}.blood").read_bytes() for name in ("loader", "opcodes", "main"))).hexdigest()[:16]
+
+
+def _reader_code():
+    h = hashlib.sha256()
+    try:
+        ver = subprocess.run(["blood", "--version"], capture_output=True, text=True, check=False)
+        h.update(ver.stdout.encode())
+    except OSError:
+        pass
+    for name in ("loader.blood", "opcodes.blood", "main.blood", "package.blood"):
+        h.update((BPVM / name).read_bytes())
+    return h.hexdigest()[:16]
+
+
+READER_CODE = _reader_code()
 NATIVE, OUT_PARMS = 0x400, 0x400000
 PARM, OUT, ZEROED, RETURNED, PLAIN, NOTHING_TO_FREE = 0x80, 0x100, 0x200, 0x400, 0x40000000, 0x1000000000
 NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProperty": ("double", 8), "ByteProperty": ("unsigned char", 1), "UInt32Property": ("unsigned int", 4),
@@ -42,8 +56,10 @@ def reader():
     if not at.exists():
         KEEP.mkdir(parents=True, exist_ok=True)
         part = at.with_suffix(f".{os.getpid()}")
-        subprocess.run(["blood", "pkg", "fetch"], cwd=BPVM, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(["blood", "build", "--dev", "-o", str(part)], cwd=BPVM, check=True, stdout=subprocess.DEVNULL)
+        build = subprocess.run(["blood", "build", "--dev", "-o", str(part)], cwd=BPVM, stdout=subprocess.DEVNULL)
+        if build.returncode:
+            subprocess.run(["blood", "pkg", "fetch"], cwd=BPVM.parent, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["blood", "build", "--dev", "-o", str(part)], cwd=BPVM, check=True, stdout=subprocess.DEVNULL)
         part.replace(at)
     return at
 
