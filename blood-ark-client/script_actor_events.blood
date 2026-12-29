@@ -94,11 +94,13 @@ fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Std
                     _ => true
                 }
                 if !available { continue }
-                // A controller reply names any open actor. The window can initiate an
-                // action only on structures it has put in its interaction list.
-                if binding.1.ends_with("::BPGetMultiUseEntries") && s.host.class_is_child_of(class, "PrimalStructure")
-                    && infer_structure_kind_from_path(package) == 0u16 { continue }
-                rows.push("$package\t${binding.0}\t${binding.1}")
+                // The old actions name specific doors, containers, characters and buffs.
+                // The general actor path needs separate evidence of the aim lookup.
+                let aimed = method == "BPGetMultiUseEntries"
+                    && !s.host.class_is_child_of(class, "PrimalCharacter") && !s.host.class_is_child_of(class, "PrimalBuff")
+                    && !(s.host.class_is_child_of(class, "PrimalStructure") && infer_structure_kind_from_path(package) != 0u16)
+                let row = "$package\t${binding.0}\t${binding.1}"
+                rows.push(if aimed { "$row\taimed" } else { row.clone() })
             }
         }
     }

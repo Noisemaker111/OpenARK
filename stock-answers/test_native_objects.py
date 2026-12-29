@@ -10,10 +10,29 @@ from native_program import Program, Signature, signature
 from native_level import singleton
 from native_results import returned_fields
 from native_questions import Ask
-from native_registry import Functions, Structs, properties
+from native_interfaces import interface_table
+from native_registry import Functions, Structs, properties, restore_interfaces
 
 
 class Objects(TestCase):
+    def test_rpc_keeps_both_receivers_and_refuses_ambiguous_effects(self):
+        ask = Ask.__new__(Ask)
+        ask.a = SimpleNamespace(layouts=SimpleNamespace(known=lambda _: True), classes={"Actor": 1}, by_name={})
+        sig = SimpleNamespace(owner="Actor", member=True, constructor=False)
+        ask.p = SimpleNamespace(body=lambda *_: (8, 16, sig))
+        ask.instance = lambda _: 2
+        ask.default = lambda _: 3
+        answers = {2: {"shared": "same", "placed": "one"}, 3: {"shared": "same", "default": "two"}}
+        ask.batch = lambda *_: (dict(answers[ask.obj]), {2, 3}, {ask.obj})
+        self.assertEqual(ask.ask("Actor::Call", server_family="client call"),
+                         ({"shared": "same", "placed": "one", "default": "two"}, {2, 3}, {2, 3}))
+        self.assertEqual(ask.obj, 2)
+        answers[3]["shared"] = "different"
+        with self.assertRaisesRegex(Unanswered, "inconsistent RPC"):
+            ask.ask("Actor::Call", server_family="server call")
+        self.assertEqual(ask.obj, 2)
+        self.assertEqual(ask.ask("Actor::Tick", server_family="timed"), (answers[2], {2, 3}, {2}))
+
     def test_static_stores_require_a_whole_unambiguous_variable(self):
         frame = Ask.__new__(Ask)
         p = frame.p = Program.__new__(Program)
@@ -237,6 +256,37 @@ class Objects(TestCase):
         links[3, "Outer"] = 1
         with self.assertRaisesRegex(Unanswered, "inconsistent inner"):
             properties(registry, 1, structs, "event")
+
+    def test_registered_interfaces_relocate_in_order_without_reading_capacity(self):
+        import struct
+        # Use disjoint source and destination address ranges. The third
+        # element is capacity only and has no backing fields.
+        headers = {1: struct.pack("<Qii", 100, 2, 3), 2: bytes(16), 3: bytes(16)}
+        slots = {"Class": 0, "PointerOffset": 1, "bImplementedByK2": 2}
+        rows = {100: (3, 88, 0), 116: (2, 0, 1)}
+        layouts = SimpleNamespace(field=lambda *_: (0, 16), size=lambda _: 16)
+        src = SimpleNamespace(layouts=layouts, read=lambda p, n: headers[p],
+                              get=lambda p, t, k: rows[p][slots[k]])
+        names = {"Owner": 1, "First": 2, "Second": 3}
+        table = interface_table(src, names)
+        self.assertEqual(table["Owner"], ([("Second", 88, 0), ("First", 0, 1)], 3))
+        out = {}
+
+        def allocate(size, note, zero):
+            self.assertEqual(size, 48)
+            self.assertFalse(zero)
+            return 800
+
+        dst = SimpleNamespace(layouts=layouts, classes={"Owner": 10, "First": 20, "Second": 30},
+                              alloc=allocate, set=lambda p, t, k, v: out.update({(p, k): v}))
+        restore_interfaces(dst, table)
+        self.assertEqual(out[10, "Interfaces"], struct.pack("<Qii", 800, 2, 3))
+        self.assertEqual((out[800, "Class"], out[816, "Class"]), (30, 20))
+        self.assertEqual((out[800, "PointerOffset"], out[816, "bImplementedByK2"]), (88, 1))
+        self.assertNotIn((832, "Class"), out)
+        rows[100] = (4, 0, 0)
+        with self.assertRaisesRegex(Unanswered, "unregistered interface"):
+            interface_table(src, names)
 
     def test_undeclared_enum_must_be_proved_dead(self):
         a = SimpleNamespace(top=HEAP, arg=lambda i: 7, where=lambda: "callee",

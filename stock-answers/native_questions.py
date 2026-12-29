@@ -953,7 +953,7 @@ class Ask:
         building = sig.member and (sig.constructor or method == self.kind.rsplit("::", 1)[-1])
         try:
             self.obj = self.instance(self.kind) if sig.member and not building else 0
-            return self.batch(r, size, building)
+            placed = self.batch(r, size, building)
         except FAULTS as first:
             if building or not sig.member or self.kind not in a.class_flags and self.kind not in a.class_pointers:
                 raise
@@ -967,6 +967,29 @@ class Ask:
                 if str(first) == str(second):
                     raise
                 raise Unanswered(f"{first} / class default: {second}") from second
+
+        if not self.rpc or not sig.member or building or self.kind not in a.classes:
+            return placed
+        # A newly available placed actor must not displace its class-default
+        # questions. Both are constructed by ARK and can take different paths.
+        original = self.obj
+        try:
+            self.budget = 30000
+            self.obj = self.default(a.classes[self.kind])
+            if self.obj == original:
+                return placed
+            extra, edges, reached = self.batch(r, size, False)
+        except FAULTS:
+            # As in scenarios(), a different receiver may be unconstructible.
+            # Only edges actually traversed contribute to coverage.
+            return placed
+        finally:
+            self.obj = original
+        rows, expected, seen = placed
+        if edges != expected or any(k in rows and rows[k] != v for k, v in extra.items()):
+            raise Unanswered("inconsistent RPC batches for placed and default receivers")
+        rows.update(extra)
+        return rows, edges, seen | reached
 
     def batch(self, r, size, building):
         parts = self.components.get(self.obj) if self.components else None
