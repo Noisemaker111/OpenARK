@@ -7,7 +7,9 @@ priv fn effect_text(token: str) -> str { token.replace("%20", " ").replace("%25"
 priv fn effect_token(text: str) -> str { text.replace("%", "%25").replace(" ", "%20") }
 
 priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
-    if (args.len() != 8u64 && args.len() != 9u64) || (args[4] != "0" && args[4] != "1") { return .None }
+    if args.len() != 8u64 && args.len() != 9u64 { return .None }
+    let asset = args[3] == "asset" && args[4].starts_with("/Game/")
+    if !asset && args[4] != "0" && args[4] != "1" { return .None }
     let part = effect_text(args[0])
     let native = args[1]
     let field = args[2]
@@ -28,6 +30,20 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let before = loaded.values.lookup(field) ?? return .None
     let one = args[4] == "1"
     let replacement: Setting = match (kind, before) {
+        ("count", .List { items }) => {
+            if one || items.is_empty() { return .None }
+            .List { items: [] }
+        }
+        ("name", .Text { v }) | ("asset", .Text { v }) | ("class", .Text { v }) => {
+            if asset {
+                let path = effect_text(args[4])
+                if !v.is_empty() || path.contains("..") || !path.contains(".") { return .None }
+                .Text { v: move path }
+            } else {
+                if one || v.is_empty() || v == "None" { return .None }
+                .Text { v: if kind == "name" { "None" } else { "" } }
+            }
+        }
         ("bool", .Flag { .. }) => .Flag { v: one }
         ("f32", .Number { .. }) => .Number { v: if one { 1.0f32 } else { 0.0f32 } }
         ("i32", .Whole { .. }) | ("u8", .Whole { .. }) | ("u16", .Whole { .. }) | ("u32", .Whole { .. }) =>
