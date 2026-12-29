@@ -1031,6 +1031,18 @@ class Objects(TestCase):
         self.assertTrue(dead_ptr(ite(c2, ite(c1, const(0, 64), h0), const(0, 64)), freed))
         self.assertFalse(dead_ptr(ite(c2, ite(c1, const(0, 64), h0), h1), freed))
 
+    def test_ite_preserves_defined_arm_with_unk_until_given_facts(self):
+        from native_meaning import add_fact, const, given_facts, ite, no, node
+        c = node("leaf", 1, "flag")
+        v = node("ptr", 64, "heap0", 0)
+        u = node("unk", 64)
+        merged = ite(c, v, u)
+        self.assertEqual(merged.op, "ite")
+        self.assertTrue(merged.hole)
+        self.assertIs(given_facts(merged, add_fact(frozenset(), c)), v)
+        self.assertEqual(given_facts(merged, add_fact(frozenset(), no(c))).op, "unk")
+        self.assertEqual(ite(c, u, u).op, "unk")
+
 
 if __name__ == "__main__":
     main()

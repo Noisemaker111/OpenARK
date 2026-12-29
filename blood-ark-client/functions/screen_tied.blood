@@ -7269,6 +7269,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        "UUI_Subtitles::IsCurrentIconEqualToGivenIcon" => {
+            let this = UUI_Subtitles { currently_loaded_icon_name: f.name(["this.CurrentlyLoadedIconName"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UMaterialInterface { name: f.name(["arg0*.Name"]) }
+            let given = UUI_Subtitles.is_current_icon_equal_to_given_icon(this, arg0, arg0_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UUI_Subtitles::IsIconVisible" => {
             let this = UUI_Subtitles {  }
             let this_dialogue_icon_image = UImage { visiblity: f.number(["this.DialogueIconImage.Visiblity"]).to_u8() }
@@ -7323,11 +7330,6 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_profile_settings_index_1(arg0)
             f.give("${given}")
         }
-        "UUI_SurvivorProfile::GetProfileSettingsIndex#2" => {
-            let arg0 = f.number(["arg0"]).to_u8()
-            let given = UUI_SurvivorProfile.get_profile_settings_index_2(arg0)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -7335,6 +7337,11 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
     match function {
+        "UUI_SurvivorProfile::GetProfileSettingsIndex#2" => {
+            let arg0 = f.number(["arg0"]).to_u8()
+            let given = UUI_SurvivorProfile.get_profile_settings_index_2(arg0)
+            f.give("${given}")
+        }
         "UUI_SurvivorProfile::GetSelectedEntryWidget" => {
             let this = UUI_SurvivorProfile { explorer_notes_panel0: f.thing(["this.ExplorerNotesPanel0"]), explorer_notes_panel1: f.thing(["this.ExplorerNotesPanel1"]), explorer_notes_panel2: f.thing(["this.ExplorerNotesPanel2"]), explorer_notes_panel3: f.thing(["this.ExplorerNotesPanel3"]), explorer_notes_panel_third0: f.thing(["this.ExplorerNotesPanelThird0"]), explorer_notes_panel_third1: f.thing(["this.ExplorerNotesPanelThird1"]), explorer_notes_panel_third2: f.thing(["this.ExplorerNotesPanelThird2"]), explorer_notes_panel_half0: f.thing(["this.ExplorerNotesPanelHalf0"]), explorer_notes_panel_half1: f.thing(["this.ExplorerNotesPanelHalf1"]), explorer_notes_single_panel: f.thing(["this.ExplorerNotesSinglePanel"]), panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32(), currently_shown_entry: f.number(["this.CurrentlyShownEntry"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -7815,6 +7822,12 @@ priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
             let arg1 = f.f32(["arg1"])
             let given = UVictoryCore.change_saturation(arg0, arg1, mut f.heard)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "UVictoryCore::GetClassFName" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UClass { name: f.name(["arg0*.Name"]) }
+            let given = UVictoryCore.get_class_f_name(arg0, arg0_at, mut f.heard)
+            f.give("${f.heard.name(given)}")
         }
         "UVictoryCore::GetMissionActorOfType" => {
             let arg0 = f.thing(["arg0"])

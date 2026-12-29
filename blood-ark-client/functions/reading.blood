@@ -9,8 +9,8 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x8000009du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a4u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x800000a4u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -33,8 +33,8 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000009eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a5u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000a5u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -5164,6 +5164,16 @@ pub fn FMaterialResource.get_material_domain(this: FMaterialResource, this_mater
 /// @derived ShooterGame.exe FMaterialResource::GetMaterialId
 pub fn FMaterialResource.get_material_id(this: FMaterialResource, this_material: UMaterial) -> FGuid {
     FGuid { a: this_material.state_id_a, b: this_material.state_id_b, c: this_material.state_id_c, d: this_material.state_id_d }
+}
+
+/// @derived ShooterGame.exe FMaterialResource::GetOpacityMaskClipValue
+/// Holds where a `UMaterialInstance` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FMaterialResource.get_opacity_mask_clip_value(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance, mut heard: Heard) -> f32 {
+    let v1 = this.material_instance == 0u64
+    if this.material_instance != 0u64 {
+        heard.call(">UMaterialInstance::GetOpacityMaskClipValueOverride(${heard.thing(this.material_instance)},${"@stack65528;"})")
+    }
+    (if v1 { this_material.opacity_mask_clip_value } else { (if (!this_material_instance.b_override_base_properties || !this_material_instance.base_property_overrides_b_override_opacity_mask_clip_value) { this_material.opacity_mask_clip_value } else { this_material_instance.base_property_overrides_opacity_mask_clip_value }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::GetReferencedTextures

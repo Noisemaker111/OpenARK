@@ -1010,6 +1010,28 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalBotAIController::IsTooCloseToAttack" => {
+            let this = APrimalBotAIController { pawn: f.thing(["this.Pawn"]), target: f.thing(["this.Target"]), last_check_attack_range_closest_point_x: f.f32(["this.LastCheckAttackRangeClosestPoint.X"]), last_check_attack_range_closest_point_y: f.f32(["this.LastCheckAttackRangeClosestPoint.Y"]), last_check_attack_range_closest_point_z: f.f32(["this.LastCheckAttackRangeClosestPoint.Z"]) }
+            let row1: Vec<FDinoAttackInfo> = []
+            for i in 0..f.count("this.Pawn.AttackInfos") {
+                row1.push(FDinoAttackInfo { min_attack_range: f.f32(["this.Pawn.AttackInfos.$i.MinAttackRange"]) })
+            }
+            let this_pawn = APrimalBotCharacter { class: f.thing(["this.Pawn.Class"]), root_component: f.thing(["this.Pawn.RootComponent"]), default_actor_location_x: f.f32(["this.Pawn.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.Pawn.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.Pawn.DefaultActorLocation.Z"]), attack_infos: row1, attack_infos_count: f.number(["this.Pawn.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.Pawn.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.Pawn.LastAttackIndex"]).to_u8() }
+            let this_pawn_root_component = USceneComponent { component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = APrimalBotAIController.is_too_close_to_attack(this, this_pawn, this_pawn_root_component, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBotAIController::IsTooFarToAttack" => {
+            let this = APrimalBotAIController { pawn: f.thing(["this.Pawn"]), target: f.thing(["this.Target"]), last_check_attack_range_closest_point_x: f.f32(["this.LastCheckAttackRangeClosestPoint.X"]), last_check_attack_range_closest_point_y: f.f32(["this.LastCheckAttackRangeClosestPoint.Y"]), last_check_attack_range_closest_point_z: f.f32(["this.LastCheckAttackRangeClosestPoint.Z"]) }
+            let row1: Vec<FDinoAttackInfo> = []
+            for i in 0..f.count("this.Pawn.AttackInfos") {
+                row1.push(FDinoAttackInfo { attack_range: f.f32(["this.Pawn.AttackInfos.$i.AttackRange"]) })
+            }
+            let this_pawn = APrimalBotCharacter { class: f.thing(["this.Pawn.Class"]), root_component: f.thing(["this.Pawn.RootComponent"]), default_actor_location_x: f.f32(["this.Pawn.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.Pawn.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.Pawn.DefaultActorLocation.Z"]), attack_infos: row1, attack_infos_count: f.number(["this.Pawn.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.Pawn.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.Pawn.LastAttackIndex"]).to_u8() }
+            let this_pawn_root_component = USceneComponent { component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = APrimalBotAIController.is_too_far_to_attack(this, this_pawn, this_pawn_root_component, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalBotAIController::TimeSinceGivenAttackPriority" => {
             let this = APrimalBotAIController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_time_given_attack_priority: f.f64(["this.LastTimeGivenAttackPriority"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
@@ -1111,7 +1133,7 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.AttackInfos") {
                 row1.push(FDinoAttackInfo { attack_range: f.f32(["this.AttackInfos.$i.AttackRange"]) })
             }
-            let this = APrimalBotCharacter { attack_infos: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
+            let this = APrimalBotCharacter { attack_infos_: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
             let given = APrimalBotCharacter.get_max_attack_range(this)
             f.give(f.heard.f32(given))
         }
@@ -1120,7 +1142,7 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.AttackInfos") {
                 row1.push(FDinoAttackInfo { min_attack_range: f.f32(["this.AttackInfos.$i.MinAttackRange"]) })
             }
-            let this = APrimalBotCharacter { attack_infos: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
+            let this = APrimalBotCharacter { attack_infos_: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
             let given = APrimalBotCharacter.get_min_attack_range(this)
             f.give(f.heard.f32(given))
         }
@@ -1481,6 +1503,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.bp_can_autodrag(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::BPCanIgnoreImmobilizationTrap" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = TSubclassOf_APrimalStructure { class: f.thing(["arg0.Class"]) }
@@ -1501,13 +1530,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_dino_post_begin_play(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::BPForceTurretFastTargeting" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2388,6 +2410,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             APrimalTargetableActor.override_destroyed_mesh_textures(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalWorldModifier::BPPostInitializationHasPriority" => {
             let this = APrimalWorldModifier { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2414,13 +2443,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = ASOTFNotification.get_bloom_multiplier(this, every_a_day_cycle_manager, every_fu_object_item, program, this_outer, this_outer_owning_world, this_outer_owning_world_owning_game_instance, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "ASOTFNotification::GetCurrentNotificationAlpha" => {
             let row1: Vec<FSOTFNotificationInfo> = []
             for i in 0..f.count("this.NotificationsQueue") {
@@ -3566,6 +3588,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "AWaterVolumeWithFlow::UpdateGridSize" => {
             let this = AWaterVolumeWithFlow { cell_size: f.f32(["this.CellSize"]), cached_grid_size_x: f.number(["this.CachedGridSize.X"]).to_i32(), cached_grid_size_y: f.number(["this.CachedGridSize.Y"]).to_i32() }
             let this_brush_component_object = UBrushComponent { bounds_box_extent_x: f.f32(["this.BrushComponent.Object.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.BrushComponent.Object.Bounds.BoxExtent.Y"]) }
@@ -3580,13 +3609,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             FAIMessageObserver.on_message(this, arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FAvoidanceArea::GetAvoidanceDirection" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), transform_scale3_d_w: f.f32(["this.Transform.Scale3D.W"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -3624,6 +3646,28 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = FAvoidanceArea.make_relative(this, arg0, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        "FBoid::Align" => {
+            let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_speed: f.f32(["this.MaxSpeed"]), max_force: f.f32(["this.MaxForce"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
+            let row1: Vec<FBoid> = []
+            for i in 0..f.count("arg0") {
+                row1.push(FBoid { location_x: f.f32(["arg0.$i.Location.X"]), location_y: f.f32(["arg0.$i.Location.Y"]), location_z: f.f32(["arg0.$i.Location.Z"]), velocity_x: f.f32(["arg0.$i.Velocity.X"]), velocity_y: f.f32(["arg0.$i.Velocity.Y"]), velocity_z: f.f32(["arg0.$i.Velocity.Z"]), b_is_alive: f.bool(["arg0.$i.bIsAlive"]), type_: f.number(["arg0.$i.Type"]).to_u8() })
+            }
+            let arg0 = TArray_FBoid_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = FBoidBehavior { neighbor_dist: f.f32(["arg1.NeighborDist"]), max_speed_multiplier: f.f32(["arg1.MaxSpeedMultiplier"]), max_force_multiplier: f.f32(["arg1.MaxForceMultiplier"]) }
+            let given = FBoid.align(this, arg0, arg1, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FBoid::Cohesion" => {
+            let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_speed: f.f32(["this.MaxSpeed"]), max_force: f.f32(["this.MaxForce"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
+            let row1: Vec<FBoid> = []
+            for i in 0..f.count("arg0") {
+                row1.push(FBoid { location_x: f.f32(["arg0.$i.Location.X"]), location_y: f.f32(["arg0.$i.Location.Y"]), location_z: f.f32(["arg0.$i.Location.Z"]), b_is_alive: f.bool(["arg0.$i.bIsAlive"]), type_: f.number(["arg0.$i.Type"]).to_u8() })
+            }
+            let arg0 = TArray_FBoid_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = FBoidBehavior { neighbor_dist: f.f32(["arg1.NeighborDist"]), max_speed_multiplier: f.f32(["arg1.MaxSpeedMultiplier"]), max_force_multiplier: f.f32(["arg1.MaxForceMultiplier"]) }
+            let given = FBoid.cohesion(this, arg0, arg1, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "FBoid::GetMaxForce" => {
             let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_force: f.f32(["this.MaxForce"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
             let arg0 = FBoidBehavior { max_force_multiplier: f.f32(["arg0.MaxForceMultiplier"]) }
@@ -3635,6 +3679,24 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let arg0 = FBoidBehavior { max_speed_multiplier: f.f32(["arg0.MaxSpeedMultiplier"]) }
             let given = FBoid.get_max_speed(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "FBoid::Seek" => {
+            let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_speed: f.f32(["this.MaxSpeed"]), max_force: f.f32(["this.MaxForce"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FBoidBehavior { max_speed_multiplier: f.f32(["arg1.MaxSpeedMultiplier"]), max_force_multiplier: f.f32(["arg1.MaxForceMultiplier"]) }
+            let given = FBoid.seek(this, arg0, arg1, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FBoid::Separate" => {
+            let this = FBoid { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), max_speed: f.f32(["this.MaxSpeed"]), max_force: f.f32(["this.MaxForce"]), b_use_targeting: f.bool(["this.bUseTargeting"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), type_: f.number(["this.Type"]).to_u8() }
+            let row1: Vec<FBoid> = []
+            for i in 0..f.count("arg0") {
+                row1.push(FBoid { location_x: f.f32(["arg0.$i.Location.X"]), location_y: f.f32(["arg0.$i.Location.Y"]), location_z: f.f32(["arg0.$i.Location.Z"]), b_is_alive: f.bool(["arg0.$i.bIsAlive"]) })
+            }
+            let arg0 = TArray_FBoid_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = FBoidBehavior { desired_separation: f.f32(["arg1.DesiredSeparation"]), max_speed_multiplier: f.f32(["arg1.MaxSpeedMultiplier"]), max_force_multiplier: f.f32(["arg1.MaxForceMultiplier"]) }
+            let given = FBoid.separate(this, arg0, arg1, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FCollisionObjectQueryParams::IsValid" => {
             let this = FCollisionObjectQueryParams { object_types_to_query: f.number(["this.ObjectTypesToQuery"]).to_i32() }
@@ -3718,6 +3780,15 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.ConstantTable#num"], "${this.constant_table_count}")
             f.put(["this.ConstantTable#max"], "${this.constant_table_room}")
             f.give("-")
+        }
+        "FProjectileArc::GetGravityVector" => {
+            let this = FProjectileArc { world_rotation_pitch: f.f32(["this.WorldRotation.Pitch"]), world_rotation_yaw: f.f32(["this.WorldRotation.Yaw"]), world_rotation_roll: f.f32(["this.WorldRotation.Roll"]), b_apply_rotation_to_gravity_direction: f.bool(["this.bApplyRotationToGravityDirection"]), override_gravity_z: f.f32(["this.OverrideGravityZ"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let given = FProjectileArc.get_gravity_vector(this, arg0, mut program, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FProjectileArc::GetGravityZ" => {
             let this = FProjectileArc { override_gravity_z: f.f32(["this.OverrideGravityZ"]) }
@@ -4173,6 +4244,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UHUDPingWidget::OnPingUnhovered_Implementation" => {
             let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = f.thing(["arg0"])
@@ -4271,13 +4349,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.LightColor.AlignmentDummy"], "${(this.light_color_b.to_u32() | (this.light_color_g.to_u32() << 8u32) | (this.light_color_r.to_u32() << 16u32) | (this.light_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UNavMovementComponent::UpdateNavAgent" => {
             let this = UNavMovementComponent { nav_agent_props_agent_radius: f.f32(["this.NavAgentProps.AgentRadius"]), nav_agent_props_agent_height: f.f32(["this.NavAgentProps.AgentHeight"]), b_update_nav_agent_with_owners_collision: f.bool(["this.bUpdateNavAgentWithOwnersCollision"]) }
             let arg0 = f.thing(["arg0"])
@@ -4880,6 +4951,16 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["arg5.Y"], f.heard.f32(arg5.y))
             f.put(["arg5.Z"], f.heard.f32(arg5.z))
             f.give(if given { "T" } else { "F" })
+        }
+        "UVictoryCore::EvalProjectileArc" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FProjectileArc { start_location_x: f.f32(["arg1.StartLocation.X"]), start_location_y: f.f32(["arg1.StartLocation.Y"]), start_location_z: f.f32(["arg1.StartLocation.Z"]), start_direction_x: f.f32(["arg1.StartDirection.X"]), start_direction_y: f.f32(["arg1.StartDirection.Y"]), start_direction_z: f.f32(["arg1.StartDirection.Z"]), launch_speed: f.f32(["arg1.LaunchSpeed"]), world_rotation_pitch: f.f32(["arg1.WorldRotation.Pitch"]), world_rotation_yaw: f.f32(["arg1.WorldRotation.Yaw"]), world_rotation_roll: f.f32(["arg1.WorldRotation.Roll"]), b_apply_rotation_to_gravity_direction: f.bool(["arg1.bApplyRotationToGravityDirection"]), override_gravity_z: f.f32(["arg1.OverrideGravityZ"]) }
+            let arg2 = f.f32(["arg2"])
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let given = UVictoryCore.eval_projectile_arc(arg0, arg1, arg2, mut program, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "UVictoryCore::GetProjectileArcPeakTime" => {
             let arg0 = f.thing(["arg0"])

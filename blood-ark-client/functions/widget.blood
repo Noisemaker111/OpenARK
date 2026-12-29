@@ -40,7 +40,7 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                 heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                 if this.player != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 132))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 134))})")
                 }
                 if !v2 {
                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
@@ -364,7 +364,7 @@ pub fn FPrimalImageDecorator.supports(this: FPrimalImageDecorator, arg0: FTextRu
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x80000266u64
+    0x8000026du64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -1140,7 +1140,7 @@ pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) -> u64 {
     if this.font_object != 0u64 {
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 133))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 135))})")
     }
     0u64
 }
@@ -2138,6 +2138,47 @@ pub fn SCheckBox.on_mouse_leave(mut this: SCheckBox, arg0: FPointerEvent) {
     this.b_is_pressed = ((this.click_method != 1u32) && this.b_is_pressed)
 }
 
+/// @derived ShooterGame.exe SCheckBox::ToggleCheckedState
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SCheckBox.toggle_checked_state(mut this: SCheckBox, mut heard: Heard) {
+    let was_is_checkbox_checked_value = this.is_checkbox_checked_value
+    let v1 = was_is_checkbox_checked_value == 1u32
+    let v2 = was_is_checkbox_checked_value == 2u32
+    let v3 = (was_is_checkbox_checked_value != 1u32) && (was_is_checkbox_checked_value != 2u32)
+    let v4 = was_is_checkbox_checked_value == 0u32
+    let v5 = this.is_checkbox_checked_getter_delegate_instance == 0u64
+    let v6 = if v5 { this.is_checkbox_checked_getter_delegate_instance } else { 0u64 }
+    if v3 {
+        if v4 {
+            if this.is_checkbox_checked_getter_delegate_instance != 0u64 {
+                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(this.is_checkbox_checked_getter_delegate_instance)},${"${1u32}"})")
+                heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(this.is_checkbox_checked_getter_delegate_instance)})")
+                heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(this.is_checkbox_checked_getter_delegate_instance)})")
+            }
+        }
+    } else {
+        if this.is_checkbox_checked_getter_delegate_instance != 0u64 {
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(this.is_checkbox_checked_getter_delegate_instance)},${"${1u32}"})")
+            heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(this.is_checkbox_checked_getter_delegate_instance)})")
+            heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(this.is_checkbox_checked_getter_delegate_instance)})")
+        }
+    }
+    this.is_checkbox_checked_b_is_set = ((v1 || v2) || (v4 || this.is_checkbox_checked_b_is_set))
+    if v3 {
+        if v4 {
+            this.is_checkbox_checked_value = 1u32
+            if this.is_checkbox_checked_getter_delegate_instance != 0u64 {
+                this.is_checkbox_checked_getter_delegate_instance = 0u64
+            }
+        }
+    } else {
+        this.is_checkbox_checked_value = 0u32
+        if this.is_checkbox_checked_getter_delegate_instance != 0u64 {
+            this.is_checkbox_checked_getter_delegate_instance = 0u64
+        }
+    }
+}
+
 /// @derived ShooterGame.exe SCircularThrobber::ComputeDesiredSize
 pub fn SCircularThrobber.compute_desired_size(this: SCircularThrobber) -> FVector2D {
     let v1 = this.radius * 2.0f32
@@ -2574,6 +2615,44 @@ pub fn SMultiLineEditableText_FTextCompositionHighlighter.on_paint(this: SMultiL
     arg8
 }
 
+/// @derived ShooterGame.exe SMultiLineEditableText::OnMouseWheel
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SMultiLineEditableText.on_mouse_wheel(mut this: SMultiLineEditableText, arg0: FGeometry, arg1: FPointerEvent, this_text_layout_object: FSlateTextLayout, this_v_scroll_bar_object_track_object: SScrollBarTrack, mut heard: Heard) -> FReply {
+    let was_scroll_offset_y = this.scroll_offset_y
+    let v1 = this.v_scroll_bar_object == 0u64
+    let v2 = this_v_scroll_bar_object_track_object.thumb_size_fraction < 0.9999f32
+    let v3 = (arg1.wheel_or_gesture_delta_y * (-32.0f32)) + was_scroll_offset_y
+    let v4 = ((1.0f32 / this_text_layout_object.scale) * this_text_layout_object.draw_size_y) - arg0.size_y
+    let v5 = if (0.0f32 <= v3) { (if (v4 <= v3) { v4 } else { v3 }) } else { 0.0f32 }
+    let v6 = (was_scroll_offset_y == v5) || (std.f32.is_nan(was_scroll_offset_y) || std.f32.is_nan(v5))
+    if this.v_scroll_bar_object != 0u64 {
+        if v2 {
+            heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${(if v6 { "@stack65928;" } else { "@stack65768;" })})")
+            if v6 {
+                heard.call(">FReply::~FReply(${"@stack65928;"})")
+            }
+            if !v6 {
+                heard.call(">FReply::~FReply(${"@stack65768;"})")
+            }
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    if this.v_scroll_bar_object != 0u64 {
+        if v2 {
+            if 0.0f32 <= v3 {
+                if v4 <= v3 {
+                    this.scroll_offset_y = v4
+                } else {
+                    this.scroll_offset_y = v3
+                }
+            } else {
+                this.scroll_offset_y = 0.0f32
+            }
+        }
+    }
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: ((this.v_scroll_bar_object != 0u64) && (v2 && !v6)), b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SNullWidgetContent::OnPaint
 pub fn SNullWidgetContent.on_paint(this: SNullWidgetContent, arg0: FPaintArgs, arg1: FGeometry, arg2: FSlateRect, arg3: FSlateRect, arg4: FSlateWindowElementList, arg5: i32, arg6: FWidgetStyle, arg7: bool) -> i32 {
     arg5
@@ -2642,7 +2721,7 @@ pub fn SObjectWidget.on_key_char(this: SObjectWidget, arg0: FGeometry, arg1: FCh
             heard.call(">FReply::~FReply(${"@stack66648;"})")
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
             heard.call(">FInputEvent::operator%3d(${"@stack66192;"},${"@stack65880;"})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 134))},${heard.name(0x80000267u64)},${"~"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 136))},${heard.name(0x8000026eu64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack66280;,nOnKeyChar;)")
             heard.call(">folded-low32(nOnKeyChar;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -2717,7 +2796,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 134))},${heard.name(0x80000268u64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 136))},${heard.name(0x8000026fu64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -2742,7 +2821,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
                 if v10 || (!v1 || (v5 || (if v8 { v8 } else { (((v9 & 0x4000u32) != 0u32) || v8) }))) {
                     heard.call(">folded%5bCheckVA/+2502%5d()")
                 } else {
-                    heard.call(">UUserWidget::OnKeyboardFocusLost_Implementation(${heard.thing(v11)},${"(KeyboardFocusEvent Cause=${arg0.cause},Flags=${arg0.flags})"})")
+                    heard.call(">UUserWidget::OnKeyboardFocusLost_Implementation(${heard.thing(v11)},${"~"})")
                 }
                 heard.call(">FFrame::~FFrame(@stack65832;)")
                 heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -2772,12 +2851,12 @@ pub fn SObjectWidget.on_keyboard_focus_received(this: SObjectWidget, arg0: FGeom
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UUserWidget::OnKeyboardFocusReceived(${heard.thing(v10)},${"@stack65784;"},${"@stack65848;"},${"(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})"})")
+            heard.call(">UUserWidget::OnKeyboardFocusReceived(${heard.thing(v10)},${"@stack65784;"},${"@stack65848;"},${"~"})")
             heard.call(">FEventReply::FEventReply(${"@stack66120;"},${(if false { "T" } else { "F" })})")
             heard.call(">FReply::FReply(${"@stack66120;"},${"@stack66584;"})")
             heard.call(">FReply::~FReply(${"@stack66584;"})")
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 134))},${heard.name(0x80000269u64)},${"~"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 136))},${heard.name(0x80000270u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack66216;,nOnKeyboardFocusReceived;)")
             heard.call(">folded-low32(nOnKeyboardFocusReceived;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -2802,7 +2881,7 @@ pub fn SObjectWidget.on_keyboard_focus_received(this: SObjectWidget, arg0: FGeom
                 heard.call(">UScriptStruct::CopyScriptStruct(${"@struct KeyboardFocusEvent;"},${"@stack67224;"},${"@stack66668;"},${"${1i32}"})")
                 heard.call(">Align<int%3e(${"${8i32}"},${"${4i32}"})")
                 heard.call(">folded%5bUScriptStruct::TCppStructOps<FDateTime%3e::Copy/+19%5d(${"@struct operations KeyboardFocusEvent;"},${"@stack67224;"},${"@stack66668;"},${"${1i32}"})")
-                heard.call(">UUserWidget::OnKeyboardFocusReceived_Implementation(${heard.thing(v10)},${"@stack67080;"},${"@stack67208;"},${"(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})"})")
+                heard.call(">UUserWidget::OnKeyboardFocusReceived_Implementation(${heard.thing(v10)},${"@stack67080;"},${"@stack67208;"},${"~"})")
                 heard.call(">UWidgetBlueprintLibrary::Unhandled(${"@stack67080;"})")
                 heard.call(">FEventReply::FEventReply(${"@stack67080;"},${(if false { "T" } else { "F" })})")
                 heard.call(">FReply::FReply(${"@stack67080;"},${"@stack67880;"})")
@@ -2857,7 +2936,7 @@ pub fn SObjectWidget.on_motion_detected(this: SObjectWidget, arg0: FGeometry, ar
             heard.call(">FReply::~FReply(${"@stack66744;"})")
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
             heard.call(">FInputEvent::operator%3d(${"@stack66288;"},${"@stack65920;"})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 134))},${heard.name(0x8000026au64)},${"~"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 136))},${heard.name(0x80000271u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack66376;,nOnMotionDetected;)")
             heard.call(">folded-low32(nOnMotionDetected;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -4332,7 +4411,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this.parent)})")
         if this.parent != 0u64 {
             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 121))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 123))})")
         }
         if v3 {
             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
@@ -4553,6 +4632,94 @@ pub fn UEngine.get_small_font(program_g_engine: UEngine) -> u64 {
     program_g_engine.small_font
 }
 
+/// @derived ShooterGame.exe UHorizontalBoxSlot::SynchronizeProperties
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UHorizontalBoxSlot.synchronize_properties(this: UHorizontalBoxSlot, mut this_slot: SHorizontalBox_FSlot, mut heard: Heard) {
+    let v1 = this.slot == 0u64
+    let v2 = this.size_size_rule == 1u8
+    let v3 = this.slot.wrapping_add(80u64)
+    let v4 = this.slot.wrapping_add(40u64)
+    if this.slot != 0u64 {
+        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65560;"})")
+        heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
+        if this_slot.slot_padding_getter_delegate_instance != 0u64 {
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(this_slot.slot_padding_getter_delegate_instance)},${"${1u32}"})")
+            heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(this_slot.slot_padding_getter_delegate_instance)})")
+            heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(this_slot.slot_padding_getter_delegate_instance)})")
+        }
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65560;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65560;"})")
+    }
+    heard.call(">UHorizontalBoxSlot::SetSize(${heard.thing(ark_place(1, 0))},${"(SlateChildSize Value=${heard.f32(std.f32.from_bits(ark_place(4, 8).to_u32()))},SizeRule=${(ark_place(4, 8) >> 32u64).to_u8()})"})")
+    if this.slot != 0u64 {
+        heard.call(">UWidget::ConvertSerializedSizeParamToRuntime(${"@stack65672;"},${"@stack65528;"})")
+        if v2 {
+            heard.call(">folded%5b??$$?0M%40?$$TAttribute%40M%40%40QEAA%40AEBM%40Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${"@stack65808;"},${"@stack65528;"})")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65800;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65736;"},${"@stack65800;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65736;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65736;"},${"@stack65800;"})")
+            heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65800;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65736;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65656;"},${"@stack65736;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65656;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65656;"},${"@stack65736;"})")
+            heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65736;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65656;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65736;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65736;"})")
+        } else {
+            heard.call(">folded%5b??$$?0M%40?$$TAttribute%40M%40%40QEAA%40AEBM%40Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${"@stack65832;"},${"@stack65696;"})")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65824;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65768;"},${"@stack65824;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65768;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65768;"},${"@stack65824;"})")
+            heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65824;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65768;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65824;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65824;"})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65656;"},${"@stack65768;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65656;"},${heard.thing(0u64)})")
+            heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65656;"},${"@stack65768;"})")
+            heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65768;"})")
+            heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65656;"},${heard.thing(0u64)})")
+        }
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${(if v2 { "@stack65800;" } else { "@stack65768;" })})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${(if v2 { "@stack65800;" } else { "@stack65768;" })})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v4)},${"@stack65656;"})")
+        heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65656;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
+        if this_slot.size_param_value_getter_delegate_instance != 0u64 {
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(this_slot.size_param_value_getter_delegate_instance)},${"${1u32}"})")
+            heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(this_slot.size_param_value_getter_delegate_instance)})")
+            heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(this_slot.size_param_value_getter_delegate_instance)})")
+        }
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65656;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65656;"})")
+    }
+    this_slot.size_param_size_rule = ((if v1 { this_slot.size_param_size_rule.to_u8() } else { (if v2 { 1u8 } else { 0u8 }) }).to_u32() | ((if v1 { (this_slot.size_param_size_rule >> 8u32) } else { 0u32 }) << 8u32))
+    this_slot.size_param_value_b_is_set = ((this.slot != 0u64) || this_slot.size_param_value_b_is_set)
+    this_slot.h_alignment = ((if v1 { this_slot.h_alignment.to_u8() } else { this.horizontal_alignment }).to_u32() | ((if v1 { (this_slot.h_alignment >> 8u32) } else { 0u32 }) << 8u32))
+    this_slot.v_alignment = ((if v1 { this_slot.v_alignment.to_u8() } else { this.vertical_alignment }).to_u32() | ((if v1 { (this_slot.v_alignment >> 8u32) } else { 0u32 }) << 8u32))
+    this_slot.slot_padding_b_is_set = ((this.slot != 0u64) || this_slot.slot_padding_b_is_set)
+    if this.slot != 0u64 {
+        this_slot.size_param_value_getter_delegate_instance = 0u64
+        this_slot.slot_padding_value_left = this.padding_left
+        this_slot.slot_padding_value_top = this.padding_top
+        this_slot.slot_padding_value_right = this.padding_right
+        this_slot.slot_padding_value_bottom = this.padding_bottom
+        this_slot.slot_padding_getter_delegate_instance = 0u64
+        if v2 {
+            this_slot.size_param_value_value = this.size_value
+        } else {
+            this_slot.size_param_value_value = 0.0f32
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UKeyInputWidget::HandleFocusLost
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UKeyInputWidget.handle_focus_lost(this: UKeyInputWidget, arg0: FKeyboardFocusEvent, mut heard: Heard) {
@@ -4599,7 +4766,7 @@ pub fn UMovieSceneBindings.set_root_movie_scene(mut this: UMovieSceneBindings, a
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 135))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 137))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
 
@@ -5686,7 +5853,7 @@ pub fn UUserWidget.on_keyboard_focus_received(this: UUserWidget, arg0: FGeometry
     heard.call(">FReply::FReply(${"@stack65752;"},${"@stack66216;"})")
     heard.call(">FReply::~FReply(${"@stack66216;"})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 134))},${heard.name(0x80000269u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 136))},${heard.name(0x80000270u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65848;,nOnKeyboardFocusReceived;)")
     heard.call(">folded-low32(nOnKeyboardFocusReceived;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -5711,7 +5878,7 @@ pub fn UUserWidget.on_keyboard_focus_received(this: UUserWidget, arg0: FGeometry
         heard.call(">UScriptStruct::CopyScriptStruct(${"@struct KeyboardFocusEvent;"},${"@stack66856;"},${"@stack66300;"},${"${1i32}"})")
         heard.call(">Align<int%3e(${"${8i32}"},${"${4i32}"})")
         heard.call(">folded%5bUScriptStruct::TCppStructOps<FDateTime%3e::Copy/+19%5d(${"@struct operations KeyboardFocusEvent;"},${"@stack66856;"},${"@stack66300;"},${"${1i32}"})")
-        heard.call(">UUserWidget::OnKeyboardFocusReceived_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66712;"},${"@stack66840;"},${"(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})"})")
+        heard.call(">UUserWidget::OnKeyboardFocusReceived_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66712;"},${"@stack66840;"},${"~"})")
         heard.call(">UWidgetBlueprintLibrary::Unhandled(${"@stack66712;"})")
         heard.call(">FEventReply::FEventReply(${"@stack66712;"},${(if false { "T" } else { "F" })})")
         heard.call(">FReply::FReply(${"@stack66712;"},${"@stack67512;"})")
@@ -5837,6 +6004,45 @@ pub fn UWidget.convert_linear_color_to_slate_color(this: UWidget, mut arg0: TAtt
         arg0.getter_delegate_instance = 0u64
     }
     FSlateColor { specified_color_r: arg0.value_r, specified_color_g: arg0.value_g, specified_color_b: arg0.value_b, specified_color_a: arg0.value_a, color_use_rule: 0u8, linked_specified_color_object: 0u64, linked_specified_color_shared_reference_count_reference_controller: 0u64 }
+}
+
+/// @derived ShooterGame.exe UWidget::ConvertSerializedSizeParamToRuntime
+pub fn UWidget.convert_serialized_size_param_to_runtime(arg0: FSlateChildSize, mut heard: Heard) -> FSizeParam {
+    let v1 = arg0.size_rule == 1u8
+    if v1 {
+        heard.call(">folded%5b??$$?0M%40?$$TAttribute%40M%40%40QEAA%40AEBM%40Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${"@stack65632;"},${heard.thing(ark_place(16, 0))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65624;"},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65560;"},${"@stack65624;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65560;"},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65560;"},${"@stack65624;"})")
+        heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65624;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65560;"},${heard.thing(0u64)})")
+        heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::TBaseDelegate_RetVal_NoParams<float%3e(${heard.thing(ark_place(2, 16))},${"@stack65560;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${heard.thing(ark_place(2, 16))},${heard.thing(0u64)})")
+        heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::operator%3d(${heard.thing(ark_place(2, 16))},${"@stack65560;"})")
+        heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(ark_place(2, 16))},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65560;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65560;"})")
+    } else {
+        heard.call(">folded%5b??$$?0M%40?$$TAttribute%40M%40%40QEAA%40AEBM%40Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${"@stack65656;"},${"@stack65520;"})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65648;"},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65592;"},${"@stack65648;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65592;"},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65592;"},${"@stack65648;"})")
+        heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65648;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65592;"},${heard.thing(0u64)})")
+        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65648;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65648;"})")
+        heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::TBaseDelegate_RetVal_NoParams<float%3e(${heard.thing(ark_place(2, 16))},${"@stack65592;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${heard.thing(ark_place(2, 16))},${heard.thing(0u64)})")
+        heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::operator%3d(${heard.thing(ark_place(2, 16))},${"@stack65592;"})")
+        heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65592;"})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(ark_place(2, 16))},${heard.thing(0u64)})")
+    }
+    heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${(if v1 { "@stack65624;" } else { "@stack65592;" })})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${(if v1 { "@stack65624;" } else { "@stack65592;" })})")
+    FSizeParam { size_rule: (if v1 { 1u32 } else { 0u32 }), value_value: (if v1 { arg0.value } else { 0.0f32 }), value_getter_delegate_instance: 0u64, value_b_is_set: true }
 }
 
 /// @derived ShooterGame.exe UWidget::ConvertVisibility
@@ -7009,7 +7215,7 @@ pub fn UWidgetBlueprintLibrary.unhandled(mut heard: Heard) -> FEventReply {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 136)
+    ark_place(5, 138)
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::SetActiveWidget

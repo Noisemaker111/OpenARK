@@ -316,8 +316,7 @@ def ite(c, a, b):
         if ca[1].op == "const" and a is ca[0] and a.w <= 32:
             a = ca[1]
     aop, bop = a.op, b.op
-    if aop == "unk" or bop == "unk" or cop == "unk":
-        # What one side leaves undefined nobody may read.
+    if cop == "unk" or (aop == "unk" and bop == "unk"):
         return node("unk", a.w)
     if aop == "ite" and a.a[0] is c:
         a = a.a[1]
@@ -328,7 +327,7 @@ def ite(c, a, b):
     if a is b:
         return a
     aw = a.w
-    if aw == 1:
+    if aw == 1 and aop != "unk" and bop != "unk":
         if aop == "const":
             return either(c, b) if a.a[0] else both(no(c), b)
         if bop == "const":
@@ -4215,7 +4214,12 @@ class Reader:
                 continue
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
-            out.append((t, ext(v, 0, 8 * n)))
+            ev = ext(v, 0, 8 * n)
+            if ev.hole and s.facts:
+                ev = given_facts(ev, s.facts)
+            if ev.hole:
+                ev = node("unk", ev.w)
+            out.append((t, ev))
         return tuple(out)
 
     def control(self, rva, size):
@@ -4553,12 +4557,12 @@ class Reader:
                 self.set_up(fn, asks, other, yes, s, inside)
                 at = yes
                 continue
-            if s.facts and (c.op == "ite" or c.op == "not" and c.a[0].op == "ite"):
+            if s.facts and (c.hole or c.op == "ite" or c.op == "not" and c.a[0].op == "ite"):
                 c = given_facts(c, s.facts)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue
-            if c.op == "unk":
+            if c.op == "unk" or c.hole:
                 raise NotPlain("a jump on something undefined in " + self.p.names[self.inside[-1]][0])
             other = s.copy()
             other.facts, s.facts = add_fact(s.facts, c), add_fact(s.facts, no(c))
@@ -4813,7 +4817,9 @@ class Reader:
             cuts = [c for c in cuts if not any(at == place and lo < c < hi for at, lo, hi in loop.steps)]
             for lo, hi in zip(cuts, cuts[1:]):
                 now = ext(was, lo, hi - lo)
-                if (place, lo, hi) not in loop.pieces and not any(p == place and a < hi and lo < b for p, a, b in loop.pieces) or now.op == "unk":
+                if now.hole and s.facts:
+                    now = given_facts(now, s.facts)
+                if (place, lo, hi) not in loop.pieces and not any(p == place and a < hi and lo < b for p, a, b in loop.pieces) or now.hole:
                     parts.append(now)
                     continue
                 step = loop.steps.get((place, lo, hi))
@@ -5219,7 +5225,7 @@ class Reader:
                 for leaf, lo, hi in self.pieces(base[0], off, n):
                     piece = ext(v, lo - start, hi - lo)
                     if leaf is None:
-                        if piece.op == "unk":
+                        if piece.op == "unk" or piece.hole:
                             continue
                         if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
                                 and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
@@ -5246,7 +5252,7 @@ class Reader:
         for leaf, lo, hi in self.pieces(base[0] if isinstance(base, tuple) else base, off, n):
             piece = ext(v, lo - start, hi - lo)
             if leaf is None:
-                if piece.op == "unk" or base == "result":
+                if piece.op == "unk" or piece.hole or base == "result":
                     continue
                 if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
                         and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
@@ -5627,11 +5633,23 @@ class Reader:
         self.kinds[at] = leaf.to
         self.lists[at] = base, leaf
         size = self.places.size(leaf.to)
-        if any(k % size for k in rest.values()):
-            raise NotPlain("a step that is not one of the list's")
         n = const(off // size, 64)
         for x, k in sorted(rest.items(), key=lambda t: t[0].n):
-            n = add(mul(x, const(k // size, 64)), n)
+            if k % size == 0:
+                n = add(mul(x, const(k // size, 64)), n)
+                continue
+            step = size // abs(k) if k and size % abs(k) == 0 else 0
+            if (x.op == "var" and x.w == 64 and step > 1 and (step & (step - 1)) == 0
+                    and (first := x.a[0].first.get(x)) is not None and first.op == "const" and first.a[0] % step == 0):
+                nxt = x.a[0].next.get(x)
+                if nxt is not None:
+                    n_terms, n_off = linear(nxt)
+                    if n_terms != {x: 1} or n_off % step != 0:
+                        raise NotPlain("a step that is not one of the list's")
+                q = zext(ext(x, step.bit_length() - 1, 64 - (step.bit_length() - 1)), 64)
+                n = add(q if k > 0 else sub(const(0, 64), q), n)
+                continue
+            raise NotPlain("a step that is not one of the list's")
         # A list that a thing out of a list or a table holds: which thing, and which of its list.
         return (at, n if index is None else node("pair", 64, index, n)), off % size
 

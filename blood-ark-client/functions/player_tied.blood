@@ -2841,6 +2841,21 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.forces_tpv_camera_offset_implementation(this, program, this_my_pawn, this_my_pawn_current_weapon, this_my_pawn_current_weapon_outer, this_my_pawn_current_weapon_outer_owning_world, this_my_pawn_current_weapon_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterWeapon::GetCameraDamageStartLocation" => {
+            let this = AShooterWeapon { instigator: f.thing(["this.Instigator"]), my_pawn: f.thing(["this.MyPawn"]), vr_targeting_aim_origin_offset_x: f.f32(["this.VRTargetingAimOriginOffset.X"]), vr_targeting_aim_origin_offset_y: f.f32(["this.VRTargetingAimOriginOffset.Y"]), vr_targeting_aim_origin_offset_z: f.f32(["this.VRTargetingAimOriginOffset.Z"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let program = ArkProgram {}
+            let this_instigator = APawn { root_component: f.thing(["this.Instigator.RootComponent"]), default_actor_location_x: f.f32(["this.Instigator.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.Instigator.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.Instigator.DefaultActorLocation.Z"]), base_eye_height: f.f32(["this.Instigator.BaseEyeHeight"]) }
+            let this_instigator_root_component = USceneComponent { component_to_world_translation_x: f.f32(["this.Instigator.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Instigator.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Instigator.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let this_my_pawn = AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]), b_is_targeting: f.bool(["this.MyPawn.bIsTargeting"]), b_is_riding: f.bool(["this.MyPawn.bIsRiding"]), current_weapon: f.thing(["this.MyPawn.CurrentWeapon"]) }
+            let this_my_pawn_controller = AShooterPlayerController { class: f.thing(["this.MyPawn.Controller.Class"]), b_is_vr_player: f.bool(["this.MyPawn.Controller.bIsVRPlayer"]) }
+            let this_my_pawn_current_weapon = AShooterWeapon { object_flags: f.number(["this.MyPawn.CurrentWeapon.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.MyPawn.CurrentWeapon.NextAllowedMeleeTime"]), b_force_targeting: f.bool(["this.MyPawn.CurrentWeapon.bForceTargeting"]), b_allow_targeting_while_reloading: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargetingWhileReloading"]), current_state: f.number(["this.MyPawn.CurrentWeapon.CurrentState"]).to_u32(), current_ammo: f.number(["this.MyPawn.CurrentWeapon.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargeting"]), b_force_targeting_on_dino: f.bool(["this.MyPawn.CurrentWeapon.bForceTargetingOnDino"]), b_allow_targeting_during_melee_swing: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargetingDuringMeleeSwing"]) }
+            let this_my_pawn_current_weapon_outer = ULevel { object_flags: f.number(["this.MyPawn.CurrentWeapon.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.CurrentWeapon.Outer.OwningWorld"]) }
+            let this_my_pawn_current_weapon_outer_owning_world = UWorld { persistent_level: f.thing(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.NetDriver"]), time_seconds: f.f64(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_my_pawn_current_weapon_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.MyPawn.CurrentWeapon.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AShooterWeapon.get_camera_damage_start_location(this, arg0, program, this_instigator, this_instigator_root_component, this_my_pawn, this_my_pawn_controller, this_my_pawn_current_weapon, this_my_pawn_current_weapon_outer, this_my_pawn_current_weapon_outer_owning_world, this_my_pawn_current_weapon_outer_owning_world_persistent_level, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "AShooterWeapon::GetConsumeDurabilityPerShot" => {
             let this = AShooterWeapon { weapon_config_item_durability_to_consume_per_shot: f.f32(["this.WeaponConfig.ItemDurabilityToConsumePerShot"]), b_allow_setting_colorize_regions: f.bool(["this.bAllowSettingColorizeRegions"]), b_colorize_regions_0: f.bool(["this.bColorizeRegions.0"]), b_colorize_regions_1: f.bool(["this.bColorizeRegions.1"]), b_colorize_regions_2: f.bool(["this.bColorizeRegions.2"]), b_colorize_regions_3: f.bool(["this.bColorizeRegions.3"]), b_colorize_regions_4: f.bool(["this.bColorizeRegions.4"]), b_colorize_regions_5: f.bool(["this.bColorizeRegions.5"]) }
             let given = AShooterWeapon.get_consume_durability_per_shot(this)
@@ -3029,6 +3044,13 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             AShooterWeapon.on_instigator_play_dying_event(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::OnStartTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]) }
             let arg0 = f.bool(["arg0"])
@@ -3039,13 +3061,6 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             AShooterWeapon.on_start_targeting(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::OnStopTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]) }
             let arg0 = f.bool(["arg0"])
@@ -3337,6 +3352,13 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
         "AShooterWeapon_Climb::IsClimbing" => {
             let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
             let given = AShooterWeapon_Climb.is_climbing(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::IsClimbingUp" => {
+            let this = AShooterWeapon_Climb { climbing_anchor_position_z: f.f32(["this.ClimbingAnchorPosition.Z"]) }
+            let this_my_pawn = AShooterCharacter { root_component: f.thing(["this.MyPawn.RootComponent"]), default_actor_location_z: f.f32(["this.MyPawn.DefaultActorLocation.Z"]) }
+            let this_my_pawn_root_component = USceneComponent { component_to_world_translation_z: f.f32(["this.MyPawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = AShooterWeapon_Climb.is_climbing_up(this, this_my_pawn, this_my_pawn_root_component, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_Climb::ServerRequestClimbMove" => {
@@ -3651,6 +3673,13 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_PlacerTransGPS::HideTranspondersInfo" => {
             let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -3687,13 +3716,6 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.AssociatedPrimalItem.WeaponFrequency"], f.heard.f32(this_associated_primal_item.weapon_frequency))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_PlacerTransGPS::ServerSetFrequency_Implementation" => {
             let this = AShooterWeapon_PlacerTransGPS { my_pawn: f.thing(["this.MyPawn"]) }
             let arg0 = f.f32(["arg0"])
@@ -4579,6 +4601,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.AdditionalStatusValues.11"], f.heard.f32(this.additional_status_values_11))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalCharacterStatusComponent::RemoveStatusValueModifierByInstigator" => {
             let row1: Vec<FPrimalCharacterStatusValueModifier> = []
             for i in 0..f.count("this.StatusValueModifiers") {
@@ -4717,13 +4746,6 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.CurrentStatusValues.11"], f.heard.f32(this.current_status_values_11))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalCharacterStatusComponent::SetBaseLevelNoStatChange" => {
             let this = UPrimalCharacterStatusComponent { base_character_level: f.number(["this.BaseCharacterLevel"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -5270,6 +5292,69 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
             f.give("-")
         }
+        "UPrimalInventoryComponent::DeferredDeprecationCheck" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.InventoryItems") {
+                row1.push(f.thing(["this.InventoryItems.$i"]))
+            }
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), inventory_items____: row1, inventory_items_data: f.thing(["this.InventoryItems#data"]), inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), inventory_items_room: f.number(["this.InventoryItems#max"]).to_i32() }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]), owning_game_instance: f.thing(["this.CachedOwner.Outer.OwningWorld.OwningGameInstance"]) }
+            let this_cached_owner_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.Class"]), active_event_overrides: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides"]) }
+            let row2: Vec<FActiveEventUndeprecatedItems> = []
+            for i in 0..f.count("this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent") {
+                let row3: Vec<TSubclassOf_UPrimalItem> = []
+                for i2 in 0..f.count("this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent") {
+                    row3.push(TSubclassOf_UPrimalItem { class: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent.$i2.Class"]) })
+                }
+                row2.push(FActiveEventUndeprecatedItems { active_event: f.name(["this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.ActiveEvent"]), undeprecated_items_during_event_: row3, undeprecated_items_during_event_count: f.number(["this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent#num"]).to_i32() })
+            }
+            let this_cached_owner_outer_owning_world_game_state_active_event_overrides = UPrimalWorldSettingsEventOverrides { undeprecated_items_during_event_: row2, undeprecated_items_during_event_count: f.number(["this.CachedOwner.Outer.OwningWorld.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent#num"]).to_i32() }
+            let this_cached_owner_outer_owning_world_owning_game_instance = UShooterGameInstance { class: f.thing(["this.CachedOwner.Outer.OwningWorld.OwningGameInstance.Class"]), active_event: f.name(["this.CachedOwner.Outer.OwningWorld.OwningGameInstance.ActiveEvent"]) }
+            let this_inventory_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("this.InventoryItems") {
+                this_inventory_items_each_at.push(UPrimalItem { class: f.thing(["this.InventoryItems.$i*.Class"]), b_is_blueprint: f.bool(["this.InventoryItems.$i*.bIsBlueprint"]), b_deprecate_item: f.bool(["this.InventoryItems.$i*.bDeprecateItem"]), b_deprecate_blueprint: f.bool(["this.InventoryItems.$i*.bDeprecateBlueprint"]) })
+            }
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), game_state: f.thing(["this.Outer.GameState"]), owning_game_instance: f.thing(["this.Outer.OwningGameInstance"]) }
+            let this_outer_game_state = AShooterGameState { class: f.thing(["this.Outer.GameState.Class"]), active_event_overrides: f.thing(["this.Outer.GameState.ActiveEventOverrides"]) }
+            let row4: Vec<FActiveEventUndeprecatedItems> = []
+            for i in 0..f.count("this.Outer.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent") {
+                let row5: Vec<TSubclassOf_UPrimalItem> = []
+                for i2 in 0..f.count("this.Outer.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent") {
+                    row5.push(TSubclassOf_UPrimalItem { class: f.thing(["this.Outer.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent.$i2.Class"]) })
+                }
+                row4.push(FActiveEventUndeprecatedItems { active_event: f.name(["this.Outer.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.ActiveEvent"]), undeprecated_items_during_event: row5, undeprecated_items_during_event_count: f.number(["this.Outer.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent#num"]).to_i32() })
+            }
+            let this_outer_game_state_active_event_overrides = UPrimalWorldSettingsEventOverrides { undeprecated_items_during_event: row4, undeprecated_items_during_event_count: f.number(["this.Outer.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent#num"]).to_i32() }
+            let this_outer_owning_game_instance = UShooterGameInstance { class: f.thing(["this.Outer.OwningGameInstance.Class"]), active_event: f.name(["this.Outer.OwningGameInstance.ActiveEvent"]) }
+            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]), owning_game_instance: f.thing(["this.World.OwningGameInstance"]) }
+            let this_world_game_state = AShooterGameState { class: f.thing(["this.World.GameState.Class"]), active_event_overrides: f.thing(["this.World.GameState.ActiveEventOverrides"]) }
+            let row6: Vec<FActiveEventUndeprecatedItems> = []
+            for i in 0..f.count("this.World.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent") {
+                let row7: Vec<TSubclassOf_UPrimalItem> = []
+                for i2 in 0..f.count("this.World.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent") {
+                    row7.push(TSubclassOf_UPrimalItem { class: f.thing(["this.World.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent.$i2.Class"]) })
+                }
+                row6.push(FActiveEventUndeprecatedItems { active_event: f.name(["this.World.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.ActiveEvent"]), undeprecated_items_during_event__: row7, undeprecated_items_during_event_count: f.number(["this.World.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent#num"]).to_i32() })
+            }
+            let this_world_game_state_active_event_overrides = UPrimalWorldSettingsEventOverrides { undeprecated_items_during_event__: row6, undeprecated_items_during_event_count: f.number(["this.World.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent#num"]).to_i32() }
+            let this_world_owning_game_instance = UShooterGameInstance { class: f.thing(["this.World.OwningGameInstance.Class"]), active_event: f.name(["this.World.OwningGameInstance.ActiveEvent"]) }
+            UPrimalInventoryComponent.deferred_deprecation_check(mut this, every_u_object, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_cached_owner_outer_owning_world_game_state_active_event_overrides, this_cached_owner_outer_owning_world_owning_game_instance, this_inventory_items_each_at, this_outer, this_outer_game_state, this_outer_game_state_active_event_overrides, this_outer_owning_game_instance, this_world, this_world_game_state, this_world_game_state_active_event_overrides, this_world_owning_game_instance, mut f.heard)
+            f.grow_list("this.InventoryItems", this.inventory_items____.len())
+            for i in 0..this.inventory_items____.len() {
+                f.put(["this.InventoryItems.$i"], f.heard.thing(this.inventory_items____[i]))
+            }
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.InventoryItems#data"], f.heard.thing(this.inventory_items_data))
+            f.put(["this.InventoryItems#num"], "${this.inventory_items_count}")
+            f.put(["this.InventoryItems#max"], "${this.inventory_items_room}")
+            f.give("-")
+        }
         "UPrimalInventoryComponent::FindArkTributeItem" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ArkTributeItems") {
@@ -5434,6 +5519,13 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.get_equipped_item_of_type(this, arg0, this_equipped_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::GetFirstUnoccupiedSlot" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ItemSlots") {
@@ -5484,13 +5576,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             if arg2 != was_2 { f.put(["arg2"], "${arg2}") }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::GetInventoryUpdatedFrame" => {
             let this = UPrimalInventoryComponent { inv_updated_frame: f.number(["this.InvUpdatedFrame"]).to_i32() }
             let given = UPrimalInventoryComponent.get_inventory_updated_frame(this)
@@ -6716,6 +6801,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.anim_notify_custom_state_end(this, arg0, arg1, arg2, arg3, arg3_at, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::ApplyColorsToMesh" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -6734,13 +6826,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.bp_added_attachments(this, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BPAllowCrafting" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -7107,6 +7192,13 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             UPrimalItem.bp_used_onto_item(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::BlueprintEquipped" => {
             let this = UPrimalItem {  }
             let arg0 = f.bool(["arg0"])
@@ -7124,13 +7216,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             UPrimalItem.blueprint_unequipped(this, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BlueprintUsed" => {
             let this = UPrimalItem {  }
             UPrimalItem.blueprint_used(this, mut f.heard)
@@ -7164,6 +7249,14 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this.ItemFolderPath#num"], "${this.item_folder_path_count}")
             f.put(["this.ItemFolderPath#max"], "${this.item_folder_path_room}")
             f.give("-")
+        }
+        "UPrimalItem::CalculateItemPreviewBaseTransform" => {
+            let this = UPrimalItem { b_use_spawn_actor_relative_loc: f.bool(["this.bUseSpawnActorRelativeLoc"]), b_use_spawn_actor_take_owner_rotation: f.bool(["this.bUseSpawnActorTakeOwnerRotation"]), use_spawn_actor_loc_offset_x: f.f32(["this.UseSpawnActorLocOffset.X"]), use_spawn_actor_loc_offset_y: f.f32(["this.UseSpawnActorLocOffset.Y"]), use_spawn_actor_loc_offset_z: f.f32(["this.UseSpawnActorLocOffset.Z"]), spawn_on_water_max_distance: f.f32(["this.SpawnOnWaterMaxDistance"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = AActor { root_component: f.thing(["arg0*.RootComponent"]), default_actor_location_x: f.f32(["arg0*.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.DefaultActorLocation.Z"]) }
+            let arg0_at_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["arg0*.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["arg0*.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["arg0*.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["arg0*.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["arg0*.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = UPrimalItem.calculate_item_preview_base_transform(this, arg0, arg0_at, arg0_at_root_component, mut f.heard)
+            f.give("(Transform Rotation=(Quat X=${f.heard.f32(given.rotation_x)},Y=${f.heard.f32(given.rotation_y)},Z=${f.heard.f32(given.rotation_z)},W=${f.heard.f32(given.rotation_w)}),Translation=(Vector X=${f.heard.f32(given.translation_x)},Y=${f.heard.f32(given.translation_y)},Z=${f.heard.f32(given.translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.scale3_d_x)},Y=${f.heard.f32(given.scale3_d_y)},Z=${f.heard.f32(given.scale3_d_z)}))")
         }
         "UPrimalItem::CanBeArkTributeItem" => {
             let this = UPrimalItem { class: f.thing(["this.Class"]), b_use_item_stats: f.bool(["this.bUseItemStats"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_prevent_upload: f.bool(["this.bPreventUpload"]), b_is_engram: f.bool(["this.bIsEngram"]), b_from_steam_inventory: f.bool(["this.bFromSteamInventory"]), b_can_be_ark_tribute_item: f.bool(["this.bCanBeArkTributeItem"]), b_allow_remove_from_steam_inventory: f.bool(["this.bAllowRemoveFromSteamInventory"]), ark_tribute_version: f.number(["this.ArkTributeVersion"]).to_i32(), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_upload: f.bool(["this.bUseBPPreventUpload"]) }
@@ -8055,6 +8148,42 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.has_custom_item_data(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalItem::IsActiveEventItem" => {
+            let this = UPrimalItem { class: f.thing(["this.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]), owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let arg0_at_game_state = AShooterGameState { class: f.thing(["arg0*.GameState.Class"]), active_event_overrides: f.thing(["arg0*.GameState.ActiveEventOverrides"]) }
+            let row1: Vec<FActiveEventUndeprecatedItems> = []
+            for i in 0..f.count("arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent") {
+                let row2: Vec<TSubclassOf_UPrimalItem> = []
+                for i2 in 0..f.count("arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent") {
+                    row2.push(TSubclassOf_UPrimalItem { class: f.thing(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent.$i2.Class"]) })
+                }
+                row1.push(FActiveEventUndeprecatedItems { active_event: f.name(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.ActiveEvent"]), undeprecated_items_during_event___: row2, undeprecated_items_during_event_count: f.number(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent#num"]).to_i32() })
+            }
+            let arg0_at_game_state_active_event_overrides = UPrimalWorldSettingsEventOverrides { undeprecated_items_during_event___: row1, undeprecated_items_during_event_count: f.number(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent#num"]).to_i32() }
+            let arg0_at_owning_game_instance = UShooterGameInstance { class: f.thing(["arg0*.OwningGameInstance.Class"]), active_event: f.name(["arg0*.OwningGameInstance.ActiveEvent"]) }
+            let given = UPrimalItem.is_active_event_item(this, arg0, arg0_at, arg0_at_game_state, arg0_at_game_state_active_event_overrides, arg0_at_owning_game_instance, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::IsBlueprintDeprecated" => {
+            let this = UPrimalItem { class: f.thing(["this.Class"]), b_deprecate_blueprint: f.bool(["this.bDeprecateBlueprint"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]), owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let arg0_at_game_state = AShooterGameState { class: f.thing(["arg0*.GameState.Class"]), active_event_overrides: f.thing(["arg0*.GameState.ActiveEventOverrides"]) }
+            let row1: Vec<FActiveEventUndeprecatedItems> = []
+            for i in 0..f.count("arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent") {
+                let row2: Vec<TSubclassOf_UPrimalItem> = []
+                for i2 in 0..f.count("arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent") {
+                    row2.push(TSubclassOf_UPrimalItem { class: f.thing(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent.$i2.Class"]) })
+                }
+                row1.push(FActiveEventUndeprecatedItems { active_event: f.name(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.ActiveEvent"]), undeprecated_items_during_event___: row2, undeprecated_items_during_event_count: f.number(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent#num"]).to_i32() })
+            }
+            let arg0_at_game_state_active_event_overrides = UPrimalWorldSettingsEventOverrides { undeprecated_items_during_event___: row1, undeprecated_items_during_event_count: f.number(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent#num"]).to_i32() }
+            let arg0_at_owning_game_instance = UShooterGameInstance { class: f.thing(["arg0*.OwningGameInstance.Class"]), active_event: f.name(["arg0*.OwningGameInstance.ActiveEvent"]) }
+            let given = UPrimalItem.is_blueprint_deprecated(this, arg0, arg0_at, arg0_at_game_state, arg0_at_game_state_active_event_overrides, arg0_at_owning_game_instance, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPrimalItem::IsBroken" => {
             let this = UPrimalItem { b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_is_egg: f.bool(["this.bIsEgg"]), b_prevent_native_item_broken: f.bool(["this.bPreventNativeItemBroken"]), item_durability: f.f32(["this.ItemDurability"]), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]) }
             let given = UPrimalItem.is_broken(this, mut f.heard)
@@ -8107,6 +8236,24 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.name(["arg0"])
             let given = UPrimalItem.is_custom_context_menu_item_enabled(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::IsDeprecated" => {
+            let this = UPrimalItem { class: f.thing(["this.Class"]), b_deprecate_item: f.bool(["this.bDeprecateItem"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]), owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let arg0_at_game_state = AShooterGameState { class: f.thing(["arg0*.GameState.Class"]), active_event_overrides: f.thing(["arg0*.GameState.ActiveEventOverrides"]) }
+            let row1: Vec<FActiveEventUndeprecatedItems> = []
+            for i in 0..f.count("arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent") {
+                let row2: Vec<TSubclassOf_UPrimalItem> = []
+                for i2 in 0..f.count("arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent") {
+                    row2.push(TSubclassOf_UPrimalItem { class: f.thing(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent.$i2.Class"]) })
+                }
+                row1.push(FActiveEventUndeprecatedItems { active_event: f.name(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.ActiveEvent"]), undeprecated_items_during_event___: row2, undeprecated_items_during_event_count: f.number(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent.$i.UndeprecatedItemsDuringEvent#num"]).to_i32() })
+            }
+            let arg0_at_game_state_active_event_overrides = UPrimalWorldSettingsEventOverrides { undeprecated_items_during_event___: row1, undeprecated_items_during_event_count: f.number(["arg0*.GameState.ActiveEventOverrides.UndeprecatedItemsDuringEvent#num"]).to_i32() }
+            let arg0_at_owning_game_instance = UShooterGameInstance { class: f.thing(["arg0*.OwningGameInstance.Class"]), active_event: f.name(["arg0*.OwningGameInstance.ActiveEvent"]) }
+            let given = UPrimalItem.is_deprecated(this, arg0, arg0_at, arg0_at_game_state, arg0_at_game_state_active_event_overrides, arg0_at_owning_game_instance, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::IsDyed" => {
@@ -8180,6 +8327,39 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             let arg2 = f.number(["arg2"]).to_i32()
             let given = UPrimalItem.override_crouching_sound_implementation(this, arg0, arg1, arg2)
             f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalItem::PickupAlertDinos" => {
+            let this = UPrimalItem { b_pickup_egg_force_aggro: f.bool(["this.bPickupEggForceAggro"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), egg_maximum_distance_from_original_drop_to_alert_dinos: f.f32(["this.EggMaximumDistanceFromOriginalDropToAlertDinos"]), original_item_drop_location_x: f.f32(["this.OriginalItemDropLocation.X"]), original_item_drop_location_y: f.f32(["this.OriginalItemDropLocation.Y"]), original_item_drop_location_z: f.f32(["this.OriginalItemDropLocation.Z"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let arg0_at = AActor { root_component: f.thing(["arg0*.RootComponent"]), default_actor_location_x: f.f32(["arg0*.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.DefaultActorLocation.Z"]) }
+            let arg0_at_root_component = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let program = ArkProgram {}
+            UPrimalItem.pickup_alert_dinos(this, arg0, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, arg0_at, arg0_at_root_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give("-")
         }
         "UPrimalItem::RecalcSpoilingTime" => {
             let this = UPrimalItem { class: f.thing(["this.Class"]), spoiling_time: f.f32(["this.SpoilingTime"]), next_spoiling_time: f.f64(["this.NextSpoilingTime"]), last_spoiling_time: f.f64(["this.LastSpoilingTime"]) }
@@ -8302,13 +8482,6 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this.bHideFromRemoteInventoryDisplay"], if this.b_hide_from_remote_inventory_display { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::SetItemColors" => {
             let this = UPrimalItem { item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16(), b_use_item_color_0: f.number(["this.bUseItemColor.0"]).to_u8(), b_use_item_color_1: f.number(["this.bUseItemColor.1"]).to_u8(), b_use_item_color_2: f.number(["this.bUseItemColor.2"]).to_u8(), b_use_item_color_3: f.number(["this.bUseItemColor.3"]).to_u8(), b_use_item_color_4: f.number(["this.bUseItemColor.4"]).to_u8(), b_use_item_color_5: f.number(["this.bUseItemColor.5"]).to_u8() }
             let row1: Vec<i32> = []

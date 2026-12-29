@@ -1283,6 +1283,14 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "SCheckBox::ToggleCheckedState" => {
+            let this = SCheckBox { is_checkbox_checked_value: f.number(["this.IsCheckboxChecked.Value"]).to_u32(), is_checkbox_checked_getter_delegate_instance: f.thing(["this.IsCheckboxChecked.Getter.DelegateInstance"]), is_checkbox_checked_b_is_set: f.bool(["this.IsCheckboxChecked.bIsSet"]) }
+            SCheckBox.toggle_checked_state(mut this, mut f.heard)
+            f.put(["this.IsCheckboxChecked.Value"], "${this.is_checkbox_checked_value}")
+            f.put(["this.IsCheckboxChecked.Getter.DelegateInstance"], f.heard.thing(this.is_checkbox_checked_getter_delegate_instance))
+            f.put(["this.IsCheckboxChecked.bIsSet"], if this.is_checkbox_checked_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "SCircularThrobber::ComputeDesiredSize" => {
             let this = SCircularThrobber { radius: f.f32(["this.Radius"]) }
             let given = SCircularThrobber.compute_desired_size(this)
@@ -1488,6 +1496,16 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let arg10 = f.bool(["arg10"])
             let given = SMultiLineEditableText_FTextCompositionHighlighter.on_paint(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10)
             f.give("${given}")
+        }
+        "SMultiLineEditableText::OnMouseWheel" => {
+            let this = SMultiLineEditableText { scroll_offset_y: f.f32(["this.ScrollOffset.Y"]), v_scroll_bar_object: f.thing(["this.VScrollBar.Object"]) }
+            let arg0 = FGeometry { size_y: f.f32(["arg0.Size.Y"]) }
+            let arg1 = FPointerEvent { wheel_or_gesture_delta_y: f.f32(["arg1.WheelOrGestureDelta.Y"]) }
+            let this_text_layout_object = FSlateTextLayout { scale: f.f32(["this.TextLayout.Object.Scale"]), draw_size_y: f.f32(["this.TextLayout.Object.DrawSize.Y"]) }
+            let this_v_scroll_bar_object_track_object = SScrollBarTrack { thumb_size_fraction: f.f32(["this.VScrollBar.Object.Track.Object.ThumbSizeFraction"]) }
+            let given = SMultiLineEditableText.on_mouse_wheel(mut this, arg0, arg1, this_text_layout_object, this_v_scroll_bar_object_track_object, mut f.heard)
+            f.put(["this.ScrollOffset.Y"], f.heard.f32(this.scroll_offset_y))
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "SNullWidgetContent::OnPaint" => {
             let this = SNullWidgetContent {  }
@@ -1771,6 +1789,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowSoftwareCursor"], if this.b_show_software_cursor { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "STextBlock::FArguments::TextStyle#1" => {
             let this = STextBlock_FArguments { text_style: f.thing(["this._TextStyle"]) }
             let arg0 = f.thing(["arg0"])
@@ -1783,13 +1808,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = SThemeColorBlocksBar.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "SViewport::ComputeDesiredSize" => {
             let this = SViewport { viewport_size_value_x: f.f32(["this.ViewportSize.Value.X"]), viewport_size_value_y: f.f32(["this.ViewportSize.Value.Y"]) }
             let given = SViewport.compute_desired_size(this, mut f.heard)
@@ -2303,6 +2321,24 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UEngine.get_small_font(program_g_engine)
             f.give(f.heard.thing(given))
         }
+        "UHorizontalBoxSlot::SynchronizeProperties" => {
+            let this = UHorizontalBoxSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), size_value: f.f32(["this.Size.Value"]), size_size_rule: f.number(["this.Size.SizeRule"]).to_u8(), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]) }
+            let this_slot = SHorizontalBox_FSlot { size_param_size_rule: f.number(["this.Slot.SizeParam.SizeRule"]).to_u32(), size_param_value_value: f.f32(["this.Slot.SizeParam.Value.Value"]), size_param_value_getter_delegate_instance: f.thing(["this.Slot.SizeParam.Value.Getter.DelegateInstance"]), size_param_value_b_is_set: f.bool(["this.Slot.SizeParam.Value.bIsSet"]), h_alignment: f.number(["this.Slot.HAlignment"]).to_u32(), v_alignment: f.number(["this.Slot.VAlignment"]).to_u32(), slot_padding_value_left: f.f32(["this.Slot.SlotPadding.Value.Left"]), slot_padding_value_top: f.f32(["this.Slot.SlotPadding.Value.Top"]), slot_padding_value_right: f.f32(["this.Slot.SlotPadding.Value.Right"]), slot_padding_value_bottom: f.f32(["this.Slot.SlotPadding.Value.Bottom"]), slot_padding_getter_delegate_instance: f.thing(["this.Slot.SlotPadding.Getter.DelegateInstance"]), slot_padding_b_is_set: f.bool(["this.Slot.SlotPadding.bIsSet"]) }
+            UHorizontalBoxSlot.synchronize_properties(this, mut this_slot, mut f.heard)
+            f.put(["this.Slot.SizeParam.SizeRule"], "${this_slot.size_param_size_rule}")
+            f.put(["this.Slot.SizeParam.Value.Value"], f.heard.f32(this_slot.size_param_value_value))
+            f.put(["this.Slot.SizeParam.Value.Getter.DelegateInstance"], f.heard.thing(this_slot.size_param_value_getter_delegate_instance))
+            f.put(["this.Slot.SizeParam.Value.bIsSet"], if this_slot.size_param_value_b_is_set { "T" } else { "F" })
+            f.put(["this.Slot.HAlignment"], "${this_slot.h_alignment}")
+            f.put(["this.Slot.VAlignment"], "${this_slot.v_alignment}")
+            f.put(["this.Slot.SlotPadding.Value.Left"], f.heard.f32(this_slot.slot_padding_value_left))
+            f.put(["this.Slot.SlotPadding.Value.Top"], f.heard.f32(this_slot.slot_padding_value_top))
+            f.put(["this.Slot.SlotPadding.Value.Right"], f.heard.f32(this_slot.slot_padding_value_right))
+            f.put(["this.Slot.SlotPadding.Value.Bottom"], f.heard.f32(this_slot.slot_padding_value_bottom))
+            f.put(["this.Slot.SlotPadding.Getter.DelegateInstance"], f.heard.thing(this_slot.slot_padding_getter_delegate_instance))
+            f.put(["this.Slot.SlotPadding.bIsSet"], if this_slot.slot_padding_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UKeyInputWidget::HandleFocusLost" => {
             let this = UKeyInputWidget {  }
             let arg0 = FKeyboardFocusEvent {  }
@@ -2418,6 +2454,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySizeBox.Object.MinDesiredHeight.bIsSet"], if this_my_size_box_object.min_desired_height_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USizeBox::ClearMinDesiredWidth" => {
             let this = USizeBox { b_override_min_desired_width: f.bool(["this.bOverride_MinDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let this_my_size_box_object = SBox { min_desired_width_value_size: f.f32(["this.MySizeBox.Object.MinDesiredWidth.Value.Size"]), min_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MinDesiredWidth.Getter.DelegateInstance"]), min_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MinDesiredWidth.bIsSet"]) }
@@ -2452,13 +2495,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"], if this_my_size_box_object.max_desired_width_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "USizeBox::SetMinDesiredHeight" => {
             let this = USizeBox { b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), min_desired_height: f.f32(["this.MinDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -2818,6 +2854,11 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let given = UWidget.convert_linear_color_to_slate_color(this, mut arg0, mut f.heard)
             f.put(["arg0.Getter.DelegateInstance"], f.heard.thing(arg0.getter_delegate_instance))
             f.give("(SlateColor SpecifiedColor=(LinearColor R=${f.heard.f32(given.specified_color_r)},G=${f.heard.f32(given.specified_color_g)},B=${f.heard.f32(given.specified_color_b)},A=${f.heard.f32(given.specified_color_a)}),ColorUseRule=${given.color_use_rule},LinkedSpecifiedColor=${f.heard.thing(given.linked_specified_color_object)})")
+        }
+        "UWidget::ConvertSerializedSizeParamToRuntime" => {
+            let arg0 = FSlateChildSize { value: f.f32(["arg0.Value"]), size_rule: f.number(["arg0.SizeRule"]).to_u8() }
+            let given = UWidget.convert_serialized_size_param_to_runtime(arg0, mut f.heard)
+            f.give("(SizeParam SizeRule=${given.size_rule},Value=(TAttribute<float> Value=${f.heard.f32(given.value_value)},Getter=(TBaseDelegate_RetVal_NoParams<float> DelegateInstance=${f.heard.thing(given.value_getter_delegate_instance)}),bIsSet=${if given.value_b_is_set { "T" } else { "F" }}))")
         }
         "UWidget::ConvertVisibility" => {
             let this = UWidget {  }
