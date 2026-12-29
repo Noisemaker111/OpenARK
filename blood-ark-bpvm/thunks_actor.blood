@@ -758,12 +758,23 @@ pub fn call_actor_thunk(
             .None
         }
         // @derived ShooterGameServer.pdb APlayerController::GetViewportSize: 0x0 on dedicated server / without ULocalPlayer
+        // @derived ShooterGameServer.pdb APlayerController::GetViewportSize (2 out-params), UWidgetLayoutLibrary::GetViewportSize (1 arg -> FVector2D)
         "getviewportsize" => {
             let sx = match target { .Some(id) => match host_get_prop_opt(host, id, "ViewportSizeX") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
             let sy = match target { .Some(id) => match host_get_prop_opt(host, id, "ViewportSizeY") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
-            if !args.is_empty() { args[0] = .Int(sx) }
-            if args.len() > 1 { args[1] = .Int(sy) }
-            .None
+            if args.len() == 1u64 {
+                .Some(Value.Struct {
+                    type_name: "Vector2D",
+                    fields: [
+                        StructFieldEntry { name: "X", val: .Float(sx.to_f32()) },
+                        StructFieldEntry { name: "Y", val: .Float(sy.to_f32()) },
+                    ],
+                })
+            } else {
+                if !args.is_empty() { args[0] = .Int(sx) }
+                if args.len() > 1 { args[1] = .Int(sy) }
+                .None
+            }
         }
         // @derived ShooterGameServer.pdb APlayerCameraManager::GetCameraRotation (0x2626050) CameraCache.POV.Rotation
         "getcamerarotation" => .Some(.Rotator(match target {

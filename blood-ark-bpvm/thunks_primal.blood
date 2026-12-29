@@ -970,15 +970,18 @@ pub fn call_primal_thunk(
                 .None => .Some(.Bool(false))
             }
         }
+        // @derived ShooterGameServer.pdb AShooterGameMode::InitOptionBool (0xcc3fb0): FConfigCacheIni::SetBool only writes when GGameUserSettingsIni is loaded
         "initoptionbool" => {
-            let sec = arg_at(args, 1).as_str_value()
-            let opt = arg_at(args, 2).as_str_value()
-            let def_v = arg_at(args, 3).as_bool()
-            if host.lookup_ini_str(sec, opt).is_none() {
-                host.runtime_ini_overrides.insert(
-                    "${ascii_lower(sec)}\u{0000}${ascii_lower(opt)}",
-                    if def_v { "True" } else { "False" },
-                )
+            if !host.lists_nobody {
+                let sec = arg_at(args, 1).as_str_value()
+                let opt = arg_at(args, 2).as_str_value()
+                let def_v = arg_at(args, 3).as_bool()
+                if host.lookup_ini_str(sec, opt).is_none() {
+                    host.runtime_ini_overrides.insert(
+                        "${ascii_lower(sec)}\u{0000}${ascii_lower(opt)}",
+                        if def_v { "True" } else { "False" },
+                    )
+                }
             }
             .None
         }
