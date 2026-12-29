@@ -142,4 +142,12 @@ test "client started-script missing natives" {
     let set_inst: Vec<Value> = [ov, .Object(.Some(ch)), .None, .Bool(false)]
     let _ = host.call_native(.Some(hud), .None, "BPSetHUDRichTextOverlayInstigator", mut set_inst) catch { _ => .None }
     assert set_inst[2u64].get_struct_field("Instigator") == .Object(.Some(ch))
+
+    // AMissionType::CalculateMissionExperienceForPlayer & AShooterHUD::FormatRichTextWithKeyBindings
+    let cme_null: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.Some(ch), .None, "CalculateMissionExperienceForPlayer", mut cme_null) catch { _ => .None }) == .Some(.Float(0.0f32))
+    let fmt_a: Vec<Value> = [.Str("Press [Use]"), .Bool(false)]
+    assert (host.call_native(.Some(hud), .None, "FormatRichTextWithKeyBindings", mut fmt_a) catch { _ => .None }) == .Some(.Str(""))
+    host_set_prop_quiet(mut host, hud, "PlayerOwner", .Object(.Some(pc)))
+    assert (host.call_native(.Some(hud), .None, "FormatRichTextWithKeyBindings", mut fmt_a) catch { _ => .None }) == .Some(.Str("Press [Use]"))
 }
