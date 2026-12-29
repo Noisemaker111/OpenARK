@@ -2,7 +2,7 @@
 
 # OpenARK client: 4867 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`5536dd4e2`](https://github.com/Noisemaker111/OpenARK/commit/5536dd4e28e7a56d7f41327fe01110d269052fce), 2026-12-29 14:09 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`5536dd4e2`](https://github.com/Noisemaker111/OpenARK/commit/5536dd4e28e7a56d7f41327fe01110d269052fce), 2026-12-29 14:13 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -35,5 +35,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames, truth-pack/score.ts: functions.ADayCycleManager::BPGetAdditionalMapMarkers, truth-pack/score.ts: functions.APrimalBuff::GetEnabledGestationMonitoringTargets, since a merge that is being looked for
 - truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge nobody can name
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
-- a build that plays, since a merge that is being looked for
 - a build that plays, since #1232
