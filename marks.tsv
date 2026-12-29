@@ -283,6 +283,7 @@ exact	animation	UAnimInstance::AnimNotify_Sound
 exact	animation	UAnimInstance::ApplyAdditiveSequence
 exact	animation	UAnimInstance::BlendRotationOffset
 exact	animation	UAnimInstance::BlueprintInitializeAnimation
+exact	animation	UAnimInstance::BlueprintTriggerAnimationEvent
 exact	animation	UAnimInstance::BlueprintUpdateAnimation
 there	animation	UAnimInstance::ClearSlotNodeWeights
 exact	animation	UAnimInstance::ConsumeExtractedRootMotion
@@ -310,6 +311,7 @@ exact	animation	UAnimInstance::Montage_SetPlayRate
 exact	animation	UAnimInstance::Montage_SetPosition
 exact	animation	UAnimInstance::Montage_Stop
 exact	animation	UAnimInstance::Montage_UpdateWeight
+exact	animation	UAnimInstance::PlaySlotAnimation
 exact	animation	UAnimInstance::SequenceEvaluatePose
 exact	animation	UAnimInstance::SlotEvaluatePose
 exact	animation	UAnimInstance::StopAllMontages
@@ -431,6 +433,7 @@ exact	answering	AOnlineBeacon::GetNetConnection
 exact	answering	AOnlineBeacon::OnActorChannelOpen
 exact	answering	AOnlineBeacon::SetNetConnection
 exact	answering	AOnlineBeaconHost::GetClientActor
+exact	answering	AOnlineBeaconHost::GetHost
 exact	answering	AOnlineBeaconHost::GetListenPort
 exact	answering	APartyBeaconClient::ClientReservationResponse_Implementation
 exact	answering	APartyBeaconHost::GetPartyBeaconHostClass
@@ -2434,8 +2437,16 @@ exact	drawing	UMaterial::NeedsSetMaterialUsage_Concurrent
 exact	drawing	UMaterial::SetMaterialUsage
 exact	drawing	UMaterialBillboardComponent::CalcBounds
 there	drawing	UMaterialExpression::GetInputs
-there	drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
+exact	drawing	UMaterialExpressionBreakMaterialAttributes::GetInput
+exact	drawing	UMaterialExpressionFeatureLevelSwitch::GetInput
+exact	drawing	UMaterialExpressionFontSample::GetReferencedTexture
+exact	drawing	UMaterialExpressionFontSampleParameter::GetParameterExpressionId
+exact	drawing	UMaterialExpressionLandscapeLayerBlend::GetInput
+exact	drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
+exact	drawing	UMaterialExpressionLandscapeLayerSwitch::GetParameterExpressionId
+exact	drawing	UMaterialExpressionMaterialFunctionCall::GetInput
 exact	drawing	UMaterialExpressionTextureBase::GetSamplerTypeForTexture
+exact	drawing	UMaterialExpressionTextureSample::GetInput
 exact	drawing	UMaterialFunction::AppendReferencedTextures
 there	drawing	UMaterialFunction::GetDependentFunctions
 exact	drawing	UMaterialInstance::CanControlUsage
@@ -2672,6 +2683,8 @@ exact	movement	UCharacterMovementComponent::StopActiveMovement
 exact	movement	UCharacterMovementComponent::UpdateFromCompressedFlags
 exact	movement	UCharacterMovementComponent::VerifyClientTimeStamp
 exact	network	APlayerState::RecalculateAvgPing
+exact	network	FBitReader::ReadBit
+exact	network	FBitReader::ReadInt
 exact	network	FClassNetCacheMgr::GetClassNetCache
 exact	network	FCraftingResourceRequirement::NetSerialize
 exact	network	FDinoSetup::NetSerialize
@@ -3548,6 +3561,8 @@ exact	player	UPrimalInventoryComponent::SetNextItemSpoilingID
 exact	player	UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
 exact	player	UPrimalInventoryComponent::ShowBeforeUsingConfirmationDialog
 exact	player	UPrimalInventoryComponent::StaticDropNewItem
+exact	player	UPrimalInventoryComponent::TransferAllItemsOfClassToInventory
+exact	player	UPrimalInventoryComponent::TransferAllItemsToInventory
 exact	player	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation
 exact	player	UPrimalItem::AddNewItem
 exact	player	UPrimalItem::AddedToInventory
@@ -3624,6 +3639,7 @@ exact	player	UPrimalItem::ClampStats
 exact	player	UPrimalItem::ClearItemIcon
 exact	player	UPrimalItem::ClientUpdatedWeaponClipAmmo
 exact	player	UPrimalItem::ConfimrPermaAttachCompleted
+exact	player	UPrimalItem::CreateItemFromNetInfo
 exact	player	UPrimalItem::DoesItemUseColorRegion
 exact	player	UPrimalItem::EquippedBlueprintTick
 exact	player	UPrimalItem::EquippedWeapon
@@ -3667,6 +3683,8 @@ exact	player	UPrimalItem::RecalcSpoilingTime
 exact	player	UPrimalItem::RemoveCustomItemData
 exact	player	UPrimalItem::RemovedSkinFromItem
 exact	player	UPrimalItem::SelectedCustomContextMenuItem
+exact	player	UPrimalItem::ServerRemoveItemSkin
+exact	player	UPrimalItem::ServerRemoveItemSkinOnly
 exact	player	UPrimalItem::ServerUpdatedWeaponClipAmmo
 exact	player	UPrimalItem::SetEngramBlueprint
 exact	player	UPrimalItem::SetItemStatValues
@@ -3896,6 +3914,8 @@ there	reading	FTexture2DResource::GetData
 there	reading	FTexture2DResource::InitRHI
 exact	reading	FTiledDeferredLightingCS<1>::Serialize
 exact	reading	FTranslucentObjectShadowingPS::Serialize
+exact	reading	FURL::IsInternal
+exact	reading	FURL::IsLocalInternal
 there	reading	FUniformExpressionSet::Serialize
 exact	reading	FUniqueNetIdSteam::IsValid
 exact	reading	FUniqueNetIdSteamOrEOS::GetBytes
@@ -4219,6 +4239,7 @@ exact	screen	UUI_ClusterServersListSessions::GetGameSession
 exact	screen	UUI_ClusterServersListSessions::SetArkTributeLimits
 exact	screen	UUI_Compass::ShouldBeVisible
 exact	screen	UUI_Cooking::GetNoteToConsume
+exact	screen	UUI_DepthOfFieldMenu::SetCurrentUsedIndex
 exact	screen	UUI_DinoOrderGroups::DinoCharSelected
 exact	screen	UUI_DinoOrderGroups::DinoClassSelected
 exact	screen	UUI_DyeItem::CanPaint
@@ -4940,6 +4961,7 @@ exact	shared	AActor::SetOwner
 exact	shared	ABaseBoxTrigger::IsCharacterTouchingTrigger
 exact	shared	ABasePlayerController::Say
 exact	shared	ABasePlayerController::ServerCheat_Validate
+exact	shared	ACharacter::BPModifyRootMotionDeltaRotation
 exact	shared	ACharacter::GetMovementBase
 exact	shared	ACharacter::IsBasedOnDynamicActor
 exact	shared	ACharacter::IsPlayingRootMotion
@@ -5283,6 +5305,7 @@ exact	shared	FAutoRooter::Pop
 exact	shared	FBaseGraphTask::GetSmallTaskAllocator
 exact	shared	FBasedPosition::Set
 exact	shared	FBitReader::AtEnd
+exact	shared	FBitReader::SerializeInt
 exact	shared	FBitWriter::SerializeInt
 exact	shared	FBodyInstance::GetCollisionEnabled
 exact	shared	FBodyInstance::GetCollisionResponse
@@ -5386,6 +5409,7 @@ exact	shared	FLinearColor::ToFColor
 exact	shared	FLinkerTables::GetExportClassName
 exact	shared	FLocalVertexFactory::GetType
 exact	shared	FLockFreeVoidPointerListBase::FLinkAllocator::Get
+exact	shared	FLockedViewState::GetViewPoint
 exact	shared	FMaterialTileVertex::Initialize
 exact	shared	FMath::ClosestPointOnSegment
 exact	shared	FMath::FInterpConstantTo
@@ -5562,6 +5586,7 @@ there	shared	SEditableTextBox::Construct
 exact	shared	SEditableTextBox::GetBorderImage
 exact	shared	SEditableTextBox::SetStyle
 exact	shared	SGridPanel::InsertSlot
+exact	shared	SHorizontalBox::FSlot::AutoWidth
 exact	shared	SHorizontalBox::FSlot::HAlign
 exact	shared	SHorizontalBox::FSlot::VAlign
 exact	shared	SHyperlink::OnCursorQuery
@@ -5741,6 +5766,7 @@ exact	shared	UPrimalLocalProfile::HasReachedTributeItemsLimit
 exact	shared	UPrimalLocalProfile::HasReachedTributePlayerCharactersLimit
 exact	shared	UPrimalLocalProfile::IsGlobalExplorerNoteUnlocked
 exact	shared	UPrimalLocalProfile::ShouldHandleArkTribute
+exact	shared	UPrimalPlayerData::SavePlayerData
 exact	shared	UPrimalWorldBuffCustomImplement::BuffStackIncreased
 exact	shared	UPrimitiveComponent::GetDiffuseBoost
 exact	shared	UPrimitiveComponent::GetOverrideWalkableZ
@@ -5803,6 +5829,7 @@ exact	shared	UVictoryCore::IsTimeSince_Network
 exact	shared	UVictoryCore::IsXboxOneBuild
 exact	shared	UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition
 exact	shared	UVictoryCore::TimeSince_Network
+exact	shared	UWheeledVehicleMovementComponent::GetForwardSpeed
 exact	shared	UWorld::ContainsLevel
 exact	shared	UWorld::ForceGarbageCollection
 exact	shared	UWorld::GetAuthGameMode
@@ -6658,6 +6685,7 @@ exact	widget	FPaintArgs::RecordHittestGeometry
 exact	widget	FPaintGeometry::AppendTransform
 exact	widget	FPointerEvent::GetCursorDelta
 exact	widget	FPointerEvent::GetEffectingButton
+exact	widget	FPrimalImageDecorator::Supports
 exact	widget	FScrollBorderStyle::GetTypeName
 exact	widget	FSlateApplication::CalculatePopupWindowPosition
 exact	widget	FSlateApplication::ClearKeyboardFocus
@@ -6716,6 +6744,7 @@ exact	widget	FSlateMaterialResource::GetHeight
 there	widget	FSlateRHIRenderer::DrawWindow_RenderThread
 exact	widget	FSlateRHIRenderer::PrepareToTakeScreenshot
 exact	widget	FSlateRHIRenderer::RequestResize
+exact	widget	FSlateRHIRenderer::SetColorVisionDeficiencyType
 exact	widget	FSlateRHIRenderingPolicy::BeginDrawingWindows
 there	widget	FSlateRHIRenderingPolicy::DrawElements
 exact	widget	FSlateRHIRenderingPolicy::EndDrawingWindows
@@ -6940,6 +6969,7 @@ exact	widget	UButtonSlot::SetPadding
 exact	widget	UButtonSlot::SynchronizeProperties
 exact	widget	UCanvasPanel::SynchronizeProperties
 exact	widget	UCanvasPanelSlot::SynchronizeProperties
+exact	widget	UComboBoxString::FindOptionIndex
 there	widget	UComboBoxString::RebuildWidget
 exact	widget	UComboBoxString::RefreshOptions
 exact	widget	UContextMenuItem_Spinner::GetValue
