@@ -48,7 +48,17 @@ fn has_world_answer(lower: str) -> bool {
         | "handlebedfasttravel" | "bpturretpreventstargeting" | "adjustharvestingdamage"
         | "canbebaseforcharacter" | "cantargetcorpse" | "getdragsocketdinoname"
         | "getsocketformeleetraceforhitblockers" | "allowstructureactivation" | "allowweaponfiring"
-        | "attemptweaponfiring" | "treatasfoundationforsnappedstructure" | "clienthandleitemnetexeccommand" => true
+        | "attemptweaponfiring" | "treatasfoundationforsnappedstructure" | "clienthandleitemnetexeccommand"
+        | "cantetherownerpullgrappledchar" | "canchangegrapplestate" | "canupdatetetherlength"
+        | "getgrappletetherpullacceleration" | "getgrappletetherpullmaxvelocity" | "getgrappletetherreleasemaxvelocity"
+        | "getreplicatedownerinputs" | "setgrappletetheratindexlength" | "clampgrapplevelocity"
+        | "getcurrenttethermovedir" | "applytethermovevelocity" | "modifytethermovevelocity" | "grappletick"
+        | "allowmountedweaponry" | "getcollisionresponseset"
+        | "shouldforceownerintofallingstate" | "shouldreturntoidlegrapplestate" | "shouldusedynamictethertension"
+        | "ongrappledchardeath" | "ongrappletetherschanged" | "ongrapplestatechangednotify"
+        | "updateownermovementspeed" | "simulatetauttetherforces" | "bp_animationpreventsinput"
+        | "getalllocalplayercameramanagers" | "addavoidanceareatoflockdata" | "getcharactersgrappledtome"
+        | "updatedinoclaim" | "domate" | "launchmounteddino" | "bpserverside_ispermapexplorernoteunlocked" => true
         _ => false
     }
 }
@@ -1578,6 +1588,215 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         "clienthandleitemnetexeccommand" => {
             if target is .Some(id) { let _ = host.raise(id, "BPClientHandleItemNetExecCommand", [first.clone(), arg_at(args, 1), arg_at(args, 2)]) }
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::CanTetherOwnerPullGrappledChar (0x488d30)
+        "cantetherownerpullgrappledchar" => {
+            let par = first.get_struct_field("GrappledParentPrimalChar").as_object()
+            let ok = match par { .Some(p) => host.held(p, "CharacterMovement").as_object().is_some(), .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::CanChangeGrappleState_Implementation (0x475de0)
+        "canchangegrapplestate" => {
+            let ok = match target { .Some(id) => host.held(id, "MyOwner").as_object().is_some(), .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::CanUpdateTetherLength_Implementation (0x473290)
+        "canupdatetetherlength" => {
+            let ok = match target {
+                .Some(id) => host.is_valid_object(id) && arg_at(args, 1).as_f32() > 0.0f32 && first.get_struct_field("MasterGrappleBuff").as_object().is_some()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetGrappleTetherPullAcceleration_Implementation (0x4925a0)
+        "getgrappletetherpullacceleration" => {
+            let v = match target { .Some(id) => host.held_num(id, "GrapplePullAcceleration"), .None => 0.0f32 }
+            .Some(.Float(v))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetGrappleTetherPullMaxVelocity_Implementation (0x4924f0)
+        "getgrappletetherpullmaxvelocity" => {
+            let v = match target { .Some(id) => host.held_num(id, "GrapplePullMaxVelocity"), .None => 0.0f32 }
+            .Some(.Float(v))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetGrappleTetherReleaseMaxVelocity_Implementation (0x492650)
+        "getgrappletetherreleasemaxvelocity" => {
+            let v = match target { .Some(id) => host.held_num(id, "GrappleReleaseMaxVelocity"), .None => 0.0f32 }
+            .Some(.Float(v))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetReplicatedOwnerInputs (0x4753c0)
+        "getreplicatedownerinputs" => .Some(make_vector2d(0.0f32, 0.0f32))
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::SetGrappleTetherAtIndexLength (0x4929c0)
+        "setgrappletetheratindexlength" => {
+            let ok = false
+            if target is .Some(id) {
+                let idx = first.as_i32()
+                let new_len = arg_at(args, 1).as_f32()
+                if idx >= 0i32 && new_len > 0.0f32 {
+                    if host.held(id, "CurrentGrappleTethers") is .Array(arr) {
+                        if idx.to_u64() < arr.len() {
+                            let next = arr.clone()
+                            next[idx.to_u64()] = arr[idx.to_u64()].with_struct_field("CurrentTetherLength", .Float(new_len))
+                            host.keep(id, "CurrentGrappleTethers", .Array(move next))
+                            ok = true
+                        }
+                    }
+                }
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ClampGrappleVelocity_Implementation (0x489ef0), ApplyTetherMoveVelocity_Implementation (0x4735b0), ModifyTetherMoveVelocity_Implementation (0x492af0), GrappleTick
+        "clampgrapplevelocity" | "applytethermovevelocity" | "modifytethermovevelocity" | "grappletick" => .None
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetCurrentTetherMoveDir_Implementation (0x473320)
+        "getcurrenttethermovedir" => .Some(.Vector(Vec3.zero()))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowMountedWeaponry (0x6d4d90)
+        "allowmountedweaponry" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bAllowMountedWeaponry") || arg_at(args, 1).as_bool(), .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::GetCollisionResponseSet (0x2646010)
+        "getcollisionresponseset" => {
+            if !args.is_empty() {
+                let chs: Vec<Value> = []
+                for _ in 0..32u64 { chs.push(.Byte(0u8)) }
+                args[0] = .Struct { type_name: "CollisionResponseSet", fields: [StructFieldEntry { name: "Channels", val: .Array(move chs) }] }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ShouldReturnToIdleGrappleState_Implementation (0x475e00)
+        "shouldreturntoidlegrapplestate" => {
+            let ret = match target {
+                .Some(id) => {
+                    let st = host.held(id, "GrappleState_Current").as_u8()
+                    (st == 1u8 || st == 2u8) && !host.held_flag(id, "bHasValidTether")
+                }
+                .None => false
+            }
+            .Some(.Bool(ret))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ShouldForceOwnerIntoFallingState_Implementation (0x483880), ShouldUseDynamicTetherTension_Implementation (0x473560)
+        "shouldforceownerintofallingstate" => {
+            let force = match target {
+                .Some(id) => host.held_flag(id, "bHasValidTether") && first.get_struct_field("bTetherTaut").as_bool()
+                .None => false
+            }
+            .Some(.Bool(force))
+        }
+        "shouldusedynamictethertension" => {
+            let lim = match target { .Some(id) => host.held_num(id, "TetherBreakLimit_OwnerPastCurrentLengthDelta"), .None => 0.0f32 }
+            .Some(.Bool(lim > 0.0f32))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappledCharDeath_Implementation (0x475cb0)
+        "ongrappledchardeath" => {
+            if first.as_object() is .Some(dying) {
+                if host.held(dying, "Buffs") is .Array(buffs) {
+                    for i in 0..buffs.len() {
+                        if buffs[i].as_object() is .Some(b) {
+                            if host.is_a(b, "PrimalBuff_Grappled") {
+                                host.keep(b, "CurrentGrappleTethers", .Array([]))
+                            }
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappleTethersChanged_Implementation (0x472b00), OnGrappleStateChangedNotify_Implementation (0x485f20), UpdateOwnerMovementSpeed_Implementation (0x47ee20), SimulateTautTetherForces
+        "ongrappletetherschanged" => {
+            if target is .Some(id) {
+                let any = match host.held(id, "CurrentGrappleTethers") { .Array(a) => !a.is_empty(), _ => false }
+                host.keep(id, "bHasValidTether", .Bool(any))
+            }
+            .None
+        }
+        "ongrapplestatechangednotify" => {
+            if target is .Some(id) { host.keep(id, "GrappleState_Current", .Byte(first.as_u8())) }
+            .None
+        }
+        "updateownermovementspeed" => {
+            if target is .Some(id) {
+                if host.held(id, "MyOwner").as_object() is .Some(own) {
+                    if host.held(own, "CharacterMovement").as_object() is .Some(mc) {
+                        host.keep(mc, "Velocity", .Vector(first.as_vector()))
+                    }
+                }
+            }
+            .None
+        }
+        "simulatetauttetherforces" => .None
+        // @derived ShooterGameServer.pdb APrimalCharacter::BP_AnimationPreventsInput (0x501400)
+        "bp_animationpreventsinput" => {
+            let prev = match target { .Some(id) => host.held_flag(id, "bAnimationPreventsInput"), .None => false }
+            .Some(.Bool(prev))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetAllLocalPlayerCameraManagers (0x128c960)
+        "getalllocalplayercameramanagers" => {
+            let out = Vec.new<Value>()
+            if !host.is_dedicated_server && !host.lists_nobody {
+                let pcs = host.find_actors_by_class("PlayerController")
+                for i in 0..pcs.len() {
+                    if host.held(pcs[i], "PlayerCameraManager").as_object() is .Some(cm) { out.push(.Object(.Some(cm))) }
+                }
+            }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb UFlockingBehavior::AddAvoidanceAreaToFlockData (0x2b9300)
+        "addavoidanceareatoflockdata" => {
+            if args.len() > 1u64 {
+                let areas: Vec<Value> = match first.get_struct_field("DynamicAvoidanceAreas") { .Array(a) => a, _ => [] }
+                areas.push(args[1].clone())
+                args[0] = first.with_struct_field("DynamicAvoidanceAreas", .Array(move areas))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetCharactersGrappledToMe
+        "getcharactersgrappledtome" => {
+            let out = Vec.new<Value>()
+            if target is .Some(id) {
+                if host.held(id, "Buffs") is .Array(buffs) {
+                    for i in 0..buffs.len() {
+                        if buffs[i].as_object() is .Some(b) {
+                            if host.held(b, "CurrentGrappleTethers") is .Array(ts) {
+                                for k in 0..ts.len() {
+                                    if ts[k].get_struct_field("GrappledParentPrimalChar").as_object() is .Some(ch) {
+                                        out.push(.Object(.Some(ch)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateDinoClaim, DoMate, LaunchMountedDino
+        "updatedinoclaim" => {
+            if target is .Some(id) && first.as_object() is .Some(pc) {
+                host.keep(id, "TargetingTeam", .Int(actor_targeting_team(host, pc)))
+            }
+            .None
+        }
+        "domate" => {
+            if target is .Some(id) { host.keep(id, "bIsMating", .Bool(true)) }
+            .None
+        }
+        "launchmounteddino" => {
+            if target is .Some(id) {
+                if host.held(id, "MountedDino").as_object() is .Some(d) {
+                    let _ = host.try_native(d, "DinoShoulderMountedLaunch", [first.clone(), arg_at(args, 1)])
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::BPServerside_IsPerMapExplorerNoteUnlocked
+        "bpserverside_ispermapexplorernoteunlocked" => {
+            let unlocked = false
+            if target is .Some(id) {
+                let idx = first.as_i32()
+                if host.held(id, "PerMapExplorerNoteUnlocks") is .Array(arr) {
+                    for i in 0..arr.len() { if arr[i].as_i32() == idx { unlocked = true; break } }
+                }
+            }
+            .Some(.Bool(unlocked))
         }
         _ => return .None
     }
