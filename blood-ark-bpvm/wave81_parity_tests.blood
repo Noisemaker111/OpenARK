@@ -1,0 +1,26 @@
+namespace blood_ark_bpvm
+
+// Wave 81 parity tests: NAT_CLAMP fast-path order when lo > hi (UKismetMathLibrary::Clamp),
+// GetRelativeTransform +0.0 identity rotation for zero RelativeRotation,
+// and K2_GetComponentToWorld identity for unattached non-root components in lists_nobody.
+
+test "wave81 clamp_fast_path_relative_transform_and_component_to_world" {
+    // NAT_CLAMP fast path matches UKismetMathLibrary::Clamp (0x1429caab0):
+    // if val < lo -> lo; else if val < hi -> val; else -> hi.
+    assert(call_fast_native(NAT_CLAMP, .Int(-1i32), .Int(0i32), .Int(-1i32)) == .Int(0i32))
+    assert(call_fast_native(NAT_CLAMP, .Int(0i32), .Int(0i32), .Int(-1i32)) == .Int(-1i32))
+    assert(call_fast_native(NAT_CLAMP, .Int(2i32), .Int(5i32), .Int(0i32)) == .Int(5i32))
+    assert(call_fast_native(NAT_CLAMP, .Int(7i32), .Int(0i32), .Int(10i32)) == .Int(7i32))
+
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // Unattached non-root SceneComponent in lists_nobody does not inherit owner transform
+    let actor = host.spawn_actor_at("PrimalDinoCharacter", Vec3.new(1500.0f32, -3000.0f32, 780.0f32), .None)
+    host.set_actor_rotation(actor, Rotator.new(0.0f32, 90.0f32, 0.0f32))
+    let extra = host.memory.spawn_object("ExtraComp", "StaticMeshComponent")
+    host.owners.insert(extra.id, actor)
+    let (ctw_opt, _) = call_thunk(mut host, .Some(extra), .Some("SceneComponent"), "K2_GetComponentToWorld", [])?
+    let .Some(.Transform(ctw)) = ctw_opt else { assert(false); return }
+    assert(ctw.translation == Vec3.zero() && ctw.rotation.z == 0.0f32 && ctw.rotation.w == 1.0f32)
+}

@@ -192,7 +192,10 @@ pub fn call_fast_native(nat_id: u16, a0: Value, a1: Value, a2: Value) -> Value {
         }
         33u16 => .Int(i32_min_val(a0.as_i32(), a1.as_i32()))
         34u16 => .Int(i32_max_val(a0.as_i32(), a1.as_i32()))
-        35u16 => .Int(i32_min_val(i32_max_val(a0.as_i32(), a1.as_i32()), a2.as_i32()))
+        35u16 => {
+            let (v, lo, hi) = (a0.as_i32(), a1.as_i32(), a2.as_i32())
+            .Int(if v < lo { lo } else if v < hi { v } else { hi })
+        }
         36u16 => .Float(f32_min_val(a0.as_f32(), a1.as_f32()))
         37u16 => .Float(f32_max_val(a0.as_f32(), a1.as_f32()))
         38u16 => .Float(f32_clamp_val(a0.as_f32(), a1.as_f32(), a2.as_f32()))
