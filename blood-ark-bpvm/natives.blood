@@ -629,7 +629,7 @@ priv fn call_math_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Opti
             let val = arg_at(args, 0).as_i32()
             let lo = arg_at(args, 1).as_i32()
             let hi = arg_at(args, 2).as_i32()
-            .Int(i32_min_val(i32_max_val(val, lo), hi))
+            .Int(if val < lo { lo } else if val < hi { val } else { hi })
         }
         "abs_int" => {
             let x = arg_at(args, 0).as_i32()
