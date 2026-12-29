@@ -7,6 +7,64 @@ pub fn ACharacter.get_root_motion_anim_montage_instance(this: ACharacter, this_m
     (if (this.mesh_object == 0u64) { 0u64 } else { (if (this.mesh_object == 3u64) { 0u64 } else { (if (this_mesh_object.anim_script_instance == 0u64) { 0u64 } else { this_mesh_object_anim_script_instance.root_motion_montage_instance }) }) })
 }
 
+/// @derived ShooterGame.exe ACharacter::OnWalkingOffLedge
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn ACharacter.on_walking_off_ledge(this: ACharacter, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
+    let v4 = this_outer_owning_world.net_driver == 0u64
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x80000202u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nOnWalkingOffLedge;)")
+    heard.call(">folded-low32(nOnWalkingOffLedge;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map ACharacter;,9)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v1 {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)})")
+        if !((this.object_flags & 0x4000u32) != 0u32) {
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor {
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                if !v1 {
+                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
+                    if !((this.object_flags & 0x4000u32) != 0u32) {
+                        heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})")
+                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                        if !v1 {
+                            if this_outer_owning_world.net_driver != 0u64 {
+                                heard.call(">UNetDriver::IsServer(${heard.thing(this_outer_owning_world.net_driver)})")
+                            }
+                        }
+                        if v1 || v4 {
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
+                        }
+                    }
+                }
+            }
+            heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+            heard.call(">MSVCR120%21memcpy(@;,@;,0)")
+            heard.call(">MSVCR120%21memset(@;,0,0)")
+            heard.call(">UFunction::Invoke(${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
+            heard.call(">ACharacter::execOnWalkingOffLedge(${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
+            heard.call(">ACharacter::OnWalkingOffLedge_Implementation(${heard.thing(ark_place(1, 0))})")
+            heard.call(">FFrame::~FFrame(@stack65800;)")
+            heard.call(">KERNEL32%21GetCurrentThreadId()")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+        }
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+}
+
 /// @derived ShooterGame.exe ACharacter::ReplicateMovementToSimulatedClients
 /// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
@@ -18,7 +76,7 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 89))},${heard.name(0x800001fcu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x80000203u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nReplicateMovementToSimulatedClients;)")
     heard.call(">folded-low32(nReplicateMovementToSimulatedClients;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -653,7 +711,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                     if v16 {
                         heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${3u32}"})")
                         if this.movement_mode != 3u8 {
-                            heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                            if v1 {
+                                heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+                            } else {
+                                heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                            }
                             heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             if v40 {
                                 heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
@@ -661,7 +723,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                                 heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             }
                         } else {
-                            heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                            if v1 {
+                                heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+                            } else {
+                                heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                            }
                             heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             if v40 {
                                 heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
@@ -670,7 +736,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                             }
                         }
                     } else {
-                        heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                        if v1 {
+                            heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+                        } else {
+                            heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                        }
                         heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
                         if v45 {
                             heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
@@ -714,7 +784,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                         if v16 {
                             heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${3u32}"})")
                             if this.movement_mode != 3u8 {
-                                heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                                if v1 {
+                                    heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+                                } else {
+                                    heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                                }
                                 heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 if v40 {
                                     heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
@@ -722,7 +796,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                                     heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 }
                             } else {
-                                heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                                if v1 {
+                                    heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+                                } else {
+                                    heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                                }
                                 heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 if v40 {
                                     heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
@@ -731,7 +809,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                                 }
                             }
                         } else {
-                            heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                            if v1 {
+                                heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+                            } else {
+                                heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
+                            }
                             heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
                             if v45 {
                                 heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
@@ -772,7 +854,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
         }
     }
     if this.character_owner != 0u64 {
-        heard.call(">ACharacter::ModifyInputAcceleration(${heard.thing(this.character_owner)},${heard.thing(ark_place(2, 0))})")
+        if v1 {
+            heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+        } else {
+            heard.call(">ACharacter::ModifyInputAcceleration(${heard.thing(this.character_owner)},${heard.thing(ark_place(2, 0))})")
+        }
     }
     FVector { x: (if v1 { arg0.x } else { (if this.b_only_forwards_input_acceleration { (if this.b_only_forwards_input_acceleration_walking { (if v2 { v48 } else { arg0.x }) } else { v48 }) } else { arg0.x }) }), y: (if v1 { arg0.y } else { (if this.b_only_forwards_input_acceleration { (if this.b_only_forwards_input_acceleration_walking { (if v2 { v50 } else { arg0.y }) } else { v50 }) } else { arg0.y }) }), z: (if v52 { (if (v1 || (v51 || (this.movement_mode != 2u8))) { (if v55 { (if v17 { arg0.z } else { (if v1 { arg0.z } else { (if this.b_only_forwards_input_acceleration { (if this.b_only_forwards_input_acceleration_walking { (if v2 { v57 } else { arg0.z }) } else { v57 }) } else { arg0.z }) }) }) } else { arg0.z }) } else { 0.0f32 }) } else { 0.0f32 }) }
 }
@@ -1046,8 +1132,13 @@ pub fn UCharacterMovementComponent.modify_saved_move_acceleration_pre_rep(this: 
 /// @derived ShooterGame.exe UCharacterMovementComponent::NotifyBumpedPawn
 /// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.notify_bumped_pawn(mut this: UCharacterMovementComponent, arg0: u64, mut heard: Heard) {
+    let v1 = this.character_owner == 0u64
     if this.character_owner != 0u64 {
-        heard.call(">ACharacter::NotifyBumpedPawn(${heard.thing(this.character_owner)},${heard.thing(arg0)})")
+        if v1 {
+            heard.call(">folded%5bCheckVA/+2502%5d()")
+        } else {
+            heard.call(">ACharacter::NotifyBumpedPawn(${heard.thing(this.character_owner)},${heard.thing(arg0)})")
+        }
     }
     this.avoidance_lock_timer = 0.0f32
 }
@@ -1055,8 +1146,13 @@ pub fn UCharacterMovementComponent.notify_bumped_pawn(mut this: UCharacterMoveme
 /// @derived ShooterGame.exe UCharacterMovementComponent::NotifyJumpApex
 /// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComponent, mut heard: Heard) {
+    let v1 = this.character_owner == 0u64
     if this.character_owner != 0u64 {
-        heard.call(">ACharacter::NotifyJumpApex(${heard.thing(this.character_owner)})")
+        if v1 {
+            heard.call(">folded%5bCheckVA/+2502%5d()")
+        } else {
+            heard.call(">ACharacter::NotifyJumpApex(${heard.thing(this.character_owner)})")
+        }
     }
 }
 
@@ -1078,7 +1174,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 89))},${heard.name(0x800001fdu64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x80000204u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

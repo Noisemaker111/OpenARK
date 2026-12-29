@@ -133,6 +133,15 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleAnimTrailEmitterInstance.has_completed(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FParticleAnimTrailEmitterInstance::PrintAllActiveParticles" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FParticleAnimTrailEmitterInstance { type_data_offset: f.number(["this.TypeDataOffset"]).to_i32(), particle_data: f.thing(["this.ParticleData"]), particle_indices_: row1, particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32() }
+            FParticleAnimTrailEmitterInstance.print_all_active_particles(this, mut f.heard)
+            f.give("-")
+        }
         "FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam" => {
             let this = FParticleAnimTrailEmitterInstance {  }
             let arg0 = f.thing(["arg0"])
@@ -559,6 +568,44 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg2*.Seed"], "${arg2_at.seed}")
             f.give(f.heard.f32(given))
         }
+        "UDistributionVectorConstant::DeleteKey" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            UDistributionVectorConstant.delete_key(this, arg0)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UDistributionVectorConstant::GetKeyColor" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = FColor {  }
+            let given = UDistributionVectorConstant.get_key_color(this, arg0, arg1, arg2)
+            f.give("(Color B=${given.b},G=${given.g},R=${given.r},A=${given.a},AlignmentDummy=${(given.b.to_u32() | (given.g.to_u32() << 8u32) | (given.r.to_u32() << 16u32) | (given.a.to_u32() << 24u32))})")
+        }
+        "UDistributionVectorConstant::GetKeyIn" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UDistributionVectorConstant.get_key_in(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UDistributionVectorConstant::GetKeyInterpMode" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UDistributionVectorConstant.get_key_interp_mode(this, arg0)
+            f.give("${given}")
+        }
+        "UDistributionVectorConstant::GetNumSubCurves" => {
+            let this = UDistributionVectorConstant { outer: f.thing(["this.Outer"]) }
+            let given = UDistributionVectorConstant.get_num_sub_curves(this)
+            f.give("${given}")
+        }
         "UDistributionVectorConstant::GetRange" => {
             let this = UDistributionVectorConstant { constant_x: f.f32(["this.Constant.X"]), constant_y: f.f32(["this.Constant.Y"]), constant_z: f.f32(["this.Constant.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -572,6 +619,17 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Z"], f.heard.f32(arg1.z))
             f.give("-")
         }
+        "UDistributionVectorConstant::GetTangents" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            UDistributionVectorConstant.get_tangents(this, arg0, arg1, mut arg2, mut arg3)
+            f.put(["arg2"], f.heard.f32(arg2))
+            f.put(["arg3"], f.heard.f32(arg3))
+            f.give("-")
+        }
         "UDistributionVectorConstant::GetValue" => {
             let this = UDistributionVectorConstant { constant_x: f.f32(["this.Constant.X"]), constant_y: f.f32(["this.Constant.Y"]), constant_z: f.f32(["this.Constant.Z"]), locked_axes: f.number(["this.LockedAxes"]).to_u8() }
             let arg0 = f.f32(["arg0"])
@@ -581,13 +639,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDistributionVectorConstant.get_value(this, arg0, arg1, arg2, arg3)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UDistributionVectorConstant::PostInitProperties" => {
             let this = UDistributionVectorConstant { object_flags: f.number(["this.ObjectFlags"]).to_u32(), constant_x: f.f32(["this.Constant.X"]), constant_y: f.f32(["this.Constant.Y"]), constant_z: f.f32(["this.Constant.Z"]) }
             let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
@@ -595,6 +646,29 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.Constant.X"], f.heard.f32(this.constant_x))
             f.put(["this.Constant.Y"], f.heard.f32(this.constant_y))
             f.put(["this.Constant.Z"], f.heard.f32(this.constant_z))
+            f.give("-")
+        }
+        "UDistributionVectorConstant::SetKeyIn" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            let given = UDistributionVectorConstant.set_key_in(this, arg0, arg1)
+            f.give("${given}")
+        }
+        "UDistributionVectorConstant::SetKeyInterpMode" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_u32()
+            UDistributionVectorConstant.set_key_interp_mode(this, arg0, arg1)
+            f.give("-")
+        }
+        "UDistributionVectorConstant::SetTangents" => {
+            let this = UDistributionVectorConstant {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            UDistributionVectorConstant.set_tangents(this, arg0, arg1, arg2, arg3)
             f.give("-")
         }
         "UDistributionVectorParameterBase::GetValue" => {
@@ -663,6 +737,27 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleLODLevel.get_module_at_index(this, arg0)
             f.give(f.heard.thing(given))
         }
+        "UParticleModule::IsUsedInLODLevel" => {
+            let this = UParticleModule { lod_validity: f.number(["this.LODValidity"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UParticleModule.is_used_in_lod_level(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModule::WillGeneratedModuleBeIdentical" => {
+            let this = UParticleModule { lod_duplicate: f.bool(["this.LODDuplicate"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let given = UParticleModule.will_generated_module_be_identical(this, arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleAccelerationBase::SetToSensibleDefaults" => {
+            let this = UParticleModuleAccelerationBase { b_always_in_world_space: f.bool(["this.bAlwaysInWorldSpace"]) }
+            let arg0 = f.thing(["arg0"])
+            UParticleModuleAccelerationBase.set_to_sensible_defaults(mut this, arg0)
+            f.put(["this.bAlwaysInWorldSpace"], if this.b_always_in_world_space { "T" } else { "F" })
+            f.give("-")
+        }
         "UParticleModuleAccelerationConstant::CompileModule" => {
             let this = UParticleModuleAccelerationConstant { acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]) }
             let arg0 = FParticleEmitterBuildInfo { constant_acceleration_x: f.f32(["arg0.ConstantAcceleration.X"]), constant_acceleration_y: f.f32(["arg0.ConstantAcceleration.Y"]), constant_acceleration_z: f.f32(["arg0.ConstantAcceleration.Z"]) }
@@ -672,12 +767,40 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.ConstantAcceleration.Z"], f.heard.f32(arg0.constant_acceleration_z))
             f.give("-")
         }
+        "UParticleModuleBeamNoise::SetToSensibleDefaults" => {
+            let this = UParticleModuleBeamNoise { b_noise_lock: f.bool(["this.bNoiseLock"]), noise_lock_time: f.f32(["this.NoiseLockTime"]) }
+            let arg0 = f.thing(["arg0"])
+            UParticleModuleBeamNoise.set_to_sensible_defaults(mut this, arg0)
+            f.put(["this.bNoiseLock"], if this.b_noise_lock { "T" } else { "F" })
+            f.give("-")
+        }
         "UParticleModuleCameraOffset::RequiredBytes" => {
             let this = UParticleModuleCameraOffset {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = FParticleEmitterInstance { camera_payload_offset: f.number(["arg0*.CameraPayloadOffset"]).to_i32() }
             let given = UParticleModuleCameraOffset.required_bytes(this, arg0, arg0_at)
             f.give("${given}")
+        }
+        "UParticleModuleCollision::SetToSensibleDefaults" => {
+            let this = UParticleModuleCollision { max_collisions_distribution: f.thing(["this.MaxCollisions.Distribution"]) }
+            let arg0 = f.thing(["arg0"])
+            let this_max_collisions_distribution = UDistributionFloatUniform { class: f.thing(["this.MaxCollisions.Distribution.Class"]), b_is_dirty: f.bool(["this.MaxCollisions.Distribution.bIsDirty"]), min: f.f32(["this.MaxCollisions.Distribution.Min"]), max: f.f32(["this.MaxCollisions.Distribution.Max"]) }
+            UParticleModuleCollision.set_to_sensible_defaults(this, arg0, mut this_max_collisions_distribution, mut f.heard)
+            f.put(["this.MaxCollisions.Distribution.bIsDirty"], if this_max_collisions_distribution.b_is_dirty { "T" } else { "F" })
+            f.put(["this.MaxCollisions.Distribution.Min"], f.heard.f32(this_max_collisions_distribution.min))
+            f.put(["this.MaxCollisions.Distribution.Max"], f.heard.f32(this_max_collisions_distribution.max))
+            f.give("-")
+        }
+        "UParticleModuleColor::SetToSensibleDefaults" => {
+            let this = UParticleModuleColor { start_color_distribution: f.thing(["this.StartColor.Distribution"]) }
+            let arg0 = f.thing(["arg0"])
+            let this_start_color_distribution = UDistributionVectorConstant { class: f.thing(["this.StartColor.Distribution.Class"]), b_is_dirty: f.bool(["this.StartColor.Distribution.bIsDirty"]), constant_x: f.f32(["this.StartColor.Distribution.Constant.X"]), constant_y: f.f32(["this.StartColor.Distribution.Constant.Y"]), constant_z: f.f32(["this.StartColor.Distribution.Constant.Z"]) }
+            UParticleModuleColor.set_to_sensible_defaults(this, arg0, mut this_start_color_distribution, mut f.heard)
+            f.put(["this.StartColor.Distribution.bIsDirty"], if this_start_color_distribution.b_is_dirty { "T" } else { "F" })
+            f.put(["this.StartColor.Distribution.Constant.X"], f.heard.f32(this_start_color_distribution.constant_x))
+            f.put(["this.StartColor.Distribution.Constant.Y"], f.heard.f32(this_start_color_distribution.constant_y))
+            f.put(["this.StartColor.Distribution.Constant.Z"], f.heard.f32(this_start_color_distribution.constant_z))
+            f.give("-")
         }
         "UParticleModuleColor_Seeded::GetRandomSeedInfo" => {
             let this = UParticleModuleColor_Seeded {  }
@@ -695,6 +818,16 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u32()
             let given = UParticleModuleEventReceiverBase.will_process_particle_event(this, arg0)
             f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleLifetime::SetToSensibleDefaults" => {
+            let this = UParticleModuleLifetime { lifetime_distribution: f.thing(["this.Lifetime.Distribution"]) }
+            let arg0 = f.thing(["arg0"])
+            let this_lifetime_distribution = UDistributionFloatUniform { class: f.thing(["this.Lifetime.Distribution.Class"]), b_is_dirty: f.bool(["this.Lifetime.Distribution.bIsDirty"]), min: f.f32(["this.Lifetime.Distribution.Min"]), max: f.f32(["this.Lifetime.Distribution.Max"]) }
+            UParticleModuleLifetime.set_to_sensible_defaults(this, arg0, mut this_lifetime_distribution, mut f.heard)
+            f.put(["this.Lifetime.Distribution.bIsDirty"], if this_lifetime_distribution.b_is_dirty { "T" } else { "F" })
+            f.put(["this.Lifetime.Distribution.Min"], f.heard.f32(this_lifetime_distribution.min))
+            f.put(["this.Lifetime.Distribution.Max"], f.heard.f32(this_lifetime_distribution.max))
+            f.give("-")
         }
         "UParticleModuleLifetime_Seeded::RequiredBytesPerInstance" => {
             let this = UParticleModuleLifetime_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
@@ -772,6 +905,20 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleMeshMaterial.required_bytes_per_instance(this, arg0, mut f.heard)
             f.give("${given}")
         }
+        "UParticleModuleMeshRotationRate::SetToSensibleDefaults" => {
+            let this = UParticleModuleMeshRotationRate { start_rotation_rate_distribution: f.thing(["this.StartRotationRate.Distribution"]) }
+            let arg0 = f.thing(["arg0"])
+            let this_start_rotation_rate_distribution = UDistributionVectorUniform { class: f.thing(["this.StartRotationRate.Distribution.Class"]), b_is_dirty: f.bool(["this.StartRotationRate.Distribution.bIsDirty"]), max_x: f.f32(["this.StartRotationRate.Distribution.Max.X"]), max_y: f.f32(["this.StartRotationRate.Distribution.Max.Y"]), max_z: f.f32(["this.StartRotationRate.Distribution.Max.Z"]), min_x: f.f32(["this.StartRotationRate.Distribution.Min.X"]), min_y: f.f32(["this.StartRotationRate.Distribution.Min.Y"]), min_z: f.f32(["this.StartRotationRate.Distribution.Min.Z"]) }
+            UParticleModuleMeshRotationRate.set_to_sensible_defaults(this, arg0, mut this_start_rotation_rate_distribution, mut f.heard)
+            f.put(["this.StartRotationRate.Distribution.bIsDirty"], if this_start_rotation_rate_distribution.b_is_dirty { "T" } else { "F" })
+            f.put(["this.StartRotationRate.Distribution.Max.X"], f.heard.f32(this_start_rotation_rate_distribution.max_x))
+            f.put(["this.StartRotationRate.Distribution.Max.Y"], f.heard.f32(this_start_rotation_rate_distribution.max_y))
+            f.put(["this.StartRotationRate.Distribution.Max.Z"], f.heard.f32(this_start_rotation_rate_distribution.max_z))
+            f.put(["this.StartRotationRate.Distribution.Min.X"], f.heard.f32(this_start_rotation_rate_distribution.min_x))
+            f.put(["this.StartRotationRate.Distribution.Min.Y"], f.heard.f32(this_start_rotation_rate_distribution.min_y))
+            f.put(["this.StartRotationRate.Distribution.Min.Z"], f.heard.f32(this_start_rotation_rate_distribution.min_z))
+            f.give("-")
+        }
         "UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance" => {
             let this = UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -799,6 +946,31 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.PivotOffset.Y"], f.heard.f32(arg0.pivot_offset_y))
             f.give("-")
         }
+        "UParticleModulePivotOffset::PostInitProperties" => {
+            let this = UParticleModulePivotOffset { object_flags: f.number(["this.ObjectFlags"]).to_u32(), pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]) }
+            UParticleModulePivotOffset.post_init_properties(mut this)
+            f.put(["this.PivotOffset.X"], f.heard.f32(this.pivot_offset_x))
+            f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
+            f.give("-")
+        }
+        "UParticleModuleRequired::GenerateLODModuleValues" => {
+            let this = UParticleModuleRequired { material: f.thing(["this.Material"]), screen_alignment: f.number(["this.ScreenAlignment"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg0_at = UParticleModuleRequired { class: f.thing(["arg0*.Class"]), material: f.thing(["arg0*.Material"]), screen_alignment: f.number(["arg0*.ScreenAlignment"]).to_u8() }
+            let given = UParticleModuleRequired.generate_lod_module_values(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Material"], f.heard.thing(this.material))
+            f.put(["this.ScreenAlignment"], "${this.screen_alignment}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleRequired::SetToSensibleDefaults" => {
+            let this = UParticleModuleRequired { b_use_legacy_emitter_time: f.bool(["this.bUseLegacyEmitterTime"]) }
+            let arg0 = f.thing(["arg0"])
+            UParticleModuleRequired.set_to_sensible_defaults(mut this, arg0)
+            f.put(["this.bUseLegacyEmitterTime"], if this.b_use_legacy_emitter_time { "T" } else { "F" })
+            f.give("-")
+        }
         "UParticleModuleSizeScaleBySpeed::CompileModule" => {
             let this = UParticleModuleSizeScaleBySpeed { speed_scale_x: f.f32(["this.SpeedScale.X"]), speed_scale_y: f.f32(["this.SpeedScale.Y"]), max_scale_x: f.f32(["this.MaxScale.X"]), max_scale_y: f.f32(["this.MaxScale.Y"]) }
             let arg0 = FParticleEmitterBuildInfo { size_scale_by_speed_x: f.f32(["arg0.SizeScaleBySpeed.X"]), size_scale_by_speed_y: f.f32(["arg0.SizeScaleBySpeed.Y"]), max_size_scale_by_speed_x: f.f32(["arg0.MaxSizeScaleBySpeed.X"]), max_size_scale_by_speed_y: f.f32(["arg0.MaxSizeScaleBySpeed.Y"]) }
@@ -808,6 +980,15 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.MaxSizeScaleBySpeed.X"], f.heard.f32(arg0.max_size_scale_by_speed_x))
             f.put(["arg0.MaxSizeScaleBySpeed.Y"], f.heard.f32(arg0.max_size_scale_by_speed_y))
             f.give("-")
+        }
+        "UParticleModuleSpawn::GenerateLODModuleValues" => {
+            let this = UParticleModuleSpawn {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg0_at = UParticleModule { class: f.thing(["arg0*.Class"]) }
+            let given = UParticleModuleSpawn.generate_lod_module_values(this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UParticleModuleSpawn::GetMaximumBurstCount" => {
             let row1: Vec<FParticleBurst> = []
@@ -906,6 +1087,13 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleSystemComponent.additional_stat_object(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleSystemComponent::CalcBounds" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EmitterInstances") {

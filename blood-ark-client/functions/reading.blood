@@ -9,8 +9,8 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000082u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000082u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000084u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000084u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -33,8 +33,8 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000083u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 9))},${heard.name(0x80000083u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000085u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000085u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -8731,13 +8731,13 @@ pub fn FSkeletalMeshResource.has_extra_bone_influences(this: FSkeletalMeshResour
     if v1 {
         round1 = 0u64
         loop {
-            let v2 = (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count
+            let v2 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_count
             let v3 = 0i32 < v2
-            heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing((this.lod_models_array.get_cloned(round1) ?? 0u64))})")
+            heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing(ark_row_u64(this.lod_models_array, round1))})")
             if v3 {
                 round2 = 0u64
                 loop {
-                    let v4 = 4i32 < ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).max_bone_influences
+                    let v4 = 4i32 < ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).max_bone_influences
                     way1 = if v4 { 1u8 } else if !v4 && !(round2.to_u32().to_i32().wrapping_add(1i32) < v2) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round2 = round2.wrapping_add(1u64)
@@ -8768,13 +8768,13 @@ pub fn FSkeletalMeshResource.requires_cpu_skinning(this: FSkeletalMeshResource, 
         x1 = 0u32
         round1 = 0u64
         loop {
-            let v2 = (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count
+            let v2 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_count
             let v3 = 0i32 < v2
             if v3 {
                 round2 = 0u64
                 x2 = x1
                 loop {
-                    let v4 = ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count
+                    let v4 = ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).bone_map_count
                     let v5 = if (x2.to_i32() < v4) { v4.to_u32() } else { x2 }
                     if !(round2.to_u32().to_i32().wrapping_add(1i32) < v2) { break }
                     let next_round2 = round2.wrapping_add(1u64)
@@ -8783,7 +8783,7 @@ pub fn FSkeletalMeshResource.requires_cpu_skinning(this: FSkeletalMeshResource, 
                     x2 = next_x2
                 }
             }
-            let v6 = ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count
+            let v6 = ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).bone_map_count
             let v7 = if (x2.to_i32() < v6) { v6.to_u32() } else { x2 }
             let v8 = if v3 { v7 } else { x1 }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.lod_models_array_count) { break }
@@ -8793,9 +8793,9 @@ pub fn FSkeletalMeshResource.requires_cpu_skinning(this: FSkeletalMeshResource, 
             round1 = next_round1
         }
     }
-    let v9 = (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count
+    let v9 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_count
     let v10 = 0i32 < v9
-    let v11 = ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count
+    let v11 = ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).bone_map_count
     let v12 = if (x2.to_i32() < v11) { v11.to_u32() } else { x2 }
     let v13 = if v10 { v12 } else { x1 }
     let v14 = (if (arg0 == 0u32) { 75u16 } else { 256u16 }).to_u32().to_i32() < (if v1 { v13.to_i32() } else { 0i32 })
@@ -8804,13 +8804,13 @@ pub fn FSkeletalMeshResource.requires_cpu_skinning(this: FSkeletalMeshResource, 
         if v1 {
             round3 = 0u64
             loop {
-                let v15 = (this_lod_models_array_each_at.get_cloned(round3) ?? FStaticLODModel {}).chunks_count
+                let v15 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round3).chunks_count
                 let v16 = 0i32 < v15
-                heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing((this.lod_models_array.get_cloned(round3) ?? 0u64))})")
+                heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing(ark_row_u64(this.lod_models_array, round3))})")
                 if v16 {
                     round4 = 0u64
                     loop {
-                        let v17 = 4i32 < ((this_lod_models_array_each_at.get_cloned(round3) ?? FStaticLODModel {}).chunks_.get_cloned(round4) ?? FSkelMeshChunk {}).max_bone_influences
+                        let v17 = 4i32 < ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round3).chunks_, round4).max_bone_influences
                         way1 = if v17 { 1u8 } else if !v17 && !(round4.to_u32().to_i32().wrapping_add(1i32) < v15) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         round4 = round4.wrapping_add(1u64)
@@ -9125,7 +9125,12 @@ pub fn FStreamingManagerCollection.notify_primitive_attached(this: FStreamingMan
             if 0i32 < this.streaming_managers_count {
                 round1 = 0u64
                 loop {
-                    heard.call(">IStreamingManager::NotifyPrimitiveAttached(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)},${"${arg1}"})")
+                    let v1 = this.streaming_managers.get_cloned(round1) ?? 0u64
+                    if v1 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IStreamingManager::NotifyPrimitiveAttached(${heard.thing(v1)},${heard.thing(arg0)},${"${arg1}"})")
+                    }
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
                     round1 = round1.wrapping_add(1u64)
                 }
@@ -9143,7 +9148,12 @@ pub fn FStreamingManagerCollection.notify_primitive_detached(this: FStreamingMan
             if 0i32 < this.streaming_managers_count {
                 round1 = 0u64
                 loop {
-                    heard.call(">IStreamingManager::NotifyPrimitiveDetached(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)})")
+                    let v1 = this.streaming_managers.get_cloned(round1) ?? 0u64
+                    if v1 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IStreamingManager::NotifyPrimitiveDetached(${heard.thing(v1)},${heard.thing(arg0)})")
+                    }
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
                     round1 = round1.wrapping_add(1u64)
                 }
@@ -9161,7 +9171,12 @@ pub fn FStreamingManagerCollection.notify_primitive_updated(this: FStreamingMana
             if 0i32 < this.streaming_managers_count {
                 round1 = 0u64
                 loop {
-                    heard.call(">IStreamingManager::NotifyPrimitiveUpdated(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)})")
+                    let v1 = this.streaming_managers.get_cloned(round1) ?? 0u64
+                    if v1 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IStreamingManager::NotifyPrimitiveUpdated(${heard.thing(v1)},${heard.thing(arg0)})")
+                    }
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
                     round1 = round1.wrapping_add(1u64)
                 }
@@ -10774,4 +10789,60 @@ pub fn UWorld.allow_level_load_requests(this: UWorld, program: ArkProgram) -> bo
     let v2 = this.allow_level_load_override < program.g_obj_async_packages_list_array_count
     let v3 = this.time_seconds <= 1.0f64
     ((if v1 { (!v2 || (v3 || ((this.allow_level_load_override.to_u32() & 0x1u32) != 0u32))) } else { !((this.allow_level_load_override < 0i32) || v1) }) || (v1 && (v2 && !(v3 || (((this.allow_level_load_override.to_u32() >> 1u32).to_u8() & 0x7fu8) == 0u8)))))
+}
+
+/// @derived ShooterGame.exe UWorld::EvaluateWorldOriginLocation
+pub fn UWorld.evaluate_world_origin_location(mut this: UWorld, arg0: FSceneViewFamily, arg0_views_each_at: Vec<FSceneView>, this_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>) {
+    let was_requested_origin_location_x = this.requested_origin_location_x
+    let was_requested_origin_location_y = this.requested_origin_location_y
+    let was_requested_origin_location_z = this.requested_origin_location_z
+    let round1: u64 = 0
+    let x1: f32 = 0.0
+    let x2: f32 = 0.0
+    let x3: f32 = 0.0
+    let v1 = this.world_type.wrapping_add(255u8)
+    let v2 = ((v1 & 0x1u8) != 0u8) || ((v1 >> 2u8) != 0u8)
+    let v3 = (this_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).b_enable_world_origin_rebasing
+    let v4 = (arg0.views_count < 0i32) || (arg0.views_count == 0i32)
+    let v5 = 1.0f32 / arg0.views_count.to_f32()
+    if !((v1 & 0x1u8) != 0u8) && ((v1 >> 2u8) == 0u8) {
+        if v3 {
+            if !v4 {
+                round1 = 0u64
+                x1 = 0.0f32
+                x2 = 0.0f32
+                x3 = 0.0f32
+                loop {
+                    let v6 = x1 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_x
+                    let v7 = x2 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_y
+                    let v8 = x3 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_z
+                    if !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0.views_count) { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x1 = v6
+                    let next_x2 = v7
+                    let next_x3 = v8
+                    round1 = next_round1
+                    x1 = next_x1
+                    x2 = next_x2
+                    x3 = next_x3
+                }
+            }
+        }
+    }
+    let v9 = x1 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_x
+    let v10 = (if v4 { 0.0f32 } else { v9 }) * v5
+    let v11 = x2 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_y
+    let v12 = (if v4 { 0.0f32 } else { v11 }) * v5
+    let v13 = x3 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_z
+    let v14 = (if v4 { 0.0f32 } else { v13 }) * v5
+    let v15 = 196607.5f32 < std.f32.sqrt((((v10 * v10) + (v12 * v12)) + (v14 * v14)))
+    if !v2 {
+        if v3 {
+            if v15 {
+                this.requested_origin_location_x = ark_whole_32_32(v10).wrapping_add(this.origin_location_x)
+                this.requested_origin_location_y = ark_whole_32_32(v12).wrapping_add(this.origin_location_y)
+                this.requested_origin_location_z = ark_whole_32_32(v14).wrapping_add(this.origin_location_z)
+            }
+        }
+    }
 }

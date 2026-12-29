@@ -127,16 +127,12 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.give("${f.heard.name(given)}")
         }
         "AShooterPlayerController::ServerRemovePawnItem" => {
-            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_server_remove_pawn_item_time: f.f64(["this.LastServerRemovePawnItemTime"]) }
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_server_remove_pawn_item_time: f.f64(["this.LastServerRemovePawnItemTime"]) }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.bool(["arg1"])
             let every_a_actor: Map<u64, AActor> = Map.new()
             for who in f.holders() {
                 every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
-            }
-            let every_a_game_state: Map<u64, AGameState> = Map.new()
-            for who in f.holders() {
-                every_a_game_state.insert(f.holder(who), AGameState { primary_actor_tick_target: f.thing(["$who.PrimaryActorTick.Target"]) })
             }
             let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
             for who in f.holders() {
@@ -172,7 +168,7 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.EquippedItems") {
                     row2.push(f.thing(["$who.EquippedItems.$i"]))
                 }
-                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]), inventory_items__: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["$who.EquippedItems#num"]).to_i32(), b_remote_inventory_allow_remove_items: f.bool(["$who.bRemoteInventoryAllowRemoveItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["$who.bBPForceCustomRemoteInventoryAllowRemoveItems"]) })
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]), inventory_items__: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["$who.EquippedItems#num"]).to_i32(), b_can_equip_items: f.bool(["$who.bCanEquipItems"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["$who.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["$who.bBPForceCustomRemoteInventoryAllowRemoveItems"]) })
             }
             let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
             for who in f.holders() {
@@ -190,7 +186,7 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
-            AShooterPlayerController.server_remove_pawn_item(mut this, arg0, arg1, every_a_actor, every_a_game_state, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            AShooterPlayerController.server_remove_pawn_item(mut this, arg0, arg1, every_a_actor, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.put(["this.LastServerRemovePawnItemTime"], f.heard.f64(this.last_server_remove_pawn_item_time))
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
@@ -200,24 +196,29 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestInventoryUseItemWithActor" => {
-            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let arg2 = FItemNetID { item_id1: f.number(["arg2.ItemID1"]).to_u32(), item_id2: f.number(["arg2.ItemID2"]).to_u32() }
             let arg3 = f.number(["arg3"]).to_i32()
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             for who in f.holders() {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
             }
-            let arg1_at = UPrimalInventoryComponent { outer: f.thing(["arg1*.Outer"]), b_has_cached_owner: f.bool(["arg1*.bHasCachedOwner"]), cached_owner: f.thing(["arg1*.CachedOwner"]), world: f.thing(["arg1*.World"]), b_remote_inventory_allow_remove_items: f.bool(["arg1*.bRemoteInventoryAllowRemoveItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg1*.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
+            let arg1_at = UPrimalInventoryComponent { outer: f.thing(["arg1*.Outer"]), b_has_cached_owner: f.bool(["arg1*.bHasCachedOwner"]), cached_owner: f.thing(["arg1*.CachedOwner"]), world: f.thing(["arg1*.World"]), b_can_equip_items: f.bool(["arg1*.bCanEquipItems"]), b_can_inventory_items: f.bool(["arg1*.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg1*.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["arg1*.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg1*.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
             let arg1_at_cached_owner = AActor { object_flags: f.number(["arg1*.CachedOwner.ObjectFlags"]).to_u32() }
             let arg1_at_cached_owner_outer = ULevel { object_flags: f.number(["arg1*.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg1*.CachedOwner.Outer.OwningWorld"]) }
             let arg1_at_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["arg1*.CachedOwner.Outer.OwningWorld.GameState"]) }
-            let arg1_at_cached_owner_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["arg1*.CachedOwner.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
             let arg1_at_outer = UWorld { game_state: f.thing(["arg1*.Outer.GameState"]) }
-            let arg1_at_outer_game_state = AGameState { primary_actor_tick_target: f.thing(["arg1*.Outer.GameState.PrimaryActorTick.Target"]) }
             let arg1_at_world = UWorld { game_state: f.thing(["arg1*.World.GameState"]) }
-            let arg1_at_world_game_state = AGameState { primary_actor_tick_target: f.thing(["arg1*.World.GameState.PrimaryActorTick.Target"]) }
             let program = ArkProgram {}
             let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
             let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
@@ -226,7 +227,7 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
-            AShooterPlayerController.server_request_inventory_use_item_with_actor(this, arg0, arg1, arg2, arg3, every_u_object, mut arg1_at, arg1_at_cached_owner, arg1_at_cached_owner_outer, arg1_at_cached_owner_outer_owning_world, arg1_at_cached_owner_outer_owning_world_game_state, arg1_at_outer, arg1_at_outer_game_state, arg1_at_world, arg1_at_world_game_state, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            AShooterPlayerController.server_request_inventory_use_item_with_actor(this, arg0, arg1, arg2, arg3, every_a_shooter_character, every_fu_object_item, every_u_object, mut arg1_at, arg1_at_cached_owner, arg1_at_cached_owner_outer, arg1_at_cached_owner_outer_owning_world, arg1_at_outer, arg1_at_world, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.put(["arg1*.bHasCachedOwner"], if arg1_at.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
@@ -1015,6 +1016,11 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UDataListPanel.get_button_for_entry(this, arg0, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UDataListPanel::GetCustomFolderBlueprint" => {
+            let this = UDataListPanel { custom_folder_blueprint_class: f.thing(["this.CustomFolderBlueprint.Class"]) }
+            let given = UDataListPanel.get_custom_folder_blueprint(this)
+            f.give("(TSubclassOf<UUserWidget> Class=${f.heard.thing(given.class)})")
+        }
         "UDataListPanel::GetEngramListByLevel" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ListWidgets") {
@@ -1318,13 +1324,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UGameUserSettings.get_screen_resolution(this)
             f.give("(IntPoint X=${given.x},Y=${given.y})")
         }
-        "UGameUserSettings::SetFullscreenMode" => {
-            let this = UGameUserSettings { fullscreen_mode: f.number(["this.FullscreenMode"]).to_i32() }
-            let arg0 = f.number(["arg0"]).to_u32()
-            UGameUserSettings.set_fullscreen_mode(mut this, arg0)
-            f.put(["this.FullscreenMode"], "${this.fullscreen_mode}")
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -1332,6 +1331,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "UGameUserSettings::SetFullscreenMode" => {
+            let this = UGameUserSettings { fullscreen_mode: f.number(["this.FullscreenMode"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            UGameUserSettings.set_fullscreen_mode(mut this, arg0)
+            f.put(["this.FullscreenMode"], "${this.fullscreen_mode}")
+            f.give("-")
+        }
         "UGameUserSettings::SetScreenResolution" => {
             let this = UGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
             let arg0 = FIntPoint { x: f.number(["arg0.X"]).to_i32(), y: f.number(["arg0.Y"]).to_i32() }
@@ -1584,6 +1590,21 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             UPaintingTexture.mark_for_saving(mut this)
             f.put(["this.bNeedsSaving"], if this.b_needs_saving { "T" } else { "F" })
             f.give("-")
+        }
+        "UPrimalGameData::ShouldHideSpawnRegionFromSpawnUI" => {
+            let this = UPrimalGameData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u8()
+            let arg0_at_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data") {
+                let row1: Vec<u8> = []
+                for i2 in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data.$i*.OverridePlayerSpawnRegionsHideInSpawnUI") {
+                    row1.push(f.number(["arg0*.PersistentLevel.Actors.Items.Data.$i*.OverridePlayerSpawnRegionsHideInSpawnUI.$i2"]).to_u8())
+                }
+                arg0_at_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { override_player_spawn_regions_hide_in_spawn_ui: row1, override_player_spawn_regions_hide_in_spawn_ui_count: f.number(["arg0*.PersistentLevel.Actors.Items.Data.$i*.OverridePlayerSpawnRegionsHideInSpawnUI#num"]).to_i32() })
+            }
+            let given = UPrimalGameData.should_hide_spawn_region_from_spawn_ui(this, arg0, arg1, arg0_at_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UPrimalItemInventoryToolTipWidget::InitToolTip" => {
             let this = UPrimalItemInventoryToolTipWidget { my_item_object_index: f.number(["this.MyItem.ObjectIndex"]).to_i32(), my_item_object_serial_number: f.number(["this.MyItem.ObjectSerialNumber"]).to_i32(), my_engram_entry: f.thing(["this.MyEngramEntry"]) }
@@ -2002,6 +2023,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.ActionName#max"], "${arg0_at.action_name_room}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FLeaderboardColumnDefinition>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition {  }
             let arg0 = f.thing(["arg0"])
@@ -2025,13 +2053,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this, arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UScrollBox::GetVisibleChildrenOffset" => {
             let this = UScrollBox { my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]) }
             let this_my_scroll_box_object_scroll_panel_object = SScrollPanel { visible_children_offset: f.number(["this.MyScrollBox.Object.ScrollPanel.Object.VisibleChildren.Offset"]).to_i32() }
@@ -2734,6 +2755,13 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUI_HostSession.get_selected_mod_button_index(this, this_mod_entry_widgets_each_at, this_mod_entry_widgets_each_at_button_at, this_mod_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_HostSession::GetSelectedSlotButtonIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EntryWidgets") {
@@ -2767,13 +2795,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.RightPanelSwitcher.MyWidgetSwitcher.Object.WidgetIndex.bIsSet"], if this_right_panel_switcher_my_widget_switcher_object.widget_index_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Hub::GetActiveSubMenu" => {
             let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let given = UUI_Hub.get_active_sub_menu(this)
@@ -3599,6 +3620,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.PanVelocity.Y"], f.heard.f32(this.pan_velocity_y))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_PreviewWidget::SetPreviewWidgetColorAndOpacity" => {
             let this = UUI_PreviewWidget { preview_widget_color_factor_r: f.f32(["this.PreviewWidgetColorFactor.R"]), preview_widget_color_factor_g: f.f32(["this.PreviewWidgetColorFactor.G"]), preview_widget_color_factor_b: f.f32(["this.PreviewWidgetColorFactor.B"]), preview_widget_color_factor_a: f.f32(["this.PreviewWidgetColorFactor.A"]) }
             let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
@@ -3616,13 +3644,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.HostSessionUI"], f.heard.thing(this.host_session_ui))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Spawn::MultiSelectSpawnPointButtonSelected" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.MultiSpawnPointWidgets") {

@@ -2,6 +2,163 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe APlayerController::GetSplitscreenPlayerCount
+/// Holds where a `APlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, program: ArkProgram, this_outer: ULevel, this_player: UChildConnection, this_player_parent: UNetConnection, this_player_u_local_player: ULocalPlayer, this_player_u_local_player_outer: UEngine, this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_u_local_player_viewport_client: UGameViewportClient, this_player_u_local_player_viewport_client_outer: UEngine, this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
+    let round3: u64 = 0
+    let way3: u8 = 0
+    let round4: u64 = 0
+    let way4: u8 = 0
+    let v1 = this.player == 0u64
+    let v2 = v1 || (!heard.is_a(this_player.class, "ULocalPlayer") || v1)
+    let v3 = 0i32 < this_player.children_count
+    let v4 = heard.is_a(this_player.class, "UNetConnection")
+    let v5 = v1 || (!v4 || v1)
+    let v6 = this_player.class == 0u64
+    let v7 = v5 || (v6 || (!heard.is_a(this_player.class, "UChildConnection") || v5))
+    let v8 = if v5 { (if v1 { 0u32 } else { (if v4 { this.player.to_u32() } else { 0u32 }) }) } else { (if v7 { this_player.children_count.to_u32() } else { this_player_parent.children_count.to_u32() }).wrapping_add(1u32) }
+    let v9 = v1 || (!heard.is_a(this_player_u_local_player.class, "ULocalPlayer") || v1)
+    let v10 = heard.is_a(this_player_u_local_player.class, "UNetConnection")
+    let v11 = v1 || (!v10 || v1)
+    let v12 = v11 || (v6 || (!heard.is_a(this_player.class, "UChildConnection") || v11))
+    let v13 = if v1 { 0u64 } else { (if v4 { this.player } else { 0u64 }) }
+    let v14 = if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }
+    let v15 = if v1 { 0u64 } else { (if v10 { this.player } else { 0u64 }) }
+    if this.player != 0u64 {
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+        if this.player != 0u64 {
+            heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
+        }
+        if v2 {
+            heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
+            if this.player != 0u64 {
+                heard.call(">one of several functions with the same code()")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 6))})")
+            }
+            if v3 {
+                if this.player != 0u64 {
+                    heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+                    if this.player != 0u64 {
+                        heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
+                    }
+                    heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
+                    if this.player != 0u64 {
+                        heard.call(">one of several functions with the same code()")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 6))})")
+                    }
+                    if v2 {
+                        if !v5 {
+                            heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                            if !v7 {
+                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                            }
+                        }
+                    } else {
+                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                        heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                        round1 = 0u64
+                        loop {
+                            let v16 = round1.to_u32().to_i32() == this_player_u_local_player_viewport_client_outer.world_list_array_count
+                            way1 = if v16 { 1u8 } else if (round1.to_u32().to_i32() != this_player_u_local_player_viewport_client_outer.world_list_array_count) && ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            round1 = round1.wrapping_add(1u64)
+                        }
+                    }
+                }
+            } else {
+                heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                if !v7 {
+                    if this.player != 0u64 {
+                        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+                        if this.player != 0u64 {
+                            heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
+                        }
+                        heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
+                        if this.player != 0u64 {
+                            heard.call(">one of several functions with the same code()")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 6))})")
+                        }
+                        if v2 {
+                            if !v5 {
+                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                                if !v7 {
+                                    heard.call(">Cast<UChildConnection%3e(${heard.thing(v13)})")
+                                }
+                            }
+                        } else {
+                            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                            round2 = 0u64
+                            loop {
+                                let v17 = round2.to_u32().to_i32() == this_player_u_local_player_viewport_client_outer.world_list_array_count
+                                way2 = if v17 { 1u8 } else if (round2.to_u32().to_i32() != this_player_u_local_player_viewport_client_outer.world_list_array_count) && ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                round2 = round2.wrapping_add(1u64)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player.outer)},${heard.thing(v14)})")
+            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player.outer)},${heard.thing(v14)})")
+            round3 = 0u64
+            loop {
+                let v18 = round3.to_u32().to_i32() == this_player_u_local_player_outer.world_list_array_count
+                way3 = if v18 { 1u8 } else if (round3.to_u32().to_i32() != this_player_u_local_player_outer.world_list_array_count) && ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                if way3 != 0u8 { break }
+                round3 = round3.wrapping_add(1u64)
+            }
+            let v19 = 1i32 < (if ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
+            if v19 {
+                if this.player != 0u64 {
+                    heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+                    if this.player != 0u64 {
+                        heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
+                    }
+                    heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
+                    if this.player != 0u64 {
+                        heard.call(">one of several functions with the same code()")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 6))})")
+                    }
+                    if v9 {
+                        if !v11 {
+                            heard.call(">Cast<UChildConnection%3e(${heard.thing(v15)})")
+                            if !v12 {
+                                heard.call(">Cast<UChildConnection%3e(${heard.thing(v15)})")
+                            }
+                        }
+                    } else {
+                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+                        heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                        round4 = 0u64
+                        loop {
+                            let v20 = round4.to_u32().to_i32() == this_player_u_local_player_viewport_client_outer.world_list_array_count
+                            way4 = if v20 { 1u8 } else if (round4.to_u32().to_i32() != this_player_u_local_player_viewport_client_outer.world_list_array_count) && ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                            if way4 != 0u8 { break }
+                            round4 = round4.wrapping_add(1u64)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v21 = 1i32 < (if ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
+    (if v1 { 0i32 } else { (if v2 { (if v3 { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { (if v7 { 0i32 } else { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) }) }) } else { (if v21 { (if v1 { 0i32 } else { (if v9 { (if v11 { (if v1 { 0i32 } else { (if v10 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v12 { this_player.children_count } else { this_player_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { 0i32 }) }) })
+}
+
 /// @derived ShooterGame.exe FButtonStyle::SetNormalPadding
 pub fn FButtonStyle.set_normal_padding(mut this: FButtonStyle, arg0: FMargin) -> u64 {
     this.normal_padding_left = arg0.left
@@ -158,7 +315,7 @@ pub fn FPointerEvent.get_effecting_button(this: FPointerEvent, mut this_effectin
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x80000209u64
+    0x80000210u64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -450,6 +607,21 @@ pub fn FSlateColor.get_specified_color(this: FSlateColor, this_linked_specified_
 /// @derived ShooterGame.exe FSlateFontAtlasRHI::GetEngineTexture
 pub fn FSlateFontAtlasRHI.get_engine_texture(this: FSlateFontAtlasRHI) -> u64 {
     (if (this.font_texture_ptr == 0u64) { this.font_texture_ptr } else { this.font_texture_ptr.wrapping_add(16u64) })
+}
+
+/// @derived ShooterGame.exe FSlateFontCache::ReleaseResources
+/// Holds where a `FSlateFontAtlasRHI` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `FSlateFontAtlas` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard) {
+    let round1: u64 = 0
+    if 0i32 < this.font_atlases_count {
+        round1 = 0u64
+        loop {
+            heard.call(">folded%5bFD3D11Viewport::GetNativeWindow/+3%5d(${heard.thing((this.font_atlases.get_cloned(round1) ?? TSharedRef_FSlateFontAtlas_0 {}).object)},${"~"})")
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.font_atlases_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
 }
 
 /// @derived ShooterGame.exe FSlateFontInfo::GetFontProvider
@@ -1518,7 +1690,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 106))},${heard.name(0x8000020au64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 106))},${heard.name(0x80000211u64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -1750,7 +1922,11 @@ pub fn SWidget.should_be_enabled(this: SWidget, arg0: bool, mut heard: Heard) ->
 pub fn SWindow.is_visible(this: SWindow, mut heard: Heard) -> bool {
     let v1 = this.native_window_object == 0u64
     if this.native_window_object != 0u64 {
-        heard.call(">FGenericWindow::IsVisible(${heard.thing(this.native_window_object)})")
+        if v1 {
+            heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+        } else {
+            heard.call(">FGenericWindow::IsVisible(${heard.thing(this.native_window_object)})")
+        }
     }
     (this.native_window_object != 0u64)
 }
@@ -2417,7 +2593,7 @@ pub fn UBorderSlot.synchronize_properties(this: UBorderSlot, mut this_parent: UB
         heard.call(">UBorderSlot::SetPadding(${heard.thing(ark_place(1, 0))},${"@stack65560;"})")
         if this_parent.my_border_object != 0u64 {
             heard.call(">one of several functions with the same code()")
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65624;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65624;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65624;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
@@ -2471,7 +2647,7 @@ pub fn UButtonSlot.synchronize_properties(this: UButtonSlot, mut this_button_obj
     let v2 = this.button_object.wrapping_add(840u64)
     if this.button_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2519,7 +2695,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
     let v8 = this.slot.wrapping_add(120u64)
     if this.slot != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v4)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
@@ -2557,7 +2733,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
     }
     if this.slot != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65600;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v7)},${"@stack65600;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65600;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v7)},${heard.thing(0u64)})")
@@ -2571,7 +2747,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
     }
     if this.slot != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65600;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v8)},${"@stack65600;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65600;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v8)},${heard.thing(0u64)})")
@@ -2679,7 +2855,7 @@ pub fn UEditableText.set_is_read_only(mut this: UEditableText, arg0: bool, mut t
     let v2 = this.my_editable_text_object.wrapping_add(808u64)
     if this.my_editable_text_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2755,7 +2931,7 @@ pub fn UOverlaySlot.synchronize_properties(this: UOverlaySlot, mut this_slot: SO
     let v2 = this.slot.wrapping_add(48u64)
     if this.slot != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2807,7 +2983,7 @@ pub fn UScrollBoxSlot.synchronize_properties(this: UScrollBoxSlot, mut this_slot
     let v2 = this.slot.wrapping_add(40u64)
     if this.slot != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2839,7 +3015,7 @@ pub fn USizeBox.clear_max_desired_height(mut this: USizeBox, mut this_my_size_bo
     let v2 = this.my_size_box_object.wrapping_add(672u64)
     if this.my_size_box_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2868,7 +3044,7 @@ pub fn USizeBox.clear_max_desired_width(mut this: USizeBox, mut this_my_size_box
     let v2 = this.my_size_box_object.wrapping_add(648u64)
     if this.my_size_box_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2897,7 +3073,7 @@ pub fn USizeBox.clear_min_desired_height(mut this: USizeBox, mut this_my_size_bo
     let v2 = this.my_size_box_object.wrapping_add(624u64)
     if this.my_size_box_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -2926,7 +3102,7 @@ pub fn USizeBox.clear_min_desired_width(mut this: USizeBox, mut this_my_size_box
     let v2 = this.my_size_box_object.wrapping_add(600u64)
     if this.my_size_box_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -3077,7 +3253,7 @@ pub fn USizeBoxSlot.synchronize_properties(this: USizeBoxSlot, mut this_size_box
     let v2 = this.size_box_object.wrapping_add(528u64)
     if this.size_box_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
@@ -3117,7 +3293,7 @@ pub fn USpinBox.clear_max_value(mut this: USpinBox, mut this_my_spin_box_object:
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e/+4%5d(${"@stack65592;"})")
         heard.call(">one of several functions with the same code()")
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e%5d(${"@stack65584;"},${"@stack65592;"})")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65576;"},${heard.thing(0u64)})")
         heard.call(">TOptional<float%3e::operator%3d(${heard.thing(v2)},${"@stack65584;"})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65576;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65576;"})")
@@ -3176,7 +3352,7 @@ pub fn USpinBox.clear_min_value(mut this: USpinBox, mut this_my_spin_box_object:
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e/+4%5d(${"@stack65592;"})")
         heard.call(">one of several functions with the same code()")
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e%5d(${"@stack65584;"},${"@stack65592;"})")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65576;"},${heard.thing(0u64)})")
         heard.call(">TOptional<float%3e::operator%3d(${heard.thing(v2)},${"@stack65584;"})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65576;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65576;"})")
@@ -3475,8 +3651,13 @@ pub fn UUMGSequencePlayer.get_animation(this: UUMGSequencePlayer) -> u64 {
 /// @derived ShooterGame.exe UUniformGridSlot::ReleaseSlateResources
 /// Holds where a `UWidget` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UUniformGridSlot.release_slate_resources(mut this: UUniformGridSlot, arg0: bool, mut heard: Heard) {
+    let v1 = this.content == 0u64
     if this.content != 0u64 {
-        heard.call(">UVisual::ReleaseSlateResources(${heard.thing(this.content)},${(if arg0 { "T" } else { "F" })})")
+        if v1 {
+            heard.call(">folded%5bCheckVA/+2502%5d()")
+        } else {
+            heard.call(">UVisual::ReleaseSlateResources(${heard.thing(this.content)},${(if arg0 { "T" } else { "F" })})")
+        }
     }
     this.slot = 0u64
 }

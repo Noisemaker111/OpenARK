@@ -4,6 +4,35 @@ namespace blood_ark_functions
 
 priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "APlayerController::GetSplitscreenPlayerCount" => {
+            let this = APlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player: f.thing(["this.Player"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_player = UChildConnection { class: f.thing(["this.Player.Class"]), children_count: f.number(["this.Player.Children#num"]).to_i32() }
+            let this_player_parent = UNetConnection { children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
+            let this_player_u_local_player = ULocalPlayer { class: f.thing(["this.Player~ULocalPlayer.Class"]), outer: f.thing(["this.Player~ULocalPlayer.Outer"]) }
+            let this_player_u_local_player_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
+                this_player_u_local_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
+                this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            }
+            let this_player_u_local_player_viewport_client = UGameViewportClient { outer: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer"]) }
+            let this_player_u_local_player_viewport_client_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array#num"]).to_i32() }
+            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
+                this_player_u_local_player_viewport_client_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
+            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
+                this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
+            }
+            let given = APlayerController.get_splitscreen_player_count(this, program, this_outer, this_player, this_player_parent, this_player_u_local_player, this_player_u_local_player_outer, this_player_u_local_player_outer_world_list_array_each_at, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_local_player_viewport_client, this_player_u_local_player_viewport_client_outer, this_player_u_local_player_viewport_client_outer_world_list_array_each_at, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
+            f.give("${given}")
+        }
         "FButtonStyle::SetNormalPadding" => {
             let this = FButtonStyle { normal_padding_left: f.f32(["this.NormalPadding.Left"]), normal_padding_top: f.f32(["this.NormalPadding.Top"]), normal_padding_right: f.f32(["this.NormalPadding.Right"]), normal_padding_bottom: f.f32(["this.NormalPadding.Bottom"]) }
             let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
@@ -317,6 +346,15 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateFontAtlasRHI.get_engine_texture(this)
             f.give(f.heard.thing(given))
         }
+        "FSlateFontCache::ReleaseResources" => {
+            let row1: Vec<TSharedRef_FSlateFontAtlas_0> = []
+            for i in 0..f.count("this.FontAtlases") {
+                row1.push(TSharedRef_FSlateFontAtlas_0 { object: f.thing(["this.FontAtlases.$i.Object"]) })
+            }
+            let this = FSlateFontCache { font_atlases: row1, font_atlases_count: f.number(["this.FontAtlases#num"]).to_i32() }
+            FSlateFontCache.release_resources(this, mut f.heard)
+            f.give("-")
+        }
         "FSlateFontInfo::GetFontProvider" => {
             let this = FSlateFontInfo { font_object: f.thing(["this.FontObject"]) }
             let given = FSlateFontInfo.get_font_provider(this, mut f.heard)
@@ -478,6 +516,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateTextRun.get_text_range(this)
             f.give("(TextRange BeginIndex=${given.begin_index},EndIndex=${given.end_index})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlateTextRun::SetTextRange" => {
             let this = FSlateTextRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
             let arg0 = FTextRange { begin_index: f.number(["arg0.BeginIndex"]).to_i32(), end_index: f.number(["arg0.EndIndex"]).to_i32() }
@@ -491,13 +536,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateWidgetRun.get_children(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FSlateWidgetRun::GetTextRange" => {
             let this = FSlateWidgetRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
             let given = FSlateWidgetRun.get_text_range(this)
@@ -945,6 +983,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SObjectWidget.on_cursor_query(this, arg0, arg1)
             f.give("(CursorReply bIsHandled=${if given.b_is_handled { "T" } else { "F" }},MouseCursor=${given.mouse_cursor})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SObjectWidget::OnDragCancelled" => {
             let this = SObjectWidget {  }
             let arg0 = FDragDropEvent { content_object: f.thing(["arg0.Content.Object"]) }
@@ -959,13 +1004,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             SObjectWidget.on_drag_enter(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "SObjectWidget::OnDragLeave" => {
             let this = SObjectWidget {  }
             let arg0 = FDragDropEvent { content_object: f.thing(["arg0.Content.Object"]) }
@@ -1556,6 +1594,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.DraggedMaterial"], f.heard.thing(this.dragged_material))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UDraggedDecoratorWidget::SetDraggedTexture" => {
             let this = UDraggedDecoratorWidget { dragged_texture: f.thing(["this.DraggedTexture"]) }
             let arg0 = f.thing(["arg0"])
@@ -1570,13 +1615,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bUseMaterial"], if this.b_use_material { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UDraggedDecoratorWidget::SetUseTexture" => {
             let this = UDraggedDecoratorWidget { b_use_texture: f.bool(["this.bUseTexture"]) }
             let arg0 = f.bool(["arg0"])

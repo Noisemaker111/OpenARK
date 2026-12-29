@@ -2702,6 +2702,21 @@ pub fn FParticleAnimTrailEmitterInstance.has_completed(this: FParticleAnimTrailE
     (!this.b_trail_enabled && (this.active_particles == 0i32))
 }
 
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::PrintAllActiveParticles
+/// Holds where a `FParticleAnimTrailEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FParticleAnimTrailEmitterInstance.print_all_active_particles(this: FParticleAnimTrailEmitterInstance, mut heard: Heard) {
+    let round1: u64 = 0
+    if 0i32 < this.active_particles {
+        round1 = 0u64
+        loop {
+            let v1 = this.particle_stride.wrapping_mul((this.particle_indices_.get_cloned(round1) ?? 0u16).to_u32().to_i32()).to_i64().to_u64().wrapping_add(this.particle_data)
+            heard.call(">FParticleAnimTrailEmitterInstance::PrintParticleData(${heard.thing(ark_place(1, 0))},${heard.thing(v1)},${heard.thing(this.type_data_offset.to_i64().to_u64().wrapping_add(v1))},${"${(this.particle_indices_.get_cloned(round1) ?? 0u16).to_u32().to_i32()}"},${"${(-1i32)}"})")
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.active_particles) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam
 /// Holds where its statics are taken as set up, as they are from the second call on.
 pub fn FParticleAnimTrailEmitterInstance.recalculate_tangent_and_interpolation_param(this: FParticleAnimTrailEmitterInstance, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg0_at: FBaseParticle, arg2_at: FBaseParticle, mut arg3_at: FAnimTrailTypeDataPayload, arg4_at: FBaseParticle) {
@@ -3576,7 +3591,11 @@ pub fn FParticleSystemSceneProxy.pre_render_view(mut this: FParticleSystemSceneP
                 let v4 = v3 == 0u64
                 let v5 = if v4 { emitter_index1 } else { round1.to_u32() }
                 if v3 != 0u64 {
-                    heard.call(">FDynamicEmitterDataBase::PreRenderView(${heard.thing(v3)},${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${"${arg1}"},${"${arg2}"})")
+                    if v4 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">FDynamicEmitterDataBase::PreRenderView(${heard.thing(v3)},${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${"${arg1}"},${"${arg2}"})")
+                    }
                 }
                 if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_dynamic_data.dynamic_emitter_data_array_count) { break }
                 let next_round1 = round1.wrapping_add(1u64)
@@ -3610,8 +3629,13 @@ pub fn FParticleSystemSceneProxy.release_render_thread_resources_for_emitter_dat
             round1 = 0u64
             loop {
                 let v1 = this_dynamic_data.dynamic_emitter_data_array.get_cloned(round1) ?? 0u64
+                let v2 = v1 == 0u64
                 if v1 != 0u64 {
-                    heard.call(">FDynamicEmitterDataBase::ReleaseRenderThreadResources(${heard.thing(v1)},${heard.thing(ark_place(1, 0))})")
+                    if v2 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">FDynamicEmitterDataBase::ReleaseRenderThreadResources(${heard.thing(v1)},${heard.thing(ark_place(1, 0))})")
+                    }
                 }
                 if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_dynamic_data.dynamic_emitter_data_array_count) { break }
                 round1 = round1.wrapping_add(1u64)
@@ -3891,6 +3915,31 @@ pub fn UDistributionFloatUniformCurve.get_value(this: UDistributionFloatUniformC
     ((((if v4 { 0.0f32 } else { (if v17 { (if v19 { (if v22 { (if v24 { v25 } else { (if v26 { (((v27 - v25) * v28) + v25) } else { (((((v21 * (this.constant_curve_points.get_cloned(v18.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).leave_tangent_y) * v31) + (v33 * v25)) + ((v21 * (this.constant_curve_points.get_cloned(v18.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).arrive_tangent_y) * v34)) + (v35 * v27)) }) }) } else { v25 }) } else { (this.constant_curve_points.get_cloned(v6.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_y }) }) - v38) * (if v1 { (std.f32.from_bits(((v3 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v3 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) } else { (std.f32.from_bits(((v2 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v2 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) })) + v38)
 }
 
+/// @derived ShooterGame.exe UDistributionVectorConstant::DeleteKey
+pub fn UDistributionVectorConstant.delete_key(this: UDistributionVectorConstant, arg0: i32) {}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetKeyColor
+pub fn UDistributionVectorConstant.get_key_color(this: UDistributionVectorConstant, arg0: i32, arg1: i32, arg2: FColor) -> FColor {
+    let v1 = arg0 == 0i32
+    let v2 = arg0 == 1i32
+    FColor { b: (if v1 { arg0.to_u32().to_u8() } else { (if v2 { 0u8 } else { 255u8 }) }), g: (if v1 { 0u8 } else { (if v2 { 255u8 } else { 0u8 }) }), r: (if v1 { 255u8 } else { 0u8 }), a: 255u8 }
+}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetKeyIn
+pub fn UDistributionVectorConstant.get_key_in(this: UDistributionVectorConstant, arg0: i32) -> f32 {
+    0.0f32
+}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetKeyInterpMode
+pub fn UDistributionVectorConstant.get_key_interp_mode(this: UDistributionVectorConstant, arg0: i32) -> u32 {
+    2u32
+}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetNumSubCurves
+pub fn UDistributionVectorConstant.get_num_sub_curves(this: UDistributionVectorConstant) -> i32 {
+    (if (this.outer.to_u8() == 0u8) { 3i32 } else { (if (3i32 < this.outer.to_u8().to_u32().to_i32()) { (if (this.outer.to_u8() == 4u8) { 1i32 } else { 3i32 }) } else { 2i32 }) })
+}
+
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetRange
 pub fn UDistributionVectorConstant.get_range(this: UDistributionVectorConstant, mut arg0: FVector, mut arg1: FVector) {
     arg0.x = this.constant_x
@@ -3899,6 +3948,12 @@ pub fn UDistributionVectorConstant.get_range(this: UDistributionVectorConstant, 
     arg1.x = this.constant_x
     arg1.y = this.constant_y
     arg1.z = this.constant_z
+}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetTangents
+pub fn UDistributionVectorConstant.get_tangents(this: UDistributionVectorConstant, arg0: i32, arg1: i32, mut arg2: f32, mut arg3: f32) {
+    arg2 = 0.0f32
+    arg3 = 0.0f32
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetValue
@@ -3944,6 +3999,17 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
         }
     }
 }
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::SetKeyIn
+pub fn UDistributionVectorConstant.set_key_in(this: UDistributionVectorConstant, arg0: i32, arg1: f32) -> i32 {
+    0i32
+}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::SetKeyInterpMode
+pub fn UDistributionVectorConstant.set_key_interp_mode(this: UDistributionVectorConstant, arg0: i32, arg1: u32) {}
+
+/// @derived ShooterGame.exe UDistributionVectorConstant::SetTangents
+pub fn UDistributionVectorConstant.set_tangents(this: UDistributionVectorConstant, arg0: i32, arg1: i32, arg2: f32, arg3: f32) {}
 
 /// @derived ShooterGame.exe UDistributionVectorParameterBase::GetValue
 /// Holds where a `UDistributionVectorParameterBase` is taken to be of that class itself: one of a class made from it may do something else.
@@ -4281,6 +4347,21 @@ pub fn UParticleLODLevel.get_module_at_index(this: UParticleLODLevel, arg0: i32)
     (if ((-1i32) < arg0) { (if (arg0 < this.modules_count) { (this.modules.get_cloned(arg0.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) } else { (if (arg0 == (-4i32)) { this.spawn_module } else { (if (arg0 == (-3i32)) { this.required_module } else { (if (arg0 == (-2i32)) { this.type_data_module } else { 0u64 }) }) }) })
 }
 
+/// @derived ShooterGame.exe UParticleModule::IsUsedInLODLevel
+pub fn UParticleModule.is_used_in_lod_level(this: UParticleModule, arg0: i32) -> bool {
+    !((7u32 < arg0.to_u32()) || ((this.lod_validity & (1u32 << (arg0.to_u32() & 0x1fu32)).to_u8()) == 0u8))
+}
+
+/// @derived ShooterGame.exe UParticleModule::WillGeneratedModuleBeIdentical
+pub fn UParticleModule.will_generated_module_be_identical(this: UParticleModule, arg0: u64, arg1: u64, arg2: f32) -> bool {
+    (((arg2 == 100.0f32) || std.f32.is_nan(arg2)) || this.lod_duplicate)
+}
+
+/// @derived ShooterGame.exe UParticleModuleAccelerationBase::SetToSensibleDefaults
+pub fn UParticleModuleAccelerationBase.set_to_sensible_defaults(mut this: UParticleModuleAccelerationBase, arg0: u64) {
+    this.b_always_in_world_space = true
+}
+
 /// @derived ShooterGame.exe UParticleModuleAccelerationConstant::CompileModule
 pub fn UParticleModuleAccelerationConstant.compile_module(this: UParticleModuleAccelerationConstant, mut arg0: FParticleEmitterBuildInfo) {
     arg0.constant_acceleration_x = this.acceleration_x
@@ -4288,9 +4369,49 @@ pub fn UParticleModuleAccelerationConstant.compile_module(this: UParticleModuleA
     arg0.constant_acceleration_z = this.acceleration_z
 }
 
+/// @derived ShooterGame.exe UParticleModuleBeamNoise::SetToSensibleDefaults
+pub fn UParticleModuleBeamNoise.set_to_sensible_defaults(mut this: UParticleModuleBeamNoise, arg0: u64) {
+    this.b_noise_lock = (this.noise_lock_time < 0.0f32)
+}
+
 /// @derived ShooterGame.exe UParticleModuleCameraOffset::RequiredBytes
 pub fn UParticleModuleCameraOffset.required_bytes(this: UParticleModuleCameraOffset, arg0: u64, arg0_at: FParticleEmitterInstance) -> u32 {
     (if (arg0 == 0u64) { 8u32 } else { (if (arg0_at.camera_payload_offset == 0i32) { 8u32 } else { 0u32 }) })
+}
+
+/// @derived ShooterGame.exe UParticleModuleCollision::SetToSensibleDefaults
+pub fn UParticleModuleCollision.set_to_sensible_defaults(this: UParticleModuleCollision, arg0: u64, mut this_max_collisions_distribution: UDistributionFloatUniform, mut heard: Heard) {
+    let was_b_is_dirty = this_max_collisions_distribution.b_is_dirty
+    let v1 = this.max_collisions_distribution == 0u64
+    let v2 = this_max_collisions_distribution.class == 0u64
+    let v3 = heard.is_a(this_max_collisions_distribution.class, "UDistributionFloatUniform")
+    if this.max_collisions_distribution != 0u64 {
+        if this_max_collisions_distribution.class != 0u64 {
+            this_max_collisions_distribution.b_is_dirty = (v3 || was_b_is_dirty)
+            if v3 {
+                this_max_collisions_distribution.min = 1.0f32
+                this_max_collisions_distribution.max = 1.0f32
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UParticleModuleColor::SetToSensibleDefaults
+pub fn UParticleModuleColor.set_to_sensible_defaults(this: UParticleModuleColor, arg0: u64, mut this_start_color_distribution: UDistributionVectorConstant, mut heard: Heard) {
+    let was_b_is_dirty = this_start_color_distribution.b_is_dirty
+    let v1 = this.start_color_distribution == 0u64
+    let v2 = this_start_color_distribution.class == 0u64
+    let v3 = heard.is_a(this_start_color_distribution.class, "UDistributionVectorConstant")
+    if this.start_color_distribution != 0u64 {
+        if this_start_color_distribution.class != 0u64 {
+            this_start_color_distribution.b_is_dirty = (v3 || was_b_is_dirty)
+            if v3 {
+                this_start_color_distribution.constant_x = 1.0f32
+                this_start_color_distribution.constant_y = 1.0f32
+                this_start_color_distribution.constant_z = 1.0f32
+            }
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UParticleModuleColor_Seeded::GetRandomSeedInfo
@@ -4306,6 +4427,23 @@ pub fn UParticleModuleColor_Seeded.required_bytes_per_instance(this: UParticleMo
 /// @derived ShooterGame.exe UParticleModuleEventReceiverBase::WillProcessParticleEvent
 pub fn UParticleModuleEventReceiverBase.will_process_particle_event(this: UParticleModuleEventReceiverBase, arg0: u32) -> bool {
     ((this.event_generator_type == 0u8) || ((arg0.to_u8() == this.event_generator_type) && ((arg0 >> 8u32) == 0u32)))
+}
+
+/// @derived ShooterGame.exe UParticleModuleLifetime::SetToSensibleDefaults
+pub fn UParticleModuleLifetime.set_to_sensible_defaults(this: UParticleModuleLifetime, arg0: u64, mut this_lifetime_distribution: UDistributionFloatUniform, mut heard: Heard) {
+    let was_b_is_dirty = this_lifetime_distribution.b_is_dirty
+    let v1 = this.lifetime_distribution == 0u64
+    let v2 = this_lifetime_distribution.class == 0u64
+    let v3 = heard.is_a(this_lifetime_distribution.class, "UDistributionFloatUniform")
+    if this.lifetime_distribution != 0u64 {
+        if this_lifetime_distribution.class != 0u64 {
+            this_lifetime_distribution.b_is_dirty = (v3 || was_b_is_dirty)
+            if v3 {
+                this_lifetime_distribution.min = 1.0f32
+                this_lifetime_distribution.max = 1.0f32
+            }
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UParticleModuleLifetime_Seeded::RequiredBytesPerInstance
@@ -4448,12 +4586,38 @@ pub fn UParticleModuleLocationSkelVertSurface.required_bytes_per_instance(this: 
 /// @derived ShooterGame.exe UParticleModuleMeshMaterial::RequiredBytesPerInstance
 /// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UParticleModuleMeshMaterial.required_bytes_per_instance(this: UParticleModuleMeshMaterial, arg0: u64, mut heard: Heard) -> u32 {
+    let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         if this.b_enabled {
-            heard.call(">FParticleEmitterInstance::SetMeshMaterials(${heard.thing(arg0)},${heard.thing(ark_place(1, 48))})")
+            if v1 {
+                heard.call(">folded%5bCheckVA/+2502%5d()")
+            } else {
+                heard.call(">FParticleEmitterInstance::SetMeshMaterials(${heard.thing(arg0)},${heard.thing(ark_place(1, 48))})")
+            }
         }
     }
     0u32
+}
+
+/// @derived ShooterGame.exe UParticleModuleMeshRotationRate::SetToSensibleDefaults
+pub fn UParticleModuleMeshRotationRate.set_to_sensible_defaults(this: UParticleModuleMeshRotationRate, arg0: u64, mut this_start_rotation_rate_distribution: UDistributionVectorUniform, mut heard: Heard) {
+    let was_b_is_dirty = this_start_rotation_rate_distribution.b_is_dirty
+    let v1 = this.start_rotation_rate_distribution == 0u64
+    let v2 = this_start_rotation_rate_distribution.class == 0u64
+    let v3 = heard.is_a(this_start_rotation_rate_distribution.class, "UDistributionVectorUniform")
+    if this.start_rotation_rate_distribution != 0u64 {
+        if this_start_rotation_rate_distribution.class != 0u64 {
+            this_start_rotation_rate_distribution.b_is_dirty = (v3 || was_b_is_dirty)
+            if v3 {
+                this_start_rotation_rate_distribution.max_x = 1.0f32
+                this_start_rotation_rate_distribution.max_y = 1.0f32
+                this_start_rotation_rate_distribution.max_z = 1.0f32
+                this_start_rotation_rate_distribution.min_x = 0.0f32
+                this_start_rotation_rate_distribution.min_y = 0.0f32
+                this_start_rotation_rate_distribution.min_z = 0.0f32
+            }
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance
@@ -4477,12 +4641,47 @@ pub fn UParticleModulePivotOffset.compile_module(this: UParticleModulePivotOffse
     arg0.pivot_offset_y = (this.pivot_offset_y - 0.5f32)
 }
 
+/// @derived ShooterGame.exe UParticleModulePivotOffset::PostInitProperties
+pub fn UParticleModulePivotOffset.post_init_properties(mut this: UParticleModulePivotOffset) {
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((this.object_flags & 0x400u32) != 0u32)
+    if !v1 {
+        this.pivot_offset_x = 0.0f32
+        this.pivot_offset_y = 0.0f32
+    }
+}
+
+/// @derived ShooterGame.exe UParticleModuleRequired::GenerateLODModuleValues
+pub fn UParticleModuleRequired.generate_lod_module_values(mut this: UParticleModuleRequired, arg0: u64, arg1: f32, arg2: u64, arg0_at: UParticleModuleRequired, mut heard: Heard) -> bool {
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.class == 0u64
+    let v3 = heard.is_a(arg0_at.class, "UParticleModuleRequired")
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            if v3 {
+                this.material = arg0_at.material
+                this.screen_alignment = arg0_at.screen_alignment
+            }
+        }
+    }
+    !(v1 || (v2 || !v3))
+}
+
+/// @derived ShooterGame.exe UParticleModuleRequired::SetToSensibleDefaults
+pub fn UParticleModuleRequired.set_to_sensible_defaults(mut this: UParticleModuleRequired, arg0: u64) {
+    this.b_use_legacy_emitter_time = false
+}
+
 /// @derived ShooterGame.exe UParticleModuleSizeScaleBySpeed::CompileModule
 pub fn UParticleModuleSizeScaleBySpeed.compile_module(this: UParticleModuleSizeScaleBySpeed, mut arg0: FParticleEmitterBuildInfo) {
     arg0.size_scale_by_speed_x = this.speed_scale_x
     arg0.size_scale_by_speed_y = this.speed_scale_y
     arg0.max_size_scale_by_speed_x = this.max_scale_x
     arg0.max_size_scale_by_speed_y = this.max_scale_y
+}
+
+/// @derived ShooterGame.exe UParticleModuleSpawn::GenerateLODModuleValues
+pub fn UParticleModuleSpawn.generate_lod_module_values(this: UParticleModuleSpawn, arg0: u64, arg1: f32, arg2: u64, arg0_at: UParticleModule, mut heard: Heard) -> bool {
+    !((arg0 == 0u64) || ((arg0_at.class == 0u64) || !heard.is_a(arg0_at.class, "UParticleModuleSpawn")))
 }
 
 /// @derived ShooterGame.exe UParticleModuleSpawn::GetMaximumBurstCount
@@ -5430,9 +5629,14 @@ pub fn UParticleSystemComponent.set_trail_source_data(this: UParticleSystemCompo
     loop {
         let v1 = round1.to_u32().to_i32() == this.emitter_instances_count
         let v2 = this.emitter_instances_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
+        let v3 = v2 == 0u64
         if round1.to_u32().to_i32() != this.emitter_instances_count {
             if v2 != 0u64 {
-                heard.call(">FParticleEmitterInstance::SetTrailSourceData(${heard.thing(v2)},${heard.name(arg0)},${heard.name(arg1)},${"${arg2}"},${heard.f32(arg3)})")
+                if v3 {
+                    heard.call(">folded%5bCheckVA/+2502%5d()")
+                } else {
+                    heard.call(">FParticleEmitterInstance::SetTrailSourceData(${heard.thing(v2)},${heard.name(arg0)},${heard.name(arg1)},${"${arg2}"},${heard.f32(arg3)})")
+                }
             }
         }
         if v1 { break }
