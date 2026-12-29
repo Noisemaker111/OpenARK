@@ -240,6 +240,29 @@ where it cannot establish a property's width. The local world's `gaps` command n
 `blood run blood-ark-client -- script-fields <packages> <Content>...` prints the package, property
 and callback from the same decoder. Give it one mounted package per line. It executes no script.
 
+Replicated creature passenger seats (`PassengerPerSeat`), carried characters (`CarriedCharacter`),
+flight toggles (`bIsFlying`), and baby-to-adult age transitions (`BabyAge`, `bIsBaby`) dispatch their
+matching creature notifications (`BPNotifyAddPassenger`, `BPNotifyClearPassenger`,
+`BPDidClearCarriedCharacter`, `BPOnSetFlight`, `BPBecomeAdult`, `BPBecomeBaby`) after all fields
+in the update are written. Active `ADayCycleManager` actors adjust ambient temperature via
+`BPAdjustTemperature`, remote `AMissionType` actors deliver `MultiMissionPhaseStarted` to
+`OnMissionPhaseStarted`, and `ALevelScriptActor` runs its level lifecycle on map open and close.
+Actors with cooked `ComponentDelegateBinding` overlap delegates track world bounds on spawn,
+replicated movement, and removal to dispatch `OnComponentBeginOverlap` and `OnComponentEndOverlap`.
+Mounted UMG screens bind `OnClicked`, `OnValueChanged`, `OnSelectionChanged`, and
+`OnCheckStateChanged` from `ComponentDelegateBinding`, tick via `UUserWidget::Tick`, notify
+`UPrimalUI::RemovedFromViewport` on close, and inventory tiles query
+`UPrimalItem::BPGetCustomInventoryWidgetText` and `BPGetCustomInventoryWidgetTextColor`.
+Structure snap checks validate `IsValidSnapPointFrom` and `IsValidSnapPointTo`, failed builds
+query `BPOverrideCantBuildReasonString`, movement axes consult `APrimalBuff::BPCheckPreventInput`,
+`APrimalDinoCharacter::BP_InterceptMoveForward`, and `BP_InterceptMoveRight`, jumps notify
+`ACharacter::OnJumped`, ridden Use presses consult `BPHandleUseButtonPress`, renamed containers
+notify `OnContainerRenamed`, carried grabs notify `BPDidSetCarriedCharacter`, actor overlaps
+notify `ReceiveActorBeginOverlap` and `ReceiveActorEndOverlap`, and per-frame pawn sync evaluates
+`AllowPostProcessEffect`, `GetBuffPostprocessIntensity`, `DrawBuffFloatingHUD`, `GetBuffDescription`,
+`BPGetGravityZScale`, `BP_GetCustomModifier_MaxSpeed`, `BP_GetCustomModifier_RotationRate`,
+`BlueprintOverrideWantsToRun`, `BPDrawToRiderHUD`, `BPGetHealthBarColor`, and `BPOnSetMountedDino`.
+
 ## Client animation events
 
 When a replicated actor opens, its skeletal meshes read the animation class and rate from the nearest
