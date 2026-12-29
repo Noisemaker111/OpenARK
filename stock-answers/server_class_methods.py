@@ -1,10 +1,12 @@
 """Bind the native server reader's full effects to reflected class inputs."""
 from collections import Counter, defaultdict
+import fcntl
 from functools import lru_cache
+import gc
 import io
 import re
 
-from native_blood import ROOT, Function, NotPlain, Unread, compact_calls, image
+from native_blood import ROOT, Function, NotPlain, Unread, compact_calls, image, parallel_meanings, register_nodes
 from setting_properties import checked_field, registered
 from server_queries import member_path
 from setting_readers import touched
@@ -138,32 +140,64 @@ def extend(made, groups):
     names = [name for name, _ in discover(reader.p, settings, io.StringIO())
              if name not in existing and "#" not in name]
     # The same cache used by the client is keyed by executable and reader.
-    # A successful translation is always regenerated in this package.
+    # Avoid Unread.find() here: it scans client files and throws away every
+    # successful meaning, forcing this loop to re-read them single-threaded.
     cache = Unread()
-    cache.find(made, names)
-    for i, name in enumerate(names):
-        if not i % 150:
-            reader.bodies.clear()
-        if cache.known.get(name):
-            stops[cache.known[name]] += 1
-            continue
-        fn = made.add(name)
-        if not fn:
-            stops[made.why[name]] += 1
-            continue
-        fields = sorted(set(bound_inputs(fn, settings)))
-        if not fields:
-            continue
-        extra.append(emitted_method(fn))
-        methods[name] = (fn.m.kind, fields, len(fn.m.sig.params))
-        # A virtual call on a pointer argument can use the receiver's actual
-        # class only when the frame explicitly gives it that same identity.
-        slots = [i for i in reader.virtual_args if fn.m.sig.params[i].endswith("*")
-                 and fn.m.sig.params[i][:-1].strip() in reader.events.parents(fn.m.kind)]
-        if len(slots) == 1:
-            aliases[name] = slots[0]
-        if reader.receiver_dependent:
-            dependent[name] = fn.body
+    pending = [name for name in names if not cache.known.get(name)]
+    computed = parallel_meanings(made, pending, None, with_state=True)
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    new_unread = []
+    try:
+        for i, name in enumerate(names):
+            if computed is None and not i % 150:
+                reader.bodies.clear()
+            if cache.known.get(name):
+                stops[cache.known[name]] += 1
+                continue
+            if computed is not None:
+                ok, payload = computed[name]
+                if ok:
+                    m, assumed, virtual_args, receiver_dependent = payload
+                    register_nodes(m)
+                    reader.virtual_args = set(virtual_args)
+                    reader.receiver_dependent = receiver_dependent
+                    fn = made.add_meaning(name, m, assumed)
+                else:
+                    made.why[name] = payload
+                    fn = None
+            else:
+                fn = made.add(name)
+            if not fn:
+                why = made.why[name]
+                stops[why] += 1
+                if not why.startswith("two types"):
+                    new_unread.append((name, why))
+                continue
+            fields = sorted(set(bound_inputs(fn, settings)))
+            if not fields:
+                continue
+            extra.append(emitted_method(fn))
+            methods[name] = (fn.m.kind, fields, len(fn.m.sig.params))
+            # A virtual call on a pointer argument can use the receiver's actual
+            # class only when the frame explicitly gives it that same identity.
+            slots = [i for i in reader.virtual_args if fn.m.sig.params[i].endswith("*")
+                     and fn.m.sig.params[i][:-1].strip() in reader.events.parents(fn.m.kind)]
+            if len(slots) == 1:
+                aliases[name] = slots[0]
+            if reader.receiver_dependent:
+                dependent[name] = fn.body
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+    if new_unread:
+        cache.path.parent.mkdir(parents=True, exist_ok=True)
+        with cache.path.open("a") as out:
+            fcntl.flock(out, fcntl.LOCK_EX)
+            for name, why in new_unread:
+                out.write(name + "\t" + re.sub(r"\s+", " ", why) + "\n")
+        cache.read()
     if not methods:
         raise ValueError("no class methods")
     print(len(methods), "class methods on", len({kind for kind, _, _ in methods.values()}),
@@ -261,14 +295,34 @@ def dispatch(made, methods, dependent, settings, extra):
 pub fn setting_body(function: str, native: str) -> Option<str> {
     match (function, native) {''']
     count, blocked = 0, 0
+    planned = []
+    tasks = []
     for name, original in sorted(dependent.items()):
         owner, fields, _ = methods[name]
         receivers = {kind for base in reader.events.parents(owner) for field, _ in fields
                      for kind in by_key.get(base + "::" + field.partition(".")[0], ())
                      if kind != owner and owner in reader.events.parents(kind)}
         for kind in sorted(receivers):
-            fn = made.add(name, receiver=kind)
             label = f"{name}@{kind}"
+            planned.append((name, original, owner, fields, kind, label))
+            tasks.append((label, name, kind, None))
+    computed = parallel_meanings(made, tasks, None)
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for name, original, owner, fields, kind, label in planned:
+            if computed is not None:
+                ok, payload = computed[label]
+                if ok:
+                    m, assumed = payload
+                    register_nodes(m)
+                    fn = made.add_meaning(name, m, assumed, receiver=kind)
+                else:
+                    made.why[label] = payload
+                    fn = None
+            else:
+                fn = made.add(name, receiver=kind)
             arm = f'        ("{name}", "{kind[1:]}") => '
             actual = sorted(set(bound_inputs(fn, settings))) if fn else []
             if not fn or not actual:
@@ -284,6 +338,9 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
             extra.append(selected)
             out.append(arm + f'.Some("{label}")')
             count += 1
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     out.append("        _ => .Some(function.clone())\n    }\n}\n")
     print(count, "derived bodies,", blocked, "unresolved")
     return "\n".join(out)
@@ -306,14 +363,37 @@ pub fn setting_self_slot(function: str) -> Option<u64> {
 pub fn setting_self_body(function: str, native: str) -> Option<str> {
     match (function, native) {"""]
     generated, blocked = 0, 0
+    planned = []
+    tasks = []
     for name, slot in sorted(aliases.items()):
         owner, fields, arity = methods[name]
-        shared = {}
         for kind in [owner, *sorted(reader.p.below(owner))]:
             if owner not in reader.events.parents(kind):
                 continue
+            receiver = kind if kind != owner else None
+            key = f"{name}@{kind}#self_{slot}"
+            planned.append((name, slot, owner, fields, arity, kind, receiver, key))
+            tasks.append((key, name, receiver, slot))
+    computed = parallel_meanings(made, tasks, None)
+    shared_by_name = defaultdict(dict)
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for name, slot, owner, fields, arity, kind, receiver, key in planned:
+            shared = shared_by_name[name]
             arm = f'        ("{name}", "{kind[1:]}") => '
-            fn = made.add(name, receiver=kind if kind != owner else None, self_arg=slot)
+            if computed is not None:
+                ok, payload = computed[key]
+                if ok:
+                    m, assumed = payload
+                    register_nodes(m)
+                    fn = made.add_meaning(name, m, assumed, receiver=receiver)
+                else:
+                    made.why[name if receiver is None else f"{name}@{receiver}"] = payload
+                    fn = None
+            else:
+                fn = made.add(name, receiver=receiver, self_arg=slot)
             if not fn:
                 blocked += 1
                 out.append(arm + ".None")
@@ -323,17 +403,20 @@ pub fn setting_self_body(function: str, native: str) -> Option<str> {
             # same offsets feed identical code and frame operations.
             binding = tuple(line.replace(f"let this = {fn.owner} {{", "let this = Self {")
                             .replace(fn.full + "(", "Self.invoke(") for line in fn.binding)
-            key = (tuple(actual), tuple(fn.touched["this"]), fn.body, binding)
-            if key not in shared:
+            dedup_key = (tuple(actual), tuple(fn.touched["this"]), fn.body, binding)
+            if dedup_key not in shared:
                 label = f"{name}@{kind}_self{slot}"
-                shared[key] = label
+                shared[dedup_key] = label
                 if actual != fields:
                     methods[label] = kind, actual, arity
                 selected = emitted_method(fn)
                 selected.m.name = label
                 extra.append(selected)
                 generated += 1
-            out.append(arm + f'.Some("{shared[key]}")')
+            out.append(arm + f'.Some("{shared[dedup_key]}")')
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     out.append("        _ => .None\n    }\n}\n")
     print(generated, "bodies for", len(out) - blocked - 2, "self arguments,", blocked, "unresolved")
     return "\n".join(slots + out)

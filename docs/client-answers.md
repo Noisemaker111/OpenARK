@@ -52,8 +52,8 @@ fast path for single-block functions. The same library exports `ark_refs` to sca
 data references in native code instead of a Python loop.
 The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,
 `parallel_meanings()` computes `reader.meaning()` once per pending function across up to 4 forked workers pulling
-16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork and `gc.disable()` inside workers and the
-ordered pass), avoiding both worker tail skew and duplicate translation of newly lifted functions. The parent then
+16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork, `gc.disable()` inside workers and the
+ordered pass, and `reader.bodies.clear()` every 150 items), avoiding both worker tail skew and duplicate translation of newly lifted functions. It also accepts `(key, name, receiver, self_arg)` task tuples and `with_state=True` so `server_class_methods.py` shares the same worker pool. The parent then
 re-interns each unpickled `Node` DAG via `register_nodes()`, ensures `self.places.of(owner_kind)` is populated before
 checking union faces, and runs `Function()`/`bind()` sequentially in original order (rolling back `names`, `classes`,
 `symbols`, `methods`, `fields`, `types`, and `rdata_tables` on refusal) so generated output stays byte-identical.
@@ -63,8 +63,8 @@ overhead while respecting `Node.made` resets, `Places.parts()` uses precompiled 
 `pieces()` jumps straight to the first overlapping leaf with `bisect_right`, `latest_put()` indexes instead of slicing
 `told[:i]` and caches `has_put()` checks, `add_fact()`/`given_facts()`/`same_as()` skip extra set allocations on the
 common path, `Reader.step()` avoids lambda allocations on integer/stack/logic instructions, and `Reader.vector()` uses
-precomputed lookup dicts instead of per-instruction regexes. In `native_blood.py`, `Function.write()` walks `todo` with
-`collections.deque` and precomputes `name_some()` candidates once per block, and `register_nodes()` skips primitives.
+precomputed lookup dicts instead of per-instruction regexes. In `native_blood.py`, `snake()` and `camel()` use precompiled regexes with `lru_cache`, `Function.write()` walks `todo` with
+`collections.deque`, checks `type(x) is Node` in DAG walks, and precomputes `base_cands` and `elem_by_base` once per function instead of rescanning `order` on every block, and `register_nodes()` skips primitives. `write_package()` skips rewriting unchanged generated `.blood` files so Blood's source index stays warm.
 In `tools/client-answers.sh`, `CLIENT_ANSWERS_FILES` expands glob patterns (such as `native-*.tsv`) against
 `client-answers/answers/` and hashes `client_inputs()` once before checking the build cache. In
 `stock-answers/native_effects.py`, `answers()` decodes 16-bit words via `array("H")` and `test_native_effects.py`

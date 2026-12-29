@@ -7,6 +7,7 @@ these functions touch, each function as a function on that struct, and the bindi
 that cannot be read whole is left out and named by `--why`: nothing here is guessed and nothing holds an answer.
 """
 import argparse
+from functools import lru_cache
 import hashlib
 import os
 from collections import Counter, defaultdict, deque
@@ -41,17 +42,25 @@ def turned(text, was, now):
     return text if was == now else f"{text}.to_{now}()"
 
 
+_RE_NON_ALNUM = re.compile(r"[^0-9A-Za-z]+")
+_RE_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
+_RE_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_RE_MULTI_UNDER = re.compile(r"_+")
+
+
+@lru_cache(maxsize=None)
 def snake(text):
-    text = re.sub(r"[^0-9A-Za-z]+", "_", text)
-    text = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", text)
-    text = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", text)
-    text = re.sub(r"_+", "_", text).strip("_").lower()
+    text = _RE_NON_ALNUM.sub("_", text)
+    text = _RE_CAMEL_1.sub(r"\1_\2", text)
+    text = _RE_CAMEL_2.sub(r"\1_\2", text)
+    text = _RE_MULTI_UNDER.sub("_", text).strip("_").lower()
     text = "n" + text if text[:1].isdigit() else text or "value"
     return text + "_" if text in RESERVED else text
 
 
+@lru_cache(maxsize=None)
 def camel(text):
-    text = re.sub(r"[^0-9A-Za-z]+", "_", text).strip("_")
+    text = _RE_NON_ALNUM.sub("_", text).strip("_")
     return text[:1].upper() + text[1:]
 
 
@@ -621,7 +630,7 @@ class Function:
                 return
             some = frozenset()
             for x in n.a:
-                if hasattr(x, "op"):
+                if type(x) is Node:
                     walk(x)
                     some |= level[x]
             if n.op == "var":
@@ -648,7 +657,9 @@ class Function:
                 seen.add(n)
                 if n.op == "leaf":
                     later_reads[n.a].add(tag)
-                stack.extend(x for x in n.a if hasattr(x, "op"))
+                for x in n.a:
+                    if type(x) is Node:
+                        stack.append(x)
         for k, v in writes.items():
             mark_reads(v, k)
         if m.gives is not None:
@@ -676,15 +687,22 @@ class Function:
 
         def reach(told, ends):
             """Everything those statements and values need, with what their loops do inside."""
-            seen, stack = set(), list(ends) + list(roots(told))
+            seen, stack = set(), list(ends)
+            stack.extend(roots(told))
             for loop in loops(told):
                 if loop in live:
-                    stack += [*loop.ends, *roots(loop.calls), *(x for v in live[loop] for x in (loop.first[v], loop.next[v]))]
+                    stack.extend(loop.ends)
+                    stack.extend(roots(loop.calls))
+                    for v in live[loop]:
+                        stack.append(loop.first[v])
+                        stack.append(loop.next[v])
             while stack:
                 n = stack.pop()
                 if n not in seen:
                     seen.add(n)
-                    stack.extend(x for x in n.a if hasattr(x, "op"))
+                    for x in n.a:
+                        if type(x) is Node:
+                            stack.append(x)
             return seen
 
         temp_cache = {}
@@ -694,22 +712,43 @@ class Function:
             if n in temp_cache:
                 return temp_cache[n]
             res = n.op == "ptr" and (n.a[0] == "stack" or n.a[0].startswith("heap")) or (
-                n.op in ("ite", "add") and any(hasattr(x, "op") and has_temp(x) for x in n.a))
+                n.op in ("ite", "add") and any(type(x) is Node and has_temp(x) for x in n.a))
             temp_cache[n] = res
             return res
+
+        base_cands = []
+        base_cands_set = set()
+        order_idx = {}
+        elem_by_base = defaultdict(list)
+        for idx, n in enumerate(order):
+            order_idx[n] = idx
+            if n.op in SKIP_NAME_OPS or has_temp(n):
+                continue
+            if uses[n] > 1 or n in steps:
+                base_cands.append(n)
+                base_cands_set.add(n)
+            elif n.op == "elem":
+                elem_by_base[n.a[0]].append(n)
 
         def block(told, ends, known):
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
             put_bases = {b for b, _ in puts(told)}
-            cands = [n for n in order if (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and n.op not in SKIP_NAME_OPS and not has_temp(n)]
+            extra_elems = []
+            for b in put_bases:
+                if b in elem_by_base:
+                    extra_elems.extend(elem_by_base[b])
+            if extra_elems:
+                cands = sorted([*base_cands, *extra_elems], key=order_idx.__getitem__)
+            else:
+                cands = base_cands
 
             def name_some(rest):
                 if not cands:
                     return
                 near = reach(rest, ends)
                 for n in cands:
-                    if n in near and level[n] <= known:
+                    if n in near and (not level[n] or level[n] <= known):
                         vn = view(n)
                         if (n, vn) not in w.named:
                             text = getattr(w, vn)(n)
@@ -1908,13 +1947,16 @@ def register_nodes(root):
             stack.extend(x)
 
 
-def parallel_meanings(made, names, unread):
+def parallel_meanings(made, names, unread, with_state=False):
     """Compute `reader.meaning()` in parallel with dynamic chunk scheduling.
 
-    Returns `{name: (ok, payload)}` where `ok=True` has `(meaning, assumed)`
-    and `ok=False` has the refusal reason string. The caller still runs
-    `Function()`/`bind()` sequentially in original order so emitted output is
-    byte-for-byte identical.
+    Each entry in `names` is either a plain function name string or a
+    `(key, name, receiver, self_arg)` tuple. Returns `{key: (ok, payload)}`
+    where `ok=True` has `(meaning, assumed)` (or
+    `(meaning, assumed, virtual_args, receiver_dependent)` when
+    `with_state=True`) and `ok=False` has the refusal reason string. The
+    caller still runs `Function()`/`bind()` sequentially in original order so
+    emitted output is byte-for-byte identical.
     """
     if len(names) <= 40:
         return None
@@ -1924,6 +1966,7 @@ def parallel_meanings(made, names, unread):
     import tempfile
 
     native_flow()  # Build and bind once before forking the reader pool.
+    image.KEEP.mkdir(parents=True, exist_ok=True)
     gc.collect()
     gc.freeze()
     workers = min(4, os.cpu_count() or 2)
@@ -1943,6 +1986,8 @@ def parallel_meanings(made, names, unread):
             try:
                 gc.disable()
                 reader = made.reader
+                bodies = getattr(reader, "bodies", None)
+                seen = 0
                 with cursor_path.open("r+") as cur, part.open("wb") as out:
                     dump = pickle.Pickler(out, protocol=5).dump
                     while True:
@@ -1960,10 +2005,33 @@ def parallel_meanings(made, names, unread):
                         fcntl.flock(cur, fcntl.LOCK_UN)
                         batch = []
                         for idx in range(lo, hi):
-                            name = names[idx]
+                            if bodies is not None:
+                                seen += 1
+                                if seen >= 150:
+                                    bodies.clear()
+                                    seen = 0
+                            spec = names[idx]
+                            if type(spec) is tuple:
+                                _, name, receiver, self_arg = spec
+                            else:
+                                name, receiver, self_arg = spec, None, None
                             try:
-                                m = reader.meaning(name)
-                                batch.append((idx, True, (m, tuple(reader.assumed))))
+                                if self_arg is not None:
+                                    m = reader.meaning(name, receiver, self_arg)._replace(name=f"{name}#self_{self_arg}")
+                                elif receiver:
+                                    m = reader.meaning(name, receiver)
+                                else:
+                                    m = reader.meaning(name)
+                                if with_state:
+                                    payload = (
+                                        m,
+                                        tuple(reader.assumed),
+                                        tuple(getattr(reader, "virtual_args", ())),
+                                        bool(getattr(reader, "receiver_dependent", False)),
+                                    )
+                                else:
+                                    payload = (m, tuple(reader.assumed))
+                                batch.append((idx, True, payload))
                             except (NotPlain, Unanswered) as e:
                                 batch.append((idx, False, str(e)))
                         dump(batch)
@@ -1984,7 +2052,9 @@ def parallel_meanings(made, names, unread):
                     except EOFError:
                         break
                     for idx, ok, payload in batch:
-                        results[names[idx]] = (ok, payload)
+                        spec = names[idx]
+                        key = spec[0] if type(spec) is tuple else spec
+                        results[key] = (ok, payload)
     return results
 
 
