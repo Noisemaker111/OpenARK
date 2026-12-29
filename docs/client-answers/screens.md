@@ -59,3 +59,12 @@ write <keys.jsonl>` writes `answers/keys.tsv`. Ours are `umg_pointer.blood` and 
 
 The letters written are ones whose width FreeType leaves as the file has it ("A", "b"). Others stand up to a pixel off, for the
 reason above ("c" is one), and are not asked.
+
+## Animations (`MovieScene`)
+
+`client-answers/movie_scene_questions.py` records real widget-animation curve evaluations for all 36 cooked screens that hold
+`MovieScene` tracks (`client-answers/answers/movie_scenes.tsv`), running `ShooterGame.exe`'s own
+`UMovieSceneColorSection::Eval`, `FMovieScene2DTransformTrackInstance::Update`, and `FMovieSceneMarginTrackInstance::Update`
+in Unicorn over every cooked `MovieSceneColorSection`, `MovieScene2DTransformSection`, and `MovieSceneMarginSection` across
+start, interior, end, and out-of-range timestamps. `ark-client-list/parts/10-screen.tsv` requires these functions for the
+`MovieScene` part of cooked screens.
