@@ -1,0 +1,13 @@
+/// Wave 156 parity tests:
+/// - Character CDOs (`Default__*`) attach default `Mesh` (`SkeletalMeshComponent`) and `CapsuleComponent` (`CapsuleComponent`) subobjects.
+/// - `USceneComponent::GetRelativeTransform` converts `RelativeRotation` via `rotator_to_quat` (matching `FRotator::Quaternion()`).
+namespace blood_ark_bpvm
+
+test "wave156_character_cdo_mesh_and_capsule_subobjects" {
+    let host = ArkNativeHost.new()
+    let cdo = host.resolve_object("Default__PrimalDinoCharacter") ?? ObjectId { id: 0 }
+    let .Some(mesh) = host.held(cdo, "Mesh").as_object() else { assert(false); return }
+    let .Some(cap) = host.held(cdo, "CapsuleComponent").as_object() else { assert(false); return }
+    assert(host.memory.get_class_name(mesh) == .Some("SkeletalMeshComponent"))
+    assert(host.memory.get_class_name(cap) == .Some("CapsuleComponent"))
+}

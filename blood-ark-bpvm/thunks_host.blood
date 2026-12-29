@@ -1928,6 +1928,14 @@ priv fn ensure_cdo_subobjects(mut host: ArkNativeHost, id: ObjectId, short: str)
             let cm = host.memory.spawn_object("${short}.CharacterMovement", "ShooterCharacterMovement")
             let _ = host.memory.try_set_property(id, "CharacterMovement", .Object(.Some(cm)))
         }
+        if host.held(id, "Mesh").as_object().is_none() {
+            let mesh = host.memory.spawn_object("${short}.Mesh", "SkeletalMeshComponent")
+            let _ = host.memory.try_set_property(id, "Mesh", .Object(.Some(mesh)))
+        }
+        if host.held(id, "CapsuleComponent").as_object().is_none() {
+            let cap = host.memory.spawn_object("${short}.CapsuleComponent", "CapsuleComponent")
+            let _ = host.memory.try_set_property(id, "CapsuleComponent", .Object(.Some(cap)))
+        }
     }
 }
 
