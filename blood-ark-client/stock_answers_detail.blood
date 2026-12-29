@@ -6,10 +6,11 @@ fn detail_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     if function == "FSlateFontMeasure::MeasureStringInternal" { return .Some(text_like_ark(n)) }
     if function == "FTextLayout::FlowLayout" { return .Some(flow_like_ark(n)) }
     if function == "ComputeBoundsScreenSize" { return .Some([detail_covers(detail_share_at(n[3], n[4], n[5]), n[2], n[0])]) }
-    if function == "ComputeLODForMeshes" {
+    if function == "ComputeLODForMeshes" || function == "FStaticMeshSceneProxy::GetLOD" {
         let covers = detail_covers(detail_share_at(n[4], n[5], n[6]), n[3], n[1])
         let sizes = n.slice(8u64, n.len())
-        return .Some([detail_level(sizes.view_of(), n[7].to_u64(), covers, if n[0] != 0.0f32 { DETAIL_SUPER } else { 1.0f32 }).to_f64().to_f32()])
+        let super_hold = if function == "FStaticMeshSceneProxy::GetLOD" { 1.0f32 / DETAIL_SUPER } else { DETAIL_SUPER }
+        return .Some([detail_level(sizes.view_of(), n[7].to_u64(), covers, if n[0] != 0.0f32 { super_hold } else { 1.0f32 }).to_f64().to_f32()])
     }
     if function == "FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced" {
         let l = LandLevels { by_root: n[3] != 0.0f32, factor: n[4], deepest: if n[5] < 100.0f32 { n[5].to_i64() } else { -1i64 } }

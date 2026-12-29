@@ -1,7 +1,7 @@
 namespace blood_ark_client
 
 fn answer_tracks(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
-    if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
+    if function.starts_with("AEF") { return .Some(bone_like_ark(function, n)) }
     .None
 }
 
