@@ -40,14 +40,14 @@ All new product, tooling, and engine development lives in Blood. Read the paused
 | `blood-ark-server/` | **Server:** the Blood dedicated server, meant to run the live maps | `.ark` v9 + `.arkprofile`/`.arktribe` saves, stock wire protocol, cooked collision. See [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md). |
 | `ark-server-list/` | **Server:** the list of everything ARK's own server does, and which of it ours has | Made from the stock server's code by a program; `blood run ark-server-list -- match`. |
 | `blood-ark-bpvm/` | **Server:** UE 4.5 Kismet Blueprint VM & AOT | Opcode codec, component reflection, native thunks, AOT compiler. See [docs/blood-ark-bpvm.md](docs/blood-ark-bpvm.md). |
-| `blood/panel/` | Private cluster web panel (`openark-panel`) | **Live in production (`gameservers.noisemakerjon.com`).** SQLite WAL (`pkg/bsqlite`), Google OAuth2/PKCE, Source RCON, Linux `HostOps`, INI/live-settings apply, mods/backups, the full `/api/v1` command table, client feed/SSE, `migrate` CLI. Replaced the Rust `ark-panel` website; [what is still missing](docs/blood-vertical-slice.md#still-missing). |
+| `blood/panel/` | Private cluster web panel (`openark-panel`) | **Live in production (`gameservers.noisemakerjon.com`).** Serves the website, full `/api/v1` command table, SQLite WAL (`pkg/bsqlite`), Google OAuth2/PKCE, Source RCON, Linux `HostOps`, INI/live-settings apply, mods/backups, client feed/SSE, and `migrate`/`follow`/`put-on` CLI. The Rust `ark` binary (`ark-render/crates/panel/`) remains only for server-side process verbs (`init`, `supervise`, `handover`, `split-save`, `unpack-mod`, `mcp`). |
 | `openark-blood-studio/` | Mod Studio + Mod Packer (`blood-ark-core` + `wgpu-native`) | A slice of the same Blood client and public desktop app, not a separate tool; its code is still its own package. Loads and renders real cooked ARK meshes, textures, UMG widgets, `UFont` atlases and `.uasset` files. |
 | `blood-ark-core/` | UE 4.5 `.uasset` codec + zero-alloc SoA movement kernel | **Active foundation.** Shared library imported by `openark-blood-studio/` via root `workspace.blood`. |
 | `openark-mod-check/` | Mod check: what a mod's action loses, changes or copies without saying so | **Active (Blood).** Runs the mod's own library on a small real world with no ARK and compares everything before and after. `docs/mod-check.md`. |
 | `blood/cli/` | Native developer CLI (`openark-cli`) | **Active dev tool.** `hygiene-check`, `status`, `maps-check`, `offset-lint`, `dev-check`, `symbols`, `files`, `search`, `lookup`, `have`, `pdb`, `vps`, `mod`, `server`, `setup-worktree`, `mod-pack`, `asset dump`. `openark hygiene-check` and other read-only checks use it when installed; `openark asset` needs it. `pdb … src` replays an earlier decompile from `~/.cache/openark/pdb-src` until the exe, PDB or decompiler changes. Build and test from the repo root (`blood test blood/cli`). |
 
 **Frozen / minimal live in-game shims (stock `ShooterGame.exe` / `ShooterGameServer` compatibility only):**
-- `ark-render/crates/ark-loader` (`d3d11.dll` proxy) and `ark-render/crates/ark-render` (`ark_payload.dll` hot-swappable client patches), plus `ark-stream` / `ark-texwire` (Tiny Streaming).
+- `ark-render/crates/ark-loader` (`d3d11.dll` proxy) and `ark-render/crates/ark-render` (`ark_payload.dll` hot-swappable client patches), plus `ark-stream` (Tiny Streaming).
 - `ark-render/crates/{arkfix,arkhook,ark-net-fast,livemods,modharness}` (Linux stock-server hooks and live mods).
 - `installer/` is the paused, legacy Rust Win32 `OpenARK.exe` patcher/CLI. `openark-blood-ui/` builds its replacement under the same file name, with the legacy command API, its `mcp` stdio server and a few flags of its own (`OpenARK.exe --help`); releases build only the Blood app. The app pins Blood `0.0.21` (`toolchain` in its `package.blood`), the first pinned version with a Windows download for the release runner.
 
@@ -108,9 +108,8 @@ This section applies only to the frozen D3D11 shim inside stock `ShooterGame.exe
 
 ## Docs
 
-- **Active Blood stack:** [docs/blood-vertical-slice.md](docs/blood-vertical-slice.md), [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md), [docs/blood-ark-bpvm.md](docs/blood-ark-bpvm.md), [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md), [docs/blood-ark-client.md](docs/blood-ark-client.md)
+- **Active Blood stack:** [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md), [docs/blood-ark-bpvm.md](docs/blood-ark-bpvm.md), [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md), [docs/blood-ark-client.md](docs/blood-ark-client.md)
 - **Frozen live-mod shims:** [docs/dino-books.md](docs/dino-books.md), [docs/dino-books-motion.md](docs/dino-books-motion.md), [docs/live-mod-add-speed.md](docs/live-mod-add-speed.md)
-- **Archived / historical notes:** [docs/unlanded-work.md](docs/unlanded-work.md), [docs/possible-mobile.md](docs/possible-mobile.md)
 
 ## Commands
 

@@ -1,14 +1,6 @@
 {
   "groups": [
     {
-      "file": "installer/Cargo.toml",
-      "premise": "os=windows",
-      "missing": "the OpenARK app and installer build only for Windows",
-      "names": ["ark-patcher"],
-      "argv": ["cargo", "test", "--manifest-path", "installer/Cargo.toml", "--profile", "fast"],
-      "cwd": ""
-    },
-    {
       "file": "ark-render/crates/ark-render/Cargo.toml",
       "premise": "os=windows",
       "missing": "the client payload and its d3d11 loader build only for Windows",

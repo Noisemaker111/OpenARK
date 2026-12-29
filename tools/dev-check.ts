@@ -135,7 +135,7 @@ export function planDevChecks(
       } else if (arkCrate === "arkswarm") {
         linuxArkCheck.add("arkswarm");
         linuxArkTest.add("arkswarm");
-      } else if (arkCrate === "arkhook" || arkCrate === "ark-net-fast" || arkCrate === "ark-stream" || arkCrate === "ark-texwire" || arkCrate === "dxbc") {
+      } else if (arkCrate === "arkhook" || arkCrate === "ark-net-fast" || arkCrate === "ark-stream" || arkCrate === "dxbc") {
         winArkRender.add("ark-render");
         linuxArkCheck.add(arkCrate);
         linuxArkTest.add(arkCrate);
