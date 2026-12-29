@@ -347,18 +347,25 @@ fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 n
 /// @derived UE4.5 StaticAllocateObject clears an object before its constructor runs
 fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> { s.values.get_view(name) }
 
-fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.scalar(name) is .Some(v) { v.as_flag() } else { false } }
-fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.scalar(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
+fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.property(name) is .Some(v) { v.as_flag() } else { false } }
+fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.property(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
 fn ClassSettings.number_or(s: ClassSettings, name: str, native: f32) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { native } }
 fn ClassSettings.flag_or(s: ClassSettings, name: str, native: bool) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { native } }
-fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.scalar(name) is .Some(v) { v.as_whole() } else { 0i32 } }
+fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.property(name) is .Some(v) { v.as_whole() } else { 0i32 } }
 fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.values.get_view(name) is .Some(v) { v.as_text() } else { "" } }
-fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> { if s.values.get_view(name) is .Some(v) { v.as_list() } else { Vec.new<Setting>() } }
+fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> {
+    if s.property(name) is .Some(.List { items }) { return items }
+    Vec.new<Setting>()
+}
 
 /// Read a dynamic array count without making a copy of all its elements.
 /// @derived UE4.5 TArray::Num
 fn ClassSettings.count_items(s: ClassSettings, name: str) -> i32 {
-    if s.values.get_view(name) is .Some(value) && value is .List { items } { return items.len().to_i32() }
+    if s.values.get_view(name) is .Some(value) {
+        if value is .List { items } { return items.len().to_i32() }
+        return 0i32
+    }
+    if s.property(name) is .Some(.List { items }) { return items.len().to_i32() }
     0i32
 }
 
@@ -392,7 +399,7 @@ fn Setting.field(v: Setting, name: str) -> Setting {
 /// A vector or rotation: three numbers, written whole by a Blueprint and by name by a constructor.
 /// @derived UE4.5 FVector and FRotator serialization
 fn ClassSettings.vector(s: ClassSettings, name: str) -> Vec3 {
-    let .Some(v) = s.values.get_view(name) else { return Vec3.zero() }
+    let .Some(v) = s.property(name) else { return Vec3.zero() }
     if v is .List { items } { return if items.len() == 3u64 { Vec3.new(items[0].as_number(), items[1].as_number(), items[2].as_number()) } else { Vec3.zero() } }
     let turned = v.field("Pitch").as_number() != 0.0f32 || v.field("Yaw").as_number() != 0.0f32 || v.field("Roll").as_number() != 0.0f32
     if turned { Vec3.new(v.field("Pitch").as_number(), v.field("Yaw").as_number(), v.field("Roll").as_number()) } else { Vec3.new(v.field("X").as_number(), v.field("Y").as_number(), v.field("Z").as_number()) }

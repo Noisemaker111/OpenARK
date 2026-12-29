@@ -602,8 +602,8 @@ pub fn read_cooked_recipe_of(roots: ArkMapRoots, mut book: ClassBook, kind: u16,
     r.auto_craft = s.on("bAutoCraftBlueprint")
     r.seconds = s.number("BlueprintTimeToCraft")
     r.least_seconds = least_time_to_make(s)
-    // Equipment is worn, not slotted.
-    r.slots = s.on("bCanSlot") && s.text("MyItemType") != "Equipment"
+    // The class is queried before it has an owner. ARK also checks blueprint status.
+    r.slots = s.allow_slotting(0u64, false) ?? return .None
     r.gives_nothing = made.times == 0i32
     if s.on("bOverrideRepairingRequirements") { r.repairs = .Some(asked_items(roots, mut book, s, "OverrideRepairingRequirements")) }
     r.repairs_scale = s.on("bScaleOverridenRepairingRequirements") || !s.text("WeaponTemplate").is_empty()
