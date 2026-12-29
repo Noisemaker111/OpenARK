@@ -1,0 +1,66 @@
+/// Offline unit tests for `client_network_runtime.blood` (UE4 networking, NetGUID, RepLayout,
+/// channels, HMAC-SHA1, and PendingNetGame handshake).
+namespace blood_ark_client
+
+test "fsha1_hmac_buffer matches RFC 2202 test vector 1" {
+    let key = Vec.filled<u8>(20u64, 0x0bu8)
+    let data = std.bytes.of_str("Hi There")
+    let mac = fsha1_hmac_buffer(key.view_of(), data.view_of())
+    assert(mac.len() == 20u64)
+    // RFC 2202 Test Case 1: b6173186 55057264 e28bc0b6 fb378c8e f146be00
+    assert(mac[0] == 0xb6u8 && mac[1] == 0x17u8 && mac[2] == 0x31u8 && mac[3] == 0x86u8)
+    assert(mac[16] == 0xf1u8 && mac[17] == 0x46u8 && mac[18] == 0xbeu8 && mac[19] == 0x00u8)
+}
+
+test "net_serialize structs round-trip cleanly" {
+    let b = NetBitStream.new()
+    let _ = net_serialize_fvector(mut b, 1.5f32, -2.25f32, 3.75f32, true)
+    let _ = net_serialize_quantize_normal(mut b, 0.0f32, 1.0f32, -1.0f32, true)
+    let item = NetItemInfo {
+        item_id_1: 11u32, item_id_2: 22u32, item_quantity: 5u32,
+        item_durability: 95.5f32, item_rating: 1.25f32, item_quality: 3u8, is_blueprint: true,
+    }
+    let _ = net_serialize_item_net_info(mut b, item, true)
+    assert(!b.is_error && b.get_data_pos_checked() == 0u64)
+    let (vx, vy, vz) = net_serialize_fvector(mut b, 0.0f32, 0.0f32, 0.0f32, false)
+    assert(vx == 1.5f32 && vy == -2.25f32 && vz == 3.75f32)
+    let (nx, ny, nz) = net_serialize_quantize_normal(mut b, 0.0f32, 0.0f32, 0.0f32, false)
+    assert(std.f32.abs(nx) < 0.001f32 && std.f32.abs(ny - 1.0f32) < 0.001f32 && std.f32.abs(nz + 1.0f32) < 0.001f32)
+    let out_item = net_serialize_item_net_info(mut b, NetItemInfo {
+        item_id_1: 0u32, item_id_2: 0u32, item_quantity: 0u32,
+        item_durability: 0.0f32, item_rating: 0.0f32, item_quality: 0u8, is_blueprint: false,
+    }, false)
+    assert(out_item == item)
+}
+
+test "net_guid_cache and package_map_client assign and commit GUIDs" {
+    let pm = PackageMapClient.new(true)
+    assert(pm.is_net_guid_authority())
+    let out = NetBitStream.new()
+    let g_dyn = pm.internal_write_object(mut out, 100u64, "/Game/Dino", true)
+    let g_stat = pm.internal_write_object(mut out, 200u64, "/Game/Rock", false)
+    assert(NetGuidCache.is_dynamic_object(g_dyn))
+    assert(!NetGuidCache.is_dynamic_object(g_stat))
+    assert(pm.get_object_from_net_guid(g_dyn) == .Some(100u64))
+    assert(pm.notify_bunch_commit() == 2u64)
+    assert(!pm.export_net_guid(g_dyn))
+}
+
+test "rep_layout, actor_channel, and pending_net_game handshake" {
+    let ch = ActorNetChannel.init(3u32)
+    ch.set_channel_actor(500u64, 1u64)
+    let props = Map.new<u16, u64>()
+    props.insert(1u16, 42u64)
+    props.insert(2u16, 99u64)
+    let out = NetBitStream.new()
+    let sent = ch.replicate_subobject(500u64, props, mut out)
+    assert(sent == 2u64 && !out.is_error)
+
+    let png = PendingNetGame.new("127.0.0.1:7777")
+    assert(png.do_init_initial_message())
+    assert(png.notify_control_message(1u8, "/Game/Maps/TheIslandSubMaps/TheIsland"))
+    assert(png.send_join())
+    assert(png.serialize_state() == 7u8)
+    png.tick(1.0f64)
+    png.finish_destroy()
+}
