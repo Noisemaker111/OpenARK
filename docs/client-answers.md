@@ -33,7 +33,9 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 /var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
 ```
 
-The command builds the small Blood program in `stock-answers/native-inputs/` on first use. It reads answer
+The command automatically fetches and caches [`Noisemaker111/blood-re`](https://github.com/Noisemaker111/blood-re)
+(pinned at `BLOOD_RE_REV` in `stock-answers/ark_image.py`) into `STOCK_ANSWERS_CACHE/blood-re-<sha>` and builds
+its small Blood program `native-inputs/` on first use. It reads answer
 headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader decodes instructions lazily through Capstone's `cs_disasm_iter` into one reused C `_cs_insn` buffer,
 skipping Capstone's per-instruction Python wrapper and detail copies. It binds immutable `bytes` buffers directly via
 `PyBytes_AsString` (falling back to a single per-function copy for other buffer types), skips already-visited block
@@ -45,7 +47,8 @@ signedness without per-instruction generator yields in `Reader.ways()`. A branch
 instruction holds its address, size, mnemonic, prefix and operand fields, including the segment, base, index, scale and
 displacement of a memory operand. Blocks share the register name lookup. They can be revisited without holding Capstone’s
 full instruction and detail buffers.
-The compiled Blood library in `stock-answers/native-flow/` computes which blocks every route passes through,
+The compiled Blood library `native-flow/` from [`Noisemaker111/blood-re`](https://github.com/Noisemaker111/blood-re)
+computes which blocks every route passes through,
 from the entry and back from all exits, using one bit per block and count-bucketed immediate post-dominator lookup
 for branch joins and loop checks. `Ways.__init__()` builds the CSR adjacency arrays directly in a single pass with a
 fast path for single-block functions. The same library exports `ark_refs` to scan executable bytes for RIP-relative
