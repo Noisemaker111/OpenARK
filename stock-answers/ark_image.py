@@ -104,9 +104,30 @@ def cached(name, make):
     return value
 
 
+def native_lib():
+    """Builds and caches the compiled Blood native-flow cdylib (`ark_flow` and `ark_refs`)."""
+    import ctypes
+    import hashlib
+    import tempfile
+    source = Path(__file__).resolve().parent / "native-flow"
+    identity = hashlib.sha256(subprocess.check_output(["blood", "--version"]))
+    for file in ("package.blood", "flow.blood"):
+        identity.update((source / file).read_bytes())
+    lib = KEEP / f"native-flow-{identity.hexdigest()[:20]}.so"
+    if not lib.exists():
+        KEEP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=KEEP) as d:
+            part = Path(d).resolve() / "flow.so"
+            subprocess.run(["blood", "build", "native_flow.flow", "--release", "--emit", "cdylib", "-o", part],
+                           cwd=source, check=True, stdout=subprocess.DEVNULL)
+            part.replace(lib)
+    return ctypes.CDLL(str(lib.resolve()))
+
+
 def read_references():
     """Every place in ARK's code that may name an address of its own data by how far away it is: (that address, less what is
     left of the instruction, and where the distance stands), by address."""
+    import ctypes
     from array import array
     raw = PROGRAM.read_bytes()
     pe = struct.unpack_from("<I", raw, 0x3C)[0]
@@ -117,15 +138,19 @@ def read_references():
         parts[raw[at:at + 8].rstrip(b"\0")] = struct.unpack_from("<4I", raw, at + 8)
     size, first, _, off = parts[b".text"]
     held, data = parts[b".data"][0], parts[b".data"][1]
-    code, out = raw[off:off + size], []
-    for shift in range(4):
-        at = first + shift
-        for far in memoryview(code)[shift:shift + (len(code) - shift) // 4 * 4].cast("i"):
-            if data <= at + far + 4 < data + held:
-                out.append((at + far, at))
-            at += 4
-    out.sort()
-    return array("q", [a for a, _ in out]), array("q", [b for _, b in out])
+    code = raw[off:off + size]
+    scan = native_lib().ark_refs
+    scan.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64,
+                     ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64]
+    scan.restype = ctypes.c_uint64
+    buf = (ctypes.c_uint8 * len(code)).from_buffer_copy(code)
+    total = scan(buf, len(code), first, data, held, 0, 0, 0, 0)
+    targets = array("q", [0]) * total
+    sites = array("q", [0]) * total
+    if total:
+        scan(buf, len(code), first, data, held, *targets.buffer_info(), *sites.buffer_info())
+    pairs = sorted(zip(targets, sites))
+    return array("q", (a for a, _ in pairs)), array("q", (b for _, b in pairs))
 
 
 def read_symbols():

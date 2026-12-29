@@ -17,7 +17,7 @@ from dataclasses import replace
 from functools import cached_property
 from types import SimpleNamespace
 
-from capstone import x86
+from capstone import Cs, _cs, _cs_insn, x86
 
 import ark_image as image
 import engine_calls
@@ -764,23 +764,7 @@ class Loop:
 
 @functools.lru_cache(maxsize=1)
 def native_flow():
-    import hashlib
-    import subprocess
-    import tempfile
-    from pathlib import Path
-    source = Path(__file__).resolve().parent / "native-flow"
-    identity = hashlib.sha256(subprocess.check_output(["blood", "--version"]))
-    for file in ("package.blood", "flow.blood"):
-        identity.update((source / file).read_bytes())
-    lib = image.KEEP / f"native-flow-{identity.hexdigest()[:20]}.so"
-    if not lib.exists():
-        image.KEEP.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=image.KEEP) as d:
-            part = Path(d).resolve() / "flow.so"
-            subprocess.run(["blood", "build", "native_flow.flow", "--release", "--emit", "cdylib", "-o", part],
-                           cwd=source, check=True, stdout=subprocess.DEVNULL)
-            part.replace(lib)
-    flow = ctypes.CDLL(str(lib.resolve())).ark_flow
+    flow = image.native_lib().ark_flow
     flow.argtypes = [ctypes.c_uint64] * 2 + [ctypes.c_void_p, ctypes.c_uint64] * 5
     flow.restype = ctypes.c_uint64
     return flow
@@ -840,6 +824,74 @@ def decoded_instruction(insn, register_name):
         operands.append(DecodedOperand(op.type, op.size, op.reg, op.imm, mem))
     return DecodedInstruction(insn.address, insn.size, sys.intern(insn.mnemonic), bytes(insn.prefix),
                               tuple(operands), register_name)
+
+
+_cs_disasm_iter = _cs.cs_disasm_iter
+_cs_disasm_iter.argtypes = [ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_size_t),
+                            ctypes.POINTER(ctypes.c_uint64), ctypes.c_void_p]
+_cs_disasm_iter.restype = ctypes.c_bool
+_cs_malloc = _cs.cs_malloc
+_cs_malloc.restype = ctypes.c_void_p
+_cs_free = _cs.cs_free
+_cs_free.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+
+
+class _CapstoneStream:
+    """Reuses one C `_cs_insn` buffer via `cs_disasm_iter`, avoiding CsInsn and ctypes detail copies."""
+
+    def __init__(self, md, register_name):
+        self.csh = md.csh
+        self.register_name = register_name
+        self.raw_ptr = _cs_malloc(self.csh)
+        if not self.raw_ptr:
+            raise MemoryError("cs_malloc failed")
+        self.insn = ctypes.cast(self.raw_ptr, ctypes.POINTER(_cs_insn)).contents
+
+    def __del__(self):
+        raw_ptr = getattr(self, "raw_ptr", None)
+        if raw_ptr:
+            self.raw_ptr = None
+            _cs_free(ctypes.c_void_p(raw_ptr), 1)
+
+    def iter_from(self, code, start, at):
+        off = at - start
+        total = len(code)
+        if off < 0 or off >= total:
+            return
+        # `ctypes.c_char_p` only points at the immutable `bytes` buffer up to the
+        # first NUL when passed directly, so copy the single function slice once.
+        buf = (ctypes.c_uint8 * (total - off)).from_buffer_copy(code, off)
+        p_buf = ctypes.c_void_p(ctypes.addressof(buf))
+        p_size = ctypes.c_size_t(total - off)
+        p_addr = ctypes.c_uint64(at)
+        csh = self.csh
+        raw_ptr = self.raw_ptr
+        insn = self.insn
+        reg_name = self.register_name
+        byref = ctypes.byref
+        intern = sys.intern
+        op_mem = x86.X86_OP_MEM
+        while _cs_disasm_iter(csh, byref(p_buf), byref(p_size), byref(p_addr), raw_ptr):
+            x = insn.detail.contents.arch.x86
+            raw_ops = x.operands
+            ops = []
+            for idx in range(x.op_count):
+                op = raw_ops[idx]
+                otype = op.type
+                if otype == op_mem:
+                    m = op.value.mem
+                    ops.append(DecodedOperand(otype, op.size, op.value.reg, op.value.imm,
+                                              AddressParts(m.segment, m.base, m.index, m.scale, m.disp)))
+                else:
+                    ops.append(DecodedOperand(otype, op.size, op.value.reg, op.value.imm, None))
+            yield DecodedInstruction(
+                insn.address,
+                insn.size,
+                intern(insn.mnemonic.decode("ascii")),
+                bytes(x.prefix),
+                tuple(ops),
+                reg_name,
+            )
 
 
 class Ways:
@@ -2284,15 +2336,24 @@ class Reader:
     def register_name(self):
         return functools.lru_cache(maxsize=512)(self.p.md.reg_name)
 
+    def decoded_from(self, code, start, at):
+        md = self.p.md
+        if isinstance(md, Cs) and md.detail:
+            stream = getattr(self, "_cs_stream", None)
+            if stream is None or stream.csh != md.csh:
+                stream = _CapstoneStream(md, self.register_name)
+                self._cs_stream = stream
+            return stream.iter_from(code, start, at)
+        return (decoded_instruction(insn, self.register_name) for insn in self.along(code, start, at))
+
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
         tables, straight = {}, set()
         while todo:
             here = []
-            for insn in self.along(code, start, at := todo.pop()):
+            for insn in self.decoded_from(code, start, at := todo.pop()):
                 if insn.address in insns:
                     break
-                insn = decoded_instruction(insn, self.register_name)
                 insns[insn.address] = insn
                 here.append(insn)
                 name = insn.mnemonic

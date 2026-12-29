@@ -167,6 +167,48 @@ class TestNativeDiagnostics(unittest.TestCase):
         reader.p.md = SimpleNamespace(disasm=decode)
         self.assertEqual(next(nb.Reader.along(reader, data, 4096, 4096)).mnemonic, "ret")
 
+    def test_capstone_stream_matches_disasm_and_handles_nul_bytes(self):
+        import capstone
+        from types import SimpleNamespace
+        from native_meaning import Reader, decoded_instruction
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        code = bytes.fromhex("488b448bf0 65488b042530000000 488b0500000000 7505 b800000000 f3a4 c3")
+        reader = Reader.__new__(Reader)
+        reader.p = SimpleNamespace(md=md)
+        expected = [decoded_instruction(i, reader.register_name) for i in reader.along(code, 4096, 4096)]
+        actual = list(reader.decoded_from(code, 4096, 4096))
+        self.assertEqual(
+            [(i.address, i.size, i.mnemonic, i.prefix, i.operands) for i in actual],
+            [(i.address, i.size, i.mnemonic, i.prefix, i.operands) for i in expected],
+        )
+
+    def test_native_refs_matches_python_scan(self):
+        import ctypes
+        from array import array
+        import ark_image as image
+        code = bytes.fromhex("9000100000 00000000 0f1f00 0410000000 488b05fc0f0000 c3")
+        first, data, held = 0x1000, 0x2000, 0x20
+        expected = []
+        for shift in range(4):
+            at = first + shift
+            for far in memoryview(code)[shift:shift + (len(code) - shift) // 4 * 4].cast("i"):
+                if data <= at + far + 4 < data + held:
+                    expected.append((at + far, at))
+                at += 4
+        expected.sort()
+        scan = image.native_lib().ark_refs
+        scan.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64,
+                         ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64]
+        scan.restype = ctypes.c_uint64
+        buf = (ctypes.c_uint8 * len(code)).from_buffer_copy(code)
+        total = scan(buf, len(code), first, data, held, 0, 0, 0, 0)
+        targets = array("q", [0]) * total
+        sites = array("q", [0]) * total
+        if total:
+            scan(buf, len(code), first, data, held, *targets.buffer_info(), *sites.buffer_info())
+        self.assertEqual(sorted(zip(targets, sites)), expected)
+
     def test_selection_preserves_requested_order_duplicates_and_filter(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(nb, "ROOT", Path(tmp)):
             stock = Path(tmp) / "ark-client-list"
