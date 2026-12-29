@@ -57,8 +57,8 @@ fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, 
 }
 
 /// Validate snap point compatibility between a placed structure and a target parent structure.
-/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo, BPAllowSnappingWith
-/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith
+/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo, BPAllowSnappingWith, BPTreatAsFoundationForSnappedStructure, BPOverrideSnappedToTransform
+/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith APrimalStructure::BPTreatAsFoundationForSnappedStructure APrimalStructure::BPOverrideSnappedToTransform
 fn ClientScripts.snap_valid(mut s: ClientScripts, piece: blood_ark_bpvm.ObjectId, parent: blood_ark_bpvm.ObjectId, snap_index: i32) -> bool {
     if !s.host.is_valid_object(piece) || !s.host.is_valid_object(parent) { return false }
     if !s.host.is_a(piece, "PrimalStructure") || !s.host.is_a(parent, "PrimalStructure") { return false }
@@ -71,6 +71,8 @@ fn ClientScripts.snap_valid(mut s: ClientScripts, piece: blood_ark_bpvm.ObjectId
     if s.host.raise(parent, "IsValidSnapPointTo", [.Object(.Some(piece)), .Int(snap_index)]) is .Some(.Bool(ok)) && !ok {
         return false
     }
+    let _ = s.host.raise(parent, "BPTreatAsFoundationForSnappedStructure", [.Object(.Some(piece))])
+    let _ = s.host.raise(piece, "BPOverrideSnappedToTransform", [.Object(.Some(parent)), .Int(snap_index), .Vector(blood_ark_bpvm.Vec3.zero()), .Rotator(blood_ark_bpvm.Rotator.zero())])
     true
 }
 

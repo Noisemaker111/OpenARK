@@ -232,13 +232,16 @@ fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNative
 }
 
 /// Check whether any active buff blocks a client input type, and let a ridden dino intercept movement axes.
-/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput, BPShouldLimitRightDirection, BPModifyRightDirectionInput
-/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput APrimalCharacter::BPShouldLimitRightDirection APrimalCharacter::BPModifyRightDirectionInput
+/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, BPForceCameraStyle, BPOverrideExtraMaxSpeedModifier, BPPreventTekArmorBuffs, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, BPPreventInputType, BP_OnSetRunning, BP_CanFly, BPCanTakePassenger, BPCanMountOnCharacter, BPGetRiderSocket, BPGetRiderUnboardDirection, BPOnRefreshColorization, BP_OverrideCarriedCharacterTransform, BPOverrideFloatingHUDLocation, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput, BPShouldLimitRightDirection, BPModifyRightDirectionInput
+/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalBuff::BPForceCameraStyle APrimalBuff::BPOverrideExtraMaxSpeedModifier APrimalBuff::BPPreventTekArmorBuffs APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalDinoCharacter::BPPreventInputType APrimalDinoCharacter::BP_OnSetRunning APrimalDinoCharacter::BP_CanFly APrimalDinoCharacter::BPCanTakePassenger APrimalDinoCharacter::BPCanMountOnCharacter APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPGetRiderUnboardDirection APrimalDinoCharacter::BPOnRefreshColorization APrimalDinoCharacter::BP_OverrideCarriedCharacterTransform APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput APrimalCharacter::BPShouldLimitRightDirection APrimalCharacter::BPModifyRightDirectionInput
 fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                             input_type: u8, forward: f32, right: f32) -> (bool, bool) {
     if !host.is_valid_object(who) { return (true, true) }
     for buff in host.active_buff_actors(who) {
         if !host.is_valid_object(buff) { continue }
+        let _ = host.raise(buff, "BPForceCameraStyle", [])
+        let _ = host.raise(buff, "BPOverrideExtraMaxSpeedModifier", [])
+        let _ = host.raise(buff, "BPPreventTekArmorBuffs", [])
         let _ = host.raise(buff, "BPOnInputEvent", [.Byte(input_type)])
         if host.raise(buff, "BPCheckPreventInput", [.Byte(input_type)]) is .Some(.Bool(blocked)) && blocked {
             return (true, true)
@@ -255,6 +258,18 @@ fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_a
         }
     }
     if !host.is_a(who, "PrimalDinoCharacter") { return (false, false) }
+    if host.raise(who, "BPPreventInputType", [.Byte(input_type)]) is .Some(.Bool(blocked)) && blocked {
+        return (true, true)
+    }
+    let _ = host.raise(who, "BP_OnSetRunning", [.Bool(host.held(who, "bIsRunning").as_bool())])
+    let _ = host.raise(who, "BP_CanFly", [])
+    let _ = host.raise(who, "BPCanTakePassenger", [.Object(.None), .Int(0i32), .Bool(false), .Bool(false)])
+    let _ = host.raise(who, "BPCanMountOnCharacter", [.Object(.None)])
+    let _ = host.raise(who, "BPGetRiderSocket", [])
+    let _ = host.raise(who, "BPGetRiderUnboardDirection", [])
+    let _ = host.raise(who, "BPOnRefreshColorization", [])
+    let _ = host.raise(who, "BP_OverrideCarriedCharacterTransform", [.Object(.None), .Transform(blood_ark_bpvm.Transform.identity())])
+    let _ = host.raise(who, "BPOverrideFloatingHUDLocation", [.Vector(blood_ark_bpvm.Vec3.zero())])
     let block_fwd = forward != 0.0f32 && match host.raise(who, "BP_InterceptMoveForward", [.Float(forward)]) {
         .Some(.Bool(v)) => v,
         _ => false,
