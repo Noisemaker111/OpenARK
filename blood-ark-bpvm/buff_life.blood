@@ -107,6 +107,13 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         PropertyEntry { name: "ViewPitchMax", val: .Float(87.0f32) },
     ]
     host.register_class(move spcm)
+    // @derived ShooterGameServer.pdb Z_Construct_UEnum_ShooterGame_EHUDElement*, Z_Construct_UEnum_Slate_ETextJustify, EProgressBarFillType
+    host.choices.insert("ehudelementtype", Choices { names: ["EHUDElementType::Text", "EHUDElementType::ProgressBar", "EHUDElementType::Image"], shown: [] })
+    host.choices.insert("ehudelementhorizontalalignment", Choices { names: ["EHUDElementHorizontalAlignment::Center", "EHUDElementHorizontalAlignment::Left", "EHUDElementHorizontalAlignment::Right"], shown: [] })
+    host.choices.insert("ehudelementverticalalignment", Choices { names: ["EHUDElementVerticalAlignment::Center", "EHUDElementVerticalAlignment::Top", "EHUDElementVerticalAlignment::Bottom"], shown: [] })
+    host.choices.insert("ehudelementanchormode", Choices { names: ["EHUDElementAnchorMode::Specified", "EHUDElementAnchorMode::QuickbarLeft", "EHUDElementAnchorMode::QuickbarRight", "EHUDElementAnchorMode::QuickbarTop"], shown: [] })
+    host.choices.insert("etextjustify", Choices { names: ["ETextJustify::Left", "ETextJustify::Center", "ETextJustify::Right"], shown: [] })
+    host.choices.insert("eprogressbarfilltype", Choices { names: ["EProgressBarFillType::LeftToRight", "EProgressBarFillType::RightToLeft", "EProgressBarFillType::FillFromCenter", "EProgressBarFillType::TopToBottom", "EProgressBarFillType::BottomToTop"], shown: [] })
 }
 
 /// One change a buff or an item works into a character's value over time.
