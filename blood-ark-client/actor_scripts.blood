@@ -36,6 +36,7 @@ fn ClientScripts.new(level: str) -> ClientScripts {
     host.is_server = false
     host.is_dedicated_server = false
     host.memory.compiles_when_called = true
+    structure_defaults(mut host.memory)
     if !level.is_empty() { host.map_name = level.clone() }
     ClientScripts { host: move host, actors: Map.new(), loaded: Set.new() }
 }
@@ -70,6 +71,7 @@ fn ClientScripts.load_class(mut s: ClientScripts, files: DropContent, package: s
     let class = s.host.memory.class_of_package(package)
     let def = s.host.memory.classes.get_view(class.lower()) ?? return .None
     if !def.path.lower().starts_with("${package.lower()}.") { return .None }
+    if s.host.class_is_child_of(class, "PrimalStructure") { s.inherit_structure_defaults(class) }
     .Some(class)
 }
 
@@ -158,7 +160,8 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         }
         if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
         let array = n.which > 0u32 || n.index + 1u64 < class.values.len() && class.values[n.index + 1u64].name == n.name
-        let previous = if array || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
+        let refresh = part.told && (n.name == "CurrentVariant" || n.name == "StructureColors") && s.host.is_a(id, "PrimalStructure")
+        let previous = if array || refresh || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
         if previous is .None && !array && !part.notify.is_empty() {
             previous = s.value(part.ty, part.ty.nothing()) ?? .None
         }
@@ -168,6 +171,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             items[n.which.to_u64()] = move value
             value = .Array(move items)
         }
+        if refresh && previous != value && queued.insert(n.name.clone()) { life.push(n.name.clone()) }
         if !part.notify.is_empty() && previous != value && queued.insert(part.notify.clone()) {
             notices.push((part.notify.clone(), move previous))
         }
@@ -178,7 +182,8 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     if mode is .Some(packed) && s.host.is_valid_object(id) { s.host.apply_network_mode(id, packed) }
     for name in life {
         if !s.host.is_valid_object(id) { return }
-        if name == "bIsSleeping" { s.host.client_sleep_changed(id) }
+        if name == "StructureColors" || name == "CurrentVariant" { s.refresh_structure(id, name) }
+        else if name == "bIsSleeping" { s.host.client_sleep_changed(id) }
         else if s.host.held(id, name).as_bool() { s.host.client_set_death(id, true) }
     }
     for notice in notices {

@@ -170,6 +170,14 @@ selection. The client checks the target and its current offer again before actin
 request separately from a local action. The cone uses actor origins, so it can differ from the
 game’s collision trace. The full radial menu, timed activation and component replies remain open.
 
+On a remote container, `NetSetContainerActive` updates the fuel class, colour and time before
+the activation or deactivation script runs. A repeated state only updates those fields. An unknown
+fuel class leaves the message unapplied and appears in `gaps`. Replicating the active bit alone
+does not run either event. Structures receive colour and variant refreshes over the actor channel.
+A replicated change runs its callback after the other fields in the update have been applied.
+Inherited flags control each event. This covers the main structure, leaving attached cosmetic meshes,
+fuel consumption, power simulation and rendering outside these callbacks.
+
 Mod Studio's local world accepts `placement:<item>=<forward>,<right>`. It finds a single matching
 item class in the survivor's inventory and checks the terrain at those offsets in Unreal units.
 The item's inherited StructureToBuild names the piece to construct. The client asks its ordinary

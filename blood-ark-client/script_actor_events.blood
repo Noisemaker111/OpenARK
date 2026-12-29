@@ -10,6 +10,20 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
     for event in ["BPGetMultiUseEntries", "BPClientDoMultiUse"] {
         s.enabled_handler(obj, class, "bBlueprintMultiUseEntries", event, mut out)
     }
+    if s.host.class_is_child_of(class, "PrimalStructure") {
+        let layout = s.actor_calls.get_view(class) ?? return out
+        if s.host.class_is_child_of(class, "PrimalStructureItemContainer") && receives_structure_call(layout, "NetSetContainerActive") {
+            for event in ["BPContainerActivated", "BPContainerDeactivated"] {
+                s.enabled_handler(obj, class, "bUseBPActivated", event, mut out)
+            }
+        }
+        if s.host.held(obj, "bAllowStructureColors").as_bool() && receives_structure_call(layout, "BPNetRefreshStructureColors") {
+            s.enabled_handler(obj, class, "bUseBPRefreshedStructureColors", "BPRefreshedStructureColors", mut out)
+        }
+        if receives_structure_call(layout, "MultiRefreshVariantSettings") {
+            s.enabled_handler(obj, class, "bUseBPOnVariantSwitch", "BPOnVariantSwitch", mut out)
+        }
+    }
     if !buff && !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
     let ticks = !(s.host.held(obj, "bCanEverTick") is .Bool(false)) && !s.host.held(obj, "bTickFunctionDisabled").as_bool()
     if buff {
@@ -49,6 +63,11 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
         }
     }
     out
+}
+
+fn receives_structure_call(layout: WireClass, name: str) -> bool {
+    let call = layout.call(name) ?? return false
+    !call.to_server && !call.script && structure_message(name)
 }
 
 fn ClientScripts.enabled_handler(s: ClientScripts, obj: blood_ark_bpvm.ObjectId, class: str, flag: str, event: str, mut out: Vec<(str, str)>) {
@@ -97,6 +116,7 @@ fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Std
             if seen.contains(package) || !mounted_blueprint(package) { continue }
             let class = s.load_class(files, package) ?? continue
             let _ = seen.insert(package.clone())
+            if s.host.class_is_child_of(class, "PrimalStructure") { s.prepare_actor_calls(files, package, class) }
             for binding in s.enabled_handlers(class) {
                 let method = binding.1.split("::")[1].clone()
                 let available = match method {
