@@ -614,6 +614,17 @@ priv fn ArkNativeHost.lend_buff_values(mut host: ArkNativeHost, buff: ObjectId, 
     }
 }
 
+/// A network reference can arrive after BeginPlay. Only set up the buff once the wearer exists.
+/// @derived ShooterGame.pdb APrimalBuff::BeginPlay, SetupForInstigator
+pub fn ArkNativeHost.client_buff_wearer(mut host: ArkNativeHost, buff: ObjectId, old: Option<ObjectId>) {
+    if host.is_server || !host.begun.contains(buff.id) || host.held_flag(buff, "bDeactivated") { return }
+    if old is .Some(previous) { host.forget_buff(previous, buff) }
+    if host.held_flag(buff, "bUsesInstigator") && host.wearer(buff).is_none() { return }
+    host.keep(buff, "FNameInt", .Int(host.name_number(buff)))
+    host.set_up_buff(buff)
+    if host.is_valid_object(buff) && host.held_flag(buff, "bUseBuffTickClient") { host.plan_client_tick(buff) }
+}
+
 /// What a buff does to whoever wears it as it starts.
 /// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator (0x0042dc40)
 fn ArkNativeHost.set_up_buff(mut host: ArkNativeHost, buff: ObjectId) {
@@ -649,7 +660,7 @@ fn ArkNativeHost.set_up_buff(mut host: ArkNativeHost, buff: ObjectId) {
     }
     if host.held_flag(buff, "bOverrideInventoryWeightMultipliers") || host.held_flag(buff, "bUseInventoryWeightMultipliers") { host.keep(w, "bForceRefreshWeight", .Bool(true)) }
     if host.held_flag(buff, "bPreventJump") { host.keep(w, "bPreventJump", .Bool(true)) }
-    if !host.is_loading_save { host.end_buffs_of(buff, w, "BuffClassesToCancelOnActivation") }
+    if host.is_server && !host.is_loading_save { host.end_buffs_of(buff, w, "BuffClassesToCancelOnActivation") }
     if told { let _ = host.raise(buff, "BPSetupForInstigator", [given.clone()]) }
     if !host.held_flag(buff, "bDeactivated") {
         let others = host.active_buff_actors(w)
@@ -791,7 +802,7 @@ pub fn ArkNativeHost.end_buff(mut host: ArkNativeHost, buff: ObjectId) {
         }
         host.keep(buff, "BuffedCharacters", .Array([]))
     }
-    if who is .Some(w) {
+    if host.is_server && who is .Some(w) {
         let next = class_arg_name(if host.held_flag(buff, "bUseBPOverrideBuffToGiveOnDeactivation") {
             host.raise(buff, "BPOverrideBuffToGiveOnDeactivation", []) ?? .None
         } else {

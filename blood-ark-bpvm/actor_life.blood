@@ -67,7 +67,7 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     if !host.is_server {
         let _ = host.raise(who, "ReceiveBeginPlay", [])
         if !host.is_valid_object(who) { return false }
-        if host.is_a(who, "PrimalBuff") && host.held_flag(who, "bUseBuffTickClient") { host.plan_client_tick(who) }
+        if host.is_a(who, "PrimalBuff") { host.client_buff_wearer(who, .None) }
         if host.is_a(who, "PrimalCharacter") && host.held_flag(who, "bUseBPTimerNonDedicated") { host.plan_character_tick(who) }
         return true
     }
@@ -91,6 +91,7 @@ priv fn ArkNativeHost.ticks_by_itself(host: ArkNativeHost, who: ObjectId) -> boo
     if !host.is_server {
         return host.class_has_script(class, "ReceiveTick")
             || host.class_has_script(class, "BuffTickClient") && host.class_is_child_of(class, "PrimalBuff")
+            || host.class_has_script(class, "RidingTick") && host.class_is_child_of(class, "PrimalDinoCharacter")
             || host.class_has_script(class, "BPTimerNonDedicated") && host.class_is_child_of(class, "PrimalCharacter")
     }
     if !host.class_has_script(class, "ReceiveTick") { return false }
@@ -113,7 +114,11 @@ pub fn ArkNativeHost.tick_actors(mut host: ArkNativeHost, dt: f32) {
             let who = due[i]
             let _ = host.raise(who, "ReceiveTick", [.Float(dt)])
             if !host.is_valid_object(who) { continue }
-            if host.is_a(who, "PrimalCharacter") { host.tick_character_script(who) }
+            if host.is_a(who, "PrimalCharacter") {
+                host.tick_character_script(who)
+                if host.is_valid_object(who) && host.held_flag(who, "bHasRider") && host.is_dino(who) && !host.is_dead(who)
+                    && host.object_prop(who, "Rider") is .Some(rider) && host.is_valid_object(rider) { host.creature_ticks_ridden(who, dt) }
+            }
             else if host.is_a(who, "PrimalBuff") { host.tick_client_buff(who) }
         }
     }

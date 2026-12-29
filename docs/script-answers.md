@@ -108,8 +108,11 @@ timers and latent continuations with the client flags.
 The world clock advances once before the actors tick. Characters with an enabled non-dedicated timer
 set the next deadline before calling their script. A buff passes the elapsed time to its client script
 and then schedules its next tick, using the remote interval when another player controls the wearer.
+The wearer receives the buff before its setup event. A client deactivation message removes it.
+Replicated riders trigger the creature and its active buffs after all fields in the bunch are written.
+If a rider or wearer arrives later, the latest unresolved reference waits for that actor's own channel.
 Both timers wait until the deadline has passed and work on classes with no ordinary tick script.
-`blood run blood-ark-client -- script-clocks <packages> <Content>...` reads the enable flags and prints
+`blood run blood-ark-client -- script-actor-events <packages> <Content>...` reads the enable flags and prints
 each enabled class, flag and fully qualified handler. A timer enabled only during play can run but has
 no evidence from the class defaults.
 
