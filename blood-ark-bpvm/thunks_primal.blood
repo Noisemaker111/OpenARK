@@ -1243,6 +1243,12 @@ pub fn call_primal_thunk(
             let said: str = trimmed.to_owned()
             let .Some(own) = target else { return .Some(.Some(.Str(move said))) }
             if !host.is_a(own, "PrimalDinoCharacter") { return .Some(.Some(.Str(move said))) }
+            if host.held(own, "MyCharacterStatusComponent").as_object() is .Some(st) && !host.held_flag(own, "bDisableLevelDisplay") {
+                let base_lvl = match host.held(st, "BaseCharacterLevel") { .Int(n) => n, _ => 1i32 }
+                let extra_lvl = host.held(st, "ExtraCharacterLevel").as_i32()
+                let lvl = base_lvl + extra_lvl
+                if lvl > 0i32 { said = "$said - Lvl $lvl" }
+            }
             if host.held(own, "TargetingTeam").as_i32() < 50000i32 {
                 let low = ascii_lower(said)
                 let vowel = low.starts_with("a") || low.starts_with("e") || low.starts_with("i") || low.starts_with("o") || low.starts_with("u")
