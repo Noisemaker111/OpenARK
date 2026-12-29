@@ -721,7 +721,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb AShooterProjectile::BPDestroyLikeDamage (0xf2f980)
+        // @derived ShooterGameServer.pdb AShooterProjectile::BPDestroyLikeDamage (0xf2f980), LifeSpanExpired (0xf22340)
         "bpdestroylikedamage" => {
             if target is .Some(id) {
                 let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
@@ -729,7 +729,14 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                     if host.held_flag(id, "bDontFragmentOnDamage") { host.keep(id, "bFragmentate", .Bool(false)) }
                     host.keep(id, "bDestroyedByDamage", .Bool(true))
                     let at = host.get_actor_location(id)
-                    host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+                    let vel = match host.held(id, "MovementComp").as_object() {
+                        .Some(mc) => match host.held(mc, "Velocity") { .Vector(v) => v, _ => Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+                        .None => host.get_actor_velocity(id)
+                    }
+                    let vl = vel.len()
+                    let vd = if vl > 1.0e-4f32 { Vec3.new(vel.x / vl, vel.y / vl, vel.z / vl) } else { Vec3.zero() }
+                    let impact_normal = Vec3.new(-vd.x, -vd.y, -vd.z)
+                    host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: Vec3.zero(), impact_normal, user_id: 0u32, face_index: 0i32 }, .None)
                 }
             }
             .None
