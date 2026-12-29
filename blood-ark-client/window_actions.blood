@@ -193,20 +193,23 @@ fn handle_e_interact(
     let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
     if e_down && !prev_e_down && !inv_ui_on {
         if flyer_ctrl.mounted {
-            surv = flyer_ctrl.dismount_to_survivor(terrain, colliders, surv.stats)
             let dg_out = mounted_dino_guid
-            mounted_dino_guid = 0u32
+            let leaving = true
             match std.mem.replace(mut live_sess_opt, .None) {
                 .Some(sess) => {
                     let target_dg = if dg_out != 0u32 { dg_out } else { sess.first_replicated_dino_guid() ?? 0u32 }
-                    if target_dg != 0u32 {
-                        let _ = sess.send_dismount_dino_rpc(target_dg)
+                    if target_dg != 0u32 { leaving = sess.send_dismount_dino_rpc(target_dg) }
+                    if leaving && target_dg != 0u32 {
                         let _ = sess.send_clear_rider_rpc(target_dg, 1i32)
                         write_line("dino_dismount: dino_guid=$target_dg")
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
                 .None => {}
+            }
+            if leaving {
+                surv = flyer_ctrl.dismount_to_survivor(terrain, colliders, surv.stats)
+                mounted_dino_guid = 0u32
             }
             prev_e_down = e_down
             return
@@ -237,7 +240,7 @@ fn handle_e_interact(
                     }
                 }
                 if best_door != 0u32 {
-                    let sent = sess.send_toggle_container_rpc(best_door)
+                    let sent = sess.send_actor_use(best_door, MULTI_USE_ACCESS_INVENTORY)
                     write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
                     handled = true
                 } else if best_bed > 0i32 {
@@ -262,7 +265,7 @@ fn handle_e_interact(
                 } else if find_nearest_remote_human(sess.actors, p_ue_x, p_ue_y, 450.0f32) is .Some(hg) {
                     if sess.rpc_events.pending_tribe_inviter_guid == hg {
                         let sent = sess.send_tribe_accept_rpc(hg)
-                        sess.rpc_events.pending_tribe_inviter_guid = 0u32
+                        if sent { sess.rpc_events.pending_tribe_inviter_guid = 0u32 }
                         write_line("tribe_accept: inviter_guid=$hg rpc_sent=$sent")
                     } else {
                         let sent = sess.send_tribe_invite_rpc(hg)

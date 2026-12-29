@@ -293,7 +293,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                 .Call(guid, bits, payload) => {
                     let id = s.actors.lookup(guid) ?? continue
                     if !s.host.is_valid_object(id) { continue }
-                    let local = sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
+                    let local = guid == pc || sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
                     s.actor_message(files, id, local, sess.guid_cache, bits, payload.view_of())
                 }
                 .Closed(guid) => { s.close_actor(guid) }

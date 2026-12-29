@@ -8,13 +8,7 @@ pub const MULTI_USE_DEMOLISH_STRUCTURE: i32 = 201i32
 /// Sends `ServerMultiUse(struct_guid, 201)` to demolish an owned structure on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb APrimalStructure::ServerDemolish, MULTI_USE_DEMOLISH (201)
 pub fn LiveUdpSession.send_demolish_structure_rpc(mut sess: LiveUdpSession, struct_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || struct_guid == 0u32 { return false }
-    let body = build_server_multi_use_rpc_bunch(struct_guid, MULTI_USE_DEMOLISH_STRUCTURE)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_actor_use(struct_guid, MULTI_USE_DEMOLISH_STRUCTURE)
 }
 
 /// Encodes `AShooterPlayerController::ServerDropFromRemoteInventory(InventoryComp, ItemID)` (RPC 268).

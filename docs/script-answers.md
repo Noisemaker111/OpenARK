@@ -116,6 +116,15 @@ Both timers wait until the deadline has passed and work on classes with no ordin
 each enabled class, flag and fully qualified handler. A timer enabled only during play can run but has
 no evidence from the class defaults.
 
+Before sending a mount, dismount, tribe invitation or acceptance, door or container toggle, or demolition,
+the client asks the target and its active buffs for their script entries. The controller and target
+are the objects of this connection. An actor entry with the selected index can disable the request
+or handle it locally. An entry for a component cannot replace one for an actor. The ordered channel
+queue delivers ClientDoMultiUse replies to the named actor, including when the controller has no
+animation graph. Both paths require the actor's Blueprint use flag. BPTryMultiUse stays on the server.
+The binding list includes menu requests only for structures the window recognizes.
+This covers the window's existing actions. The full radial menu and component replies remain open.
+
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.

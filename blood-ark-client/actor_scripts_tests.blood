@@ -565,3 +565,82 @@ test "client scripts attach a buff to its wearer and deactivate once on the mult
         assert(s.host.remote_calls.is_empty() && s.host.script_faults.is_empty())
     }
 }
+
+test "use selection distinguishes actor entries, disabled entries and client-only entries" {
+    let entry = blood_ark_bpvm.Value.Struct { type_name: "MultiUseEntry", fields: [] }
+    entry = entry.with_struct_field("UseIndex", .Int(801i32))
+    entry = entry.with_struct_field("bClientSideOnly", .Bool(true))
+    assert(actor_use_route([entry.clone()], 801i32) is .Local)
+    assert(actor_use_route([entry.clone()], 802i32) is .Server)
+    entry = entry.with_struct_field("bDisableUse", .Bool(true))
+    assert(actor_use_route([entry.clone()], 801i32) is .Disabled)
+    let component = blood_ark_bpvm.ObjectId { id: 8u64 }
+    entry = entry.with_struct_field("ForComponent", .Object(.Some(component)))
+    assert(actor_use_route([entry.clone()], 801i32) is .Server)
+}
+
+test "client use passes through the controller and never runs the server selection script" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalStructure"))
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "TargetingTeam", val: .Int(35i32) })
+        s.host.memory.register_class(move parent)
+        for name in ["BPGetMultiUseEntries", "BPClientDoMultiUse", "BPTryMultiUse"] { copy_on(mut s, name, "TargetingTeam") }
+        let actor = sample_spawn("/Game/Parent.Default__Parent_C")
+        s.open_actor(actor, "Parent", WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(actor.guid) else { assert false; return }
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        s.actors.insert(20u32, pc)
+        let layout = wire_class("AShooterPlayerController")
+        s.actor_calls.insert("ShooterPlayerController", layout.clone())
+        let w = actor_request(layout, "ClientDoMultiUse", [wire_object(actor.guid), wire_whole(-17i32)])?
+        let .Some(h) = read_actor_message(layout, w.num_bits, w.buf.view_of())? else { assert false; return }
+        assert(h.word("ForObject").n.to_u32() == actor.guid && h.word("UseIndex").i32() == -17i32)
+        let files = drop_content("")
+        let cache = ClientNetGuidCache.new()
+        s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+        assert(!s.host.has_run("Parent", "BPClientDoMultiUse"))
+        s.host.keep(id, "bBlueprintMultiUseEntries", .Bool(true))
+        assert(s.actor_use(20u32, actor.guid, -17i32) is .Server)
+        assert(s.host.has_run("Parent", "BPGetMultiUseEntries"))
+        s.actor_message(files, pc, false, cache, w.num_bits, w.buf.view_of())
+        assert(!s.host.has_run("Parent", "BPClientDoMultiUse"))
+        s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.held(id, "BPClientDoMultiUse").as_i32() == 35i32)
+        assert(!s.host.has_run("Parent", "BPTryMultiUse"))
+        s.close_actor(actor.guid)
+        s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.script_faults.is_empty())
+    }
+}
+
+@tag("game-files")
+test "the player controller receives a use reply without an animation graph" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let package = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint"
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let .Some(layout) = s.actor_calls.get_view(class) else { assert false; return }
+        let w = actor_request(layout, "ClientDoMultiUse", [wire_object(14u32), wire_whole(600i32)])?
+        let .Some(h) = read_actor_message(layout, w.num_bits, w.buf.view_of())? else { assert false; return }
+        assert(h.word("UseIndex").i32() == 600i32)
+        let chest = "/Game/Genesis/Missions/Gather/GatherMissionChest"
+        let .Some(target) = s.load_class(files, chest) else { assert false; return }
+        let listeners = s.enabled_handlers(target)
+        assert(listeners.contains(("bBlueprintMultiUseEntries", "$chest::BPClientDoMultiUse")))
+        assert(listeners.contains(("bBlueprintMultiUseEntries", "$chest::BPGetMultiUseEntries")))
+        let a = sample_spawn("$chest.Default__$target")
+        a.guid = 14u32
+        s.open_actor(a, target, WireSaid.new(), [])
+        let pc = s.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .None)
+        s.actors.insert(20u32, pc)
+        let _ = s.actor_use(20u32, a.guid, 600i32)
+        assert(s.host.has_run(target, "BPGetMultiUseEntries"))
+        s.actor_message(files, pc, true, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+        assert(s.host.has_run(target, "BPClientDoMultiUse"))
+        assert(!s.host.has_run(target, "BPTryMultiUse"))
+    }
+}
