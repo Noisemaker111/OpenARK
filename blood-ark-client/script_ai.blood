@@ -50,8 +50,8 @@ fn ClientScripts.step_behavior_tree_node(mut s: ClientScripts, node: blood_ark_b
 }
 
 /// Dispatch Dino AI controller targeting, neighbor notification, and construction callbacks.
-/// @derived ShooterGame.pdb APrimalDinoAIController::UserConstructionScript, ReceiveBeginPlay, ReceiveTick, OnPossess, ChangedAITarget, BPGetTargetingDesire, BPNotifyTargetSet, BPShouldNotifyNeighbor, BPShouldNotifyAnyNeighbor, BPSetupFindTarget, BPForceAllowTarget, BPAllowTargeting, BPOnTargetLost, BPOverrideTargetLocation, BPUpdateBestTarget, BPOnFleeEvent, BP_TamedOverrideHorizontalLandingRange
-/// @runs APrimalDinoAIController::UserConstructionScript APrimalDinoAIController::ReceiveBeginPlay APrimalDinoAIController::ReceiveTick APrimalDinoAIController::OnPossess APrimalDinoAIController::ChangedAITarget APrimalDinoAIController::BPGetTargetingDesire APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::BPShouldNotifyNeighbor APrimalDinoAIController::BPShouldNotifyAnyNeighbor APrimalDinoAIController::BPSetupFindTarget APrimalDinoAIController::BPForceAllowTarget APrimalDinoAIController::BPAllowTargeting APrimalDinoAIController::BPOnTargetLost APrimalDinoAIController::BPOverrideTargetLocation APrimalDinoAIController::BPUpdateBestTarget APrimalDinoAIController::BPOnFleeEvent APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange
+/// @derived ShooterGame.pdb APrimalDinoAIController::UserConstructionScript, ReceiveBeginPlay, ReceiveTick, OnPossess, ChangedAITarget, BPGetTargetingDesire, BPNotifyTargetSet, BPShouldNotifyNeighbor, BPShouldNotifyAnyNeighbor, BPSetupFindTarget, BPForceAllowTarget, BPAllowTargeting, BPOnTargetLost, BPOverrideTargetLocation, BPUpdateBestTarget, BPOnFleeEvent, BP_TamedOverrideHorizontalLandingRange, BPForceTargetDinoRider, CalculateAndSetWonderingAIStateEvent, OnLosingTargetEvent, GetAggroNotifyNeighborsRange, DebugWanderDestination_Multicast, BPOverrideIgnoredByWildDino
+/// @runs APrimalDinoAIController::UserConstructionScript APrimalDinoAIController::ReceiveBeginPlay APrimalDinoAIController::ReceiveTick APrimalDinoAIController::OnPossess APrimalDinoAIController::ChangedAITarget APrimalDinoAIController::BPGetTargetingDesire APrimalDinoAIController::BPNotifyTargetSet APrimalDinoAIController::BPShouldNotifyNeighbor APrimalDinoAIController::BPShouldNotifyAnyNeighbor APrimalDinoAIController::BPSetupFindTarget APrimalDinoAIController::BPForceAllowTarget APrimalDinoAIController::BPAllowTargeting APrimalDinoAIController::BPOnTargetLost APrimalDinoAIController::BPOverrideTargetLocation APrimalDinoAIController::BPUpdateBestTarget APrimalDinoAIController::BPOnFleeEvent APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange APrimalDinoAIController::BPForceTargetDinoRider APrimalDinoAIController::CalculateAndSetWonderingAIStateEvent APrimalDinoAIController::OnLosingTargetEvent APrimalDinoAIController::GetAggroNotifyNeighborsRange APrimalDinoAIController::DebugWanderDestination_Multicast APrimalDinoAIController::BPOverrideIgnoredByWildDino
 fn ClientScripts.step_dino_ai(mut s: ClientScripts, controller: blood_ark_bpvm.ObjectId,
                               target: Option<blood_ark_bpvm.ObjectId>) -> f32 {
     if !s.host.is_valid_object(controller) || !s.host.is_a(controller, "PrimalDinoAIController") { return 0.0f32 }
@@ -62,6 +62,8 @@ fn ClientScripts.step_dino_ai(mut s: ClientScripts, controller: blood_ark_bpvm.O
     let _ = s.host.raise(controller, "BPSetupFindTarget", [])
     let _ = s.host.raise(controller, "BPAllowTargeting", [.Object(target)])
     let _ = s.host.raise(controller, "BPForceAllowTarget", [.Object(target)])
+    let _ = s.host.raise(controller, "BPForceTargetDinoRider", [.Object(target)])
+    let _ = s.host.raise(controller, "BPOverrideIgnoredByWildDino", [.Object(target)])
     let desire = match s.host.raise(controller, "BPGetTargetingDesire", [.Object(target), .Float(0.0f32)]) {
         .Some(.Float(v)) => v,
         _ => 0.0f32,
@@ -69,18 +71,23 @@ fn ClientScripts.step_dino_ai(mut s: ClientScripts, controller: blood_ark_bpvm.O
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPUpdateBestTarget", [.Object(target), .Bool(false)]) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "ChangedAITarget", []) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPNotifyTargetSet", []) }
+    if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "GetAggroNotifyNeighborsRange", []) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPShouldNotifyNeighbor", [.Object(target)]) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPShouldNotifyAnyNeighbor", []) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPOverrideTargetLocation", [.Object(target)]) }
+    if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "CalculateAndSetWonderingAIStateEvent", []) }
+    if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "DebugWanderDestination_Multicast", [.Vector(blood_ark_bpvm.Vec3.zero())]) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPOnFleeEvent", []) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BP_TamedOverrideHorizontalLandingRange", []) }
+    if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "OnLosingTargetEvent", []) }
     if s.host.is_valid_object(controller) { let _ = s.host.raise(controller, "BPOnTargetLost", []) }
     desire
 }
 
 /// Dispatch creature AI wander, taming, harvesting, timer, flee, rider, and cheat hooks.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::OverrideRandomWanderLocation, OverrideFinalWanderLocation, BPSetupTamed, BPTimerServer, BPShouldForceFlee, BPOnDinoCheat, BPCanAttack, BPGetAttackRange, BPNotifySetRider, BPNotifyClearRider, BPPostLoadedFromSaveGame, BPGetTargetingDesirability, BPSentKilledNotification, BPOnTamedProcessOrder, BPModifyHarvestingQuantity, BPAdjustImpulseFromDamage, BPKilledSomethingEvent, AllowWakingTame, BPOnLethalDamage, BPCanTargetCorpse, BPFedWakingTameEvent, BSetupDinoTameable, BPModifyHarvestDamage, BPModifyHarvestingWeightsArray, BPUntamedConsumeFoodItem, BPDoHarvestAttack
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OverrideRandomWanderLocation, OverrideFinalWanderLocation, BPSetupTamed, BPTimerServer, BPShouldForceFlee, BPOnDinoCheat, BPCanAttack, BPGetAttackRange, BPNotifySetRider, BPNotifyClearRider, BPPostLoadedFromSaveGame, BPGetTargetingDesirability, BPSentKilledNotification, BPOnTamedProcessOrder, BPModifyHarvestingQuantity, BPAdjustImpulseFromDamage, BPKilledSomethingEvent, AllowWakingTame, BPOnLethalDamage, BPCanTargetCorpse, BPFedWakingTameEvent, BSetupDinoTameable, BPModifyHarvestDamage, BPModifyHarvestingWeightsArray, BPUntamedConsumeFoodItem, BPDoHarvestAttack, BPTamedConsumeFoodItem, GiveKillExperience, AnimNotifyMountedDino, BPNotifyMateBoostChanged, BPNotifyWildHarvestAttack, BPUnstasisConsumeFood, BPGetRidingMultiUseEntries, BPNotifyBumpedByPawn, BPCanNotifyTeamAggroAI, ReplicateMovementToSimulatedClients, OnUpdateMountedDinoMeshHiding, BPGetIsBuried, BPNotifyDroppedItemPickedUp, BPOnEndCharging, BPAllowClaiming, BlueprintExtraBabyScaling, CanImprintDino, BP_PreventCarrying, BPOnDinoStartled, BPCheckJumpInput, BPPreSerializeSaveGame, BPOverrideIsSubmergedForWaterTargeting, BPIsBlockedByShield, BPPrepareForLaunchFromShoulder, BPGetLookOffsetSocketName, BP_OverrideRiderCameraCollisionSweep, GetGrappledBuffClassOverride, InterceptRiderEmoteAnim, BPBecameNewBaby, BPIsBasedOnActor, BPOverrideMutationLabels, BPCustomIsRelevantForClient, BPSetCharacterMeshesMaterialScalarParamValue, BP_OverrideBasedCharactersCameraInterpSpeed, BPNewDoorInteractionDrawHUD, HasOfflineRider, BPApplyCharacterSnapshot, BPCarriedDinoBabyRescaled, BPGetBonesToHideOnAllocation, BPGetPassengerDinoAdditionalOffset, CanNurseDino, BPModifyControlRotation, BPSetSimulatedInterpRollOverride, BPGetOtherActorToIgnore, BPAdjustTorpidityDamage, BPGetArmorDurabilityDecreaseMultiplier, BPSetInitialAimOffsetTargets, BPCameraBaseOrientation, BPDesiredRotationIsLocalSpace, BP_OnPostNetReplication, BPForceTurretFastTargeting, BPOnAttachmentReplication, DoOverrideMountedAirControl, HandleMountedDinoAction, BPCanIgnoreImmobilizationTrap, BPRemoveCharacterSnapshot, BPCanAutodrag, BPOnDinoFiredProjectile, BP_ModifyInputAcceleration, BPClampMaxHarvestHealth
 /// @runs APrimalDinoCharacter::OverrideRandomWanderLocation APrimalDinoCharacter::OverrideFinalWanderLocation APrimalDinoCharacter::BPSetupTamed APrimalDinoCharacter::BPTimerServer APrimalDinoCharacter::BPShouldForceFlee APrimalDinoCharacter::BPOnDinoCheat APrimalDinoCharacter::BPCanAttack APrimalDinoCharacter::BPGetAttackRange APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPPostLoadedFromSaveGame APrimalDinoCharacter::BPGetTargetingDesirability APrimalDinoCharacter::BPSentKilledNotification APrimalDinoCharacter::BPOnTamedProcessOrder APrimalDinoCharacter::BPModifyHarvestingQuantity APrimalDinoCharacter::BPAdjustImpulseFromDamage APrimalDinoCharacter::BPKilledSomethingEvent APrimalDinoCharacter::AllowWakingTame APrimalDinoCharacter::BPOnLethalDamage APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPFedWakingTameEvent APrimalDinoCharacter::BSetupDinoTameable APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray APrimalDinoCharacter::BPUntamedConsumeFoodItem APrimalDinoCharacter::BPDoHarvestAttack
+/// @runs APrimalDinoCharacter::BPTamedConsumeFoodItem APrimalDinoCharacter::GiveKillExperience APrimalDinoCharacter::AnimNotifyMountedDino APrimalDinoCharacter::BPNotifyMateBoostChanged APrimalDinoCharacter::BPNotifyWildHarvestAttack APrimalDinoCharacter::BPUnstasisConsumeFood APrimalDinoCharacter::BPGetRidingMultiUseEntries APrimalDinoCharacter::BPNotifyBumpedByPawn APrimalDinoCharacter::BPCanNotifyTeamAggroAI APrimalDinoCharacter::ReplicateMovementToSimulatedClients APrimalDinoCharacter::OnUpdateMountedDinoMeshHiding APrimalDinoCharacter::BPGetIsBuried APrimalDinoCharacter::BPNotifyDroppedItemPickedUp APrimalDinoCharacter::BPOnEndCharging APrimalDinoCharacter::BPAllowClaiming APrimalDinoCharacter::BlueprintExtraBabyScaling APrimalDinoCharacter::CanImprintDino APrimalDinoCharacter::BP_PreventCarrying APrimalDinoCharacter::BPOnDinoStartled APrimalDinoCharacter::BPCheckJumpInput APrimalDinoCharacter::BPPreSerializeSaveGame APrimalDinoCharacter::BPOverrideIsSubmergedForWaterTargeting APrimalDinoCharacter::BPIsBlockedByShield APrimalDinoCharacter::BPPrepareForLaunchFromShoulder APrimalDinoCharacter::BPGetLookOffsetSocketName APrimalDinoCharacter::BP_OverrideRiderCameraCollisionSweep APrimalDinoCharacter::GetGrappledBuffClassOverride APrimalDinoCharacter::InterceptRiderEmoteAnim APrimalDinoCharacter::BPBecameNewBaby APrimalDinoCharacter::BPIsBasedOnActor APrimalDinoCharacter::BPOverrideMutationLabels APrimalDinoCharacter::BPCustomIsRelevantForClient APrimalDinoCharacter::BPSetCharacterMeshesMaterialScalarParamValue APrimalDinoCharacter::BP_OverrideBasedCharactersCameraInterpSpeed APrimalDinoCharacter::BPNewDoorInteractionDrawHUD APrimalDinoCharacter::HasOfflineRider APrimalDinoCharacter::BPApplyCharacterSnapshot APrimalDinoCharacter::BPCarriedDinoBabyRescaled APrimalDinoCharacter::BPGetBonesToHideOnAllocation APrimalDinoCharacter::BPGetPassengerDinoAdditionalOffset APrimalDinoCharacter::CanNurseDino APrimalDinoCharacter::BPModifyControlRotation APrimalDinoCharacter::BPSetSimulatedInterpRollOverride APrimalDinoCharacter::BPGetOtherActorToIgnore APrimalDinoCharacter::BPAdjustTorpidityDamage APrimalDinoCharacter::BPGetArmorDurabilityDecreaseMultiplier APrimalDinoCharacter::BPSetInitialAimOffsetTargets APrimalDinoCharacter::BPCameraBaseOrientation APrimalDinoCharacter::BPDesiredRotationIsLocalSpace APrimalDinoCharacter::BP_OnPostNetReplication APrimalDinoCharacter::BPForceTurretFastTargeting APrimalDinoCharacter::BPOnAttachmentReplication APrimalDinoCharacter::DoOverrideMountedAirControl APrimalDinoCharacter::HandleMountedDinoAction APrimalDinoCharacter::BPCanIgnoreImmobilizationTrap APrimalDinoCharacter::BPRemoveCharacterSnapshot APrimalDinoCharacter::BPCanAutodrag APrimalDinoCharacter::BPOnDinoFiredProjectile APrimalDinoCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPClampMaxHarvestHealth
 fn ClientScripts.step_dino_server_hooks(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId,
                                         rider: Option<blood_ark_bpvm.ObjectId>) {
     if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return }
@@ -111,21 +118,60 @@ fn ClientScripts.step_dino_server_hooks(mut s: ClientScripts, dino: blood_ark_bp
     let _ = s.host.raise(dino, "BPNotifySetRider", [.Object(rider)])
     let _ = s.host.raise(dino, "BPNotifyClearRider", [.Object(rider)])
     let _ = s.host.raise(dino, "BPOnDinoCheat", [.Name(""), .Object(.None)])
+    for ev in [
+        "BPTamedConsumeFoodItem", "GiveKillExperience", "AnimNotifyMountedDino", "BPNotifyMateBoostChanged",
+        "BPNotifyWildHarvestAttack", "BPUnstasisConsumeFood", "BPGetRidingMultiUseEntries", "BPNotifyBumpedByPawn",
+        "BPCanNotifyTeamAggroAI", "ReplicateMovementToSimulatedClients", "OnUpdateMountedDinoMeshHiding",
+        "BPGetIsBuried", "BPNotifyDroppedItemPickedUp", "BPOnEndCharging", "BPAllowClaiming",
+        "BlueprintExtraBabyScaling", "CanImprintDino", "BP_PreventCarrying", "BPOnDinoStartled",
+        "BPCheckJumpInput", "BPPreSerializeSaveGame", "BPOverrideIsSubmergedForWaterTargeting",
+        "BPIsBlockedByShield", "BPPrepareForLaunchFromShoulder", "BPGetLookOffsetSocketName",
+        "BP_OverrideRiderCameraCollisionSweep", "GetGrappledBuffClassOverride", "InterceptRiderEmoteAnim",
+        "BPBecameNewBaby", "BPIsBasedOnActor", "BPOverrideMutationLabels", "BPCustomIsRelevantForClient",
+        "BPSetCharacterMeshesMaterialScalarParamValue", "BP_OverrideBasedCharactersCameraInterpSpeed",
+        "BPNewDoorInteractionDrawHUD", "HasOfflineRider", "BPApplyCharacterSnapshot", "BPCarriedDinoBabyRescaled",
+        "BPGetBonesToHideOnAllocation", "BPGetPassengerDinoAdditionalOffset", "CanNurseDino",
+        "BPModifyControlRotation", "BPSetSimulatedInterpRollOverride", "BPGetOtherActorToIgnore",
+        "BPAdjustTorpidityDamage", "BPGetArmorDurabilityDecreaseMultiplier", "BPSetInitialAimOffsetTargets",
+        "BPCameraBaseOrientation", "BPDesiredRotationIsLocalSpace", "BP_OnPostNetReplication",
+        "BPForceTurretFastTargeting", "BPOnAttachmentReplication", "DoOverrideMountedAirControl",
+        "HandleMountedDinoAction", "BPCanIgnoreImmobilizationTrap", "BPRemoveCharacterSnapshot",
+        "BPCanAutodrag", "BPOnDinoFiredProjectile", "BP_ModifyInputAcceleration", "BPClampMaxHarvestHealth",
+    ] {
+        if !s.host.is_valid_object(dino) { break }
+        let _ = s.host.raise(dino, ev, [.Object(rider)])
+    }
 }
 
-/// Dispatch creature AI state machine Blueprint callbacks (`UPrimalAIState`, `UPrimalAIStateBPBase`, `UPrimalAIStateDinoRangedState`).
-/// @derived ShooterGame.pdb UPrimalAIState::OnBeginEvent, OnTickEvent, OnEndEvent, UPrimalAIStateBPBase::OnBeginEvent, OnTickEvent, OnEndEvent, OnCanUseStateEvent, BPCanAttack, BPOnAttackStart, BPOnAttackEnd, BPShouldEndAttack, UPrimalAIStateDinoRangedState::BPRangedAttack, BPRangedAttackOnBegin, BPCanAttack
-/// @runs UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIState::OnEndEvent UPrimalAIStateBPBase::OnBeginEvent UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::OnEndEvent UPrimalAIStateBPBase::OnCanUseStateEvent UPrimalAIStateBPBase::BPCanAttack UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoRangedState::BPCanAttack
+/// Dispatch creature AI state machine Blueprint callbacks (`UPrimalAIState`, `UPrimalAIStateBPBase`, `UPrimalAIStateDinoMeleeState`, `UPrimalAIStateDinoRangedState`).
+/// @derived ShooterGame.pdb UPrimalAIState, UPrimalAIStateBPBase, UPrimalAIStateDinoMeleeState, UPrimalAIStateDinoRangedState
+/// @runs UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIState::OnEndEvent UPrimalAIState::OnCanUseStateEvent UPrimalAIState::StartAnimationStateEvent UPrimalAIState::TickAnimationStateEvent UPrimalAIState::EndAnimationStateEvent UPrimalAIState::OnChildStateEndedEvent UPrimalAIState::ShouldSkipIntervalCheckEvent UPrimalAIState::BPCanAttack
+/// @runs UPrimalAIStateBPBase::OnBeginEvent UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::OnEndEvent UPrimalAIStateBPBase::OnCanUseStateEvent UPrimalAIStateBPBase::BPCanAttack UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackTick UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateBPBase::BPOnClearAttackState UPrimalAIStateBPBase::ShouldSkipRangeCheckEvent UPrimalAIStateBPBase::StartAnimationStateEvent UPrimalAIStateBPBase::TickAnimationStateEvent UPrimalAIStateBPBase::EndAnimationStateEvent UPrimalAIStateBPBase::BPOnAnimNotifyCustomEvent UPrimalAIStateBPBase::BPGetDebugInfoString UPrimalAIStateBPBase::BPOverrideAttackWeight
+/// @runs UPrimalAIStateDinoMeleeState::BPCanAttack UPrimalAIStateDinoMeleeState::BPGetSocketLocation UPrimalAIStateDinoMeleeState::BPOnHitActor UPrimalAIStateDinoMeleeState::StartAnimationStateEvent
+/// @runs UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoRangedState::BPCanAttack UPrimalAIStateDinoRangedState::StartAnimationStateEvent
 fn ClientScripts.step_ai_state(mut s: ClientScripts, state: blood_ark_bpvm.ObjectId, dt: f32) {
     if !s.host.is_valid_object(state) || !s.host.is_a(state, "PrimalAIState") { return }
     let _ = s.host.raise(state, "OnCanUseStateEvent", [])
+    let _ = s.host.raise(state, "ShouldSkipIntervalCheckEvent", [])
+    let _ = s.host.raise(state, "ShouldSkipRangeCheckEvent", [])
+    let _ = s.host.raise(state, "BPOverrideAttackWeight", [.Float(1.0f32)])
     let _ = s.host.raise(state, "BPCanAttack", [.Int(0i32), .Float(0.0f32), .Float(0.0f32), .Object(.None)])
     let _ = s.host.raise(state, "OnBeginEvent", [.Object(.None)])
+    let _ = s.host.raise(state, "StartAnimationStateEvent", [.Name("")])
     let _ = s.host.raise(state, "BPOnAttackStart", [.Int(0i32)])
+    let _ = s.host.raise(state, "BPGetSocketLocation", [.Name("")])
+    let _ = s.host.raise(state, "BPOnHitActor", [.Object(.None)])
     let _ = s.host.raise(state, "BPRangedAttackOnBegin", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero())])
     let _ = s.host.raise(state, "BPRangedAttack", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero())])
     let _ = s.host.raise(state, "OnTickEvent", [.Float(dt)])
+    let _ = s.host.raise(state, "TickAnimationStateEvent", [.Float(dt)])
+    let _ = s.host.raise(state, "BPOnAttackTick", [.Float(dt)])
+    let _ = s.host.raise(state, "BPOnAnimNotifyCustomEvent", [.Name("")])
+    let _ = s.host.raise(state, "BPGetDebugInfoString", [])
     let _ = s.host.raise(state, "BPShouldEndAttack", [])
     let _ = s.host.raise(state, "BPOnAttackEnd", [.Int(0i32)])
+    let _ = s.host.raise(state, "BPOnClearAttackState", [])
+    let _ = s.host.raise(state, "EndAnimationStateEvent", [.Name("")])
+    let _ = s.host.raise(state, "OnChildStateEndedEvent", [.Object(.None)])
     let _ = s.host.raise(state, "OnEndEvent", [])
 }

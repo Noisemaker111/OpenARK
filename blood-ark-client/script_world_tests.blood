@@ -989,3 +989,44 @@ test "client AI, mission, damage, and multi-use/net-exec dispatches run" {
         assert(s.host.has_run("W5Item", "BPServerHandleItemNetExecCommand"))
     }
 }
+
+test "client extended buff, companion, grapple, weapon, item, and world data dispatches run" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W6Grapple", .Some("PrimalBuff_Grappled")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W6Comp", .Some("PrimalBuff_Companion")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W6Data", .Some("PrimalPlayerData")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W6Weap", .Some("ShooterWeapon_Instant")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W6Item", .Some("PrimalItem")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W6Disp", .Some("MissionDispatcher")))
+
+        make_bp_event(mut s, "W6Grapple", "SimulateTautTetherForces")
+        make_bp_event(mut s, "W6Comp", "OnCompanionReactionPlayed")
+        make_bp_event(mut s, "W6Data", "BPAppliedToPlayerState")
+        make_bp_event(mut s, "W6Weap", "BPWeaponDealDamage")
+        make_bp_event(mut s, "W6Item", "EquippedBlueprintTick")
+        make_bp_event(mut s, "W6Disp", "BPActivateMissionActors")
+
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let gr = s.host.spawn_actor_at("W6Grapple", blood_ark_bpvm.Vec3.zero(), .None)
+        let cp = s.host.spawn_actor_at("W6Comp", blood_ark_bpvm.Vec3.zero(), .None)
+        let pd = s.host.memory.spawn_object("PD6", "W6Data")
+        let wp = s.host.spawn_actor_at("W6Weap", blood_ark_bpvm.Vec3.zero(), .None)
+        let it = s.host.memory.spawn_object("IT6", "W6Item")
+        let dp = s.host.spawn_actor_at("W6Disp", blood_ark_bpvm.Vec3.zero(), .None)
+
+        s.step_buff_extended(gr, .Some(pc), 0.016f32)
+        s.step_buff_extended(cp, .Some(pc), 0.016f32)
+        s.step_player_and_world_data(pd, .Some(pc), 0.016f32)
+        s.step_weapon_and_item(wp, .Some(pc), 0.016f32)
+        s.step_weapon_and_item(it, .Some(pc), 0.016f32)
+        s.step_mission_object(dp, .Some(pc), 0.016f32)
+
+        assert(s.host.has_run("W6Grapple", "SimulateTautTetherForces"))
+        assert(s.host.has_run("W6Comp", "OnCompanionReactionPlayed"))
+        assert(s.host.has_run("W6Data", "BPAppliedToPlayerState"))
+        assert(s.host.has_run("W6Weap", "BPWeaponDealDamage"))
+        assert(s.host.has_run("W6Item", "EquippedBlueprintTick"))
+        assert(s.host.has_run("W6Disp", "BPActivateMissionActors"))
+    }
+}

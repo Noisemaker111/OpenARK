@@ -1,0 +1,177 @@
+/// Companion (`APrimalBuff_Companion`), Grapple (`APrimalBuff_Grappled`), extra `APrimalBuff`,
+/// `UPrimalPlayerData`, `UPrimalShipStunAbility`, `APrimalRaft`, `UHexagonTradableOption`, and
+/// `UPrimalGameData` Blueprint script dispatches on the Blood client.
+namespace blood_ark_client
+
+/// Dispatch extra `APrimalBuff`, `APrimalBuff_Grappled`, and `APrimalBuff_Companion` callbacks.
+/// @derived ShooterGame.pdb APrimalBuff, APrimalBuff_Grappled, APrimalBuff_Companion
+/// @runs APrimalBuff::BPOverrideIsNetRelevantFor APrimalBuff::BPGetDinoTargetingRangeMultiplier APrimalBuff::BPInstigatorReceivedKillingDamage APrimalBuff::BPInitializedCharacterAnimScriptInstance APrimalBuff::BPModifyPlayerBoneModifiers APrimalBuff::BPOnDinoDealDamage APrimalBuff::BPOnInstigatorCapsuleComponentHit APrimalBuff::HandleBuffAnimNotify APrimalBuff::BPCustomIsRelevantForClient APrimalBuff::BPGetMoveAnimRate APrimalBuff::BPOnInstigatorMovementModeChangedNotify APrimalBuff::BPAnimNotifyCustomEvent APrimalBuff::BuffOverrideFinalWanderLocation APrimalBuff::GetEnabledGestationMonitoringTargets APrimalBuff::BPBuffPreventUploading APrimalBuff::BPPreSerializeForInstigator APrimalBuff::BPStasis APrimalBuff::BPAdjustRadialDamage APrimalBuff::BP_OnOwnerTeleported APrimalBuff::BPOverrideTalkerCharacter APrimalBuff::BPModifyArmorValue APrimalBuff::BPDinoRefreshColorization APrimalBuff::BPGetPlayerFootStepSound
+/// @runs APrimalBuff_Grappled::CanBeGrappledAgainstSurface APrimalBuff_Grappled::CanChangeGrappleState APrimalBuff_Grappled::CanOwnerGrappleSwing APrimalBuff_Grappled::CanSyncGrappleTetherLengths APrimalBuff_Grappled::CanUpdateTetherLength APrimalBuff_Grappled::ClampGrappleVelocity APrimalBuff_Grappled::DisplayGrappleSystemHudNotification APrimalBuff_Grappled::EndGrapple APrimalBuff_Grappled::GetCurrentTetherMoveDir APrimalBuff_Grappled::GetGrappleTetherPullAcceleration APrimalBuff_Grappled::GetGrappleTetherReleaseMaxVelocity APrimalBuff_Grappled::ModifyOverriddenCharVelocity APrimalBuff_Grappled::ModifyTetherMoveVelocity APrimalBuff_Grappled::OnGrappleStateChangedNotify APrimalBuff_Grappled::OnGrappleTetherAdded APrimalBuff_Grappled::OnGrappleTetherRemoved APrimalBuff_Grappled::OnGrappleTethersChanged APrimalBuff_Grappled::OnGrappledCharDeath APrimalBuff_Grappled::ResetOwnerClientPositionErrorTolerance APrimalBuff_Grappled::ResetOwnerVars APrimalBuff_Grappled::ShouldReplicateOwnerInputs APrimalBuff_Grappled::ShouldReturnToIdleGrappleState APrimalBuff_Grappled::ShouldTetherBreak APrimalBuff_Grappled::SimulateTautTetherForces APrimalBuff_Grappled::UpdateOwnerMovementSpeed
+/// @runs APrimalBuff_Companion::OnCompanionReactionPlayed APrimalBuff_Companion::CanStartCompanionEvent APrimalBuff_Companion::FocusOnRemoteTarget APrimalBuff_Companion::IsCompanionAbleToMonologue APrimalBuff_Companion::IsCompanionReadyToMonologue APrimalBuff_Companion::NotifyItemCrafted APrimalBuff_Companion::OnCompanionEventStarted APrimalBuff_Companion::OnCompanionReactionStopped APrimalBuff_Companion::OnCompanionStateChanged APrimalBuff_Companion::OnMadeHexagonPurchase APrimalBuff_Companion::OnPlayerPlayAnimation APrimalBuff_Companion::OnSpawnHexagons APrimalBuff_Companion::OnSpawnedForPlayer APrimalBuff_Companion::StopCompanionEvent APrimalBuff_Companion::Tick_CompanionEvents APrimalBuff_Companion::NotifyItemAddedToCropPlot APrimalBuff_Companion::PlayLinkedCompanionReactionsByExplorerNoteIndex
+fn ClientScripts.step_buff_extended(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId,
+                                    owner: Option<blood_ark_bpvm.ObjectId>, dt: f32) {
+    if !s.host.is_valid_object(buff) || !s.host.is_a(buff, "PrimalBuff") { return }
+    let z = blood_ark_bpvm.Vec3.zero()
+    let _ = s.host.raise(buff, "BPOverrideIsNetRelevantFor", [.Object(owner)])
+    let _ = s.host.raise(buff, "BPCustomIsRelevantForClient", [.Object(owner)])
+    let _ = s.host.raise(buff, "BPGetDinoTargetingRangeMultiplier", [])
+    let _ = s.host.raise(buff, "BPInstigatorReceivedKillingDamage", [])
+    let _ = s.host.raise(buff, "BPInitializedCharacterAnimScriptInstance", [])
+    let _ = s.host.raise(buff, "BPModifyPlayerBoneModifiers", [])
+    let _ = s.host.raise(buff, "BPOnDinoDealDamage", [.Float(0.0f32), .Object(owner)])
+    let _ = s.host.raise(buff, "BPOnInstigatorCapsuleComponentHit", [.Object(.None), .Object(owner)])
+    let _ = s.host.raise(buff, "HandleBuffAnimNotify", [.Name("")])
+    let _ = s.host.raise(buff, "BPAnimNotifyCustomEvent", [.Name("")])
+    let _ = s.host.raise(buff, "BPGetMoveAnimRate", [])
+    let _ = s.host.raise(buff, "BPOnInstigatorMovementModeChangedNotify", [.Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8)])
+    let _ = s.host.raise(buff, "BuffOverrideFinalWanderLocation", [.Vector(z)])
+    let _ = s.host.raise(buff, "GetEnabledGestationMonitoringTargets", [])
+    let _ = s.host.raise(buff, "BPBuffPreventUploading", [])
+    let _ = s.host.raise(buff, "BPPreSerializeForInstigator", [])
+    let _ = s.host.raise(buff, "BPStasis", [])
+    let _ = s.host.raise(buff, "BPAdjustRadialDamage", [.Float(0.0f32), .Vector(z), .Object(.None), .Object(owner)])
+    let _ = s.host.raise(buff, "BP_OnOwnerTeleported", [])
+    let _ = s.host.raise(buff, "BPOverrideTalkerCharacter", [])
+    let _ = s.host.raise(buff, "BPModifyArmorValue", [.Float(0.0f32)])
+    let _ = s.host.raise(buff, "BPDinoRefreshColorization", [])
+    let _ = s.host.raise(buff, "BPGetPlayerFootStepSound", [.Object(.None)])
+
+    if s.host.is_valid_object(buff) && s.host.is_a(buff, "PrimalBuff_Grappled") {
+        for ev in [
+            "CanBeGrappledAgainstSurface", "CanChangeGrappleState", "CanOwnerGrappleSwing",
+            "CanSyncGrappleTetherLengths", "CanUpdateTetherLength", "ClampGrappleVelocity",
+            "DisplayGrappleSystemHudNotification", "EndGrapple", "GetCurrentTetherMoveDir",
+            "GetGrappleTetherPullAcceleration", "GetGrappleTetherReleaseMaxVelocity",
+            "ModifyOverriddenCharVelocity", "ModifyTetherMoveVelocity", "OnGrappleStateChangedNotify",
+            "OnGrappleTetherAdded", "OnGrappleTetherRemoved", "OnGrappleTethersChanged",
+            "OnGrappledCharDeath", "ResetOwnerClientPositionErrorTolerance", "ResetOwnerVars",
+            "ShouldReplicateOwnerInputs", "ShouldReturnToIdleGrappleState", "ShouldTetherBreak",
+            "SimulateTautTetherForces", "UpdateOwnerMovementSpeed",
+        ] {
+            if !s.host.is_valid_object(buff) { break }
+            let _ = s.host.raise(buff, ev, [.Float(dt)])
+        }
+    }
+
+    if s.host.is_valid_object(buff) && s.host.is_a(buff, "PrimalBuff_Companion") {
+        for ev in [
+            "OnSpawnedForPlayer", "CanStartCompanionEvent", "OnCompanionEventStarted",
+            "Tick_CompanionEvents", "StopCompanionEvent", "OnCompanionStateChanged",
+            "OnCompanionReactionPlayed", "OnCompanionReactionStopped", "FocusOnRemoteTarget",
+            "IsCompanionAbleToMonologue", "IsCompanionReadyToMonologue", "NotifyItemCrafted",
+            "NotifyItemAddedToCropPlot", "OnMadeHexagonPurchase", "OnPlayerPlayAnimation",
+            "OnSpawnHexagons", "PlayLinkedCompanionReactionsByExplorerNoteIndex",
+        ] {
+            if !s.host.is_valid_object(buff) { break }
+            let _ = s.host.raise(buff, ev, [.Float(dt)])
+        }
+    }
+}
+
+/// Dispatch player-data, raft, ship ability, hexagon trade, and game-data Blueprint callbacks.
+/// @derived ShooterGame.pdb UPrimalPlayerData, UPrimalShipAbility, UPrimalShipShieldAbility, UPrimalShipStunAbility, APrimalStingerShip, APrimalRaft, UHexagonTradableOption, UPrimalGameData, AShooterGameMode, ADayCycleManager, ADestroyedMeshActor, AHexagonVFXActor, ADroppedItem, ADroppedItemMission, ALevelScriptActor, APointOfInterestActor, AActor, UAnimNotify, USkeletalMeshComponent, UPrimalCryopodTooltipWidget
+/// @runs UPrimalPlayerData::BPAppliedToPlayerState UPrimalPlayerData::BPApplyToPlayerCharacter UPrimalPlayerData::BPCreatedNewPlayerData UPrimalPlayerData::BPForceDefeatedBoss UPrimalPlayerData::GetPlayerHexagonCount UPrimalPlayerData::GrantGeneralizedAchievementTag UPrimalPlayerData::HasGeneralizedAchievementTag UPrimalPlayerData::SetChibiLevels UPrimalPlayerData::SetPlayerHexagonCount
+/// @runs UPrimalShipAbility::Activate UPrimalShipAbility::BlueprintTick UPrimalShipAbility::Deactivate UPrimalShipAbility::InitializeAbility UPrimalShipAbility::ServerTraceForCenterHitPoint UPrimalShipShieldAbility::Activate UPrimalShipShieldAbility::Deactivate UPrimalShipShieldAbility::MulticastSFX UPrimalShipShieldAbility::Multicast_TakeDamage UPrimalShipStunAbility::Activate UPrimalShipStunAbility::MulticastSFX UPrimalShipStunAbility::MulticastVFX UPrimalShipStunAbility::BlueprintTick UPrimalShipStunAbility::ServerSpawnInitialPing UPrimalShipStunAbility::RequestSpawnEffects APrimalStingerShip::OnShipDiedHandler APrimalStingerShip::OnShipNotifyDamageHandler APrimalStingerShip::SwapWeapons
+/// @runs APrimalRaft::BPOverridePassengerAdditiveAnim APrimalRaft::BPOverrideSwimmingVelocity APrimalRaft::BPRemovedAttachmentsForItem APrimalRaft::GetPlayerSpawnLocation APrimalRaft::OnSpawnedForItem APrimalRaft::BP_ModifySavedMoveAcceleration_PostRep APrimalRaft::BP_ModifySavedMoveAcceleration_PreRep
+/// @runs UHexagonTradableOption::BPAllowedToBePurchased UHexagonTradableOption::BPOverrideTradeAction UPrimalGameData::BPMergeModGameData AShooterGameMode::BPPreSpawnedDino AShooterGameMode::ReceiveBeginPlay AShooterGameMode::UserConstructionScript ADayCycleManager::BPAllowSpawningCrate ADayCycleManager::BPOnDCMCheat ADestroyedMeshActor::GetFadingMeshComponent ADestroyedMeshActor::SetFadingSkeletalMesh AHexagonVFXActor::HoverThenAttract AHexagonVFXActor::SetVolume ADroppedItem::BPOnItemPickedUp ADroppedItemMission::BPOnItemPickedUp ALevelScriptActor::ResetDeath APointOfInterestActor::GetPointOfInterestData AActor::BPCustomIsRelevantForClient UAnimNotify::GetNotifyName UAnimNotify::Received_Notify USkeletalMeshComponent::AddedAsPrimalItemAttachment USkeletalMeshComponent::BPOnComponentDestroyed UPrimalCryopodTooltipWidget::BPInitToolTip UPrimalCryopodTooltipWidget::BPUpdateToolTip
+fn ClientScripts.step_player_and_world_data(mut s: ClientScripts, obj: blood_ark_bpvm.ObjectId,
+                                            actor: Option<blood_ark_bpvm.ObjectId>, dt: f32) {
+    if !s.host.is_valid_object(obj) { return }
+    if s.host.is_a(obj, "PrimalPlayerData") {
+        for ev in [
+            "BPCreatedNewPlayerData", "BPAppliedToPlayerState", "BPApplyToPlayerCharacter",
+            "BPForceDefeatedBoss", "GetPlayerHexagonCount", "SetPlayerHexagonCount",
+            "GrantGeneralizedAchievementTag", "HasGeneralizedAchievementTag", "SetChibiLevels",
+        ] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(actor)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalShipAbility") {
+        for ev in ["InitializeAbility", "Activate", "BlueprintTick", "ServerTraceForCenterHitPoint", "MulticastSFX", "MulticastVFX", "Multicast_TakeDamage", "ServerSpawnInitialPing", "RequestSpawnEffects", "Deactivate"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Float(dt)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalStingerShip") {
+        for ev in ["SwapWeapons", "OnShipNotifyDamageHandler", "OnShipDiedHandler"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(actor)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalRaft") {
+        for ev in [
+            "OnSpawnedForItem", "GetPlayerSpawnLocation", "BPOverridePassengerAdditiveAnim",
+            "BPOverrideSwimmingVelocity", "BPRemovedAttachmentsForItem",
+            "BP_ModifySavedMoveAcceleration_PreRep", "BP_ModifySavedMoveAcceleration_PostRep",
+        ] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(actor)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "HexagonTradableOption") {
+        let _ = s.host.raise(obj, "BPAllowedToBePurchased", [.Object(actor)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPOverrideTradeAction", [.Object(actor)]) }
+        return
+    }
+    if s.host.is_a(obj, "PrimalGameData") {
+        let _ = s.host.raise(obj, "BPMergeModGameData", [.Object(actor)])
+        return
+    }
+    if s.host.is_a(obj, "ShooterGameMode") {
+        for ev in ["UserConstructionScript", "ReceiveBeginPlay", "BPPreSpawnedDino"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(actor)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "DayCycleManager") {
+        let _ = s.host.raise(obj, "BPAllowSpawningCrate", [.Object(actor)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPOnDCMCheat", [.Name("")]) }
+        return
+    }
+    if s.host.is_a(obj, "DestroyedMeshActor") {
+        let _ = s.host.raise(obj, "GetFadingMeshComponent", [])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "SetFadingSkeletalMesh", [.Object(actor)]) }
+        return
+    }
+    if s.host.is_a(obj, "HexagonVFXActor") {
+        let _ = s.host.raise(obj, "HoverThenAttract", [.Object(actor)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "SetVolume", [.Float(1.0f32)]) }
+        return
+    }
+    if s.host.is_a(obj, "DroppedItem") {
+        let _ = s.host.raise(obj, "BPOnItemPickedUp", [.Object(actor)])
+        return
+    }
+    if s.host.is_a(obj, "LevelScriptActor") {
+        let _ = s.host.raise(obj, "ResetDeath", [])
+        return
+    }
+    if s.host.is_a(obj, "PointOfInterestActor") {
+        let _ = s.host.raise(obj, "GetPointOfInterestData", [])
+        return
+    }
+    if s.host.is_a(obj, "AnimNotify") {
+        let _ = s.host.raise(obj, "GetNotifyName", [])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "Received_Notify", [.Object(actor), .Object(.None)]) }
+        return
+    }
+    if s.host.is_a(obj, "SkeletalMeshComponent") {
+        let _ = s.host.raise(obj, "AddedAsPrimalItemAttachment", [.Object(actor)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPOnComponentDestroyed", []) }
+        return
+    }
+    if s.host.is_a(obj, "PrimalCryopodTooltipWidget") {
+        let _ = s.host.raise(obj, "BPInitToolTip", [.Object(actor)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPUpdateToolTip", [.Object(actor)]) }
+        return
+    }
+    if s.host.is_a(obj, "Actor") {
+        let _ = s.host.raise(obj, "BPCustomIsRelevantForClient", [.Object(actor)])
+    }
+}
