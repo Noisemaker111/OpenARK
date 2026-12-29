@@ -3,7 +3,8 @@ namespace openark_ui
 // The controls every page is built from. Measures are Anomaly's: 32 pt controls, 6 pt corners,
 // 13 pt text, hover that arrives at once, one light button per view.
 
-pub const CONTROL_H: f32 = 32.0
+pub const CONTROL_H: f32 = 34.0
+pub const HERO_BTN_H: f32 = 40.0
 
 /// Safely truncates UTF-8 strings by approximate visual column width (counting wide CJK glyphs as 2)
 /// so neither Latin nor CJK community server names ever wrap or overflow their column.
@@ -168,36 +169,119 @@ pub fn draw_btn(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, icon: 
     let st = v.style(ui.Style {
         bg: .Some(match kind {
             .Primary => c_action()
-            .Neutral => c_veil(0.08)
+            .Neutral => ui.Color.from_rgb(0x232327u32, 1.0)
             .Ghost => ui.Color.clear()
-            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.12)
+            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.14)
         })
         hover_bg: .Some(match kind {
             .Primary => c_action_hover()
-            .Neutral => c_veil(0.13)
-            .Ghost => c_hover()
-            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.20)
+            .Neutral => ui.Color.from_rgb(0x2C2C32u32, 1.0)
+            .Ghost => c_veil(0.08)
+            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.24)
         })
         pressed_bg: .Some(match kind {
             .Primary => c_action_press()
-            .Neutral => c_veil(0.05)
-            .Ghost => c_press()
-            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.08)
+            .Neutral => ui.Color.from_rgb(0x1C1C20u32, 1.0)
+            .Ghost => c_veil(0.04)
+            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.10)
         })
-        radius: 6.0
-        pad: ui.Insets.xy(12.0, 0.0)
+        border: match kind {
+            .Primary => .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.22))
+            .Neutral => .Some(c_line_bright())
+            .Ghost => .None
+            .Danger => .Some(ui.Color.from_rgb(0xEB5A46u32, 0.34))
+        }
+        hover_border: match kind {
+            .Primary => .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.40))
+            .Neutral => .Some(c_veil(0.24))
+            .Ghost => .None
+            .Danger => .Some(ui.Color.from_rgb(0xEB5A46u32, 0.55))
+        }
+        pressed_border: match kind {
+            .Primary => .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.14))
+            .Neutral => .Some(c_line())
+            .Ghost => .None
+            .Danger => .Some(ui.Color.from_rgb(0xEB5A46u32, 0.22))
+        }
+        border_w: if kind == .Ghost { 0.0 } else { 1.0 }
+        radius: 7.0
+        pad: ui.Insets.xy(13.0, 0.0)
+    })
+    let lbl_st = v.style(ui.Style {
+        font: ui.Font.sized(13.0, if kind == .Primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+        color: .Some(ink)
+        hover_color: if kind == .Ghost { .Some(c_ink()) } else { .None }
     })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL_H), gap: 7.0, align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         if icon is .Some(i) { draw_icon(mut v, "i", i, 14.0, ink) }
-        v.text("lbl", label, st_body(mut v, 13.0, ui.FACE_MEDIUM, ink))
+        v.text("lbl", label, lbl_st)
+    }
+}
+
+/// Prominent primary button for the Play hero.
+pub fn draw_hero_btn(mut v: ui.View<Msg>, key: str, label: str, icon: Option<Icon>, move msg: Msg) {
+    let ink = c_action_ink()
+    let st = v.style(ui.Style {
+        bg: .Some(c_action())
+        hover_bg: .Some(c_action_hover())
+        pressed_bg: .Some(c_action_press())
+        border: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.28))
+        hover_border: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.50))
+        border_w: 1.0
+        radius: 8.0
+        pad: ui.Insets.xy(18.0, 0.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(HERO_BTN_H), gap: 8.0, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        if icon is .Some(i) { draw_icon(mut v, "i", i, 15.0, ink) }
+        v.text("lbl", label, st_body(mut v, 14.0, ui.FACE_SEMIBOLD, ink))
+    }
+}
+
+/// A compact 30pt button inside a table row or inspector line.
+pub fn draw_compact_btn(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, icon: Option<Icon>, move msg: Msg) {
+    let ink = match kind {
+        .Primary => c_action_ink()
+        .Neutral => c_ink()
+        .Ghost => c_ink2()
+        .Danger => c_bad()
+    }
+    let st = v.style(ui.Style {
+        bg: .Some(match kind {
+            .Primary => c_action()
+            .Neutral => ui.Color.from_rgb(0x232327u32, 1.0)
+            .Ghost => ui.Color.clear()
+            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.14)
+        })
+        hover_bg: .Some(match kind {
+            .Primary => c_action_hover()
+            .Neutral => ui.Color.from_rgb(0x2D2D34u32, 1.0)
+            .Ghost => c_veil(0.08)
+            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.24)
+        })
+        pressed_bg: .Some(match kind {
+            .Primary => c_action_press()
+            .Neutral => ui.Color.from_rgb(0x1C1C20u32, 1.0)
+            .Ghost => c_veil(0.04)
+            .Danger => ui.Color.from_rgb(0xEB5A46u32, 0.10)
+        })
+        border: if kind == .Ghost { .None } else { .Some(if kind == .Danger { ui.Color.from_rgb(0xEB5A46u32, 0.34) } else { c_line_bright() }) }
+        border_w: if kind == .Ghost { 0.0 } else { 1.0 }
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 0.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        if icon is .Some(i) { draw_icon(mut v, "i", i, 13.0, ink) }
+        v.text("lbl", label, st_body(mut v, 12.5, if kind == .Primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, ink))
     }
 }
 
 /// A square button that is only an icon; `name` is what a screen reader says.
 pub fn draw_icon_btn(mut v: ui.View<Msg>, key: str, name: str, icon: Icon, ink: ui.Color, move msg: Msg) {
-    let st = v.style(ui.Style { hover_bg: .Some(c_hover()), pressed_bg: .Some(c_press()), radius: 6.0 })
-    v.row(key, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
+    let st = v.style(ui.Style { hover_bg: .Some(c_veil(0.09)), pressed_bg: .Some(c_veil(0.05)), radius: 7.0 })
+    v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         v.describe(0u8, name)
         draw_icon(mut v, "i", icon, 16.0, ink)
@@ -216,15 +300,22 @@ pub fn draw_small_btn(mut v: ui.View<Msg>, key: str, label: str, accent: bool, d
 /// One choice of a row of choices.
 pub fn draw_filter_pill(mut v: ui.View<Msg>, key: str, label: str, active: bool, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(if active { c_veil(0.12) } else { ui.Color.clear() })
-        hover_bg: .Some(if active { c_veil(0.15) } else { c_hover() })
-        pressed_bg: .Some(c_press())
+        bg: .Some(if active { ui.Color.from_rgb(0x2A2A30u32, 1.0) } else { ui.Color.clear() })
+        hover_bg: .Some(if active { ui.Color.from_rgb(0x32323Au32, 1.0) } else { c_veil(0.07) })
+        pressed_bg: .Some(c_veil(0.04))
+        border: if active { .Some(c_line_bright()) } else { .None }
+        border_w: if active { 1.0 } else { 0.0 }
         radius: 6.0
         pad: ui.Insets.xy(10.0, 0.0)
     })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: st }) { mut v =>
+    let txt_st = v.style(ui.Style {
+        font: ui.Font.sized(12.5, ui.FACE_MEDIUM)
+        color: .Some(if active { c_ink() } else { c_ink2() })
+        hover_color: .Some(c_ink())
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, style: st }) { mut v =>
         v.on_click(move msg)
-        v.text("t", label, st_body(mut v, 13.0, ui.FACE_MEDIUM, if active { c_ink() } else { c_ink2() }))
+        v.text("t", label, txt_st)
     }
 }
 
@@ -267,8 +358,8 @@ pub struct TextBox {
 
 /// `tail` draws what stands at the right end (Paste, Show, Clear).
 pub fn draw_text_box(mut v: ui.View<Msg>, key: str, b: TextBox, click: Option<Msg>, tail: |mut ui.View<Msg>| -> ()) {
-    let edge = if b.bad { c_bad() } else if b.focused { c_cyan() } else { c_line() }
-    let st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(edge), hover_border: .Some(if b.focused || b.bad { edge } else { c_line_bright() }), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 11.0, top: 0.0, right: 4.0, bottom: 0.0 } })
+    let edge = if b.bad { c_bad() } else if b.focused { c_cyan() } else { c_line_bright() }
+    let st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(edge), hover_border: .Some(if b.focused || b.bad { edge } else { c_veil(0.24) }), border_w: 1.0, radius: 7.0, pad: ui.Insets { left: 11.0, top: 0.0, right: 4.0, bottom: 0.0 } })
     v.row(key, ui.Box { w: b.width, h: .Fixed(36.0), gap: 0.0, align: .Center, style: st }) { mut v =>
         if click is .Some(m) { v.on_click(m) }
         if b.icon is .Some(i) {
@@ -303,26 +394,41 @@ pub fn bind_typing(mut v: ui.View<Msg>, send: |u32| -> Msg) {
 
 /// A dialog over the page: title, a line under it, and its body.
 pub fn draw_dialog(mut v: ui.View<Msg>, key: str, width: f32, title: str, sub: str, body: |mut ui.View<Msg>| -> ()) {
+    draw_dialog_closable(mut v, key, width, title, sub, .None, body)
+}
+
+/// Dialog with an optional top-right close button (`close`) and click-blocking scrim.
+pub fn draw_dialog_closable(mut v: ui.View<Msg>, key: str, width: f32, title: str, sub: str, close: Option<Msg>, body: |mut ui.View<Msg>| -> ()) {
     let scrim = v.style(ui.Style { bg: .Some(c_scrim()) })
     let card = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(0x1B1B1Du32, 1.0))
-        border: .Some(c_line_bright())
+        bg: .Some(ui.Color.from_rgb(0x1B1B1Eu32, 1.0))
+        border: .Some(c_veil(0.20))
         border_w: 1.0
-        radius: 10.0
-        shadow_blur: 40.0
-        shadow_dy: 12.0
-        shadow_alpha: 0.5
-        pad: ui.Insets.all(20.0)
+        radius: 12.0
+        shadow_blur: 44.0
+        shadow_dy: 14.0
+        shadow_alpha: 0.55
+        pad: ui.Insets.all(22.0)
     })
     v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
         v.col("card", ui.Box { w: .Fixed(width), h: .Hug, gap: 16.0, style: card }) { mut v =>
-            v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                v.text("h", title, st_body(mut v, 16.0, ui.FACE_SEMIBOLD, c_ink()))
-                if !sub.is_empty() { v.text_box("sub", sub, .Fill, .Hug, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2())) }
+            v.row("head_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Start }) { mut v =>
+                v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    v.text("h", title, st_body(mut v, 16.0, ui.FACE_SEMIBOLD, c_ink()))
+                    if !sub.is_empty() { v.text_box("sub", sub, .Fill, .Hug, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2())) }
+                }
+                if close is .Some(m) {
+                    draw_icon_btn(mut v, "dlg_x", "Close", .Close, c_ink2(), m)
+                }
             }
             body(mut v)
         }
     }
+    // Prevent clicks on the modal scrim from bleeding through to the underlying page.
+    v.on_input(|move e| {
+        if e.kind is .Down { .. } || e.kind is .Wheel { .. } { return .Take }
+        .Pass
+    })
 }
 
 /// The buttons a dialog ends with.

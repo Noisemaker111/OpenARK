@@ -66,7 +66,9 @@ priv fn submit_add_server_modal(mut s: AppState, join_after_probe: bool) {
         .Ok(parsed) => {
             if parsed.password is .Some(pw) {
                 let k = server_key(parsed.host, parsed.game_port, parsed.query_port)
-                s.session_passwords.insert(move k, pw.clone())
+                s.session_passwords.insert(k.clone(), pw.clone())
+                if !s.remembered_keys.contains(k) { s.remembered_keys.push(k.clone()) }
+                s.pending_password_saves.push(PasswordSave { key: k, password: pw.clone() })
             }
             s.add_probing = true
             s.add_error = ""
@@ -107,10 +109,17 @@ priv fn join_selected(mut s: AppState) {
         } else if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
             s.pw_modal_open = true
             s.pw_modal_server = idx
+            s.pw_edit_only = false
+            s.pw_remember_session = true
             s.pw_input = ""
+            s.pw_selected = false
             s.pw_reveal = false
             s.pw_error = ""
         } else {
+            if cached is .Some(pw) && !s.has_remembered_password(idx) {
+                let k = s.server_key_at(idx)
+                s.pending_password_save = .Some(PasswordSave { key: k, password: pw.clone() })
+            }
             queue_join(mut s, idx, cached)
         }
     }
@@ -222,6 +231,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.search_focused = false
             s.host_focus = .None
             s.uninstall_confirm_armed = false
+            s.forget_all_passwords_armed = false
             s.copied_invite_server = .None
             s.host_copied_kind = 0u8
             s.workshop.focused = false
@@ -367,6 +377,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     // The server has not answered, so it may need none: join without one.
                     s.pending_password_save = .Some(PasswordSave { key: s.server_key_at(idx), password: "" })
                     s.pw_modal_open = false
+                    s.pw_edit_only = false
                     s.pw_error = ""
                     queue_join(mut s, idx, .None)
                 } else {
@@ -376,8 +387,16 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                             let pw = s.pw_input.clone()
                             let k = s.server_key_at(idx)
                             s.session_passwords.insert(k.clone(), pw.clone())
+                            if s.pw_remember_session {
+                                if !s.remembered_keys.contains(k) { s.remembered_keys.push(k.clone()) }
+                            } else {
+                                let kept: Vec<str> = []
+                                for rk in s.remembered_keys { if rk != k { kept.push(rk.clone()) } }
+                                s.remembered_keys = move kept
+                            }
                             s.pending_password_save = .Some(PasswordSave { key: k.clone(), password: if s.pw_remember_session { pw.clone() } else { "" } })
                             s.pw_modal_open = false
+                            s.pw_edit_only = false
                             s.pw_input = ""
                             s.pw_error = ""
                             s.pw_reveal = false
@@ -387,14 +406,82 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 }
             }
         }
+        .PasswordSaveOnly => {
+            if s.pw_modal_open && s.servers.len() > 0u64 {
+                let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
+                let k = s.server_key_at(idx)
+                s.pw_selected = false
+                if s.pw_input.is_empty() {
+                    forget_server_password(mut s, k)
+                    s.pending_password_save = .None
+                    s.pw_modal_open = false
+                    s.pw_edit_only = false
+                    s.pw_error = ""
+                    s.pw_reveal = false
+                    s.banner_text = "Cleared saved password for ${s.servers[idx].name}."
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                } else {
+                    match validate_server_password(s.pw_input) {
+                        .Err(e) => { s.pw_error = e }
+                        .Ok(_) => {
+                            let pw = s.pw_input.clone()
+                            s.session_passwords.insert(k.clone(), pw.clone())
+                            if !s.remembered_keys.contains(k) { s.remembered_keys.push(k.clone()) }
+                            s.pending_password_saves.push(PasswordSave { key: k, password: pw })
+                            s.pw_modal_open = false
+                            s.pw_edit_only = false
+                            s.pw_input = ""
+                            s.pw_error = ""
+                            s.pw_reveal = false
+                            s.banner_text = "Saved password for ${s.servers[idx].name}."
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                        }
+                    }
+                }
+            }
+        }
+        .EditServerPassword(i) => {
+            if i < s.servers.len() {
+                let existing = s.known_password(i) ?? ""
+                s.pw_modal_open = true
+                s.pw_modal_server = i
+                s.pw_edit_only = true
+                s.pw_remember_session = true
+                s.pw_input = existing.clone()
+                s.pw_selected = !existing.is_empty()
+                s.pw_reveal = false
+                s.pw_error = ""
+                s.search_focused = false
+            }
+        }
         .ForgetPassword => {
             let idx = if s.pw_modal_open { s.pw_modal_server } else { s.selected_server }
             if idx < s.servers.len() {
                 forget_server_password(mut s, s.server_key_at(idx))
                 s.pending_password_save = .None
                 s.pw_input = ""
+                s.pw_selected = false
                 s.pw_error = ""
                 s.banner_text = "Forgot the saved password for ${s.servers[idx].name}."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .ForgetAllPasswords => {
+            if !s.forget_all_passwords_armed {
+                s.forget_all_passwords_armed = true
+            } else {
+                let keys = std.mem.replace(mut s.remembered_keys, [])
+                for k in keys {
+                    let _ = s.session_passwords.remove(k)
+                    s.pending_password_forget.push(k.clone())
+                }
+                s.pending_password_save = .None
+                s.pending_password_saves.clear()
+                s.forget_all_passwords_armed = false
+                s.banner_text = "Cleared all saved server passwords from this PC."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -416,6 +503,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .PasswordCancel => {
             s.pw_modal_open = false
+            s.pw_edit_only = false
             s.pw_selected = false
             s.pw_input = ""
             s.pw_error = ""
@@ -1305,6 +1393,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .BattlEyeJoin(join) => answer_battleye(mut s, join)
         .InstallOrRepairPatch => {
             s.uninstall_confirm_armed = false
+            s.forget_all_passwords_armed = false
             s.patch_install_requested = true
             s.banner_text = "Installing OpenARK's game files…"
             s.banner_is_error = false
@@ -1312,6 +1401,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .VerifyPatchFiles => {
             s.uninstall_confirm_armed = false
+            s.forget_all_passwords_armed = false
             s.patch_verify_requested = true
             s.banner_text = "Checking OpenARK's game files…"
             s.banner_is_error = false
@@ -1323,6 +1413,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .CancelUninstallPatch => { s.uninstall_confirm_armed = false }
         .ConfirmUninstallPatch => {
             s.uninstall_confirm_armed = false
+            s.forget_all_passwords_armed = false
             s.patch_uninstall_requested = true
             s.banner_text = "Removing OpenARK and restoring your Steam launch options…"
             s.banner_is_error = false

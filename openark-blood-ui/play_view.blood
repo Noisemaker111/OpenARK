@@ -30,29 +30,35 @@ priv fn hero_height(s: AppState) -> f32 {
 priv fn draw_hero(s: AppState, mut v: ui.View<Msg>) {
     let w = page_width(s)
     let h = hero_height(s)
+    let accent = match s.play_server() {
+        .Some(i) => s.servers[i].accent_rgb
+        .None => 0x3A95A8u32
+    }
     let clip = v.style(ui.Style { bg: .Some(c_panel()), clip_children: true })
     v.stack("hero", ui.Box { w: .Fill, h: .Fixed(h), style: clip }) { mut v =>
         if s.hero is .Some(art) {
             // Steam's picture of ARK is 1920 by 620: fill the width, keep its shape.
             let side = std.num.max(w, h * 1920.0 / 620.0)
             v.image("art", ui.Size { w: side, h: side * 620.0 / 1920.0 }, art)
+        } else {
+            v.canvas_static("backdrop", ui.Size { w, h }) { mut c => paint_ark_backdrop(mut c, w, h, accent, 0.80) }
         }
-        v.rect("shade_side", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.88), to: shade(0.0) }) }) })
-        v.rect("shade_foot", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.0), to: shade(0.92), vertical: true }) }) })
-        v.col("words", ui.Box { w: .Fill, h: .Fill, gap: 8.0, justify: .End, pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 22.0 } }) { mut v =>
+        v.rect("shade_side", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.86), to: shade(0.0) }) }) })
+        v.rect("shade_foot", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.0), to: shade(0.95), vertical: true }) }) })
+        v.col("words", ui.Box { w: .Fill, h: .Fill, gap: 8.0, justify: .End, pad: ui.Insets { left: 26.0, top: 20.0, right: 26.0, bottom: 24.0 } }) { mut v =>
             match play_step(s) {
                 .Looking => draw_hero_words(mut v, "ARK: Survival Evolved", "Looking for ARK on this PC…")
                 .NeedsArk => {
                     draw_hero_words(mut v, "Where is ARK installed?", "ARK: Survival Evolved is not in your Steam library folders.")
-                    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                        draw_btn(mut v, "go", "Choose ARK folder", .Primary, .Some(.Folder), .BrowseArkFolder)
+                    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        draw_hero_btn(mut v, "go", "Choose ARK folder", .Some(.Folder), .BrowseArkFolder)
                         if s.steam.steam_root.is_some() { draw_btn(mut v, "tiny", "Install Tiny ARK (0.4 GB)", .Neutral, .None, .Tiny(.Open)) }
                     }
                 }
                 .NeedsServer => {
                     draw_hero_words(mut v, "Pick a server to play on", "OpenARK gets the server's mods and starts ARK for you.")
-                    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                        draw_btn(mut v, "go", "Find a server", .Primary, .Some(.Search), .OpenPage(.Servers))
+                    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        draw_hero_btn(mut v, "go", "Find a server", .Some(.Search), .OpenPage(.Servers))
                         draw_btn(mut v, "menu", "Open ARK", .Neutral, .None, .LaunchArk)
                     }
                 }
@@ -64,15 +70,37 @@ priv fn draw_hero(s: AppState, mut v: ui.View<Msg>) {
 
 priv fn draw_hero_words(mut v: ui.View<Msg>, title: str, line: str) {
     v.text("title", title, st_body(mut v, 26.0, ui.FACE_SEMIBOLD, c_ink()))
-    v.text("line", line, st_body(mut v, 14.0, ui.FACE_REGULAR, ui.Color.from_rgb(0xFFFFFFu32, 0.78)))
+    v.text("line", line, st_body(mut v, 14.0, ui.FACE_REGULAR, ui.Color.from_rgb(0xFFFFFFu32, 0.80)))
 }
 
 priv fn draw_hero_server(s: AppState, mut v: ui.View<Msg>, i: u64) {
     let sv = s.servers[i]
-    draw_hero_words(mut v, trunc_label(sv.name, cols_in(page_width(s) * 0.52)), server_facts(s, i))
-    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        draw_btn(mut v, "go", "Play", .Primary, .Some(.Play), .JoinRow(i))
+    let saved_pw = s.known_password(i).is_some()
+    let joining = match s.game {
+        .Some(w) => !w.dismissed && !w.finished() && w.snap.stage != "in_world" && w.snap.stage != "idle"
+        .None => false
+    }
+    v.row("status_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        let dot_col = if sv.online { c_good() } else if sv.queried { c_bad() } else { c_ink3() }
+        v.rect("sdot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.5 }) })
+        v.text("stxt", if sv.online { "Online" } else if sv.queried { "Offline" } else { "Checking…" }, st_body(mut v, 12.5, ui.FACE_MEDIUM, dot_col))
+        if saved_pw {
+            v.text("sep_pw", "·", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+            draw_icon(mut v, "pw_ok_ico", .Lock, 12.0, c_good())
+            v.text("pw_ok", "Password saved", st_body(mut v, 12.5, ui.FACE_MEDIUM, c_good()))
+        } else if sv.has_password {
+            v.text("sep_pw", "·", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+            draw_icon(mut v, "pw_req_ico", .Lock, 12.0, c_warn())
+            v.text("pw_req", "Password required", st_body(mut v, 12.5, ui.FACE_MEDIUM, c_warn()))
+        }
+    }
+    draw_hero_words(mut v, trunc_label(sv.name, cols_in(page_width(s) * 0.56)), server_facts(s, i))
+    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        draw_hero_btn(mut v, "go", if joining { "Joining…" } else { "Play" }, .Some(.Play), .JoinRow(i))
         draw_btn(mut v, "menu", "Open ARK", .Neutral, .None, .LaunchArk)
+        if sv.has_password || saved_pw {
+            draw_btn(mut v, "hero_pw", if saved_pw { "Edit password" } else { "Set password" }, .Neutral, .Some(.Lock), .EditServerPassword(i))
+        }
         if s.client_tool.found { draw_btn(mut v, "blood", "Blood client", .Neutral, .None, .JoinWithBloodClient) }
         v.space()
         draw_sync_strip(s, mut v)

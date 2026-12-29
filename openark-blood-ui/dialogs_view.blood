@@ -18,32 +18,50 @@ pub fn draw_password_modal(s: AppState, mut v: ui.View<Msg>) {
     let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
     let sv = s.servers[idx]
     v.key(ui.KeyIn.Escape, ui.Mods {}, .PasswordCancel)
-    v.key(ui.KeyIn.Enter, ui.Mods {}, .PasswordSubmit)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, if s.pw_edit_only { .PasswordSaveOnly } else { .PasswordSubmit })
     v.key(ui.KeyIn.Backspace, ui.Mods {}, .PasswordBackspace)
     v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PasswordPaste)
     v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { ctrl: true }, .PasswordSelectAll)
     bind_typing(mut v, |ch: u32| Msg.PasswordChar(ch))
-    draw_dialog(mut v, "pw_modal", 440.0, "This server needs a password", trunc_label(sv.name, 56u64)) { mut v => password_body(s, mut v, idx) }
+    let heading = if s.pw_edit_only {
+        if s.has_remembered_password(idx) { "Saved server password" } else { "Set server password" }
+    } else {
+        "This server needs a password"
+    }
+    draw_dialog_closable(mut v, "pw_modal", 460.0, heading, trunc_label(sv.name, 56u64), .Some(.PasswordCancel)) { mut v => password_body(s, mut v, idx) }
 }
 
 priv fn password_body(s: AppState, mut v: ui.View<Msg>, idx: u64) {
     v.col("pw_field", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
         let shown = if s.pw_reveal { s.pw_input.clone() } else { masked_bullets(s.pw_input.len()) }
-        draw_text_box(mut v, "pw_box", TextBox { value: shown, hint: "Password", bad: !s.pw_error.is_empty(), selected: s.pw_selected, cols: 32u64 }, .None) { mut v =>
-            draw_small_btn(mut v, "btn_reveal", if s.pw_reveal { "Hide" } else { "Show" }, false, false, .PasswordToggleReveal)
+        draw_text_box(mut v, "pw_box", TextBox { value: shown, hint: "Enter password", bad: !s.pw_error.is_empty(), selected: s.pw_selected, cols: 30u64 }, .None) { mut v =>
+            draw_compact_btn(mut v, "btn_pw_paste", "Paste", .Ghost, .None, .PasswordPaste)
+            draw_compact_btn(mut v, "btn_reveal", if s.pw_reveal { "Hide" } else { "Show" }, .Ghost, .None, .PasswordToggleReveal)
         }
-        if !s.pw_error.is_empty() { draw_hint(mut v, s.pw_error, c_bad()) }
+        if !s.pw_error.is_empty() {
+            draw_hint(mut v, s.pw_error, c_bad())
+        } else if s.pw_edit_only {
+            draw_hint(mut v, "Encrypted on this PC with Windows DPAPI and auto-filled every time you join.", c_ink3())
+        }
     }
-    v.row("pw_remember", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-        v.on_click(.PasswordToggleRemember)
-        draw_switch(mut v, "sw", s.pw_remember_session)
-        v.text("rl", "Remember it on this PC", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+    if !s.pw_edit_only {
+        let rem_st = v.style(ui.Style { hover_bg: .Some(c_veil(0.05)), pressed_bg: .Some(c_veil(0.03)), radius: 6.0, pad: ui.Insets.xy(8.0, 6.0) })
+        v.row("pw_remember", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: rem_st }) { mut v =>
+            v.on_click(.PasswordToggleRemember)
+            draw_switch(mut v, "sw", s.pw_remember_session)
+            v.text("rl", "Remember on this PC (auto-fill next time)", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+        }
     }
     draw_dialog_foot(mut v) { mut v =>
-        if s.has_remembered_password(idx) { draw_btn(mut v, "pw_forget", "Forget", .Ghost, .None, .ForgetPassword) }
+        if s.has_remembered_password(idx) { draw_btn(mut v, "pw_forget", "Forget", .Danger, .None, .ForgetPassword) }
         v.space()
         draw_btn(mut v, "pw_cancel", "Cancel", .Neutral, .None, .PasswordCancel)
-        draw_btn(mut v, "pw_join", "Play", .Primary, .None, .PasswordSubmit)
+        if s.pw_edit_only {
+            draw_btn(mut v, "pw_play", "Save & Play", .Neutral, .Some(.Play), .PasswordSubmit)
+            draw_btn(mut v, "pw_save", "Save", .Primary, .Some(.Check), .PasswordSaveOnly)
+        } else {
+            draw_btn(mut v, "pw_join", "Play", .Primary, .Some(.Play), .PasswordSubmit)
+        }
     }
 }
 
@@ -53,7 +71,7 @@ pub fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Backspace, ui.Mods {}, .AddServerBackspace)
     v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .AddServerPaste)
     bind_typing(mut v, |ch: u32| Msg.AddServerChar(ch))
-    draw_dialog(mut v, "add_modal", 480.0, "Add a server", "Paste its address or an invite link.") { mut v => add_server_body(s, mut v) }
+    draw_dialog_closable(mut v, "add_modal", 480.0, "Add a server", "Paste its address or an invite link.", .Some(.CloseAddServerModal)) { mut v => add_server_body(s, mut v) }
 }
 
 priv fn add_server_body(s: AppState, mut v: ui.View<Msg>) {
@@ -90,7 +108,7 @@ pub fn draw_cluster_modal(s: AppState, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .ClusterImportPaste)
     bind_typing(mut v, |ch: u32| Msg.ClusterImportChar(ch))
     let bundle = s.build_export_cluster_bundle()
-    draw_dialog(mut v, "cluster_modal", 520.0, "Share or import a server list", "One link holds several servers.") { mut v => share_list_body(s, mut v, bundle) }
+    draw_dialog_closable(mut v, "cluster_modal", 520.0, "Share or import a server list", "One link holds several servers.", .Some(.CloseClusterModal)) { mut v => share_list_body(s, mut v, bundle) }
 }
 
 priv fn share_list_body(s: AppState, mut v: ui.View<Msg>, bundle: ClusterShareBundle) {
@@ -138,7 +156,7 @@ pub fn draw_panel_url_modal(s: AppState, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Backspace, ui.Mods {}, .PanelBackspace)
     v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PanelPaste)
     bind_typing(mut v, |ch: u32| Msg.PanelChar(ch))
-    draw_dialog(mut v, "panel_modal", 460.0, "Your server's web panel", "Its address stays on this PC.") { mut v => panel_body(s, mut v) }
+    draw_dialog_closable(mut v, "panel_modal", 460.0, "Your server's web panel", "Its address stays on this PC.", .Some(.ClosePanelModal)) { mut v => panel_body(s, mut v) }
 }
 
 priv fn panel_body(s: AppState, mut v: ui.View<Msg>) {
