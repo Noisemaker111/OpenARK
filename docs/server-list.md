@@ -59,6 +59,12 @@ The first column is the setting's owner and name. The second says whether the li
 
 Missing local verdicts leave comparisons open. Exporting this table changes no scores.
 
+### Native class dispatch
+
+The generated methods follow the native class of the cooked receiver. An override can read fewer settings than the parent. Only the members read by that body are bound. The world and game mode both refer to the Shooter game state installed at level setup. A path that requires an unsupported allocation stays open.
+
+The call comparison distinguishes an unused register from a zero argument. A frame can supply the incoming value of a mutable program scalar as `.global.<symbol>` when the symbol and full width agree with the write. The answer includes only changes to that value. Run `blood test class_effects_tests.blood native_functions_tests.blood` in the server package. A generated method also needs a server dispatch path and a complete comparison to count.
+
 ## Game settings on join
 
 Run `python stock-answers/game_state_rules.py` in the stock answers environment to regenerate the direct transfers in `game_rules.blood`. The generator joins the registered Game config properties with replicated properties on the game state, checks both layouts against the symbols, and runs the dedicated server’s `AShooterGameMode::InitGameState` at the constructor defaults and with each source changed in isolation. A different destination value stops generation. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.

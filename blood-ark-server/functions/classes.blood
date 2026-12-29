@@ -1877,7 +1877,6 @@ pub struct AShooterGameMode {
 pub struct AShooterGameState {
     pub object_flags: u32 = 0
     pub class: u64 = 0
-    pub primary_actor_tick_target: u64 = 0
     pub role: u8 = 0
     pub network_time: f64 = 0.0
     pub b_is_official_server: bool = false
@@ -1937,15 +1936,12 @@ pub struct AShooterPlayerController {
     pub pawn: u64 = 0
     pub player: u64 = 0
     pub my_hud: u64 = 0
-    pub b_cinematic_mode: bool = false
     pub b_is_admin: bool = false
     pub net_connection: u64 = 0
-    pub b_allow_game_actions: bool = false
     pub b_infinite_ammo: bool = false
     pub last_controlled_player_character_object_index: i32 = 0
     pub last_controlled_player_character_object_serial_number: i32 = 0
     pub b_is_respawning: bool = false
-    pub last_inv_drop_request_time: f64 = 0.0
     pub b_server_is_painting: bool = false
     pub b_server_painting_success: bool = false
     pub b_suppress_admin_icon: bool = false

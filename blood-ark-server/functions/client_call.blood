@@ -878,211 +878,6 @@ pub fn AShooterPlayerController.server_remove_pawn_item_implementation(mut this:
     }
 }
 
-/// @derived ShooterGameServer.exe AShooterPlayerController::ServerRequestDropAllItems_Implementation
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AShooterPlayerController.server_request_drop_all_items_implementation(mut this: AShooterPlayerController, arg0: FString, arg1: FString, every_a_shooter_character: Map<u64, AShooterCharacter>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_primal_character_status_component: Map<u64, UPrimalCharacterStatusComponent>, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_game_state: AGameState, this_pawn: APrimalCharacter, mut heard: Heard) {
-    let was_last_inv_drop_request_time = this.last_inv_drop_request_time
-    let v1 = 0.5f64 <= (this_outer_owning_world.time_seconds - was_last_inv_drop_request_time)
-    let v2 = this.last_controlled_player_character_object_index < program.gu_object_array_obj_objects_num_elements
-    let v3 = this.last_controlled_player_character_object_index.to_u32().wrapping_add((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
-    let v4 = program.gu_object_array_obj_objects_objects.get_cloned((v3 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
-    let v5 = ((v3 & 0xffffu32).to_i32().wrapping_sub((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v4) == 0u64
-    let v6 = v4.wrapping_add(((v3 & 0xffffu32).to_i32().wrapping_sub((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
-    let v7 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
-    let v8 = (program.gu_object_array_obj_objects_objects.get_cloned(((v3 >> 16u32).to_u16().to_u32() | ((if ((v3 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v3 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v3 & 0xffffu32).to_i32().wrapping_sub((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
-    let v9 = if v2 { v8 } else { 0u64 }
-    let v10 = (every_fu_object_item.lookup(v8) ?? FUObjectItem {}).object
-    let v11 = v10 == 0u64
-    let v12 = (((this.last_controlled_player_character_object_serial_number == 0i32) || ((this.last_controlled_player_character_object_index < 0i32) || (!v2 || (v5 || (((every_fu_object_item.lookup(v6) ?? FUObjectItem {}).serial_number != this.last_controlled_player_character_object_serial_number) || v5))))) || ((v7 != 0u64) && (((every_a_shooter_character.lookup(v7) ?? AShooterCharacter {}).object_flags & 0x100u32) != 0u32))) || (((if (!v2 || (v8 == 0u64)) { v9 } else { (if v11 { v9 } else { (if (v11 || !(((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).object_flags & 0x4000u32) != 0u32)) { v9 } else { 0u64 }) }) }) == 0u64) || v11)
-    let v13 = this.pawn == 0u64
-    let v14 = heard.is_a(this_pawn.class, "APrimalCharacter")
-    let v15 = v13 || (!v14 || v13)
-    let v16 = if v13 { 0u64 } else { (if v14 { this.pawn } else { 0u64 }) }
-    let v17 = (every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).my_inventory_component
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    heard.call(">UWorld::TimeSince(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }))},${heard.f64(was_last_inv_drop_request_time)})")
-    if v1 {
-        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
-        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-        if !(v12 || ((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).b_is_dead || v12)) {
-            heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
-            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            if !(every_u_primal_character_status_component.lookup((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).my_character_status_component) ?? UPrimalCharacterStatusComponent {}).b_freeze_status_values {
-                heard.call(">AShooterPlayerController::IsGameInputAllowed(${heard.thing(ark_place(1, 0))})")
-                heard.call(">ABasePlayerController::IsGameInputAllowed(${heard.thing(ark_place(1, 0))})")
-                if this.b_allow_game_actions {
-                    if !this.b_cinematic_mode {
-                        heard.call(">Cast<APrimalCharacter%3e(${heard.thing(this.pawn)})")
-                        if this.pawn != 0u64 {
-                            heard.call(">APrimalCharacter::StaticClass()")
-                            heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.pawn)},${heard.thing(ark_place(5, 14))})")
-                        }
-                        if !v15 {
-                            heard.call(">Cast<APrimalCharacter%3e(${heard.thing(this.pawn)})")
-                            if this.pawn != 0u64 {
-                                heard.call(">APrimalCharacter::StaticClass()")
-                                heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.pawn)},${heard.thing(ark_place(5, 14))})")
-                            }
-                            heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(v16)})")
-                            heard.call(">APrimalCharacter::IsConscious(${heard.thing(v16)})")
-                        }
-                    }
-                }
-                if this.b_allow_game_actions && !(this.b_cinematic_mode || (!v15 && (this_pawn.b_is_dead || this_pawn.b_is_sleeping))) {
-                    heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
-                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    if v17 != 0u64 {
-                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                        heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(this_outer_owning_world.game_state)},${heard.thing(v17)})")
-                        heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(this_outer_owning_world_game_state.primary_actor_tick_target)})")
-                    }
-                }
-            }
-        }
-    }
-    if v1 {
-        this.last_inv_drop_request_time = this_outer_owning_world.time_seconds
-    }
-}
-
-/// @derived ShooterGameServer.exe AShooterPlayerController::ServerRequestInventoryUseItemWithActor_Implementation
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UPrimalInventoryComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor_implementation(this: AShooterPlayerController, arg0: u64, arg1: u64, arg2: FItemNetID, arg3: i32, every_u_object: Map<u64, UObject>, mut arg1_at: UPrimalInventoryComponent, arg1_at_cached_owner: AActor, arg1_at_cached_owner_outer: ULevel, arg1_at_cached_owner_outer_owning_world: UWorld, arg1_at_cached_owner_outer_owning_world_game_state: AGameState, arg1_at_outer: UWorld, arg1_at_outer_game_state: AGameState, arg1_at_world: UWorld, arg1_at_world_game_state: AGameState, mut heard: Heard) {
-    let was_b_has_cached_owner = arg1_at.b_has_cached_owner
-    let x1: u64 = 0
-    let v1 = arg1 == 0u64
-    let v2 = arg1_at.cached_owner == 0u64
-    let v3 = arg1_at.world == 0u64
-    let v4 = ((arg1_at_cached_owner.object_flags & 0x10u32) != 0u32) || ((((arg1_at_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((arg1_at_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (arg1_at_cached_owner_outer.owning_world == 0u64))
-    let v5 = if v3 { (if v2 { arg1_at_outer.game_state } else { (if ((arg1_at_cached_owner.object_flags & 0x10u32) != 0u32) { arg1_at_outer.game_state } else { (if v4 { arg1_at_outer.game_state } else { arg1_at_cached_owner_outer_owning_world.game_state }) }) }) } else { arg1_at_world.game_state }
-    let v6 = v5 == 0u64
-    let v7 = if v3 { (if v2 { arg1_at_outer_game_state.primary_actor_tick_target } else { (if ((arg1_at_cached_owner.object_flags & 0x10u32) != 0u32) { arg1_at_outer_game_state.primary_actor_tick_target } else { (if v4 { arg1_at_outer_game_state.primary_actor_tick_target } else { arg1_at_cached_owner_outer_owning_world_game_state.primary_actor_tick_target }) }) }) } else { arg1_at_world_game_state.primary_actor_tick_target }
-    if arg1 != 0u64 {
-        heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems(${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.thing(0u64)},${heard.thing(0u64)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-        if !arg1_at.b_bp_force_custom_remote_inventory_allow_remove_items {
-            if !was_b_has_cached_owner {
-                heard.call(">UActorComponent::GetOwner(${heard.thing(arg1)})")
-                if !was_b_has_cached_owner {
-                    if arg1_at.outer != 0u64 {
-                        x1 = arg1_at.outer
-                        loop {
-                            let v8 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                            heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                            if v8 == 0u64 { break }
-                            x1 = v8
-                        }
-                    }
-                }
-            }
-            if !was_b_has_cached_owner || v2 {
-                if arg1_at.b_remote_inventory_allow_remove_items {
-                    heard.call(">UActorComponent::GetWorld(${heard.thing(arg1)})")
-                    if v3 {
-                        heard.call(">UActorComponent::GetOwner(${heard.thing(arg1)})")
-                        if v2 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                        } else {
-                            if (arg1_at_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                            } else {
-                                heard.call(">AActor::GetWorld(${heard.thing(arg1_at.cached_owner)})")
-                                if v4 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                                }
-                            }
-                        }
-                    }
-                    if v5 != 0u64 {
-                        heard.call(">UActorComponent::GetWorld(${heard.thing(arg1)})")
-                        if v3 {
-                            heard.call(">UActorComponent::GetOwner(${heard.thing(arg1)})")
-                            if v2 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                            } else {
-                                if (arg1_at_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                                } else {
-                                    heard.call(">AActor::GetWorld(${heard.thing(arg1_at.cached_owner)})")
-                                    if v4 {
-                                        heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                                    }
-                                }
-                            }
-                        }
-                        heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v5)},${heard.thing(arg1)})")
-                        heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v7)})")
-                    }
-                }
-            } else {
-                heard.call(">AActor::IsPrimalDino(${heard.thing(arg1_at.cached_owner)})")
-                if arg1_at.b_remote_inventory_allow_remove_items {
-                    heard.call(">UActorComponent::GetWorld(${heard.thing(arg1)})")
-                    if v3 {
-                        heard.call(">UActorComponent::GetOwner(${heard.thing(arg1)})")
-                        if v2 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                        } else {
-                            if (arg1_at_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                            } else {
-                                heard.call(">AActor::GetWorld(${heard.thing(arg1_at.cached_owner)})")
-                                if v4 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                                }
-                            }
-                        }
-                    }
-                    if v5 != 0u64 {
-                        heard.call(">UActorComponent::GetWorld(${heard.thing(arg1)})")
-                        if v3 {
-                            heard.call(">UActorComponent::GetOwner(${heard.thing(arg1)})")
-                            if v2 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                            } else {
-                                if (arg1_at_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                                } else {
-                                    heard.call(">AActor::GetWorld(${heard.thing(arg1_at.cached_owner)})")
-                                    if v4 {
-                                        heard.call(">Cast<UWorld%3e(${heard.thing(arg1_at.outer)})")
-                                    }
-                                }
-                            }
-                        }
-                        heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v5)},${heard.thing(arg1)})")
-                        heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v7)})")
-                    }
-                }
-            }
-        } else {
-            heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.thing(0u64)},${"${0i32}"},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack65816;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(arg1)},${heard.name(0x8000004cu64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
-            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65896;,nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
-            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,98)")
-            heard.call(">UObject::ProcessEvent(${heard.thing(arg1)},${"@function UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems;"},${"@stack65816;{PC=${heard.thing(ark_place(1, 0))},anItemToTransfer=${heard.thing(0u64)},requestedQuantity=${0i32},bRequestedByPlayer=${if false { "T" } else { "F" }},bRequestDropping=${if false { "T" } else { "F" }}}"})")
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        }
-    }
-    if arg1 != 0u64 {
-        arg1_at.b_has_cached_owner = (!arg1_at.b_bp_force_custom_remote_inventory_allow_remove_items || was_b_has_cached_owner)
-    }
-}
-
 /// @derived ShooterGameServer.exe AShooterPlayerController::ServerRequestSetPin_Implementation
 /// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UEngine` is taken to be of that class itself: one of a class made from it may do something else.
@@ -1122,6 +917,8 @@ pub fn AShooterPlayerController.server_request_set_pin_implementation(this: ASho
     let v27 = if v14 { was_b_get_world_overriden } else { (if arg2 { was_b_get_world_overriden } else { (if v19 { (if ((this.object_flags & 0x4000u32) != 0u32) { was_b_get_world_overriden } else { (if v24 { (if v26 { was_b_get_world_overriden } else { ((v25 != 0u64) || was_b_get_world_overriden) }) } else { was_b_get_world_overriden }) }) } else { was_b_get_world_overriden }) }) }
     let v28 = this_net_connection.driver == 0u64
     let v29 = this_pawn.root_component == 0u64
+    let v30 = if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v15 { 0u64 } else { this_outer.owning_world }) }
+    let v31 = v30.wrapping_add(2756u64)
     if arg0 != 0u64 {
         if this.pawn != 0u64 {
             heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
@@ -1215,10 +1012,10 @@ pub fn AShooterPlayerController.server_request_set_pin_implementation(this: ASho
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">one of several functions with the same code()")
                                     if v25 != 0u64 {
-                                        heard.call(">UWorld::GetWorld(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v15 { 0u64 } else { this_outer.owning_world }) }))})")
-                                        heard.call(">one of several functions with the same code()")
+                                        heard.call(">UWorld::GetWorld(${heard.thing(v30)})")
+                                        heard.call(">TEnumAsByte<enum EWorldType::Type%3e::operator%3d%3d(${heard.thing(v31)},${"${1u32}"})")
                                         if this_outer_owning_world.world_type != 1u8 {
-                                            heard.call(">one of several functions with the same code()")
+                                            heard.call(">TEnumAsByte<enum EWorldType::Type%3e::operator%3d%3d(${heard.thing(v31)},${"${3u32}"})")
                                         }
                                         if program.g_engine != 0u64 {
                                             heard.call(">UEngine::UseSound(${heard.thing(program.g_engine)})")

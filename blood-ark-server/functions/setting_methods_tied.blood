@@ -398,7 +398,9 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
         "AActor::PreNetReceive" => {
             let this = AActor { b_hidden: f.bool(["this.bHidden"]), owner: f.thing(["this.Owner"]) }
             let program = ArkProgram {}
+            if f.values.contains("this.global.SavedbHidden") { program.savedb_hidden = f.bool(["this.global.SavedbHidden"]) }
             AActor.pre_net_receive(this, mut program)
+            if f.values.contains("this.global.SavedbHidden") { f.put(["this.global.SavedbHidden"], if program.savedb_hidden { "T" } else { "F" }) }
             f.give("-")
         }
         "APrimalDinoAIController::GetAcceptanceHeightOffset" => {
@@ -440,7 +442,11 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
         "ACharacter::PreNetReceive" => {
             let this = ACharacter { b_hidden: f.bool(["this.bHidden"]), owner: f.thing(["this.Owner"]), replicated_movement_mode: f.number(["this.ReplicatedMovementMode"]).to_u8() }
             let program = ArkProgram {}
+            if f.values.contains("this.global.SavedbHidden") { program.savedb_hidden = f.bool(["this.global.SavedbHidden"]) }
+            if f.values.contains("this.global.SavedMovementMode") { program.saved_movement_mode = f.number(["this.global.SavedMovementMode"]).to_u8() }
             ACharacter.pre_net_receive(this, mut program)
+            if f.values.contains("this.global.SavedbHidden") { f.put(["this.global.SavedbHidden"], if program.savedb_hidden { "T" } else { "F" }) }
+            if f.values.contains("this.global.SavedMovementMode") { f.put(["this.global.SavedMovementMode"], "${program.saved_movement_mode}") }
             f.give("-")
         }
         "UCharacterMovementComponent::GetMaxAcceleration" => {
@@ -583,7 +589,17 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
         "AMatineeActor::PreNetReceive" => {
             let this = AMatineeActor { b_hidden: f.bool(["this.bHidden"]), owner: f.thing(["this.Owner"]), matinee_data: f.thing(["this.MatineeData"]), interp_position: f.f32(["this.InterpPosition"]), b_is_playing: f.bool(["this.bIsPlaying"]), b_reverse_playback: f.bool(["this.bReversePlayback"]), replication_force_is_playing: f.number(["this.ReplicationForceIsPlaying"]).to_u8() }
             let program = ArkProgram {}
+            if f.values.contains("this.global.SavedbHidden") { program.savedb_hidden = f.bool(["this.global.SavedbHidden"]) }
+            if f.values.contains("this.global.SavedbIsPlaying") { program.savedb_is_playing = f.bool(["this.global.SavedbIsPlaying"]) }
+            if f.values.contains("this.global.SavedbReversePlayback") { program.savedb_reverse_playback = f.bool(["this.global.SavedbReversePlayback"]) }
+            if f.values.contains("this.global.SavedReplicationForceIsPlaying") { program.saved_replication_force_is_playing = f.number(["this.global.SavedReplicationForceIsPlaying"]).to_u8() }
+            if f.values.contains("this.global.SavedPosition") { program.saved_position = f.f32(["this.global.SavedPosition"]) }
             AMatineeActor.pre_net_receive(this, mut program)
+            if f.values.contains("this.global.SavedbHidden") { f.put(["this.global.SavedbHidden"], if program.savedb_hidden { "T" } else { "F" }) }
+            if f.values.contains("this.global.SavedbIsPlaying") { f.put(["this.global.SavedbIsPlaying"], if program.savedb_is_playing { "T" } else { "F" }) }
+            if f.values.contains("this.global.SavedbReversePlayback") { f.put(["this.global.SavedbReversePlayback"], if program.savedb_reverse_playback { "T" } else { "F" }) }
+            if f.values.contains("this.global.SavedReplicationForceIsPlaying") { f.put(["this.global.SavedReplicationForceIsPlaying"], "${program.saved_replication_force_is_playing}") }
+            if f.values.contains("this.global.SavedPosition") { f.put(["this.global.SavedPosition"], f.heard.f32(program.saved_position)) }
             f.give("-")
         }
         "AShooterWeapon_Instant::ComputeAmountOfHitsToProcess" => {
@@ -689,30 +705,6 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             }
             let given = UPrimalInventoryComponent.get_equipped_item_of_type(this, arg0, this_equipped_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
-        }
-        "UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems" => {
-            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let arg2 = f.thing(["arg2"])
-            let arg3 = f.bool(["arg3"])
-            let arg4 = f.bool(["arg4"])
-            let every_u_object: Map<u64, UObject> = Map.new()
-            for who in f.holders() {
-                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
-            }
-            let arg2_at = f.number(["arg2*"]).to_i32()
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]) }
-            let this_cached_owner_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
-            let this_outer = UWorld { game_state: f.thing(["this.Outer.GameState"]) }
-            let this_outer_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.GameState.PrimaryActorTick.Target"]) }
-            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]) }
-            let this_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.World.GameState.PrimaryActorTick.Target"]) }
-            let given = UPrimalInventoryComponent.remote_inventory_allow_remove_items(mut this, arg0, arg1, arg2, arg3, arg4, every_u_object, arg2_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_outer, this_outer_game_state, this_world, this_world_game_state, mut f.heard)
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
-            f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::GetDurabilityPercentage" => {
             let this = UPrimalItem { b_use_bp_get_item_durability_percentage: f.bool(["this.bUseBPGetItemDurabilityPercentage"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), item_stat_infos_2_b_calculate_as_percent: f.bool(["this.ItemStatInfos.2.bCalculateAsPercent"]), item_stat_infos_2_b_display_as_percent: f.bool(["this.ItemStatInfos.2.bDisplayAsPercent"]), item_stat_infos_2_b_requires_submerged: f.bool(["this.ItemStatInfos.2.bRequiresSubmerged"]), item_stat_infos_2_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.2.bPreventIfSubmerged"]), item_stat_infos_2_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.2.RandomizerRangeMultiplier"]), item_stat_infos_2_state_modifier_scale: f.f32(["this.ItemStatInfos.2.StateModifierScale"]), item_stat_infos_2_initial_value_constant: f.f32(["this.ItemStatInfos.2.InitialValueConstant"]), item_stat_infos_2_absolute_max_value: f.f32(["this.ItemStatInfos.2.AbsoluteMaxValue"]), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_durability: f.f32(["this.ItemDurability"]), max_durabiltiy_override: f.f32(["this.MaxDurabiltiyOverride"]) }
@@ -853,7 +845,7 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
                 row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState.PrimaryActorTick.Target"]), b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
+            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
             let row4: Vec<FTribeAlliance> = []
             for i in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances") {
                 let row5: Vec<u32> = []
@@ -957,13 +949,6 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.is_invincible(this, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_game_state_outer, this_outer_owning_world_game_state_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalEngramEntry::GetRequiredEngramPoints" => {
             let this = UPrimalEngramEntry { required_engram_points: f.number(["this.RequiredEngramPoints"]).to_i32(), my_engram_index: f.number(["this.MyEngramIndex"]).to_i32() }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -997,6 +982,13 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = UPrimalEngramEntry.get_required_engram_points(this, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UHexagonTradableOption::GetItemCost" => {
             let this = UHexagonTradableOption { item_cost: f.number(["this.ItemCost"]).to_i32(), b_use_bp_get_item_cost: f.bool(["this.bUseBPGetItemCost"]) }
             let arg0 = f.thing(["arg0"])
@@ -1826,8 +1818,7 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this = AShooterPlayerState { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_alliances_: row1, my_tribe_data_tribe_alliances_data: f.thing(["this.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
-            let this_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
-            let given = AShooterPlayerState.is_allied_with(this, arg0, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
+            let given = AShooterPlayerState.is_allied_with(this, arg0, this_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalCharacter::OverrideCameraInterpSpeed" => {
@@ -2175,17 +2166,9 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this = AShooterPlayerState { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_alliances_: row1, my_tribe_data_tribe_alliances_data: f.thing(["this.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
-            let this_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
-            let given = AShooterPlayerState.is_friendly(this, arg0, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
+            let given = AShooterPlayerState.is_friendly(this, arg0, this_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "ADayCycleManager::OverrideItemAutoDecreaseDurability" => {
             let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_override_item_auto_decrease_durability: f.bool(["this.bUseBPOverrideItemAutoDecreaseDurability"]) }
             let arg0 = f.thing(["arg0"])
@@ -2196,6 +2179,13 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.override_item_auto_decrease_durability(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::OnStartTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]) }
             let arg0 = f.bool(["arg0"])
@@ -2549,7 +2539,7 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
                 row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState.PrimaryActorTick.Target"]), b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
+            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
             let this_player_state = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32() }
             let given = APrimalCharacter.is_primal_char_friendly(this, arg0, every_f_set_element_id, arg0_at, arg0_at_player_state, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, this_player_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -2933,7 +2923,7 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
                 row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState.PrimaryActorTick.Target"]), b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
+            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
             APrimalStructureSeaMine.on_trigger_begin_overlap(this, arg0, arg1, arg2, arg3, arg4, every_f_set_element_id, arg0_at, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, mut f.heard)
             f.give("-")
         }
@@ -3101,6 +3091,12 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.is_valid_un_stasis_caster(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalBuff_Grappled::ModifyTetherTensionLerpValue_Implementation" => {
+            let this = APrimalBuff_Grappled { tether_tension_exponent: f.f32(["this.TetherTensionExponent"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = APrimalBuff_Grappled.modify_tether_tension_lerp_value_implementation(this, arg0, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         _ => return false
     }
     true
@@ -3108,12 +3104,6 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
     match function {
-        "APrimalBuff_Grappled::ModifyTetherTensionLerpValue_Implementation" => {
-            let this = APrimalBuff_Grappled { tether_tension_exponent: f.f32(["this.TetherTensionExponent"]) }
-            let arg0 = f.f32(["arg0"])
-            let given = APrimalBuff_Grappled.modify_tether_tension_lerp_value_implementation(this, arg0, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
         "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
             let this = UCharacterMovementComponent { b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), character_owner: f.thing(["this.CharacterOwner"]) }
             let given = UCharacterMovementComponent.should_force_dedicated_tick_every_frame(this, mut f.heard)
@@ -3783,13 +3773,6 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.can_be_carried(this, arg0, program, this_buffs_each_at, this_buffs_each_at_outer_at, this_buffs_each_at_outer_at_owning_world_at, this_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalBuff::AOEBuffCanAffect" => {
             let this = APrimalBuff { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -3815,6 +3798,13 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.aoe_buff_can_affect(this, arg0, every_f_set_element_id, arg0_at, this_outer_owning_world, this_outer_owning_world_authority_game_mode, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::AllowSaving" => {
             let this = APrimalCharacter { b_prevent_saving: f.bool(["this.bPreventSaving"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]) }
             let given = APrimalCharacter.allow_saving(this, mut f.heard)
@@ -4974,13 +4964,6 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.constrain_input_acceleration(this, arg0, this_character_owner, this_character_owner_controller, this_updated_component, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::IsValidForCrafting" => {
             let this = UPrimalItem { b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_valid_crafting_resource: f.bool(["this.bValidCraftingResource"]), b_prevent_crafting_resource_at_full_durability: f.bool(["this.bPreventCraftingResourceAtFullDurability"]), b_is_egg: f.bool(["this.bIsEgg"]), b_prevent_native_item_broken: f.bool(["this.bPreventNativeItemBroken"]), b_use_bp_is_valid_for_crafting: f.bool(["this.bUseBPIsValidForCrafting"]), b_use_bp_get_item_durability_percentage: f.bool(["this.bUseBPGetItemDurabilityPercentage"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), item_stat_infos_2_b_calculate_as_percent: f.bool(["this.ItemStatInfos.2.bCalculateAsPercent"]), item_stat_infos_2_b_display_as_percent: f.bool(["this.ItemStatInfos.2.bDisplayAsPercent"]), item_stat_infos_2_b_requires_submerged: f.bool(["this.ItemStatInfos.2.bRequiresSubmerged"]), item_stat_infos_2_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.2.bPreventIfSubmerged"]), item_stat_infos_2_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.2.RandomizerRangeMultiplier"]), item_stat_infos_2_state_modifier_scale: f.f32(["this.ItemStatInfos.2.StateModifierScale"]), item_stat_infos_2_initial_value_constant: f.f32(["this.ItemStatInfos.2.InitialValueConstant"]), item_stat_infos_2_absolute_max_value: f.f32(["this.ItemStatInfos.2.AbsoluteMaxValue"]), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_durability: f.f32(["this.ItemDurability"]), min_durability_for_crafting_resource: f.f32(["this.MinDurabilityForCraftingResource"]), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]), max_durabiltiy_override: f.f32(["this.MaxDurabiltiyOverride"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -5004,6 +4987,13 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalBuff_Grappled::OnGrappleStateChangedNotify_Implementation" => {
             let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), root_component: f.thing(["this.RootComponent"]), my_owner: f.thing(["this.MyOwner"]), b_allow_grapple_logic_on_remote_clients: f.bool(["this.bAllowGrappleLogicOnRemoteClients"]), b_has_any_valid_tethers: f.bool(["this.bHasAnyValidTethers"]), grapple_velocity_max: f.f32(["this.GrappleVelocityMAX"]), current_tether_move_velocity_x: f.f32(["this.CurrentTetherMoveVelocity.X"]), current_tether_move_velocity_y: f.f32(["this.CurrentTetherMoveVelocity.Y"]), current_tether_move_velocity_z: f.f32(["this.CurrentTetherMoveVelocity.Z"]) }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -5379,28 +5369,6 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
                     f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
                 }
             }
-            f.give("-")
-        }
-        "UPrimalInventoryComponent::GetMultiUseEntries" => {
-            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = TArray_FMultiUseEntry_TSizedDefaultAllocator_32 {  }
-            let arg2 = f.number(["arg2"]).to_i32()
-            let every_u_object: Map<u64, UObject> = Map.new()
-            for who in f.holders() {
-                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
-            }
-            let arg0_at = APlayerController { class: f.thing(["arg0*.Class"]) }
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]) }
-            let this_cached_owner_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
-            let this_outer = UWorld { game_state: f.thing(["this.Outer.GameState"]) }
-            let this_outer_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.GameState.PrimaryActorTick.Target"]) }
-            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]) }
-            let this_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.World.GameState.PrimaryActorTick.Target"]) }
-            UPrimalInventoryComponent.get_multi_use_entries(mut this, arg0, arg1, arg2, every_u_object, arg0_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_outer, this_outer_game_state, this_world, this_world_game_state, mut f.heard)
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
         "AActor::ClientMultiUse@ADroppedItem" => {
@@ -5887,13 +5855,6 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             let given = AMissionTrigger.try_multi_use(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "AActor::TryMultiUse@APointOfInterestActor" => {
             let this = APointOfInterestActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]) }
             let arg0 = f.thing(["arg0"])
@@ -5916,6 +5877,13 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.try_multi_use(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "AActor::TryMultiUse@APrimalBuff_Companion" => {
             let this = APrimalBuff_Companion { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]) }
             let arg0 = f.thing(["arg0"])
@@ -6399,6 +6367,11 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             let given = APrimalWheeledVehicleCharacter.can_be_base_for_character(this, arg0, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, arg0_at_outer_owning_world_persistent_level, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalCharacter::CanBeDragged@AShooterCharacter" => {
+            let this = AShooterCharacter { b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), b_is_dead: f.bool(["this.bIsDead"]), b_can_be_dragged: f.bool(["this.bCanBeDragged"]), b_in_ragdoll: f.bool(["this.bInRagdoll"]) }
+            let given = AShooterCharacter.can_be_dragged(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalCharacter::CanIgnoreImmobilizationTrap@APrimalBotCharacter" => {
             let row1: Vec<TSubclassOf_APrimalStructure> = []
             for i in 0..f.count("this.ImmobilizationTrapsToIgnore") {
@@ -6709,13 +6682,6 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             APrimalRaft.override_camera_target_origin_location(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::OverrideFlyingVelocity@APrimalDinoCharacter" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -6751,6 +6717,13 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::OverrideNewFallVelocity@APrimalDinoCharacter" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -7807,13 +7780,6 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = APrimalWeaponBow.can_toggle_accessory(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::CanToggleAccessory@AShooterWeapon_Instant" => {
             let this = AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_has_toggleable_accessory: f.bool(["this.bHasToggleableAccessory"]), b_use_bp_can_toggle_accessory: f.bool(["this.bUseBPCanToggleAccessory"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_use_can_accessory_be_set_on: f.bool(["this.bUseCanAccessoryBeSetOn"]) }
             let program = ArkProgram {}
@@ -7823,6 +7789,13 @@ priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Instant.can_toggle_accessory(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::CanToggleAccessory@AShooterWeapon_InstantPenetrating" => {
             let this = AShooterWeapon_InstantPenetrating { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_has_toggleable_accessory: f.bool(["this.bHasToggleableAccessory"]), b_use_bp_can_toggle_accessory: f.bool(["this.bUseBPCanToggleAccessory"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_use_can_accessory_be_set_on: f.bool(["this.bUseCanAccessoryBeSetOn"]) }
             let program = ArkProgram {}

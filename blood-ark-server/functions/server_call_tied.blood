@@ -1014,10 +1014,12 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let arg5 = f.f32(["arg5"])
             let arg6 = f.bool(["arg6"])
             let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             APrimalShip.multicast_spawn_vfx(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
         "APrimalShip::Multicast_SpawnVFX_Implementation" => {
@@ -1030,8 +1032,10 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let arg5 = f.f32(["arg5"])
             let arg6 = f.bool(["arg6"])
             let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             APrimalShip.multicast_spawn_vfx_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut program, this_outer, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
         "APrimalStructure::ClearCustomColors" => {
@@ -1398,9 +1402,8 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), game_state: f.thing(["this.Outer.OwningWorld.GameState"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AShooterCharacter.game_state_handle_event(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_persistent_level, mut f.heard)
+            AShooterCharacter.game_state_handle_event(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         _ => return false
@@ -1415,8 +1418,7 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             let arg0 = f.name(["arg0"])
             let arg1 = FVector {  }
             let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
-            let this_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
-            AShooterCharacter.game_state_handle_event_implementation(this, arg0, arg1, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
+            AShooterCharacter.game_state_handle_event_implementation(this, arg0, arg1, this_outer_owning_world, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::NetSetOverrideFacialHairColor_Implementation" => {
@@ -1642,6 +1644,7 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
             }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
             let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
@@ -1653,6 +1656,7 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             let this_pawn_root_component_cached_owner_outer = ULevel { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Pawn.RootComponent.CachedOwner.Outer.OwningWorld"]) }
             let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
             AShooterPlayerController.client_play_local_sound(this, arg0, arg1, every_u_object, mut program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_pawn, mut this_pawn_root_component, this_pawn_root_component_cached_owner, this_pawn_root_component_cached_owner_outer, this_player, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.put(["this.Pawn.RootComponent.bHasCachedOwner"], if this_pawn_root_component.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
@@ -1665,6 +1669,7 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
             }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8() }
             let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
@@ -1672,6 +1677,7 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             let this_pawn_root_component_cached_owner = AActor { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.ObjectFlags"]).to_u32() }
             let this_pawn_root_component_cached_owner_outer = ULevel { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Pawn.RootComponent.CachedOwner.Outer.OwningWorld"]) }
             AShooterPlayerController.client_play_local_sound_implementation(this, arg0, arg1, every_u_object, mut program, this_outer, this_outer_owning_world, this_pawn, mut this_pawn_root_component, this_pawn_root_component_cached_owner, this_pawn_root_component_cached_owner_outer, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.put(["this.Pawn.RootComponent.bHasCachedOwner"], if this_pawn_root_component.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }

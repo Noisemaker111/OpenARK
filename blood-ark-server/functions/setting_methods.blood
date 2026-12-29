@@ -844,147 +844,6 @@ pub fn UPrimalInventoryComponent.get_equipped_item_of_type(this: UPrimalInventor
     (if (way1 == 1u8) { 0u64 } else { v9 })
 }
 
-/// @derived ShooterGameServer.exe UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UPrimalInventoryComponent` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn UPrimalInventoryComponent.remote_inventory_allow_remove_items(mut this: UPrimalInventoryComponent, arg0: u64, arg1: u64, arg2: u64, arg3: bool, arg4: bool, every_u_object: Map<u64, UObject>, arg2_at: i32, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_outer_owning_world_game_state: AGameState, this_outer: UWorld, this_outer_game_state: AGameState, this_world: UWorld, this_world_game_state: AGameState, mut heard: Heard) -> bool {
-    let was_b_has_cached_owner = this.b_has_cached_owner
-    let x1: u64 = 0
-    let v1 = this.cached_owner == 0u64
-    let v2 = this.world == 0u64
-    let v3 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    let v4 = if v2 { (if v1 { this_outer.game_state } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer.game_state } else { (if v3 { this_outer.game_state } else { this_cached_owner_outer_owning_world.game_state }) }) }) } else { this_world.game_state }
-    let v5 = v4 == 0u64
-    let v6 = if v2 { (if v1 { this_outer_game_state.primary_actor_tick_target } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer_game_state.primary_actor_tick_target } else { (if v3 { this_outer_game_state.primary_actor_tick_target } else { this_cached_owner_outer_owning_world_game_state.primary_actor_tick_target }) }) }) } else { this_world_game_state.primary_actor_tick_target }
-    let v7 = if arg3 { 1u8 } else { 0u8 }
-    let v8 = if arg4 { 1u8 } else { 0u8 }
-    if !this.b_bp_force_custom_remote_inventory_allow_remove_items {
-        if !was_b_has_cached_owner {
-            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if !was_b_has_cached_owner {
-                if this.outer != 0u64 {
-                    x1 = this.outer
-                    loop {
-                        let v9 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                        heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                        if v9 == 0u64 { break }
-                        x1 = v9
-                    }
-                }
-            }
-        }
-        if !was_b_has_cached_owner || v1 {
-            if this.b_remote_inventory_allow_remove_items {
-                heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                if v2 {
-                    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                    if v1 {
-                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    } else {
-                        if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        } else {
-                            heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                            if v3 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            }
-                        }
-                    }
-                }
-                if v4 != 0u64 {
-                    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    if v2 {
-                        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                        if v1 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        } else {
-                            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            } else {
-                                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                                if v3 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                }
-                            }
-                        }
-                    }
-                    heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v4)},${heard.thing(ark_place(1, 0))})")
-                    heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v6)})")
-                }
-            }
-        } else {
-            heard.call(">AActor::IsPrimalDino(${heard.thing(this.cached_owner)})")
-            if this.b_remote_inventory_allow_remove_items {
-                heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                if v2 {
-                    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                    if v1 {
-                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    } else {
-                        if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        } else {
-                            heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                            if v3 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            }
-                        }
-                    }
-                }
-                if v4 != 0u64 {
-                    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    if v2 {
-                        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                        if v1 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        } else {
-                            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            } else {
-                                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                                if v3 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                }
-                            }
-                        }
-                    }
-                    heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v4)},${heard.thing(ark_place(1, 0))})")
-                    heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v6)})")
-                }
-            }
-        }
-    } else {
-        if arg2 == 0u64 {
-            heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${"${0i32}"},${(if arg3 { "T" } else { "F" })},${(if arg4 { "T" } else { "F" })})")
-            heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack65736;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004cu64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
-            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65816;,nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
-            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,98)")
-            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems;"},${"@stack65736;{PC=${heard.thing(arg0)},anItemToTransfer=${heard.thing(arg1)},requestedQuantity=${0i32},bRequestedByPlayer=${if arg3 { "T" } else { "F" }},bRequestDropping=${if arg4 { "T" } else { "F" }}}"})")
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        } else {
-            heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${"${arg2_at}"},${(if arg3 { "T" } else { "F" })},${(if arg4 { "T" } else { "F" })})")
-            heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack65736;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004cu64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
-            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65816;,nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
-            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,98)")
-            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems;"},${"@stack65736;{PC=${heard.thing(arg0)},anItemToTransfer=${heard.thing(arg1)},requestedQuantity=${arg2_at},bRequestedByPlayer=${if arg3 { "T" } else { "F" }},bRequestDropping=${if arg4 { "T" } else { "F" }}}"})")
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        }
-    }
-    this.b_has_cached_owner = (!this.b_bp_force_custom_remote_inventory_allow_remove_items || was_b_has_cached_owner)
-    false
-}
-
 /// @derived ShooterGameServer.exe UPrimalItem::GetDurabilityPercentage
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
@@ -1493,9 +1352,8 @@ pub fn UPrimalItem.recalc_spoiling_time(mut this: UPrimalItem, arg0: f64, arg1: 
 }
 
 /// @derived ShooterGameServer.exe APrimalCharacter::IsAlliedWithOtherTeam
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn APrimalCharacter.is_allied_with_other_team(this: APrimalCharacter, arg0: i32, every_f_set_element_id: Map<u64, FSetElementId>, this_outer_owning_world: UWorld, this_outer_owning_world_authority_game_mode: AShooterGameMode, this_outer_owning_world_authority_game_mode_game_state: AShooterGameState, this_player_state: AShooterPlayerState, mut heard: Heard) -> bool {
     let x1: u32 = 0
@@ -1559,11 +1417,10 @@ pub fn APrimalCharacter.is_allied_with_other_team(this: APrimalCharacter, arg0: 
         } else {
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             heard.call(">AShooterGameMode::AreTribesAllied(${heard.thing(this_outer_owning_world.authority_game_mode)},${"${this.targeting_team}"},${"${arg0}"})")
-            heard.call(">FArchiveProxy::Close(${heard.thing(this_outer_owning_world_authority_game_mode.game_state)})")
-            if this_outer_owning_world_authority_game_mode_game_state.primary_actor_tick_target == 0u64 {
+            if this_outer_owning_world_authority_game_mode.game_state == 0u64 {
                 heard.call(">folded%5bFSocket::Recv/+2098%5d()")
             } else {
-                heard.call(">UObject::NeedsLoadForClient(${heard.thing(this_outer_owning_world_authority_game_mode_game_state.primary_actor_tick_target)})")
+                heard.call(">AShooterGameState::AllowTribeManagement(${heard.thing(this_outer_owning_world_authority_game_mode.game_state)})")
             }
             if !this_outer_owning_world_authority_game_mode_game_state.b_prevent_tribe_alliances {
                 if this.targeting_team != arg0 {
@@ -7736,10 +7593,9 @@ pub fn AShooterWeapon.should_deal_damage(this: AShooterWeapon, arg0: u64, arg0_a
 }
 
 /// @derived ShooterGameServer.exe AShooterPlayerState::IsAlliedWith
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterPlayerState` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AShooterPlayerState.is_allied_with(this: AShooterPlayerState, arg0: i32, this_outer_owning_world: UWorld, this_outer_owning_world_game_state: AGameState, mut heard: Heard) -> bool {
+pub fn AShooterPlayerState.is_allied_with(this: AShooterPlayerState, arg0: i32, this_outer_owning_world: UWorld, mut heard: Heard) -> bool {
     let x1: u32 = 0
     let round1: u64 = 0
     let way1: u8 = 0
@@ -7754,11 +7610,10 @@ pub fn AShooterPlayerState.is_allied_with(this: AShooterPlayerState, arg0: i32, 
             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             if this_outer_owning_world.game_state != 0u64 {
                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                heard.call(">FArchiveProxy::Close(${heard.thing(this_outer_owning_world.game_state)})")
-                if this_outer_owning_world_game_state.primary_actor_tick_target == 0u64 {
+                if v3 {
                     heard.call(">folded%5bFSocket::Recv/+2098%5d()")
                 } else {
-                    heard.call(">UObject::NeedsLoadForClient(${heard.thing(this_outer_owning_world_game_state.primary_actor_tick_target)})")
+                    heard.call(">AShooterGameState::AllowTribeManagement(${heard.thing(this_outer_owning_world.game_state)})")
                 }
                 heard.call(">AShooterPlayerState::IsInTribe(${heard.thing(ark_place(1, 0))})")
                 if this.my_tribe_data_tribe_id != 0i32 {
@@ -9456,10 +9311,9 @@ pub fn APrimalBuff.prevent_flight(this: APrimalBuff, program: ArkProgram, this_o
 }
 
 /// @derived ShooterGameServer.exe AShooterPlayerState::IsFriendly
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterPlayerState` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AShooterPlayerState.is_friendly(this: AShooterPlayerState, arg0: i32, this_outer_owning_world: UWorld, this_outer_owning_world_game_state: AGameState, mut heard: Heard) -> bool {
+pub fn AShooterPlayerState.is_friendly(this: AShooterPlayerState, arg0: i32, this_outer_owning_world: UWorld, mut heard: Heard) -> bool {
     let x1: u32 = 0
     let round1: u64 = 0
     let way1: u8 = 0
@@ -9476,11 +9330,10 @@ pub fn AShooterPlayerState.is_friendly(this: AShooterPlayerState, arg0: i32, thi
                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                 if this_outer_owning_world.game_state != 0u64 {
                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    heard.call(">FArchiveProxy::Close(${heard.thing(this_outer_owning_world.game_state)})")
-                    if this_outer_owning_world_game_state.primary_actor_tick_target == 0u64 {
+                    if v3 {
                         heard.call(">folded%5bFSocket::Recv/+2098%5d()")
                     } else {
-                        heard.call(">UObject::NeedsLoadForClient(${heard.thing(this_outer_owning_world_game_state.primary_actor_tick_target)})")
+                        heard.call(">AShooterGameState::AllowTribeManagement(${heard.thing(this_outer_owning_world.game_state)})")
                     }
                     heard.call(">AShooterPlayerState::IsInTribe(${heard.thing(ark_place(1, 0))})")
                     if this.my_tribe_data_tribe_id != 0i32 {
@@ -11945,8 +11798,7 @@ pub fn APrimalRaft.prevent_character_basing(this: APrimalRaft, arg0: u64, arg1: 
 }
 
 /// @derived ShooterGameServer.exe APrimalCharacter::IsPrimalCharFriendly
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn APrimalCharacter.is_primal_char_friendly(this: APrimalCharacter, arg0: u64, every_f_set_element_id: Map<u64, FSetElementId>, arg0_at: APrimalCharacter, arg0_at_player_state: AShooterPlayerState, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_authority_game_mode: AShooterGameMode, this_outer_owning_world_authority_game_mode_game_state: AShooterGameState, this_player_state: AShooterPlayerState, mut heard: Heard) -> bool {
     let x1: u32 = 0
@@ -11982,11 +11834,10 @@ pub fn APrimalCharacter.is_primal_char_friendly(this: APrimalCharacter, arg0: u6
                         heard.call(">AActor::K2_GetWorld(${heard.thing(ark_place(1, 0))})")
                         heard.call(">UWorld::GetAuthGameMode(${heard.thing(v9)})")
                         heard.call(">AShooterGameMode::AreTribesAllied(${heard.thing(this_outer_owning_world.authority_game_mode)},${"${this_player_state.my_tribe_data_tribe_id}"},${"${arg0_at_player_state.my_tribe_data_tribe_id}"})")
-                        heard.call(">FArchiveProxy::Close(${heard.thing(this_outer_owning_world_authority_game_mode.game_state)})")
-                        if this_outer_owning_world_authority_game_mode_game_state.primary_actor_tick_target == 0u64 {
+                        if this_outer_owning_world_authority_game_mode.game_state == 0u64 {
                             heard.call(">folded%5bFSocket::Recv/+2098%5d()")
                         } else {
-                            heard.call(">UObject::NeedsLoadForClient(${heard.thing(this_outer_owning_world_authority_game_mode_game_state.primary_actor_tick_target)})")
+                            heard.call(">AShooterGameState::AllowTribeManagement(${heard.thing(this_outer_owning_world_authority_game_mode.game_state)})")
                         }
                         if !this_outer_owning_world_authority_game_mode_game_state.b_prevent_tribe_alliances {
                             if this_player_state.my_tribe_data_tribe_id != arg0_at_player_state.my_tribe_data_tribe_id {
@@ -14446,8 +14297,8 @@ pub fn URadialSelectorHUD.update_from_mouse_position(mut this: URadialSelectorHU
 
 /// @derived ShooterGameServer.exe APrimalStructureSeaMine::OnTriggerBeginOverlap
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `APrimalStructureSeaMine` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn APrimalStructureSeaMine.on_trigger_begin_overlap(this: APrimalStructureSeaMine, arg0: u64, arg1: u64, arg2: i32, arg3: bool, arg4: FHitResult, every_f_set_element_id: Map<u64, FSetElementId>, arg0_at: AActor, this_outer_owning_world: UWorld, this_outer_owning_world_authority_game_mode: AShooterGameMode, this_outer_owning_world_authority_game_mode_game_state: AShooterGameState, mut heard: Heard) {
     let x1: u32 = 0
@@ -14471,11 +14322,10 @@ pub fn APrimalStructureSeaMine.on_trigger_begin_overlap(this: APrimalStructureSe
                 if arg0_at.targeting_team != this.owner_targeting_team {
                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                     heard.call(">AShooterGameMode::AreTribesAllied(${heard.thing(this_outer_owning_world.authority_game_mode)},${"${this.targeting_team}"},${"${arg0_at.targeting_team}"})")
-                    heard.call(">FArchiveProxy::Close(${heard.thing(this_outer_owning_world_authority_game_mode.game_state)})")
-                    if this_outer_owning_world_authority_game_mode_game_state.primary_actor_tick_target == 0u64 {
+                    if this_outer_owning_world_authority_game_mode.game_state == 0u64 {
                         heard.call(">folded%5bFSocket::Recv/+2098%5d()")
                     } else {
-                        heard.call(">UObject::NeedsLoadForClient(${heard.thing(this_outer_owning_world_authority_game_mode_game_state.primary_actor_tick_target)})")
+                        heard.call(">AShooterGameState::AllowTribeManagement(${heard.thing(this_outer_owning_world_authority_game_mode.game_state)})")
                     }
                     if !this_outer_owning_world_authority_game_mode_game_state.b_prevent_tribe_alliances {
                         if this.targeting_team != arg0_at.targeting_team {
@@ -14799,10 +14649,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                         if !this.b_is_female {
                             heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                            heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                            heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                             if v33 != 0u32 {
                                 heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                heard.call(">folded-pointer(${heard.thing(v42)})")
+                                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                 x2 = v88
                                 loop {
                                     let v101 = x2 == 0xffffffffu32
@@ -14814,10 +14664,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                         } else {
                             heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                            heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                            heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                             if v30 != 0u32 {
                                 heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                heard.call(">folded-pointer(${heard.thing(v44)})")
+                                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                 x3 = v85
                                 loop {
                                     let v102 = x3 == 0xffffffffu32
@@ -14895,10 +14745,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                             if !this.b_is_female {
                                 heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                 if v33 != 0u32 {
                                     heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                    heard.call(">folded-pointer(${heard.thing(v42)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                     x5 = v88
                                     loop {
                                         let v115 = x5 == 0xffffffffu32
@@ -14910,10 +14760,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                             } else {
                                 heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                 if v30 != 0u32 {
                                     heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                    heard.call(">folded-pointer(${heard.thing(v44)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                     x6 = v85
                                     loop {
                                         let v116 = x6 == 0xffffffffu32
@@ -14990,10 +14840,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                 if !this.b_is_female {
                                     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                    heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                    heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                     if v33 != 0u32 {
                                         heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                        heard.call(">folded-pointer(${heard.thing(v42)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                         x8 = v88
                                         loop {
                                             let v129 = x8 == 0xffffffffu32
@@ -15005,10 +14855,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                 } else {
                                     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                    heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                    heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                     if v30 != 0u32 {
                                         heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                        heard.call(">folded-pointer(${heard.thing(v44)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                         x9 = v85
                                         loop {
                                             let v130 = x9 == 0xffffffffu32
@@ -15090,10 +14940,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                             if !this.b_is_female {
                                 heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                 if v33 != 0u32 {
                                     heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                    heard.call(">folded-pointer(${heard.thing(v42)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                     x11 = v88
                                     loop {
                                         let v143 = x11 == 0xffffffffu32
@@ -15105,10 +14955,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                             } else {
                                 heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                 heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                 if v30 != 0u32 {
                                     heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                    heard.call(">folded-pointer(${heard.thing(v44)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                     x12 = v85
                                     loop {
                                         let v144 = x12 == 0xffffffffu32
@@ -15186,10 +15036,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                 if !this.b_is_female {
                                     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                    heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                    heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                     if v33 != 0u32 {
                                         heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                        heard.call(">folded-pointer(${heard.thing(v42)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                         x14 = v88
                                         loop {
                                             let v157 = x14 == 0xffffffffu32
@@ -15201,10 +15051,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                 } else {
                                     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                    heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                    heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                     if v30 != 0u32 {
                                         heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                        heard.call(">folded-pointer(${heard.thing(v44)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                         x15 = v85
                                         loop {
                                             let v158 = x15 == 0xffffffffu32
@@ -15281,10 +15131,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                     if !this.b_is_female {
                                         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                        heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                         if v33 != 0u32 {
                                             heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                            heard.call(">folded-pointer(${heard.thing(v42)})")
+                                            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                             x17 = v88
                                             loop {
                                                 let v171 = x17 == 0xffffffffu32
@@ -15296,10 +15146,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                     } else {
                                         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                        heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                         if v30 != 0u32 {
                                             heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                            heard.call(">folded-pointer(${heard.thing(v44)})")
+                                            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                             x18 = v85
                                             loop {
                                                 let v172 = x18 == 0xffffffffu32
@@ -15381,10 +15231,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                 if !this.b_is_female {
                                     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                    heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                    heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                     if v33 != 0u32 {
                                         heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                        heard.call(">folded-pointer(${heard.thing(v42)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                         x20 = v88
                                         loop {
                                             let v185 = x20 == 0xffffffffu32
@@ -15396,10 +15246,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                 } else {
                                     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                    heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                    heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                     if v30 != 0u32 {
                                         heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                        heard.call(">folded-pointer(${heard.thing(v44)})")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                         x21 = v85
                                         loop {
                                             let v186 = x21 == 0xffffffffu32
@@ -15477,10 +15327,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                     if !this.b_is_female {
                                         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                        heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                         if v33 != 0u32 {
                                             heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                            heard.call(">folded-pointer(${heard.thing(v42)})")
+                                            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                             x23 = v88
                                             loop {
                                                 let v199 = x23 == 0xffffffffu32
@@ -15492,10 +15342,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                     } else {
                                         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                        heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                         if v30 != 0u32 {
                                             heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                            heard.call(">folded-pointer(${heard.thing(v44)})")
+                                            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                             x24 = v85
                                             loop {
                                                 let v200 = x24 == 0xffffffffu32
@@ -15572,10 +15422,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                         if !this.b_is_female {
                                             heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                            heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                            heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v41)},${"@stack65964;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                             if v33 != 0u32 {
                                                 heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                                heard.call(">folded-pointer(${heard.thing(v42)})")
+                                                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v42)})")
                                                 x26 = v88
                                                 loop {
                                                     let v213 = x26 == 0xffffffffu32
@@ -15587,10 +15437,10 @@ pub fn AShooterCharacter.get_additive_standing_anim(this: AShooterCharacter, mut
                                         } else {
                                             heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
                                             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                                            heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
+                                            heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v43)},${"@stack65956;"},${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
                                             if v30 != 0u32 {
                                                 heard.call(">GetTypeHash(${heard.thing(this_current_weapon.override_tpv_shield_animation)})")
-                                                heard.call(">folded-pointer(${heard.thing(v44)})")
+                                                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v44)})")
                                                 x27 = v85
                                                 loop {
                                                     let v214 = x27 == 0xffffffffu32
@@ -25724,10 +25574,10 @@ pub fn AShooterCharacter.get_overriden_anim_sequence(this: AShooterCharacter, ar
     if !this.b_is_female {
         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v6.wrapping_add(4440u64))},${"@stack65660;"},${heard.thing(arg0)})")
+        heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v6.wrapping_add(4440u64))},${"@stack65660;"},${heard.thing(arg0)})")
         if v3 != 0u32 {
             heard.call(">GetTypeHash(${heard.thing(arg0)})")
-            heard.call(">folded-pointer(${heard.thing(v6.wrapping_add(4496u64))})")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v6.wrapping_add(4496u64))})")
             x1 = if (v35 == 0u64) { ark_row_APrimalWorldSettings(this_outer_owning_world_persistent_level_actors_items_data_each_at, 0u64).human_male_anim_sequence_overrides_pairs_hash_inline_data_0.to_u32() } else { (every_f_set_element_id.lookup(v35.wrapping_add((((v31 & (v36.to_u8() & 0x7u8)).to_u32() | ((v33 & ((v36 >> 3u32).to_u8() & 0x7fu8)).to_u32() << 3u32) | ((v34 & ((v36 >> 10u32).to_u8() & 0x7fu8)).to_u32() << 10u32) | (((v30 >> 17u32).to_u16() & (v36 >> 17u32).to_u16()).to_u32() << 17u32)).to_i32().to_i64().to_u64() << 2u64))) ?? FSetElementId {}).index.to_u32() }
             loop {
                 let v37 = x1 == 0xffffffffu32
@@ -25739,10 +25589,10 @@ pub fn AShooterCharacter.get_overriden_anim_sequence(this: AShooterCharacter, ar
     } else {
         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v6.wrapping_add(4280u64))},${"@stack65652;"},${heard.thing(arg0)})")
+        heard.call(">TSet<TPair<UAnimSequence *%2cUAnimSequence *%3e%2cTDefaultMapKeyFuncs<UAnimSequence *%2cUAnimSequence *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v6.wrapping_add(4280u64))},${"@stack65652;"},${heard.thing(arg0)})")
         if v1 != 0u32 {
             heard.call(">GetTypeHash(${heard.thing(arg0)})")
-            heard.call(">folded-pointer(${heard.thing(v6.wrapping_add(4336u64))})")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v6.wrapping_add(4336u64))})")
             x2 = if (v7 == 0u64) { ark_row_APrimalWorldSettings(this_outer_owning_world_persistent_level_actors_items_data_each_at, 0u64).human_female_anim_sequence_overrides_pairs_hash_inline_data_0.to_u32() } else { (every_f_set_element_id.lookup(v7.wrapping_add((((v31 & (v32.to_u8() & 0x7u8)).to_u32() | ((v33 & ((v32 >> 3u32).to_u8() & 0x7fu8)).to_u32() << 3u32) | ((v34 & ((v32 >> 10u32).to_u8() & 0x7fu8)).to_u32() << 10u32) | (((v30 >> 17u32).to_u16() & (v32 >> 17u32).to_u16()).to_u32() << 17u32)).to_i32().to_i64().to_u64() << 2u64))) ?? FSetElementId {}).index.to_u32() }
             loop {
                 let v38 = x2 == 0xffffffffu32
@@ -25811,10 +25661,10 @@ pub fn AShooterCharacter.get_overriden_montage(this: AShooterCharacter, arg0: u6
     if !this.b_is_female {
         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v6.wrapping_add(4520u64))},${"@stack65660;"},${heard.thing(arg0)})")
+        heard.call(">TSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v6.wrapping_add(4520u64))},${"@stack65660;"},${heard.thing(arg0)})")
         if v3 != 0u32 {
             heard.call(">GetTypeHash(${heard.thing(arg0)})")
-            heard.call(">folded-pointer(${heard.thing(v6.wrapping_add(4576u64))})")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v6.wrapping_add(4576u64))})")
             x1 = if (v35 == 0u64) { ark_row_APrimalWorldSettings(this_outer_owning_world_persistent_level_actors_items_data_each_at, 0u64).human_male_anim_montage_overrides_pairs_hash_inline_data_0.to_u32() } else { (every_f_set_element_id.lookup(v35.wrapping_add((((v31 & (v36.to_u8() & 0x7u8)).to_u32() | ((v33 & ((v36 >> 3u32).to_u8() & 0x7fu8)).to_u32() << 3u32) | ((v34 & ((v36 >> 10u32).to_u8() & 0x7fu8)).to_u32() << 10u32) | (((v30 >> 17u32).to_u16() & (v36 >> 17u32).to_u16()).to_u32() << 17u32)).to_i32().to_i64().to_u64() << 2u64))) ?? FSetElementId {}).index.to_u32() }
             loop {
                 let v37 = x1 == 0xffffffffu32
@@ -25826,10 +25676,10 @@ pub fn AShooterCharacter.get_overriden_montage(this: AShooterCharacter, arg0: u6
     } else {
         heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bTSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v6.wrapping_add(4360u64))},${"@stack65652;"},${heard.thing(arg0)})")
+        heard.call(">TSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v6.wrapping_add(4360u64))},${"@stack65652;"},${heard.thing(arg0)})")
         if v1 != 0u32 {
             heard.call(">GetTypeHash(${heard.thing(arg0)})")
-            heard.call(">folded-pointer(${heard.thing(v6.wrapping_add(4416u64))})")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v6.wrapping_add(4416u64))})")
             x2 = if (v7 == 0u64) { ark_row_APrimalWorldSettings(this_outer_owning_world_persistent_level_actors_items_data_each_at, 0u64).human_female_anim_montage_overrides_pairs_hash_inline_data_0.to_u32() } else { (every_f_set_element_id.lookup(v7.wrapping_add((((v31 & (v32.to_u8() & 0x7u8)).to_u32() | ((v33 & ((v32 >> 3u32).to_u8() & 0x7fu8)).to_u32() << 3u32) | ((v34 & ((v32 >> 10u32).to_u8() & 0x7fu8)).to_u32() << 10u32) | (((v30 >> 17u32).to_u16() & (v32 >> 17u32).to_u16()).to_u32() << 17u32)).to_i32().to_i64().to_u64() << 2u64))) ?? FSetElementId {}).index.to_u32() }
             loop {
                 let v38 = x2 == 0xffffffffu32
@@ -26871,7 +26721,7 @@ pub fn APrimalDinoCharacter.allow_tick_physics(this: APrimalDinoCharacter, this_
                             heard.call(">TSet<FName%2cDefaultKeyFuncs<FName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v13)},${"@stack65816;"},${heard.name(v19)})")
                             if this_outer_owning_world.level_name_hash_hash_size != 0i32 {
                                 heard.call(">folded-low32(${heard.name(v19)})")
-                                heard.call(">folded-pointer(${heard.thing(v14)})")
+                                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v14)})")
                                 x2 = if v15 { this_outer_owning_world.level_name_hash_hash_inline_data_0.to_u32() } else { (this_outer_owning_world.level_name_hash_hash_secondary_data_data_.get_cloned((v16 & v19.to_u32()).to_i32().to_i64().to_u64()) ?? FSetElementId {}).index.to_u32() }
                                 loop {
                                     let v20 = x2 == 0xffffffffu32
@@ -26894,7 +26744,7 @@ pub fn APrimalDinoCharacter.allow_tick_physics(this: APrimalDinoCharacter, this_
                 heard.call(">TSet<FName%2cDefaultKeyFuncs<FName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v13)},${"@stack65816;"},${heard.name(this.non_dedicated_freeze_dino_physics_if_level_unloaded)})")
                 if this_outer_owning_world.level_name_hash_hash_size != 0i32 {
                     heard.call(">folded-low32(${heard.name(this.non_dedicated_freeze_dino_physics_if_level_unloaded)})")
-                    heard.call(">folded-pointer(${heard.thing(v14)})")
+                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v14)})")
                     x3 = v17
                     loop {
                         let v23 = x3 == 0xffffffffu32
@@ -26922,7 +26772,7 @@ pub fn APrimalDinoCharacter.allow_tick_physics(this: APrimalDinoCharacter, this_
                                 heard.call(">TSet<FName%2cDefaultKeyFuncs<FName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v13)},${"@stack65816;"},${heard.name(v26)})")
                                 if this_outer_owning_world.level_name_hash_hash_size != 0i32 {
                                     heard.call(">folded-low32(${heard.name(v26)})")
-                                    heard.call(">folded-pointer(${heard.thing(v14)})")
+                                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v14)})")
                                     x5 = if v15 { this_outer_owning_world.level_name_hash_hash_inline_data_0.to_u32() } else { (this_outer_owning_world.level_name_hash_hash_secondary_data_data_.get_cloned((v16 & v26.to_u32()).to_i32().to_i64().to_u64()) ?? FSetElementId {}).index.to_u32() }
                                     loop {
                                         let v27 = x5 == 0xffffffffu32
@@ -26945,7 +26795,7 @@ pub fn APrimalDinoCharacter.allow_tick_physics(this: APrimalDinoCharacter, this_
                     heard.call(">TSet<FName%2cDefaultKeyFuncs<FName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v13)},${"@stack65816;"},${heard.name(this.non_dedicated_freeze_dino_physics_if_level_unloaded)})")
                     if this_outer_owning_world.level_name_hash_hash_size != 0i32 {
                         heard.call(">folded-low32(${heard.name(this.non_dedicated_freeze_dino_physics_if_level_unloaded)})")
-                        heard.call(">folded-pointer(${heard.thing(v14)})")
+                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(v14)})")
                         x6 = v17
                         loop {
                             let v30 = x6 == 0xffffffffu32
@@ -37704,151 +37554,6 @@ pub fn UPrimalItem.added_to_inventory(this: UPrimalItem, every_a_actor: Map<u64,
     }
 }
 
-/// @derived ShooterGameServer.exe UPrimalInventoryComponent::GetMultiUseEntries
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UPrimalInventoryComponent` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn UPrimalInventoryComponent.get_multi_use_entries(mut this: UPrimalInventoryComponent, arg0: u64, arg1: TArray_FMultiUseEntry_TSizedDefaultAllocator_32, arg2: i32, every_u_object: Map<u64, UObject>, arg0_at: APlayerController, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_outer_owning_world_game_state: AGameState, this_outer: UWorld, this_outer_game_state: AGameState, this_world: UWorld, this_world_game_state: AGameState, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
-    let x1: u64 = 0
-    let v1 = arg0 == 0u64
-    let v2 = heard.is_a(arg0_at.class, "AShooterPlayerController")
-    let v3 = v1 || (!v2 || v1)
-    let v4 = if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }
-    let v5 = this.cached_owner == 0u64
-    let v6 = this.world == 0u64
-    let v7 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    let v8 = if v6 { (if v5 { this_outer.game_state } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer.game_state } else { (if v7 { this_outer.game_state } else { this_cached_owner_outer_owning_world.game_state }) }) }) } else { this_world.game_state }
-    let v9 = v8 == 0u64
-    let v10 = if v6 { (if v5 { this_outer_game_state.primary_actor_tick_target } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer_game_state.primary_actor_tick_target } else { (if v7 { this_outer_game_state.primary_actor_tick_target } else { this_cached_owner_outer_owning_world_game_state.primary_actor_tick_target }) }) }) } else { this_world_game_state.primary_actor_tick_target }
-    heard.call(">FMultiUseEntry::FMultiUseEntry(${"@stack67288;"})")
-    heard.call(">UPrimalInventoryComponent::IsAllowedInventoryAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-    heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
-    if arg0 != 0u64 {
-        heard.call(">AShooterPlayerController::StaticClass()")
-        heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 22))})")
-    }
-    if !v3 {
-        heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems(${heard.thing(ark_place(1, 0))},${heard.thing(v4)},${heard.thing(0u64)},${heard.thing(0u64)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-        if !this.b_bp_force_custom_remote_inventory_allow_remove_items {
-            if !was_b_has_cached_owner {
-                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                if !was_b_has_cached_owner {
-                    if this.outer != 0u64 {
-                        x1 = this.outer
-                        loop {
-                            let v11 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                            heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                            if v11 == 0u64 { break }
-                            x1 = v11
-                        }
-                    }
-                }
-            }
-            if !was_b_has_cached_owner || v5 {
-                if this.b_remote_inventory_allow_remove_items {
-                    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    if v6 {
-                        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                        if v5 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        } else {
-                            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            } else {
-                                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                                if v7 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                }
-                            }
-                        }
-                    }
-                    if v8 != 0u64 {
-                        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        if v6 {
-                            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                            if v5 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            } else {
-                                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                } else {
-                                    heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                                    if v7 {
-                                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                    }
-                                }
-                            }
-                        }
-                        heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v8)},${heard.thing(ark_place(1, 0))})")
-                        heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v10)})")
-                    }
-                }
-            } else {
-                heard.call(">AActor::IsPrimalDino(${heard.thing(this.cached_owner)})")
-                if this.b_remote_inventory_allow_remove_items {
-                    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    if v6 {
-                        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                        if v5 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        } else {
-                            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            } else {
-                                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                                if v7 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                }
-                            }
-                        }
-                    }
-                    if v8 != 0u64 {
-                        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        if v6 {
-                            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                            if v5 {
-                                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                            } else {
-                                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                } else {
-                                    heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                                    if v7 {
-                                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                                    }
-                                }
-                            }
-                        }
-                        heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v8)},${heard.thing(ark_place(1, 0))})")
-                        heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v10)})")
-                    }
-                }
-            }
-        } else {
-            heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(ark_place(1, 0))},${heard.thing(v4)},${heard.thing(0u64)},${"${0i32}"},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack67768;"})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004cu64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 24))},${heard.name(0x8000004cu64)},${"~"})")
-            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack67848;,nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
-            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
-            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,98)")
-            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems;"},${"@stack67768;{PC=${heard.thing(v4)},anItemToTransfer=${heard.thing(0u64)},requestedQuantity=${0i32},bRequestedByPlayer=${if false { "T" } else { "F" }},bRequestDropping=${if false { "T" } else { "F" }}}"})")
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        }
-    }
-    heard.call(">folded%5bCheckVA/+3245%5d()")
-    heard.call(">one of several functions with the same code()")
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    if !v3 {
-        this.b_has_cached_owner = (!this.b_bp_force_custom_remote_inventory_allow_remove_items || was_b_has_cached_owner)
-    }
-}
-
 /// @derived ShooterGameServer.exe AActor::ClientMultiUse
 /// Holds where a `ADroppedItem` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
@@ -42912,6 +42617,24 @@ pub fn APrimalWheeledVehicleCharacter.can_be_base_for_character(this: APrimalWhe
         }
     }
     ((if v3 { v7 } else { (if arg0_at.b_use_bp_can_base_on_character { 0u8 } else { v7 }) }) != 0u8)
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::CanBeDragged
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterCharacter.can_be_dragged(this: AShooterCharacter, mut heard: Heard) -> bool {
+    let v1 = this.b_is_dead || this.b_is_sleeping
+    if this.b_can_be_dragged {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(ark_place(1, 0))})")
+        if v1 {
+            if this.b_in_ragdoll {
+                if !this.b_is_being_dragged {
+                    heard.call(">APrimalCharacter::IsInvincible(${heard.thing(ark_place(1, 0))})")
+                    heard.call(">folded%5bAPrimalBuff::IsBuff/+755%5d(${heard.thing(ark_place(1, 0))})")
+                }
+            }
+        }
+    }
+    (this.b_can_be_dragged && (v1 && (this.b_in_ragdoll && !this.b_is_being_dragged)))
 }
 
 /// @derived ShooterGameServer.exe APrimalCharacter::CanIgnoreImmobilizationTrap
