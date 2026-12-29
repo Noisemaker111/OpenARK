@@ -1,0 +1,42 @@
+namespace blood_ark_server
+
+test "class effects take settings from the receiver and actor state from the call" {
+    let movement = native_settings("ShooterCharacterMovement")
+    let method = "UCharacterMovementComponent::GetMaxAcceleration"
+    let state = "exec|.CharacterOwner=@;"
+    movement.values.insert("MaxAcceleration", .Number { v: 2000.0f32 })
+    assert movement.method_effect(method, state) == .Some("f44fa0000")
+    movement.values.insert("MaxAcceleration", .Number { v: 0.0f32 })
+    assert movement.method_effect(method, state) == .Some("f00000000")
+    assert movement.method_effect(method, "$state|.MaxAcceleration=f45000000").is_none()
+    assert movement.method_effect(method, "exec|0").is_none()
+    assert movement.method_effect(method, "exec|^1").is_none()
+    assert !blood_ark_server_functions.has_function(method)
+    movement.values.insert("MaxAcceleration", .Flag { v: false })
+    assert movement.method_effect(method, state).is_none()
+    assert native_settings("PrimalItem").method_effect(method, state).is_none()
+}
+
+test "class effects preserve writes and calls alongside the return value" {
+    let inventory = native_settings("PrimalInventoryComponent")
+    let method = "UPrimalInventoryComponent::GetCraftingSpeed"
+    let state = "member|.Outer=@;|.bHasCachedOwner=F"
+    let changed = "|.bHasCachedOwner=T|>UActorComponent::GetOwner(@this;)"
+    assert inventory.method_effect(method, state) == .Some("f3f800000$changed")
+    inventory.values.insert("CraftingItemSpeed", .Number { v: 2.0f32 })
+    assert inventory.method_effect(method, state) == .Some("f40000000$changed")
+    assert inventory.method_effect(method, "$state|.bHasCachedOwner=T").is_none()
+}
+
+test "a reflected class without a sparse row keeps its enum names and array members" {
+    let entry = native_settings("PrimalEngramEntry")
+    let method = "UPrimalEngramEntry::GetEngramBitFlag"
+    let frame = "member|.AdditionalEngramGroups=[]"
+    assert entry.method_effect(method, frame) == .Some("2")
+    entry.values.insert("EngramGroup", .Text { v: "ARK_ABERRATION" })
+    assert entry.method_effect(method, frame) == .Some("32")
+    let more = "member|.AdditionalEngramGroups=(Container Data=[130],Capacity=1,Storage=@object1;)"
+    assert entry.method_effect(method, more) == .Some("288")
+    entry.values.insert("EngramGroup", .Text { v: "unknown" })
+    assert entry.method_effect(method, frame).is_none()
+}

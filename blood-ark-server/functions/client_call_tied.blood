@@ -314,12 +314,12 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let row1: Vec<FCustomItemData> = []
             for i in 0..f.count("arg1.CustomItemDatas") {
                 let row2: Vec<FString> = []
-                for i in 0..f.count("arg1.CustomItemDatas.$i.CustomDataStrings") {
-                    row2.push(FString { data: f.thing(["arg1.CustomItemDatas.$i.CustomDataStrings.$i#data"]) })
+                for i2 in 0..f.count("arg1.CustomItemDatas.$i.CustomDataStrings") {
+                    row2.push(FString { data: f.thing(["arg1.CustomItemDatas.$i.CustomDataStrings.$i2#data"]) })
                 }
                 let row3: Vec<FCustomItemByteArray> = []
-                for i in 0..f.count("arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays") {
-                    row3.push(FCustomItemByteArray { bytes_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays.$i.Bytes#data"]) })
+                for i2 in 0..f.count("arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays") {
+                    row3.push(FCustomItemByteArray { bytes_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays.$i2.Bytes#data"]) })
                 }
                 row1.push(FCustomItemData { custom_data_strings: row2, custom_data_strings_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataStrings#data"]), custom_data_strings_count: f.number(["arg1.CustomItemDatas.$i.CustomDataStrings#num"]).to_i32(), custom_data_floats_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataFloats#data"]), custom_data_objects_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataObjects#data"]), custom_data_classes_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataClasses#data"]), custom_data_names_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataNames#data"]), custom_data_bytes_byte_arrays: row3, custom_data_bytes_byte_arrays_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays#data"]), custom_data_bytes_byte_arrays_count: f.number(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataDoubles.Doubles#data"]) })
             }

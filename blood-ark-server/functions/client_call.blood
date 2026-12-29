@@ -425,8 +425,8 @@ pub fn AShooterPlayerController.server_character_upload_with_items_upload_item_i
     round1 = 0u64
     loop {
         let v1 = x1 == 0u32
-        let v2 = (arg1.egg_dino_ancestors_male.get_cloned(round1) ?? FDinoAncestorsEntry {}).female_name_data
-        let v3 = (arg1.egg_dino_ancestors_male.get_cloned(round1) ?? FDinoAncestorsEntry {}).male_name_data
+        let v2 = ark_row_FDinoAncestorsEntry(arg1.egg_dino_ancestors_male, round1).female_name_data
+        let v3 = ark_row_FDinoAncestorsEntry(arg1.egg_dino_ancestors_male, round1).male_name_data
         if x1 != 0u32 {
             heard.call(">one of several functions with the same code()")
             if v2 != 0u64 {
@@ -452,8 +452,8 @@ pub fn AShooterPlayerController.server_character_upload_with_items_upload_item_i
     round2 = 0u64
     loop {
         let v4 = x2 == 0u32
-        let v5 = (arg1.egg_dino_ancestors.get_cloned(round2) ?? FDinoAncestorsEntry {}).female_name_data
-        let v6 = (arg1.egg_dino_ancestors.get_cloned(round2) ?? FDinoAncestorsEntry {}).male_name_data
+        let v5 = ark_row_FDinoAncestorsEntry(arg1.egg_dino_ancestors, round2).female_name_data
+        let v6 = ark_row_FDinoAncestorsEntry(arg1.egg_dino_ancestors, round2).male_name_data
         if x2 != 0u32 {
             heard.call(">one of several functions with the same code()")
             if v5 != 0u64 {
@@ -491,18 +491,18 @@ pub fn AShooterPlayerController.server_character_upload_with_items_upload_item_i
         let v7 = x3 == 0u32
         let v8 = arg1.custom_item_datas_data.wrapping_add(round3.wrapping_mul(120u64))
         let v9 = v8.wrapping_add(104u64)
-        let v10 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_doubles_doubles_data
+        let v10 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_doubles_doubles_data
         let v11 = v8.wrapping_add(88u64)
-        let v12 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_bytes_byte_arrays_data
+        let v12 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_bytes_byte_arrays_data
         let v13 = v8.wrapping_add(72u64)
-        let v14 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_names_data
+        let v14 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_names_data
         let v15 = v8.wrapping_add(56u64)
-        let v16 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_classes_data
+        let v16 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_classes_data
         let v17 = v8.wrapping_add(40u64)
-        let v18 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_objects_data
-        let v19 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_floats_data
-        let v20 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_strings_count.to_u32()
-        let v21 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_strings_data
+        let v18 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_objects_data
+        let v19 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_floats_data
+        let v20 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_strings_count.to_u32()
+        let v21 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_strings_data
         if x3 != 0u32 {
             heard.call(">FCustomItemData::~FCustomItemData(${heard.thing(v8)})")
             heard.call(">TArray<double%2cTSizedDefaultAllocator<32%3e %3e::~TArray<double%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v9)})")
@@ -511,12 +511,12 @@ pub fn AShooterPlayerController.server_character_upload_with_items_upload_item_i
                 heard.call(">folded%5bEOSFree/+8%5d(${heard.thing(v10)})")
             }
             heard.call(">TArray<FCustomItemByteArray%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FCustomItemByteArray%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v11)})")
-            x4 = (arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_bytes_byte_arrays_count.to_u32()
+            x4 = ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_bytes_byte_arrays_count.to_u32()
             round4 = 0u64
             loop {
                 let v22 = x4 == 0u32
                 let v23 = v12.wrapping_add(((round4 & 0xfffffffffffffffu64) << 4u64))
-                let v24 = ((arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_bytes_byte_arrays.get_cloned(round4) ?? FCustomItemByteArray {}).bytes_data
+                let v24 = ark_row_FCustomItemByteArray(ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_bytes_byte_arrays, round4).bytes_data
                 if x4 != 0u32 {
                     heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::~TArray<bool%2cTSizedDefaultAllocator<32%3e %3e/+16%5d(${heard.thing(v23)})")
                     heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+16%5d(${heard.thing(v23)},${"${0i32}"})")
@@ -557,7 +557,7 @@ pub fn AShooterPlayerController.server_character_upload_with_items_upload_item_i
                 round5 = 0u64
                 x5 = v20
                 loop {
-                    let v25 = ((arg1.custom_item_datas.get_cloned(round3) ?? FCustomItemData {}).custom_data_strings.get_cloned(round5) ?? FString {}).data
+                    let v25 = ark_row_FString(ark_row_FCustomItemData(arg1.custom_item_datas, round3).custom_data_strings, round5).data
                     if v25 != 0u64 {
                         heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(v25)})")
                     }

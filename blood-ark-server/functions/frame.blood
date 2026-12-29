@@ -110,6 +110,10 @@ fn Frame.held(mut f: Frame, path: str, n: u64) {
 
 /// Reads one value at `at` into pieces and gives the place behind it.
 fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>) -> u64 {
+    f.read_member(text, at, path, mut pieces, false)
+}
+
+priv fn Frame.read_member(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>, trans: bool) -> u64 {
     let i = at
     if i >= text.len() {
         f.odd = true
@@ -127,7 +131,18 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
             let eq = text.find_from("=", i) catch { NotFound => { f.odd = true; return text.len() } }
             let name = text[i..eq].clone()
             pieces.push(Piece { path: "", text: "$name=" })
-            i = f.read(text, eq + 1u64, "$path.$name", mut pieces)
+            // A populated native array names its storage as well as its elements.
+            // TTransArray retains the extra Items.Data level used by the reader.
+            let member = if !trans && text[at..begin] == "(Container " {
+                match name {
+                    "Data" => path.clone()
+                    "Capacity" => "$path#max"
+                    "Storage" => "$path#data"
+                    _ => "$path.$name"
+                }
+            } else { "$path.$name" }
+            let items = text[at..begin] == "(TransArray " && name == "Items"
+            i = f.read_member(text, eq + 1u64, member, mut pieces, items)
             if i < text.len() && text.byte(i) == ',' {
                 pieces.push(Piece { path: "", text: "," })
                 i += 1u64
