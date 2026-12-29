@@ -2,6 +2,7 @@
 namespace ark_client_list
 
 const CLIENT_SCRIPT_VERDICTS: str = "client-answers/script-verdicts.tsv"
+const SCRIPT_CALLS: str = "ark-client-list/script-calls.tsv"
 const SCRIPT_ACTOR_EVENTS: str = "ark-client-list/script-actor-events.tsv"
 const SCRIPT_INPUTS: str = "ark-client-list/script-inputs.tsv"
 const SCRIPT_WIDGETS: str = "ark-client-list/script-widgets.tsv"
@@ -92,6 +93,7 @@ fn mark_scripts(runs: Set<str>, missing: bool, mut lines: std.bytes.Bytes, mut m
     let client = script_list()?
     client.bases = ark_server_list.read_bases(CLIENT_LIST)?
     let actor_runs = runs.clone()
+    for root in network_starts(client, runs, script_text(SCRIPT_CALLS)?).items_view() { let _ = actor_runs.insert(root.clone()) }
     for root in actor_starts(client, runs, script_text(SCRIPT_ACTOR_EVENTS)?).items_view() { let _ = actor_runs.insert(root.clone()) }
     let starts = client_starts(client, actor_runs, script_text(SCRIPT_TARGETS)?, rep_bindings(script_text(SCRIPT_BINDINGS)?), script_text(SCRIPT_MESHES)?,
         script_text(SCRIPT_INPUTS)?, script_text(SCRIPT_WIDGETS)?, script_text(SCRIPT_GRAPH_INPUTS)?)
