@@ -8,6 +8,7 @@ class SettingEffects(unittest.TestCase):
         path = Path(__file__).with_name("answers") / "setting_effects.tsv"
         label, pending = None, None
         seen = set()
+        starts = {}
         for line in path.read_text().splitlines():
             cells = line.split("\t")
             if pending:
@@ -37,6 +38,9 @@ class SettingEffects(unittest.TestCase):
                 self.assertFalse(any(s.startswith("." + field + "=") for s in fields))
             default, cooked, changed = effects.split(" ")
             self.assertTrue(default and cooked and changed)
+            # A guard trial must keep the native constructor and arguments.
+            key = name, package, part, cls, field, kind, change
+            self.assertEqual(starts.setdefault(key, (first, default)), (first, default))
             if cooked != changed:
                 pending = ["& " + label, package, field]
                 seen.add(label)

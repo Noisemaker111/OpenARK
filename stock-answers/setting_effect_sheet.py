@@ -1,6 +1,7 @@
 """Ask every server method binding for its default, cooked and changed effects."""
 from collections import Counter
 import io
+import re
 from pathlib import Path
 
 import cooked
@@ -47,20 +48,74 @@ def state(frame, bound):
                           if not (p.startswith(".") and p[1:].partition("=")[0] in bound)))
 
 
-def trial(ask, objects, fn, bound, kind, props, key):
+def controls(fn, bound, kind):
+    """Try the other runtime flags and the declared enum cases, never a class input."""
+    layouts = fn.made.reader.a.layouts
+    for leaf in sorted(fn.touched["this"], key=lambda x: x.at):
+        if ("this", leaf) not in fn.m.reads or len(leaf.paths) != 1:
+            continue
+        name = leaf.paths[0].removeprefix(".")
+        if name in bound or not re.fullmatch(r"\w+", name):
+            continue
+        if leaf.kind not in ("bool", "u8", "i32", "u32"):
+            continue
+        at, size, bit, width, decl = layouts.field(kind, name)
+        if at * 8 + bit != leaf.at or (width or size * 8) != leaf.width:
+            continue
+        if leaf.kind == "bool":
+            yield name, (0, 1)
+        elif tag := re.search(r"\benum ([\w:]+)", decl):
+            values = layouts.enum(tag[1]) or layouts.enum(tag[1] + "::Type")
+            choices = sorted({n for k, n in values.items() if not k.endswith("MAX") and 0 <= n < 1 << leaf.width})
+            if choices:
+                yield name, choices
+
+
+def trials(ask, objects, fn, bound, kind, props, key):
     field = key.partition("::")[2]
     target = "." + field
     # In particular a cooked enum label for numeric zero must change to one.
     value = targets(fn, kind, key, props, ask.a.layouts, ask.a)[target][-1]
-    rows = list(ask_one(ask, objects, fn, kind, props, key, selected=target))
-    if len(rows) != 1 or rows[0][0] != target:
-        raise image.Unanswered("expected one scalar receiver member")
-    _, samples, why = rows[0]
-    if not samples:
-        raise image.Unanswered(why)
-    frames = [state(frame, bound) for frame, _ in samples]
-    effects = [token(effect) for _, effect in samples]
-    return str(int(not value)), [frames[0], *["=" if s == frames[0] else s for s in frames[1:]]], effects
+
+    def attempt(context):
+        rows = list(ask_one(ask, objects, fn, kind, props, key, selected=target,
+                            state=context, include_unread=True))
+        if len(rows) != 1 or rows[0][0] != target:
+            raise image.Unanswered("expected one scalar receiver member")
+        _, samples, why = rows[0]
+        if not samples:
+            raise image.Unanswered(why)
+        return samples, why != "unread"
+
+    def emit(samples):
+        frames = [state(frame, bound) for frame, _ in samples]
+        effects = [token(effect) for _, effect in samples]
+        return str(int(not value)), [frames[0], *["=" if s == frames[0] else s for s in frames[1:]]], effects
+
+    samples, read = attempt(())
+    if read:
+        yield emit(samples)
+        if samples[1][1] != samples[2][1]:
+            return
+    # Only a control read in this execution can change the branch it took.
+    seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in samples[1][0].split("|") if p.startswith(".")}
+    for name, choices in controls(fn, bound, kind):
+        if name not in seen:
+            continue
+        for n in choices:
+            if seen[name] in (str(n), "T" if n else "F"):
+                continue
+            try:
+                other, observed = attempt(((name, n),))
+            except FAULTS:
+                continue
+            if observed and other[1][1] != other[2][1]:
+                if not read:
+                    yield emit(samples)
+                yield emit(other)
+                return
+    if not read:
+        raise image.Unanswered("cooked branch did not read the setting")
 
 
 def record():
@@ -95,14 +150,14 @@ def record():
                         if (field, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
                             continue
                         found = True
-                        change, frames, effects = trial(ask, objects, fn, bound, kind, props, key)
-                        args = [token(part or "-"), cls, field, bound[field], change, *frames]
-                        lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(effects)}")
-                        counts["asked"] += 1
-                        if effects[1] != effects[2]:
-                            lines.append(f"& {label}\t{path}\t{field}")
-                            counts["changed"] += 1
-                            dependencies.discard(path)
+                        for change, frames, effects in trials(ask, objects, fn, bound, kind, props, key):
+                            args = [token(part or "-"), cls, field, bound[field], change, *frames]
+                            lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(effects)}")
+                            counts["asked"] += 1
+                            if effects[1] != effects[2]:
+                                lines.append(f"& {label}\t{path}\t{field}")
+                                counts["changed"] += 1
+                                dependencies.discard(path)
                     if not found:
                         raise image.Unanswered("no matching receiver")
                 except FAULTS as e:
