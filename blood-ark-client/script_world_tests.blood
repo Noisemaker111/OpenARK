@@ -858,3 +858,57 @@ test "client Wave 3 weapon, container, inventory, movement, and actor state disp
         }
     }
 }
+
+test "client Wave 4 projectile, component, anim notify, day-cycle, and structure/dino dispatches run" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W4Dino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W4Struct", .Some("PrimalStructure")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W4Proj", .Some("ShooterProjectile")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W4Day", .Some("DayCycleManager")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W4Comp", .Some("ActorComponent")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W4Notify", .Some("AnimNotifyState")))
+
+        for ev in ["BP_ForceAllowMountedWeapon", "BlueprintGetAttackWeight", "BP_OverrideCameraTargetOriginLocation", "GetOverrideSocket", "EnableTurnToFaceRotation", "OnMassTeleportEvent", "BP_AllowWalkableSlopeOverride", "BlueprintTamedTick", "BlueprintPlayDying", "SetTurretMode", "BPNotifyClaimed", "BPUnsetupDinoTameable", "BP_OnTargetedByTamedOrder", "BPOrderedMoveToLoc"] {
+            make_bp_event(mut s, "W4Dino", ev)
+        }
+        for ev in ["ThrottledTick", "BP_OverrideTargetingLocation", "BPOnLinkedStructureDestroyed", "CanBeStoredByExosuit", "CanAttachToExosuit", "BPHandleBedFastTravel", "BPOverrideTargetLocation", "BPApplyCustomDurabilityOnPickup"] {
+            make_bp_event(mut s, "W4Struct", ev)
+        }
+        for ev in ["Reset", "GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim"] { make_bp_event(mut s, "W4Proj", ev) }
+        for ev in ["BPOverrideItemAutoDecreaseDurability", "AdjustStructureItemInsulation"] { make_bp_event(mut s, "W4Day", ev) }
+        for ev in ["BPOnComponentCreated", "Activate", "Deactivate"] { make_bp_event(mut s, "W4Comp", ev) }
+        for ev in ["Received_NotifyBegin", "Received_NotifyEnd"] { make_bp_event(mut s, "W4Notify", ev) }
+
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let dino = s.host.spawn_actor_at("W4Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let st = s.host.spawn_actor_at("W4Struct", blood_ark_bpvm.Vec3.zero(), .None)
+        let proj = s.host.spawn_actor_at("W4Proj", blood_ark_bpvm.Vec3.zero(), .None)
+        let day = s.host.spawn_actor_at("W4Day", blood_ark_bpvm.Vec3.zero(), .None)
+        let comp = s.host.memory.spawn_object("Comp4", "W4Comp")
+        let ntf = s.host.memory.spawn_object("Notify4", "W4Notify")
+
+        let b = AttackButton { keys: 1u32, owner: .None }
+        b.edge(mut s.host, dino, true, 0u32, 1u32, 0u32)
+        let _ = ScriptControls.move_axes(mut s.host, dino, 0u8, 1.0f32, 0.0f32)
+        ScriptControls.notify_character_movement_events(mut s.host, dino, .Some(pc), blood_ark_bpvm.Vec3.zero())
+        assert(ScriptControls.try_tamed_order(mut s.host, dino, pc, 1u8, blood_ark_bpvm.Vec3.zero()))
+        s.notify_actor_state(st, .Some(pc))
+        s.notify_actor_state(proj, .Some(pc))
+        s.notify_actor_state(day, .Some(pc))
+        s.notify_actor_state(comp, .Some(pc))
+        s.notify_actor_state(ntf, .Some(pc))
+
+        for ev in ["BP_ForceAllowMountedWeapon", "BlueprintGetAttackWeight", "BP_OverrideCameraTargetOriginLocation", "GetOverrideSocket", "EnableTurnToFaceRotation", "OnMassTeleportEvent", "BP_AllowWalkableSlopeOverride", "BlueprintTamedTick", "BlueprintPlayDying", "SetTurretMode", "BPNotifyClaimed", "BPUnsetupDinoTameable", "BP_OnTargetedByTamedOrder", "BPOrderedMoveToLoc"] {
+            assert(s.host.has_run("W4Dino", ev))
+        }
+        for ev in ["ThrottledTick", "BP_OverrideTargetingLocation", "BPOnLinkedStructureDestroyed", "CanBeStoredByExosuit", "CanAttachToExosuit", "BPHandleBedFastTravel", "BPOverrideTargetLocation", "BPApplyCustomDurabilityOnPickup"] {
+            assert(s.host.has_run("W4Struct", ev))
+        }
+        assert(s.host.has_run("W4Proj", "Reset"))
+        assert(s.host.has_run("W4Day", "AdjustStructureItemInsulation"))
+        assert(s.host.has_run("W4Comp", "Activate"))
+        assert(s.host.has_run("W4Notify", "Received_NotifyBegin"))
+        assert(s.host.has_run("W4Notify", "Received_NotifyEnd"))
+    }
+}

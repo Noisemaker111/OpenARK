@@ -15,11 +15,11 @@ fn AttackButton.cancel(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHo
 }
 
 /// @derived ShooterGame.pdb AShooterPlayerController::SetupInputComponent, OnStartFire, OnStopFire, OnStartTargeting, OnStopTargeting
-/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, BPHandleControllerInitiatedAttack, CanAttack, CanRiderAttack, GetAttackAnimationIndex, DoAttack, BPGetCrosshairColor, BPGetCrosshairLocation, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, BPFireWeapon, BPHandleMeleeAttack, BPShouldDealDamage, BPRemainEquipped, BPDrawHud, BPOnWeaponAnimPlayedNotify, BPCanToggleAccessory, BPAdjustAmmoPerShot, StartSecondaryActionEvent, BPWeaponZoom, ForceDisableCameraOverrides, BPGetCrosshairColor, AShooterWeapon_Projectile::OnHideProjectile, OnUnHideProjectile, BPOnSpawnedProjectile, APrimalWeaponGrenade::BPGetProjectileSpeed, APrimalBuff::BPHandleOnStartAltFire, BPPreventInstigatorAttack
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, BPHandleControllerInitiatedAttack, CanAttack, CanRiderAttack, GetAttackAnimationIndex, DoAttack, BPGetCrosshairColor, BPGetCrosshairLocation, BP_ForceAllowMountedWeapon, BlueprintGetAttackWeight, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, BPFireWeapon, BPHandleMeleeAttack, BPSpawnMeleeEffects, BPShouldDealDamage, BPRemainEquipped, BPDrawHud, BPOnWeaponAnimPlayedNotify, BPCanToggleAccessory, BPAdjustAmmoPerShot, AllowTargeting, StartSecondaryActionEvent, BPWeaponZoom, ForceDisableCameraOverrides, BPGetCrosshairColor, AShooterWeapon_Projectile::OnHideProjectile, OnUnHideProjectile, BPOnSpawnedProjectile, APrimalWeaponGrenade::BPGetProjectileSpeed, APrimalBuff::BPHandleOnStartAltFire, BPPreventInstigatorAttack
 /// @runs AShooterPlayerController::OnStartFire AShooterPlayerController::OnStartTargeting
-/// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::BPHandleControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex APrimalDinoCharacter::BlueprintCanAttack APrimalDinoCharacter::BlueprintCanRiderAttack APrimalDinoCharacter::BPOverrideGetAttackAnimationIndex APrimalDinoCharacter::BPShouldCancelDoAttack APrimalDinoCharacter::BPDoAttack APrimalDinoCharacter::BPGetCrosshairColor APrimalDinoCharacter::BPGetCrosshairLocation
+/// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::BPHandleControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex APrimalDinoCharacter::BlueprintCanAttack APrimalDinoCharacter::BlueprintCanRiderAttack APrimalDinoCharacter::BPOverrideGetAttackAnimationIndex APrimalDinoCharacter::BPShouldCancelDoAttack APrimalDinoCharacter::BPDoAttack APrimalDinoCharacter::BPGetCrosshairColor APrimalDinoCharacter::BPGetCrosshairLocation APrimalDinoCharacter::BP_ForceAllowMountedWeapon APrimalDinoCharacter::BlueprintGetAttackWeight
 /// @runs APrimalBuff::bUseBPHandleOnStartFire APrimalBuff::bUseBPHandleOnStopFire APrimalBuff::BPHandleOnStartAltFire APrimalBuff::BPPreventInstigatorAttack
-/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPFireWeapon AShooterWeapon::BPHandleMeleeAttack AShooterWeapon::BPShouldDealDamage AShooterWeapon::BPRemainEquipped AShooterWeapon::BPDrawHud AShooterWeapon::BPOnWeaponAnimPlayedNotify AShooterWeapon::BPCanToggleAccessory AShooterWeapon::BPAdjustAmmoPerShot AShooterWeapon::StartSecondaryActionEvent AShooterWeapon::BPWeaponZoom AShooterWeapon::ForceDisableCameraOverrides AShooterWeapon::BPGetCrosshairColor AShooterWeapon_Projectile::OnHideProjectile AShooterWeapon_Projectile::OnUnHideProjectile AShooterWeapon_Projectile::BPOnSpawnedProjectile APrimalWeaponGrenade::BPGetProjectileSpeed
+/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPFireWeapon AShooterWeapon::BPHandleMeleeAttack AShooterWeapon::BPSpawnMeleeEffects AShooterWeapon::BPShouldDealDamage AShooterWeapon::BPRemainEquipped AShooterWeapon::BPDrawHud AShooterWeapon::BPOnWeaponAnimPlayedNotify AShooterWeapon::BPCanToggleAccessory AShooterWeapon::BPAdjustAmmoPerShot AShooterWeapon::AllowTargeting AShooterWeapon::StartSecondaryActionEvent AShooterWeapon::BPWeaponZoom AShooterWeapon::ForceDisableCameraOverrides AShooterWeapon::BPGetCrosshairColor AShooterWeapon_Projectile::OnHideProjectile AShooterWeapon_Projectile::OnUnHideProjectile AShooterWeapon_Projectile::BPOnSpawnedProjectile APrimalWeaponGrenade::BPGetProjectileSpeed
 fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                      primary: bool, previous: u32, current: u32, consumed: u32) {
     let down = (current & b.keys) != 0u32
@@ -38,6 +38,8 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
         if down && host.is_a(who, "PrimalDinoCharacter") {
             let _ = host.raise(who, "BPGetCrosshairColor", [])
             let _ = host.raise(who, "BPGetCrosshairLocation", [])
+            let _ = host.raise(who, "BP_ForceAllowMountedWeapon", [.Object(.None)])
+            let _ = host.raise(who, "BlueprintGetAttackWeight", [.Int(0i32), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32), .Object(.None)])
             let _ = host.raise(who, "BPHandleControllerInitiatedAttack", [.Int(0i32)])
             let can_atk = match host.raise(who, "BlueprintCanAttack", [.Int(0i32), .Float(0.0f32), .Float(0.0f32), .Object(.None)]) { .Some(.Bool(v)) => v, _ => true }
             let can_rider = if can_atk && host.is_valid_object(who) {
@@ -71,6 +73,7 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
                     if host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPShouldDealDamage", [.Object(.None)]) }
                     if host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon_Melee") {
                         let _ = host.raise(weapon, "BPHandleMeleeAttack", [])
+                        if host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPSpawnMeleeEffects", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero())]) }
                     }
                     if host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon_Projectile") {
                         let _ = host.raise(weapon, "OnHideProjectile", [])
@@ -93,6 +96,7 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
         if host.is_a(who, "ShooterCharacter") {
             if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
                 let _ = host.raise_if(weapon, "bUseBPGetCrosshairColor", "BPGetCrosshairColor", [])
+                let _ = host.raise(weapon, "AllowTargeting", [])
                 if down { let _ = host.raise(weapon, "StartSecondaryActionEvent", []) }
                 if host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPWeaponZoom", [.Bool(down)]) }
             }
