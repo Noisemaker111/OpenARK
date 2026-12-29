@@ -39,6 +39,14 @@ test "script helpers: each gives what ARK's own code gives for the same input" {
     let empty_dino: Vec<Value> = [.Struct { type_name: "ARKDinoData", fields: [] }, .Object(.Some(host.singleton_world)), .Vector(Vec3.zero()), .Rotator(Rotator.zero()), .Bool(true)]
     assert ask(mut host, nobody, "SpawnFromDinoDataEx", mut empty_dino) == .Object(.None)
     assert empty_dino[4] == .Bool(false)
+    // TeleportCharacterForMission returns false for null, true + moves valid character
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let tp_null: Vec<Value> = [.Object(.None), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Bool(false), .Rotator(Rotator.zero())]
+    assert ask(mut host, .Some(mission), "TeleportCharacterForMission", mut tp_null) == .Bool(false)
+    let survivor = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let tp_ok: Vec<Value> = [.Object(.Some(survivor)), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Bool(false), .Rotator(Rotator.zero())]
+    assert ask(mut host, .Some(mission), "TeleportCharacterForMission", mut tp_ok) == .Bool(true)
+    assert host.get_actor_location(survivor) == Vec3.new(10.0f32, 20.0f32, 30.0f32)
 }
 
 test "a character hears its buttons, lets go of who holds it, and stays off a screen it does not have" {
