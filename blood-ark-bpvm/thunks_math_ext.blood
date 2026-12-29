@@ -632,16 +632,10 @@ pub fn call_math_ext_thunk(
             .Some(.Rotator(rotator_from_x(Vec3.new(t.x - s.x, t.y - s.y, t.z - s.z))))
         }
         "makerotfromx" => .Some(.Rotator(rotator_from_x(arg_at(args, 0).as_vector())))
-        "makerotfromxy" | "makerotfromxz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector())))
-        "makerotfromy" => {
-            let y = arg_at(args, 0).as_vector()
-            .Some(.Rotator(vec_to_rotator(Vec3.new(y.y, -y.x, 0.0f32))))
-        }
-        "makerotfromz" => {
-            let z = arg_at(args, 0).as_vector().normalized(1.0e-6f32)
-            let fb = if std.f32.abs(z.z) < 0.99f32 { Vec3.new(0.0f32, 0.0f32, 1.0f32) } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }
-            .Some(.Rotator(vec_to_rotator(fb.cross(z).normalized(1.0e-6f32))))
-        }
+        "makerotfromxy" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector())))
+        "makerotfromxz" => .Some(.Rotator(rotator_from_xz(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
+        "makerotfromy" => .Some(.Rotator(rotator_from_y(arg_at(args, 0).as_vector())))
+        "makerotfromz" => .Some(.Rotator(rotator_from_z(arg_at(args, 0).as_vector())))
         "makerotfromzx" => .Some(.Rotator(rotator_from_zx(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "makerotfromyx" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector())))
         "makerotfromyz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector().cross(arg_at(args, 1).as_vector()))))
@@ -664,7 +658,8 @@ pub fn call_math_ext_thunk(
                 normalize_axis(ra.roll - rb.roll),
             )))
         }
-        "rlerp" => .Some(.Rotator(rotator_between(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), args.len() < 4u64 || args[3].as_bool())))
+        // @derived ShooterGame.pdb UKismetMathLibrary::execRLerp (0x1430aaac0): bShortestPath defaults to false
+        "rlerp" => .Some(.Rotator(rotator_between(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), args.len() >= 4u64 && args[3].as_bool())))
         // @derived ShooterGameServer.pdb FMath::FAngleInterpTo (0x1efade0)
         "fangleinterpto" => {
             let cur = arg_at(args, 0).as_f32()

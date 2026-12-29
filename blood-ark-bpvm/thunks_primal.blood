@@ -196,9 +196,10 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(conscious))
         }
+        // @derived ShooterGame.pdb APrimalCharacter::IsAlive (0x14050b430), IsDead (0x1404c6dd0)
         "isalive" => {
             let alive = match target {
-                .Some(id) => host.memory.has_object(id) && match host.statuses.get_view(id.id) {
+                .Some(id) => host.memory.has_object(id) && !host.held_flag(id, "bIsDead") && match host.statuses.get_view(id.id) {
                     .Some(st) => st.current_values[STAT_HEALTH] > 0.0f32
                     .None => true
                 }
@@ -208,7 +209,7 @@ pub fn call_primal_thunk(
         }
         "isdead" => {
             let dead = match target {
-                .Some(id) => !host.memory.has_object(id) || match host.statuses.get_view(id.id) {
+                .Some(id) => !host.memory.has_object(id) || host.held_flag(id, "bIsDead") || match host.statuses.get_view(id.id) {
                     .Some(st) => st.current_values[STAT_HEALTH] <= 0.0f32
                     .None => false
                 }

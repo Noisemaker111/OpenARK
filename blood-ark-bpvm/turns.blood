@@ -284,6 +284,24 @@ pub fn rotator_from_x(along: Vec3) -> Rotator {
     axes_to_rotator(x, y, Vec3.new(y.z * x.y - y.y * x.z, y.x * x.z - y.z * x.x, y.y * x.x - y.x * x.y))
 }
 
+/// `FRotationMatrix::MakeFromY`, as a rotation.
+/// @derived ShooterGame.pdb FRotationMatrix::MakeFromY (0x1422364d0)
+pub fn rotator_from_y(side: Vec3) -> Rotator {
+    let y = side.direction()
+    let up = if std.f32.abs(y.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let z = Vec3.new(y.z * 0.0f32 - up.z * y.y, up.z * y.x - up.x * y.z, up.x * y.y - y.x * 0.0f32).direction()
+    axes_to_rotator(Vec3.new(z.z * y.y - z.y * y.z, z.x * y.z - z.z * y.x, z.y * y.x - z.x * y.y), y, z)
+}
+
+/// `FRotationMatrix::MakeFromZ`, as a rotation.
+/// @derived ShooterGame.pdb FRotationMatrix::MakeFromZ (0x142236850)
+pub fn rotator_from_z(up_in: Vec3) -> Rotator {
+    let z = up_in.direction()
+    let up = if std.f32.abs(z.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let x = Vec3.new(z.z * 0.0f32 - up.z * z.y, up.z * z.x - up.x * z.z, up.x * z.y - z.x * 0.0f32).direction()
+    axes_to_rotator(x, Vec3.new(x.z * z.y - x.y * z.z, x.x * z.z - x.z * z.x, x.y * z.x - x.x * z.y), z)
+}
+
 /// `FRotationMatrix::MakeFromZX`, as a rotation: `up` stays, `ahead` only leans.
 /// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromZX
 pub fn rotator_from_zx(up: Vec3, ahead: Vec3) -> Rotator {
