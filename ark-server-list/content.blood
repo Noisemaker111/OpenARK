@@ -472,6 +472,14 @@ fn passed_by() -> Vec<PassedBy> {
         PassedBy { value: "AShooterCharacter::WeaponBobMinimumSpeed", why: "it moves a player's camera, which a server leaves to the player's own game", shown_by: Vec.new<(str, str)>() },
         PassedBy { value: "AShooterCharacter::WeaponBobMagnitudes_Targeting", why: "it moves a player's camera, which a server leaves to the player's own game", shown_by: Vec.new<(str, str)>() },
         PassedBy { value: "AShooterCharacter::WeaponBobMagnitudes", why: "it moves a player's camera, which a server leaves to the player's own game", shown_by: Vec.new<(str, str)>() },
+        PassedBy {
+            value: "APrimalCharacter::CorpseFadeAwayTime", why: "it only changes the picture on the player's own screen",
+            shown_by: [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalCharacter::DeathHarvestingFadeOut_Implementation", "iVar3 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar3 != 1) {\n    this->CorpseHarvestFadeTime = this->CorpseFadeAwayTime;")].to_vec(),
+        },
+        PassedBy {
+            value: "APrimalCharacter::FootstepsMaxRange", why: "a server starts with its sound off, and this only says how one is played",
+            shown_by: [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalCharacter::PlayFootstep", "iVar5 = AActor::IsActorTickAllowed((AActor *)this);\n  if (((iVar5 != 1) && ((this->FootStepSoundsPhysMat).ArrayNum != 0)) &&")].to_vec(),
+        },
     ].to_vec()
 }
 
@@ -610,6 +618,8 @@ fn looked_at_only_by() -> Vec<(str, Vec<str>)> {
         ("AShooterCharacter::WeaponBobMinimumSpeed", ["AShooterCharacter::OnCameraUpdate"].to_vec()),
         ("AShooterCharacter::WeaponBobMagnitudes_Targeting", ["AShooterCharacter::OnCameraUpdate"].to_vec()),
         ("AShooterCharacter::WeaponBobMagnitudes", ["AShooterCharacter::OnCameraUpdate"].to_vec()),
+        ("APrimalCharacter::CorpseFadeAwayTime", ["APrimalCharacter::DeathHarvestingFadeOut_Implementation"].to_vec()),
+        ("APrimalCharacter::FootstepsMaxRange", ["APrimalCharacter::BeginPlay", "APrimalCharacter::PlayFootstep"].to_vec()),
     ].to_vec()
 }
 
