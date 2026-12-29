@@ -118,7 +118,7 @@ fn read_actor_messages(c: WireClass, bits: u64, payload: [u8], mut known: WireIt
         let call = c.numbered(field) ?? continue
         if call.to_server { continue }
         if !call.script && !structure_message(call.name) && !projectile_call(call.name) && !dying_call(call.name) && !mission_call_name(call.name) && !client_command(call.name) && call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation"
-            && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate" && call.name != "ClientDoMultiUse" { continue }
+            && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate" && call.name != "ClientDoMultiUse" && call.name != "Multi_OnCryo" { continue }
         let raw = body.read_bits(payload, count)?
         calls.push(call.read_body(raw.view_of(), count, mut known)?)
     }
@@ -149,6 +149,7 @@ fn ClientScripts.deliver_actor_call(mut s: ClientScripts, files: DropContent, id
     if projectile_call(h.call.name) { s.projectile_message(id, h); return }
     if dying_call(h.call.name) { s.play_dying(files, cache, id, h); return }
     if mission_call_name(h.call.name) { s.mission_call(id, h); return }
+    if h.call.name == "Multi_OnCryo" { s.dino_cryo(id, h); return }
     if client_command(h.call.name) {
         if local { s.receive_command(id, h) }
         return

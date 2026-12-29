@@ -268,7 +268,12 @@ Weapon fire, secondary action, and unequip drive `BPWeaponCanFire`, `BPTryFireWe
 releases dispatch `BPReleasedPlayer`; blocking hits and Matinee/companion updates dispatch
 `ReceiveHit`, `OnComponentHit`, `RecieveMatineeUpdated`, `OnMatineeUpdated`,
 `Tick_UpdateCompanionTransform`, and `OnLaunched`; editable text boxes bind `OnTextChanged` and
-`OnTextCommitted`; and items handle `BPClientHandleItemNetExecCommand`, `BPSupportUseOntoItem`,
+`OnTextCommitted`; mounted screens forward `OnKeyDown` and HUD visibility toggles to
+`BPNotifyToggleHUD`; cryo multicasts deliver `Multi_OnCryo` to `BP_OnCryo`; reload input triggers
+`AShooterWeapon::BP_OnReloadNotify`; active buffs and pawns evaluate `BPPreventflight`,
+`BPOnInputEvent`, `BPGetDebugInfoString`, `BP_OverrideCharacterSwimmingVelocity`,
+`BPGetHUDOverrideBuffProgressBarPercent`, `BPGetCrosshairAlpha`, and `AllowGrappling`; and items
+handle `BPInitIconMaterial`, `BPClientHandleItemNetExecCommand`, `BPSupportUseOntoItem`,
 `ApplyingSkinOntoItem`, `RemovedSkinFromItem`, and `BPPreventRiding`.
 
 ## Client animation events

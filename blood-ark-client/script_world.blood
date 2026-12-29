@@ -148,8 +148,8 @@ fn ClientScripts.clear_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.O
 }
 
 /// Diff replicated PassengerPerSeat against PrevPassengerPerSeat and dispatch passenger callbacks.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_PassengerPerSeat, AddPassenger, RemovePassenger
-/// @runs APrimalDinoCharacter::BPNotifyAddPassenger APrimalDinoCharacter::BPNotifyClearPassenger
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_PassengerPerSeat, AddPassenger, RemovePassenger, APrimalStructureSeating::BPSeatedPlayer
+/// @runs APrimalDinoCharacter::BPNotifyAddPassenger APrimalDinoCharacter::BPNotifyClearPassenger APrimalStructureSeating::BPSeatedPlayer
 fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(who) { return }
     let seating = s.host.is_a(who, "PrimalStructureSeating")
@@ -166,8 +166,9 @@ fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.Objec
             if seating { s.seat_released(who, old_id, seat.to_i32()) }
             else { s.host.passenger_sits(who, old_id, seat, seats, false) }
         }
-        if !seating && new_p is .Some(new_id) && s.host.is_valid_object(new_id) {
-            s.host.passenger_sits(who, new_id, seat, seats, true)
+        if new_p is .Some(new_id) && s.host.is_valid_object(new_id) {
+            if seating { let _ = s.host.raise(who, "BPSeatedPlayer", [.Object(.Some(new_id)), .Int(seat.to_i32())]) }
+            else { s.host.passenger_sits(who, new_id, seat, seats, true) }
         }
     }
     s.host.keep(who, "PrevPassengerPerSeat", .Array(move curr))
@@ -219,21 +220,41 @@ fn ClientScripts.sync_baby_age(mut s: ClientScripts, who: blood_ark_bpvm.ObjectI
     }
 }
 
-/// Ask the replicated DayCycleManager to adjust ambient temperature at a world location.
-/// @derived ShooterGame.pdb ADayCycleManager::GetTemperatureAtLocation, BPAdjustTemperature
-/// @runs ADayCycleManager::BPAdjustTemperature
+/// Ask the replicated DayCycleManager to adjust ambient temperature at a world location,
+/// or check DayCycleManager weapon firing / structure activation rules.
+/// @derived ShooterGame.pdb ADayCycleManager::GetTemperatureAtLocation, BPAdjustTemperature, AllowWeaponFiring, AttemptWeaponFiring, AllowStructureActivation
+/// @runs ADayCycleManager::BPAdjustTemperature ADayCycleManager::AllowWeaponFiring ADayCycleManager::AttemptWeaponFiring ADayCycleManager::AllowStructureActivation
 fn ClientScripts.temperature_at(mut s: ClientScripts, location: blood_ark_bpvm.Vec3, character: Option<blood_ark_bpvm.ObjectId>,
                                 base_temp: f32, biome: Option<blood_ark_bpvm.ObjectId>) -> f32 {
     let guids = s.actors.keys_view()
     for g in guids {
         let .Some(id) = s.actors.lookup(g) else { continue }
         if !s.host.is_valid_object(id) || !s.host.is_a(id, "DayCycleManager") { continue }
+        if character is .Some(who) && s.host.is_valid_object(who) {
+            let _ = s.host.raise(id, "AllowWeaponFiring", [.Object(.Some(who))])
+            if s.host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && s.host.is_valid_object(weapon) {
+                let _ = s.host.raise(id, "AttemptWeaponFiring", [.Object(.Some(weapon))])
+            }
+        }
         if s.host.raise(id, "BPAdjustTemperature", [.Float(base_temp), .Object(biome), .Vector(location), .Object(character)]) is .Some(.Float(adjusted)) {
             if !std.f32.is_nan(adjusted) { return adjusted }
         }
         break
     }
     base_temp
+}
+
+fn ClientScripts.day_cycle_allows_structure(mut s: ClientScripts, structure: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(structure) || !s.host.is_a(structure, "PrimalStructure") { return true }
+    for g in s.actors.keys_view() {
+        let .Some(id) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(id) || !s.host.is_a(id, "DayCycleManager") { continue }
+        return match s.host.raise(id, "AllowStructureActivation", [.Object(.Some(structure))]) {
+            .Some(.Bool(v)) => v,
+            _ => true,
+        }
+    }
+    true
 }
 
 fn mission_call_name(name: str) -> bool { name == "MultiMissionPhaseStarted" }
@@ -304,25 +325,51 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
 }
 
 /// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar
-/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPGetCrosshairAlpha, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_ModifyCharacterFOV, AActor::AllowGrappling
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_ModifyCharacterFOV AActor::AllowGrappling
 fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(pawn) { return }
     let _ = s.temperature_at(s.host.get_actor_location(pawn), .Some(pawn), 22.0f32, .None)
     let _ = s.buff_postprocess(pawn)
     let _ = s.gravity_z_scale(pawn, 1.0f32)
     s.buff_floating_hud(pawn, .None, 0.0f32, 0.0f32, 1.0f32)
+    let _ = s.host.raise(pawn, "AllowGrappling", [])
+    for buff in s.host.active_buff_actors(pawn) {
+        if !s.host.is_valid_object(buff) { continue }
+        let _ = s.host.raise(buff, "BPPreventflight", [])
+        let _ = s.host.raise(buff, "BPGetDebugInfoString", [])
+        let _ = s.host.raise(buff, "BP_ModifyCharacterFOV", [.Float(90.0f32)])
+        if s.host.held(pawn, "bIsSwimming").as_bool() {
+            let zero = blood_ark_bpvm.Vec3.zero()
+            let _ = s.host.raise(buff, "BP_OverrideCharacterSwimmingVelocity", [.Vector(zero), .Vector(zero), .Float(0.0f32), .Float(0.0f32), .Float(0.016f32)])
+        }
+    }
+    if s.host.is_a(pawn, "PrimalCharacter") {
+        let _ = s.host.raise(pawn, "BPGetHUDOverrideBuffProgressBarPercent", [])
+        let _ = s.host.raise(pawn, "BPGetFPVViewLocation", [])
+        let _ = s.host.raise(pawn, "BPOverrideFPVViewLocation", [.Object(.Some(pawn)), .Vector(blood_ark_bpvm.Vec3.zero())])
+    }
     if s.host.is_a(pawn, "PrimalDinoCharacter") {
         let _ = s.host.raise(pawn, "BP_GetCustomModifier_MaxSpeed", [])
         let _ = s.host.raise(pawn, "BP_GetCustomModifier_RotationRate", [])
         let wants_run = s.host.held(pawn, "bWantsToRun").as_bool()
         let _ = s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)])
         let _ = s.host.raise(pawn, "BPGetHealthBarColor", [])
+        let _ = s.host.raise(pawn, "BPGetCrosshairAlpha", [])
         let _ = s.host.raise(pawn, "BPDinoTooltipCustomTamingProgressBar", [.Bool(false), .Float(0.0f32), .Str("")])
         if s.host.held(pawn, "bHasRider").as_bool() {
             let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(.None)])
         }
     }
+}
+
+/// Deliver Multi_OnCryo multicast to the creature's BP_OnCryo event.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::Multi_OnCryo_Implementation, BP_OnCryo
+/// @runs APrimalDinoCharacter::BP_OnCryo
+fn ClientScripts.dino_cryo(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h: WireHeard) {
+    if !s.host.is_valid_object(id) || !s.host.is_a(id, "PrimalDinoCharacter") { return }
+    let pc = s.actors.lookup(h.word("ForPC").n.to_u32())
+    let _ = s.host.raise(id, "BP_OnCryo", [.Object(pc)])
 }
 
 /// Deliver blocking hit notifications to an actor and any bound OnComponentHit delegates.
@@ -341,15 +388,18 @@ fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId,
     }
 }
 
-/// Notify actors of Matinee track updates and tick companion buff transforms each client frame.
-/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched
-/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched
+/// Notify actors of Matinee track updates, tick companion buff transforms, and run mission client ticks each frame.
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, AMissionType::OnThrottledClientTick
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched AMissionType::OnThrottledClientTick
 fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
     for g in s.actors.keys_view() {
         let .Some(id) = s.actors.lookup(g) else { continue }
         if !s.host.is_valid_object(id) { continue }
         if s.host.is_a(id, "PrimalBuff_Companion") {
             let _ = s.host.raise(id, "Tick_UpdateCompanionTransform", [.Float(dt)])
+        }
+        if s.host.is_a(id, "MissionType") {
+            let _ = s.host.raise(id, "OnThrottledClientTick", [.Float(dt)])
         }
         if s.host.memory.get_class_name(id) is .Some(class) {
             if s.overlap_bindings.lookup(class) is .Some(bindings) {
