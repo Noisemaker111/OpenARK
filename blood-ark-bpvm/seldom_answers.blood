@@ -466,7 +466,8 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .Some(.Double(host.held(data, "MyData").get_struct_field("LastInventoryRetrievalUTCTime").as_f64()))
         }
         // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetGameWorld
-        "getgameworld" => { return .Some(host.try_native(id, "GetWorld", [])) }
+        // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetGameWorld (0xdaf380)
+        "getgameworld" => .Some(.Object(.Some(host.singleton_world)))
         // @derived ShooterGameServer.pdb APrimalCharacter::GetAllAttachedChars
         "getallattachedchars" => return .None
         // @derived ShooterGameServer.pdb UVictoryCore::FindSocketClosestToDirection: the first of those that point there most
