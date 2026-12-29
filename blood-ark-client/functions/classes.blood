@@ -13,6 +13,9 @@ pub struct AAIAttackCoordinator {
 /// @derived ShooterGame.pdb AAIController
 pub struct AAIController {
     pub pawn: u64 = 0
+    pub focus_information_priorities: Vec<FFocusKnowledge_FFocusItem> = []
+    pub focus_information_priorities_data: u64 = 0
+    pub focus_information_priorities_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb AActor
@@ -2418,7 +2421,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000027du64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000027fu64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2451,7 +2454,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000027eu64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000280u64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -6570,6 +6573,25 @@ pub struct FFloatCurve {
     pub curve_uid: u16 = 0
 }
 
+/// @derived ShooterGame.pdb FFocusKnowledge::FFocusItem
+pub struct FFocusKnowledge_FFocusItem {
+    pub actor_object_index: i32 = 0
+    pub actor_object_serial_number: i32 = 0
+    pub position_base: u64 = 0
+    pub position_position_x: f32 = 0.0
+    pub position_position_y: f32 = 0.0
+    pub position_position_z: f32 = 0.0
+    pub position_cached_base_location_x: f32 = 0.0
+    pub position_cached_base_location_y: f32 = 0.0
+    pub position_cached_base_location_z: f32 = 0.0
+    pub position_cached_base_rotation_pitch: f32 = 0.0
+    pub position_cached_base_rotation_yaw: f32 = 0.0
+    pub position_cached_base_rotation_roll: f32 = 0.0
+    pub position_cached_trans_position_x: f32 = 0.0
+    pub position_cached_trans_position_y: f32 = 0.0
+    pub position_cached_trans_position_z: f32 = 0.0
+}
+
 /// @derived ShooterGame.pdb FFontCharacter
 pub struct FFontCharacter {
     pub u_size: i32 = 0
@@ -8787,6 +8809,14 @@ pub struct FModuleManager {
     pub modules_pairs_hash_secondary_data_data: u64 = 0
     pub modules_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
     pub modules_pairs_hash_size: i32 = 0
+    pub engine_binaries_directories_data: u64 = 0
+    pub engine_binaries_directories: Vec<FString> = []
+    pub engine_binaries_directories_count: i32 = 0
+    pub engine_binaries_directories_room: i32 = 0
+    pub game_binaries_directories_data: u64 = 0
+    pub game_binaries_directories: Vec<FString> = []
+    pub game_binaries_directories_count: i32 = 0
+    pub game_binaries_directories_room: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FModuleManager::FModuleInfo
@@ -20686,6 +20716,12 @@ pub struct TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject {
     pub object_serial_number: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TWeakObjectPtr<UWidget,FWeakObjectPtr,FIndexToObject>
+pub struct TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject {
+    pub object_index: i32 = 0
+    pub object_serial_number: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TWeakPtr<FNavigationPath,1>
 pub struct TWeakPtr_FNavigationPath_1 {
     pub object: u64 = 0
@@ -21045,11 +21081,21 @@ pub struct UBrushComponent {
 /// @derived ShooterGame.pdb UButton
 pub struct UButton {
     pub internal_index: i32 = 0
+    pub class: u64 = 0
+    pub name: u64 = 0
     pub b_is_enabled: bool = false
     pub my_widget_object: u64 = 0
     pub my_widget_weak_reference_count_reference_controller: u64 = 0
     pub my_gc_widget_object: u64 = 0
     pub my_gc_widget_weak_reference_count_reference_controller: u64 = 0
+    pub on_clicked_object_invocation_list: Vec<TScriptDelegate_FWeakObjectPtr> = []
+    pub on_clicked_object_invocation_list_data: u64 = 0
+    pub on_clicked_object_invocation_list_count: i32 = 0
+    pub on_clicked_object_invocation_list_room: i32 = 0
+    pub on_secondary_clicked_object_invocation_list: Vec<TScriptDelegate_FWeakObjectPtr> = []
+    pub on_secondary_clicked_object_invocation_list_data: u64 = 0
+    pub on_secondary_clicked_object_invocation_list_count: i32 = 0
+    pub on_secondary_clicked_object_invocation_list_room: i32 = 0
     pub my_button_object: u64 = 0
 }
 
@@ -24193,11 +24239,17 @@ pub struct UPrimalUI {
     pub render_transform_scale_x: f32 = 0.0
     pub render_transform_scale_y: f32 = 0.0
     pub render_transform_pivot_y: f32 = 0.0
+    pub components: Vec<u64> = []
+    pub components_count: i32 = 0
     pub player_context_local_player_object_index: i32 = 0
     pub player_context_local_player_object_serial_number: i32 = 0
     pub b_is_holding_select_button: bool = false
     pub b_capture_mouse_input: bool = false
     pub b_is_closing: bool = false
+    pub highlighted_widgets_data: u64 = 0
+    pub highlighted_widgets: Vec<TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject> = []
+    pub highlighted_widgets_count: i32 = 0
+    pub highlighted_widgets_room: i32 = 0
     pub dragged_widget_object_index: i32 = 0
     pub dragged_widget_object_serial_number: i32 = 0
     pub current_highlighted_object_index: i32 = 0
@@ -25370,7 +25422,10 @@ pub struct UUI_Compass {
 pub struct UUI_Cooking {
     pub item_container_object_index: i32 = 0
     pub item_container_object_serial_number: i32 = 0
+    pub b_cached_is_gamepad_active: bool = false
     pub note_item_template_class: u64 = 0
+    pub console_image_widgets: Vec<u64> = []
+    pub console_image_widgets_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_DepthOfFieldMenu
@@ -25386,6 +25441,13 @@ pub struct UUI_DinoOrderGroups {
 
 /// @derived ShooterGame.pdb UUI_DyeItem
 pub struct UUI_DyeItem {
+    pub highlighted_widgets_data: u64 = 0
+    pub highlighted_widgets: Vec<TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject> = []
+    pub highlighted_widgets_count: i32 = 0
+    pub highlighted_widgets_room: i32 = 0
+    pub b_is_dragging_widget: bool = false
+    pub dragged_widget_object_index: i32 = 0
+    pub dragged_widget_object_serial_number: i32 = 0
     pub b_cached_is_gamepad_active: bool = false
     pub target_actor_object_index: i32 = 0
     pub target_actor_object_serial_number: i32 = 0
@@ -25428,11 +25490,14 @@ pub struct UUI_GenericConfirmationDialog {
 
 /// @derived ShooterGame.pdb UUI_Hairstyle
 pub struct UUI_Hairstyle {
+    pub b_cached_is_gamepad_active: bool = false
     pub preview_widget: u64 = 0
     pub head_hair_style_entries: Vec<u64> = []
     pub head_hair_style_entries_count: i32 = 0
     pub facial_hair_style_entries: Vec<u64> = []
     pub facial_hair_style_entries_count: i32 = 0
+    pub console_image_widgets: Vec<u64> = []
+    pub console_image_widgets_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_HexagonConversion
@@ -25795,6 +25860,7 @@ pub struct UWidget {
     pub render_transform_angle: f32 = 0.0
     pub render_transform_pivot_x: f32 = 0.0
     pub render_transform_pivot_y: f32 = 0.0
+    pub b_dont_render_highlight: bool = false
     pub adjacent_up_object_index: i32 = 0
     pub adjacent_up_object_serial_number: i32 = 0
     pub adjacent_down_object_index: i32 = 0
@@ -25949,6 +26015,8 @@ priv fn ark_row_FCollectionScalarParameter(items: Vec<FCollectionScalarParameter
 
 priv fn ark_row_FCollectionVectorParameter(items: Vec<FCollectionVectorParameter>, i: u64) -> FCollectionVectorParameter { items.get_cloned(i) ?? FCollectionVectorParameter {} }
 
+priv fn ark_row_FCollisionResponse(items: Vec<FCollisionResponse>, i: u64) -> FCollisionResponse { items.get_cloned(i) ?? FCollisionResponse {} }
+
 priv fn ark_row_FCompositeSection(items: Vec<FCompositeSection>, i: u64) -> FCompositeSection { items.get_cloned(i) ?? FCompositeSection {} }
 
 priv fn ark_row_FCraftingResourceRequirement(items: Vec<FCraftingResourceRequirement>, i: u64) -> FCraftingResourceRequirement { items.get_cloned(i) ?? FCraftingResourceRequirement {} }
@@ -25960,6 +26028,8 @@ priv fn ark_row_FDinoDownloadData(items: Vec<FDinoDownloadData>, i: u64) -> FDin
 priv fn ark_row_FEngramEntryOverride(items: Vec<FEngramEntryOverride>, i: u64) -> FEngramEntryOverride { items.get_cloned(i) ?? FEngramEntryOverride {} }
 
 priv fn ark_row_FFloatCurve(items: Vec<FFloatCurve>, i: u64) -> FFloatCurve { items.get_cloned(i) ?? FFloatCurve {} }
+
+priv fn ark_row_FFocusKnowledge_FFocusItem(items: Vec<FFocusKnowledge_FFocusItem>, i: u64) -> FFocusKnowledge_FFocusItem { items.get_cloned(i) ?? FFocusKnowledge_FFocusItem {} }
 
 priv fn ark_row_FFontCharacter(items: Vec<FFontCharacter>, i: u64) -> FFontCharacter { items.get_cloned(i) ?? FFontCharacter {} }
 
@@ -26287,6 +26357,8 @@ priv fn ark_row_TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject
 
 priv fn ark_row_TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject(items: Vec<TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject>, i: u64) -> TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject { items.get_cloned(i) ?? TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject {} }
 
+priv fn ark_row_TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject(items: Vec<TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject>, i: u64) -> TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject { items.get_cloned(i) ?? TWeakObjectPtr_UWidget_FWeakObjectPtr_FIndexToObject {} }
+
 priv fn ark_row_TWeakPtr_SWidget_0(items: Vec<TWeakPtr_SWidget_0>, i: u64) -> TWeakPtr_SWidget_0 { items.get_cloned(i) ?? TWeakPtr_SWidget_0 {} }
 
 priv fn ark_row_UActorComponent(items: Vec<UActorComponent>, i: u64) -> UActorComponent { items.get_cloned(i) ?? UActorComponent {} }
@@ -26298,6 +26370,8 @@ priv fn ark_row_UAudioComponent(items: Vec<UAudioComponent>, i: u64) -> UAudioCo
 priv fn ark_row_UBodySetup(items: Vec<UBodySetup>, i: u64) -> UBodySetup { items.get_cloned(i) ?? UBodySetup {} }
 
 priv fn ark_row_UBrushComponent(items: Vec<UBrushComponent>, i: u64) -> UBrushComponent { items.get_cloned(i) ?? UBrushComponent {} }
+
+priv fn ark_row_UButton(items: Vec<UButton>, i: u64) -> UButton { items.get_cloned(i) ?? UButton {} }
 
 priv fn ark_row_UCurveFloat(items: Vec<UCurveFloat>, i: u64) -> UCurveFloat { items.get_cloned(i) ?? UCurveFloat {} }
 

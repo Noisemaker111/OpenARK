@@ -2,6 +2,255 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe AAIController::GetFocusActor
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn AAIController.get_focus_actor(mut this: AAIController, every_a_actor: Map<u64, AActor>, every_fu_object_item: Map<u64, FUObjectItem>, program: ArkProgram, this_focus_information_priorities_each_position_base_at: Vec<AActor>, this_focus_information_priorities_each_position_base_at_root_component_at: Vec<USceneComponent>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = this.focus_information_priorities_count.to_u32().wrapping_add(0xffffffffu32)
+    let v2 = 1.0f32 * 0.0f32
+    if !((v1 & 0x80000000u32) != 0u32) {
+        x1 = v1
+        loop {
+            let v3 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).actor_object_serial_number
+            let v4 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).actor_object_index
+            let v5 = v4 < program.gu_object_array_obj_objects_num_elements
+            let v6 = v4.to_u32().wrapping_add((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+            let v7 = ark_row_u64(program.gu_object_array_obj_objects_objects, (v6 >> 16u32).to_u16().to_i16().to_i64().to_u64())
+            let v8 = v7.wrapping_add(((v6 & 0xffffu32).to_i32().wrapping_sub((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+            let v9 = ((v6 & 0xffffu32).to_i32().wrapping_sub((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v7) == 0u64
+            let v10 = (v3.to_u32() == 0u32) || (((v4.to_u32() & 0x80000000u32) != 0u32) || (!v5 || (((every_fu_object_item.lookup(v8) ?? FUObjectItem {}).serial_number.to_u32() != v3.to_u32()) || v9)))
+            let v11 = (every_fu_object_item.lookup(v8) ?? FUObjectItem {}).object
+            let v12 = v11 == 0u64
+            let v13 = (every_a_actor.lookup(v11) ?? AActor {}).object_flags
+            let v14 = (x1.to_i32().to_i64().to_u64() << 6u64).wrapping_add(this.focus_information_priorities_data)
+            let v15 = v10 || ((v11 != 0u64) && (((v13 & 0x100u32) != 0u32) || ((v13 & 0x4000u32) != 0u32)))
+            let v16 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_base
+            let v17 = v16 == 0u64
+            let v18 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_position_x
+            let v19 = ark_row_AActor(this_focus_information_priorities_each_position_base_at, x1.to_i32().to_i64().to_u64()).root_component == 0u64
+            let v20 = if v19 { ark_row_AActor(this_focus_information_priorities_each_position_base_at, x1.to_i32().to_i64().to_u64()).default_actor_location_x } else { ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_translation_x }
+            let v21 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_base_location_x
+            let v22 = (v20 == v21) || (std.f32.is_nan(v20) || std.f32.is_nan(v21))
+            let v23 = if v19 { ark_row_AActor(this_focus_information_priorities_each_position_base_at, x1.to_i32().to_i64().to_u64()).default_actor_location_y } else { ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_translation_y }
+            let v24 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_base_location_y
+            let v25 = (v23 == v24) || (std.f32.is_nan(v23) || std.f32.is_nan(v24))
+            let v26 = if v19 { ark_row_AActor(this_focus_information_priorities_each_position_base_at, x1.to_i32().to_i64().to_u64()).default_actor_location_z } else { ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_translation_z }
+            let v27 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_base_location_z
+            let v28 = (v26 == v27) || (std.f32.is_nan(v26) || std.f32.is_nan(v27))
+            let v29 = ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_rotation_x
+            let v30 = ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_rotation_z
+            let v31 = ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_rotation_y
+            let v32 = ark_row_USceneComponent(this_focus_information_priorities_each_position_base_at_root_component_at, x1.to_i32().to_i64().to_u64()).component_to_world_rotation_w
+            let v33 = (v29 * v30) - (v31 * v32)
+            let v34 = (-0.4999995f32) <= v33
+            let v35 = 0.4999995f32 < v33
+            let v36 = v33 * 2.0f32
+            let v37 = std.f32.from_bits(std.f32.to_bits(v36) & 0x7fffffffu32)
+            let v38 = 1.0f32 - v37
+            let v39 = std.f32.sqrt((if (0.0f32 <= v38) { v38 } else { 0.0f32 })) * (((((((((((((0.00667009f32 - (v37 * 0.0012624911f32)) * v37) - 0.017088126f32) * v37) + 0.03089188f32) * v37) - 0.050174303f32) * v37) + 0.08897899f32) * v37) - 0.2145988f32) * v37) + 1.5707963f32)
+            let v40 = (if v34 { (if v35 { 1.5707964f32 } else { (if (0.0f32 <= v36) { (1.5707963f32 - v39) } else { (v39 - 1.5707963f32) }) }) } else { 4.712389f32 }) * 57.295776f32
+            let v41 = v40 / 360.0f32
+            let v42 = v40 - ((ark_whole_32_32(v41).to_f32() - std.f32.from_bits(((127u8 ^ (if (0.0f32 <= v41) { -1i8 } else { 0i8 }).to_u8()).to_u32() << 23u32))) * 360.0f32)
+            let v43 = v42 + 360.0f32
+            let v44 = std.f32.to_bits(v43) ^ (if (0.0f32 <= v42) { (std.f32.to_bits(v42) ^ std.f32.to_bits(v43)) } else { 0u32 })
+            let v45 = if v19 { 0u32 } else { (v44 ^ (if (180.0f32 < std.f32.from_bits(v44)) { (v44 ^ std.f32.to_bits((std.f32.from_bits(v44) - 360.0f32))) } else { 0u32 })) }
+            let v46 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_base_rotation_pitch
+            let v47 = std.f32.is_nan(std.f32.from_bits(v45)) || std.f32.is_nan(v46)
+            let v48 = (std.f32.from_bits(v45) == v46) || v47
+            let v49 = ((v31 * v29) + (v32 * v30)) * 2.0f32
+            let v50 = v31 * v31
+            let v51 = 1.0f32 - (((v30 * v30) + v50) * 2.0f32)
+            let v52 = std.f32.atan2(v49, v51)
+            let v53 = v52 * 57.295776f32
+            let v54 = v53 / 360.0f32
+            let v55 = v53 - ((ark_whole_32_32(v54).to_f32() - std.f32.from_bits(((127u8 ^ (if (0.0f32 <= v54) { -1i8 } else { 0i8 }).to_u8()).to_u32() << 23u32))) * 360.0f32)
+            let v56 = v55 + 360.0f32
+            let v57 = std.f32.to_bits(v56) ^ (if (0.0f32 <= v55) { (std.f32.to_bits(v55) ^ std.f32.to_bits(v56)) } else { 0u32 })
+            let v58 = if v19 { 0u32 } else { (v57 ^ (if (180.0f32 < std.f32.from_bits(v57)) { (v57 ^ std.f32.to_bits((std.f32.from_bits(v57) - 360.0f32))) } else { 0u32 })) }
+            let v59 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_base_rotation_yaw
+            let v60 = std.f32.is_nan(std.f32.from_bits(v58)) || std.f32.is_nan(v59)
+            let v61 = (std.f32.from_bits(v58) == v59) || v60
+            let v62 = std.f32.atan2(v29, v32) * 2.0f32
+            let v63 = ((v32 * v29) + (v31 * v30)) * (-2.0f32)
+            let v64 = 1.0f32 - ((v50 + (v29 * v29)) * 2.0f32)
+            let v65 = (if v34 { (if v35 { (v52 - v62) } else { std.f32.atan2(v63, v64) }) } else { (std.f32.from_bits(std.f32.to_bits(v52) ^ 0x80000000u32) - v62) }) * 57.295776f32
+            let v66 = v65 / 360.0f32
+            let v67 = v65 - ((ark_whole_32_32(v66).to_f32() - std.f32.from_bits(((127u8 ^ (if (0.0f32 <= v66) { -1i8 } else { 0i8 }).to_u8()).to_u32() << 23u32))) * 360.0f32)
+            let v68 = v67 + 360.0f32
+            let v69 = std.f32.to_bits(v68) ^ (if (0.0f32 <= v67) { (std.f32.to_bits(v67) ^ std.f32.to_bits(v68)) } else { 0u32 })
+            let v70 = if v19 { 0u32 } else { (v69 ^ (if (180.0f32 < std.f32.from_bits(v69)) { (v69 ^ std.f32.to_bits((std.f32.from_bits(v69) - 360.0f32))) } else { 0u32 })) }
+            let v71 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_base_rotation_roll
+            let v72 = std.f32.is_nan(std.f32.from_bits(v70)) || std.f32.is_nan(v71)
+            let v73 = (std.f32.from_bits(v70) == v71) || v72
+            let v74 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_trans_position_x
+            let v75 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_position_z
+            let v76 = std.f32.from_bits(v70) * 0.017453292f32
+            let v77 = v76 * 0.15915494f32
+            let v78 = v76 - (ark_whole_32_32((if (0.0f32 <= v76) { (v77 + 0.5f32) } else { (v77 - 0.5f32) })).to_f32() * 6.2831855f32)
+            let v79 = 1.5707964f32 < v78
+            let v80 = (-1.5707964f32) <= v78
+            let v81 = if v79 { (3.1415927f32 - v78) } else { (if v80 { v78 } else { ((-3.1415927f32) - v78) }) }
+            let v82 = v81 * v81
+            let v83 = (((((((((0.000024760495f32 - (v82 * 0.00000026051615f32)) * v82) - 0.0013888378f32) * v82) + 0.041666638f32) * v82) - 0.5f32) * v82) + 1.0f32) * (if v79 { (-1.0f32) } else { (if v80 { 1.0f32 } else { (-1.0f32) }) })
+            let v84 = std.f32.from_bits(v45) * 0.017453292f32
+            let v85 = v84 * 0.15915494f32
+            let v86 = v84 - (ark_whole_32_32((if (0.0f32 <= v84) { (v85 + 0.5f32) } else { (v85 - 0.5f32) })).to_f32() * 6.2831855f32)
+            let v87 = 1.5707964f32 < v86
+            let v88 = (-1.5707964f32) <= v86
+            let v89 = if v87 { (3.1415927f32 - v86) } else { (if v88 { v86 } else { ((-3.1415927f32) - v86) }) }
+            let v90 = v89 * v89
+            let v91 = (((((((((0.0000027525562f32 - (v90 * 0.000000023889859f32)) * v90) - 0.00019840874f32) * v90) + 0.008333331f32) * v90) - 0.16666667f32) * v90) + 1.0f32) * v89
+            let v92 = v83 * v91
+            let v93 = std.f32.from_bits(v58) * 0.017453292f32
+            let v94 = v93 * 0.15915494f32
+            let v95 = v93 - (ark_whole_32_32((if (0.0f32 <= v93) { (v94 + 0.5f32) } else { (v94 - 0.5f32) })).to_f32() * 6.2831855f32)
+            let v96 = 1.5707964f32 < v95
+            let v97 = (-1.5707964f32) <= v95
+            let v98 = if v96 { (3.1415927f32 - v95) } else { (if v97 { v95 } else { ((-3.1415927f32) - v95) }) }
+            let v99 = v98 * v98
+            let v100 = (((((((((0.000024760495f32 - (v99 * 0.00000026051615f32)) * v99) - 0.0013888378f32) * v99) + 0.041666638f32) * v99) - 0.5f32) * v99) + 1.0f32) * (if v96 { (-1.0f32) } else { (if v97 { 1.0f32 } else { (-1.0f32) }) })
+            let v101 = (((((((((0.0000027525562f32 - (v82 * 0.000000023889859f32)) * v82) - 0.00019840874f32) * v82) + 0.008333331f32) * v82) - 0.16666667f32) * v82) + 1.0f32) * v81
+            let v102 = (((((((((0.0000027525562f32 - (v99 * 0.000000023889859f32)) * v99) - 0.00019840874f32) * v99) + 0.008333331f32) * v99) - 0.16666667f32) * v99) + 1.0f32) * v98
+            let v103 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_position_y
+            let v104 = v101 * v91
+            let v105 = (((((((((0.000024760495f32 - (v90 * 0.00000026051615f32)) * v90) - 0.0013888378f32) * v90) + 0.041666638f32) * v90) - 0.5f32) * v90) + 1.0f32) * (if v87 { (-1.0f32) } else { (if v88 { 1.0f32 } else { (-1.0f32) }) })
+            let v106 = ((v2 + (v75 * std.f32.from_bits(std.f32.to_bits(((v92 * v100) + (v101 * v102))) ^ 0x80000000u32))) + ((v103 * ((v104 * v100) - (v83 * v102))) + (v18 * (v100 * v105)))) + v20
+            let v107 = if v17 { v18 } else { (if v22 { (if v25 { (if v28 { (if v48 { (if v61 { (if v73 { v74 } else { v106 }) } else { v106 }) } else { v106 }) } else { v106 }) } else { v106 }) } else { v106 }) }
+            let v108 = (0.0f32 == v107) || std.f32.is_nan(v107)
+            let v109 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_trans_position_y
+            let v110 = ((v2 + (v75 * ((v101 * v100) - (v92 * v102)))) + ((v103 * ((v104 * v102) + (v83 * v100))) + (v18 * (v102 * v105)))) + v23
+            let v111 = if v17 { v103 } else { (if v22 { (if v25 { (if v28 { (if v48 { (if v61 { (if v73 { v109 } else { v110 }) } else { v110 }) } else { v110 }) } else { v110 }) } else { v110 }) } else { v110 }) }
+            let v112 = (0.0f32 == v111) || std.f32.is_nan(v111)
+            let v113 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).position_cached_trans_position_z
+            let v114 = ((v2 + (v75 * (v83 * v105))) + ((v103 * std.f32.from_bits(std.f32.to_bits((v101 * v105)) ^ 0x80000000u32)) + (v18 * v91))) + v26
+            let v115 = if v17 { v75 } else { (if v22 { (if v25 { (if v28 { (if v48 { (if v61 { (if v73 { v113 } else { v114 }) } else { v114 }) } else { v114 }) } else { v114 }) } else { v114 }) } else { v114 }) }
+            let v116 = (0.0f32 == v115) || std.f32.is_nan(v115)
+            let v117 = x1.wrapping_add(0xffffffffu32)
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v14)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            if v15 {
+                heard.call(">FBasedPosition::operator*(${heard.thing(v14.wrapping_add(8u64))},${"@stack65576;"})")
+                if v16 != 0u64 {
+                    if ark_row_AActor(this_focus_information_priorities_each_position_base_at, x1.to_i32().to_i64().to_u64()).root_component != 0u64 {
+                        heard.call(">FQuat::Rotator(${"@stack65784;"},${"@stack65832;"})")
+                        if v34 {
+                            if !v35 {
+                                heard.call(">MSVCR120%21atan2f(${heard.f32(v49)},${heard.f32(v51)})")
+                                heard.call(">MSVCR120%21atan2f(${heard.f32(v63)},${heard.f32(v64)})")
+                            } else {
+                                heard.call(">MSVCR120%21atan2f(${heard.f32(v49)},${heard.f32(v51)})")
+                                heard.call(">MSVCR120%21atan2f(${heard.f32(v29)},${heard.f32(v32)})")
+                            }
+                        } else {
+                            heard.call(">MSVCR120%21atan2f(${heard.f32(v49)},${heard.f32(v51)})")
+                            heard.call(">MSVCR120%21atan2f(${heard.f32(v29)},${heard.f32(v32)})")
+                        }
+                    }
+                    if !v22 {
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_pitch = std.f32.from_bits(v45) }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_yaw = std.f32.from_bits(v58) }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_roll = std.f32.from_bits(v70) }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_x = v20 }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_y = v23 }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_z = v26 }
+                        heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65768;"},${"@stack65848;"})")
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_x = v106 }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_y = v110 }
+                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_z = v114 }
+                    } else {
+                        if !v25 {
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_pitch = std.f32.from_bits(v45) }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_yaw = std.f32.from_bits(v58) }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_roll = std.f32.from_bits(v70) }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_x = v20 }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_y = v23 }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_z = v26 }
+                            heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65768;"},${"@stack65848;"})")
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_x = v106 }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_y = v110 }
+                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_z = v114 }
+                        } else {
+                            if !v28 {
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_pitch = std.f32.from_bits(v45) }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_yaw = std.f32.from_bits(v58) }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_roll = std.f32.from_bits(v70) }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_x = v20 }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_y = v23 }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_z = v26 }
+                                heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65768;"},${"@stack65848;"})")
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_x = v106 }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_y = v110 }
+                                if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_z = v114 }
+                            } else {
+                                if !v48 {
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_pitch = std.f32.from_bits(v45) }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_yaw = std.f32.from_bits(v58) }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_roll = std.f32.from_bits(v70) }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_x = v20 }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_y = v23 }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_z = v26 }
+                                    heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65768;"},${"@stack65848;"})")
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_x = v106 }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_y = v110 }
+                                    if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_z = v114 }
+                                } else {
+                                    if !v61 {
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_pitch = std.f32.from_bits(v45) }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_yaw = std.f32.from_bits(v58) }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_roll = std.f32.from_bits(v70) }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_x = v20 }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_y = v23 }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_z = v26 }
+                                        heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65768;"},${"@stack65848;"})")
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_x = v106 }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_y = v110 }
+                                        if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_z = v114 }
+                                    } else {
+                                        if !v73 {
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_pitch = std.f32.from_bits(v45) }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_yaw = std.f32.from_bits(v58) }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_rotation_roll = std.f32.from_bits(v70) }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_x = v20 }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_y = v23 }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_base_location_z = v26 }
+                                            heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65768;"},${"@stack65848;"})")
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_x = v106 }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_y = v110 }
+                                            if x1.to_i32().to_i64().to_u64() < this.focus_information_priorities.len() { this.focus_information_priorities[x1.to_i32().to_i64().to_u64()].position_cached_trans_position_z = v114 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            way1 = if !v15 { 1u8 } else if v15 && (!v108 || (!v112 || !v116)) { 2u8 } else if v15 && (v108 && (v112 && (v116 && ((v117 & 0x80000000u32) != 0u32)))) { 3u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v117
+        }
+        let v118 = way1 == 1u8
+        let v119 = (x1.to_i32().to_i64().to_u64() << 6u64).wrapping_add(this.focus_information_priorities_data)
+        if v118 {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v119)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        }
+    }
+    let v120 = way1 == 1u8
+    let v121 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).actor_object_serial_number
+    let v122 = ark_row_FFocusKnowledge_FFocusItem(this.focus_information_priorities, x1.to_i32().to_i64().to_u64()).actor_object_index
+    let v123 = v122 < program.gu_object_array_obj_objects_num_elements
+    let v124 = v122.to_u32().wrapping_add((if ((v122.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v125 = ark_row_u64(program.gu_object_array_obj_objects_objects, (v124 >> 16u32).to_u16().to_i16().to_i64().to_u64())
+    let v126 = v125.wrapping_add(((v124 & 0xffffu32).to_i32().wrapping_sub((if ((v122.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v127 = ((v124 & 0xffffu32).to_i32().wrapping_sub((if ((v122.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v125) == 0u64
+    let v128 = (v121.to_u32() == 0u32) || (((v122.to_u32() & 0x80000000u32) != 0u32) || (!v123 || (((every_fu_object_item.lookup(v126) ?? FUObjectItem {}).serial_number.to_u32() != v121.to_u32()) || v127)))
+    let v129 = (every_fu_object_item.lookup(v126) ?? FUObjectItem {}).object
+    let v130 = v129 == 0u64
+    let v131 = (every_a_actor.lookup(v129) ?? AActor {}).object_flags
+    (if ((v1 & 0x80000000u32) != 0u32) { 0u64 } else { (if v120 { (if (v128 || ((v129 != 0u64) && ((v131 & 0x100u32) != 0u32))) { 0u64 } else { (if v123 { (if v127 { 0u64 } else { (if v130 { v129 } else { (if ((v131 & 0x4000u32) != 0u32) { 0u64 } else { v129 }) }) }) } else { 0u64 }) }) } else { 0u64 }) })
+}
+
 /// @derived ShooterGame.exe AActor::ActorHasTag
 pub fn AActor.actor_has_tag(this: AActor, arg0: u64, mut heard: Heard) -> bool {
     let round1: u64 = 0

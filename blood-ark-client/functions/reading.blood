@@ -5522,6 +5522,337 @@ pub fn FMeshParticleVertexFactoryShaderParameters.serialize(mut this: FMeshParti
     this.particle_color_num_bytes = ((if arg0.ar_force_byte_swapping { (this.particle_color_num_bytes >> 8u16).to_u8() } else { this.particle_color_num_bytes.to_u8() }).to_u16() | ((if arg0.ar_force_byte_swapping { this.particle_color_num_bytes.to_u8() } else { (this.particle_color_num_bytes >> 8u16).to_u8() }).to_u16() << 8u16))
 }
 
+/// @derived ShooterGame.exe FModuleManager::AddBinariesDirectory
+/// Holds where the allocator is initialized.
+pub fn FModuleManager.add_binaries_directory(mut this: FModuleManager, arg0: u64, arg1: bool, arg0_at: u16, arg0_each: Vec<u16>, mut heard: Heard) {
+    let was_engine_binaries_directories_data = this.engine_binaries_directories_data
+    let was_engine_binaries_directories_count = this.engine_binaries_directories_count
+    let was_engine_binaries_directories_room = this.engine_binaries_directories_room
+    let was_game_binaries_directories_data = this.game_binaries_directories_data
+    let was_game_binaries_directories_count = this.game_binaries_directories_count
+    let was_game_binaries_directories_room = this.game_binaries_directories_room
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let v1 = was_game_binaries_directories_count.to_u32().wrapping_add(1u32)
+    let v2 = was_engine_binaries_directories_count.to_u32().wrapping_add(1u32)
+    let v3 = if arg1 { was_game_binaries_directories_room.to_u32() } else { was_engine_binaries_directories_room.to_u32() }
+    let v4 = if arg1 { was_game_binaries_directories_count.to_u32() } else { was_engine_binaries_directories_count.to_u32() }
+    let v5 = v3.wrapping_sub(v4) == 0u32
+    let v6 = if arg1 { v1 } else { v2 }
+    let v7 = v6.to_i32() < v3.to_i32()
+    let v8 = v3.wrapping_sub(v6)
+    let v9 = (v8.to_i32().to_i64().to_u64() << 4u64) < 16384u64
+    let v10 = if arg1 { (v1 & 0x7fffffffu32) } else { (v2 & 0x7fffffffu32) }
+    let v11 = v6.wrapping_add((v10 << 1u32))
+    let v12 = v11.to_i32() < v3.to_i32().wrapping_add(v3.to_i32())
+    let v13 = 64i32 < v8.to_i32()
+    let v14 = v6 == 0u32
+    let v15 = if arg1 { (was_game_binaries_directories_room.to_u32() & 0x7fffffffu32) } else { (was_engine_binaries_directories_room.to_u32() & 0x7fffffffu32) }
+    let v16 = if v13 { v10 } else { (if v14 { 0u32 } else { v15 }) }
+    let v17 = if arg1 { ((v1 & 0x80000000u32) != 0u32) } else { ((v2 & 0x80000000u32) != 0u32) }
+    let v18 = v17 || v14
+    let v19 = v3 == 0u32
+    let v20 = 4i32 < v6.to_i32()
+    let v21 = (((v11.wrapping_add((if ((v11 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v6)
+    let v22 = v21.to_i32() < v6.to_i32()
+    let v23 = if v22 { 0x7fffffffu32 } else { (v21 & 0x7fffffffu32) }
+    let v24 = v3.wrapping_add(4u32)
+    let v25 = if v7 { (if v9 { (if v12 { v16 } else { v15 }) } else { v16 }) } else { (if v18 { 0u32 } else { (if v19 { (if v20 { v23 } else { (v24 & 0x7fffffffu32) }) } else { v23 }) }) }
+    let v26 = if arg1 { (was_game_binaries_directories_room < 0i32) } else { (was_engine_binaries_directories_room < 0i32) }
+    let v27 = if v13 { v17 } else { ((v6 != 0u32) && v26) }
+    let v28 = !v22 && ((v21 & 0x80000000u32) != 0u32)
+    let v29 = if v7 { (if v9 { (if v12 { v27 } else { v26 }) } else { v27 }) } else { (!v18 && (if v19 { (if v20 { v28 } else { ((v24 & 0x80000000u32) != 0u32) }) } else { v28 })) }
+    let v30 = if arg1 { was_game_binaries_directories_data } else { was_engine_binaries_directories_data }
+    let v31 = v30 == 0u64
+    let v32 = v15 == 0u32
+    let v33 = if v13 { ((v10 == 0u32) && !v17) } else { ((v14 || v32) && (v14 || !v26)) }
+    let v34 = !v22 && ((v21 & 0x7fffffffu32) == 0u32)
+    let v35 = if v7 { (if v9 { (if v12 { v33 } else { (v32 && !v26) }) } else { v33 }) } else { ((v18 || (if v19 { (if v20 { v34 } else { ((v24 & 0x7fffffffu32) == 0u32) }) } else { v34 })) && (v18 || !(if v19 { (if v20 { ((v21 & 0x80000000u32) != 0u32) } else { ((v24 & 0x80000000u32) != 0u32) }) } else { ((v21 & 0x80000000u32) != 0u32) }))) }
+    let v36 = (v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+    let v37 = if arg1 { (if v36 { 0u64 } else { was_game_binaries_directories_data }) } else { was_game_binaries_directories_data }
+    let v38 = if v5 { (if v31 { (if v35 { was_game_binaries_directories_data } else { v37 }) } else { v37 }) } else { was_game_binaries_directories_data }
+    let v39 = if arg1 { was_engine_binaries_directories_data } else { (if v36 { 0u64 } else { was_engine_binaries_directories_data }) }
+    let v40 = if v5 { (if v31 { (if v35 { was_engine_binaries_directories_data } else { v39 }) } else { v39 }) } else { was_engine_binaries_directories_data }
+    let v41 = (if arg1 { v38 } else { v40 }).wrapping_add((v4.to_i32().to_i64().to_u64() << 4u64))
+    let v42 = v41 == 0u64
+    let v43 = ark_row_FString(this.game_binaries_directories, v4.to_i32().to_i64().to_u64()).data
+    let v44 = arg1 && (v3.wrapping_sub(v4) != 0u32)
+    let v45 = arg0 == 0u64
+    let v46 = arg0_at == 0u16
+    let v47 = arg1 && v5
+    let v48 = v47 && (v30 != 0u64)
+    let v49 = v47 && v31
+    let v50 = v49 && !v35
+    let v51 = v49 && v35
+    let v52 = if v44 { 0u64 } else { (if v48 { 0u64 } else { (if v50 { 0u64 } else { (if v51 { 0u64 } else { v43 }) }) }) }
+    let v53 = ark_row_FString(this.engine_binaries_directories, v4.to_i32().to_i64().to_u64()).data
+    let v54 = !arg1 && (v3.wrapping_sub(v4) != 0u32)
+    let v55 = !arg1 && v5
+    let v56 = v55 && (v30 != 0u64)
+    let v57 = v55 && v31
+    let v58 = v57 && !v35
+    let v59 = v57 && v35
+    let v60 = was_engine_binaries_directories_data.wrapping_add((v4.to_i32().to_i64().to_u64() << 4u64)) == was_game_binaries_directories_data.wrapping_add((v4.to_i32().to_i64().to_u64() << 4u64))
+    let v61 = if v54 { 0u64 } else { (if v56 { 0u64 } else { (if v58 { 0u64 } else { (if v59 { 0u64 } else { (if v60 { v52 } else { v53 }) }) }) }) }
+    let v62 = ark_row_FString(this.game_binaries_directories, v4.to_i32().to_i64().to_u64()).count
+    let v63 = ark_row_FString(this.engine_binaries_directories, v4.to_i32().to_i64().to_u64()).count
+    let v64 = ark_row_FString(this.game_binaries_directories, v4.to_i32().to_i64().to_u64()).room
+    let v65 = ark_row_FString(this.engine_binaries_directories, v4.to_i32().to_i64().to_u64()).room
+    let v66 = if arg1 { ark_place(1, 264) } else { ark_place(1, 248) }
+    let v67 = was_game_binaries_directories_room.to_u32().wrapping_sub(was_game_binaries_directories_count.to_u32()) == 0u32
+    let v68 = was_game_binaries_directories_data == 0u64
+    let v69 = (v5 && v31) && v35
+    let v70 = v43 == 0u64
+    let v71 = ((v5 && v68) && !v35) || (v69 || v70)
+    let v72 = was_engine_binaries_directories_room.to_u32().wrapping_sub(was_engine_binaries_directories_count.to_u32()) == 0u32
+    let v73 = was_engine_binaries_directories_data == 0u64
+    let v74 = v50 || (v51 || v70)
+    let v75 = ((v5 && v73) && !v35) || (v69 || (if v60 { (v48 || v74) } else { (v53 == 0u64) }))
+    if !arg1 {
+        if arg0 != 0u64 {
+            if arg0_at != 0u16 {
+                round1 = 0u64
+                loop {
+                    if ark_row_u16(arg0_each, round1) == 0u16 { break }
+                    round1 = round1.wrapping_add(1u64)
+                }
+                let v76 = round1.to_u32() == 0xffffffffu32
+                let v77 = round1.to_u32().wrapping_add(1u32)
+                let v78 = 0u32.wrapping_sub(v77)
+                let v79 = (v78.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+                let v80 = v77.wrapping_add(((v77 & 0x7fffffffu32) << 1u32))
+                let v81 = 64i32 < v78.to_i32()
+                let v82 = !v81 || ((v77.to_u8() & 0x3u8) == 0u8)
+                let v83 = if v81 { ((v77 & 0x4u32) != 0u32) } else { (v76 && ((v77 & 0x4u32) != 0u32)) }
+                let v84 = ((v80 & 0x80000000u32) != 0u32) && v83
+                let v85 = !v81 || (((v77 >> 3u32) & 0xfffffffu32) == 0u32)
+                let v86 = 4i32 < v77.to_i32()
+                let v87 = (((v80.wrapping_add((if ((v80 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v77)
+                let v88 = v87.to_i32() < v77.to_i32()
+                let v89 = v88 || ((v87 & 0x4u32) != 0u32)
+                let v90 = if ((v77 & 0x80000000u32) != 0u32) { (if v79 { ((((!((v80 & 0x80000000u32) != 0u32) || v82) && !v84) && (!((v80 & 0x80000000u32) != 0u32) || v85)) && !(((v80 & 0x80000000u32) != 0u32) && v81)) } else { (((v82 && !(v81 && ((v77 & 0x4u32) != 0u32))) && v85) && !v81) }) } else { ((((!v86 || (!v88 && ((v87.to_u8() & 0x3u8) == 0u8))) && (v86 && !v89)) && (((v87 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v87 & 0x80000000u32) != 0u32)) }
+                let v91 = if v81 { (v77.to_u8() & 0x3u8) } else { (if v76 { (v77.to_u8() & 0x3u8) } else { 0u8 }) }
+                let v92 = ((v77 & 0x80000000u32) != 0u32) || v76
+                let v93 = if ((v77 & 0x80000000u32) != 0u32) { (if v79 { (if ((v80 & 0x80000000u32) != 0u32) { v91 } else { 0u8 }) } else { v91 }) } else { (if v92 { 0u8 } else { (if v86 { (if v88 { 3u8 } else { (v87.to_u8() & 0x3u8) }) } else { 0u8 }) }) }
+                let v94 = if ((v77 & 0x80000000u32) != 0u32) { (if v79 { v84 } else { v83 }) } else { (!v92 && (!v86 || v89)) }
+                let v95 = if v81 { ((v77 >> 3u32) & 0xfffffffu32) } else { (if v76 { ((v77 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+                let v96 = if ((v77 & 0x80000000u32) != 0u32) { (if v79 { (if ((v80 & 0x80000000u32) != 0u32) { v95 } else { 0u32 }) } else { v95 }) } else { (if v92 { 0u32 } else { (if v86 { (if v88 { 0xfffffffu32 } else { ((v87 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }
+                let v97 = if v81 { ((v77 & 0x80000000u32) != 0u32) } else { (v76 && ((v77 & 0x80000000u32) != 0u32)) }
+                let v98 = if ((v77 & 0x80000000u32) != 0u32) { (if v79 { (((v80 & 0x80000000u32) != 0u32) && v97) } else { v97 }) } else { (!v92 && (v86 && (!v88 && ((v87 & 0x80000000u32) != 0u32)))) }
+                let v99 = (v93.to_u32() | ((if v94 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v96 << 3u32) | ((if v98 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65560;"},${"${v77.to_i32()}"})")
+                if round1.to_u32() != 0xffffffffu32 {
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${v77.to_i32()}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${((if ((v77 & 0x80000000u32) != 0u32) { (if v79 { (v80.to_u8() & 0x7u8) } else { 0u8 }) } else { (if v92 { 0u8 } else { (if v86 { (if ((v80 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { 0u8 }) }) }).to_u32() | ((if ((v77 & 0x80000000u32) != 0u32) { (if v79 { (v80 >> 3u32) } else { 0u32 }) } else { 0u32 }) << 3u32)).to_i32()}"},${"${(v93.to_u32() | ((if v94 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v96 << 3u32) | ((if v98 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${2u64}"})")
+                    if !v90 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((v93.to_u32() | ((if v94 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v96 << 3u32) | ((if v98 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+                    }
+                }
+                heard.call(">MSVCR120%21memcpy(${(if v76 { heard.thing(0u64) } else { (if v90 { heard.thing(0u64) } else { (if v99 { heard.thing(0u64) } else { "@heap;" }) }) })},${heard.thing(arg0)},${"${v77.to_i32().to_i64().to_u64().wrapping_add(v77.to_i32().to_i64().to_u64())}"})")
+            }
+        }
+    } else {
+        if arg0 != 0u64 {
+            if arg0_at != 0u16 {
+                round2 = 0u64
+                loop {
+                    if ark_row_u16(arg0_each, round2) == 0u16 { break }
+                    round2 = round2.wrapping_add(1u64)
+                }
+                let v100 = round2.to_u32() == 0xffffffffu32
+                let v101 = round2.to_u32().wrapping_add(1u32)
+                let v102 = 0u32.wrapping_sub(v101)
+                let v103 = (v102.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+                let v104 = v101.wrapping_add(((v101 & 0x7fffffffu32) << 1u32))
+                let v105 = 64i32 < v102.to_i32()
+                let v106 = !v105 || ((v101.to_u8() & 0x3u8) == 0u8)
+                let v107 = if v105 { ((v101 & 0x4u32) != 0u32) } else { (v100 && ((v101 & 0x4u32) != 0u32)) }
+                let v108 = ((v104 & 0x80000000u32) != 0u32) && v107
+                let v109 = !v105 || (((v101 >> 3u32) & 0xfffffffu32) == 0u32)
+                let v110 = 4i32 < v101.to_i32()
+                let v111 = (((v104.wrapping_add((if ((v104 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v101)
+                let v112 = v111.to_i32() < v101.to_i32()
+                let v113 = v112 || ((v111 & 0x4u32) != 0u32)
+                let v114 = if ((v101 & 0x80000000u32) != 0u32) { (if v103 { ((((!((v104 & 0x80000000u32) != 0u32) || v106) && !v108) && (!((v104 & 0x80000000u32) != 0u32) || v109)) && !(((v104 & 0x80000000u32) != 0u32) && v105)) } else { (((v106 && !(v105 && ((v101 & 0x4u32) != 0u32))) && v109) && !v105) }) } else { ((((!v110 || (!v112 && ((v111.to_u8() & 0x3u8) == 0u8))) && (v110 && !v113)) && (((v111 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v111 & 0x80000000u32) != 0u32)) }
+                let v115 = if v105 { (v101.to_u8() & 0x3u8) } else { (if v100 { (v101.to_u8() & 0x3u8) } else { 0u8 }) }
+                let v116 = ((v101 & 0x80000000u32) != 0u32) || v100
+                let v117 = if ((v101 & 0x80000000u32) != 0u32) { (if v103 { (if ((v104 & 0x80000000u32) != 0u32) { v115 } else { 0u8 }) } else { v115 }) } else { (if v116 { 0u8 } else { (if v110 { (if v112 { 3u8 } else { (v111.to_u8() & 0x3u8) }) } else { 0u8 }) }) }
+                let v118 = if ((v101 & 0x80000000u32) != 0u32) { (if v103 { v108 } else { v107 }) } else { (!v116 && (!v110 || v113)) }
+                let v119 = if v105 { ((v101 >> 3u32) & 0xfffffffu32) } else { (if v100 { ((v101 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+                let v120 = if ((v101 & 0x80000000u32) != 0u32) { (if v103 { (if ((v104 & 0x80000000u32) != 0u32) { v119 } else { 0u32 }) } else { v119 }) } else { (if v116 { 0u32 } else { (if v110 { (if v112 { 0xfffffffu32 } else { ((v111 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }
+                let v121 = if v105 { ((v101 & 0x80000000u32) != 0u32) } else { (v100 && ((v101 & 0x80000000u32) != 0u32)) }
+                let v122 = if ((v101 & 0x80000000u32) != 0u32) { (if v103 { (((v104 & 0x80000000u32) != 0u32) && v121) } else { v121 }) } else { (!v116 && (v110 && (!v112 && ((v111 & 0x80000000u32) != 0u32)))) }
+                let v123 = (v117.to_u32() | ((if v118 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v120 << 3u32) | ((if v122 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65560;"},${"${v101.to_i32()}"})")
+                if round2.to_u32() != 0xffffffffu32 {
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${v101.to_i32()}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${((if ((v101 & 0x80000000u32) != 0u32) { (if v103 { (v104.to_u8() & 0x7u8) } else { 0u8 }) } else { (if v116 { 0u8 } else { (if v110 { (if ((v104 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { 0u8 }) }) }).to_u32() | ((if ((v101 & 0x80000000u32) != 0u32) { (if v103 { (v104 >> 3u32) } else { 0u32 }) } else { 0u32 }) << 3u32)).to_i32()}"},${"${(v117.to_u32() | ((if v118 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v120 << 3u32) | ((if v122 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${2u64}"})")
+                    if !v114 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((v117.to_u32() | ((if v118 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v120 << 3u32) | ((if v122 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+                    }
+                }
+                heard.call(">MSVCR120%21memcpy(${(if v100 { heard.thing(0u64) } else { (if v114 { heard.thing(0u64) } else { (if v123 { heard.thing(0u64) } else { "@heap;" }) }) })},${heard.thing(arg0)},${"${v101.to_i32().to_i64().to_u64().wrapping_add(v101.to_i32().to_i64().to_u64())}"})")
+            }
+        }
+    }
+    let v124 = round2.to_u32() == 0xffffffffu32
+    let v125 = round2.to_u32().wrapping_add(1u32)
+    let v126 = 0u32.wrapping_sub(v125)
+    let v127 = (v126.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+    let v128 = v125.wrapping_add(((v125 & 0x7fffffffu32) << 1u32))
+    let v129 = 64i32 < v126.to_i32()
+    let v130 = !v129 || ((v125.to_u8() & 0x3u8) == 0u8)
+    let v131 = if v129 { ((v125 & 0x4u32) != 0u32) } else { (v124 && ((v125 & 0x4u32) != 0u32)) }
+    let v132 = ((v128 & 0x80000000u32) != 0u32) && v131
+    let v133 = !v129 || (((v125 >> 3u32) & 0xfffffffu32) == 0u32)
+    let v134 = 4i32 < v125.to_i32()
+    let v135 = (((v128.wrapping_add((if ((v128 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v125)
+    let v136 = v135.to_i32() < v125.to_i32()
+    let v137 = v136 || ((v135 & 0x4u32) != 0u32)
+    let v138 = if ((v125 & 0x80000000u32) != 0u32) { (if v127 { ((((!((v128 & 0x80000000u32) != 0u32) || v130) && !v132) && (!((v128 & 0x80000000u32) != 0u32) || v133)) && !(((v128 & 0x80000000u32) != 0u32) && v129)) } else { (((v130 && !(v129 && ((v125 & 0x4u32) != 0u32))) && v133) && !v129) }) } else { ((((!v134 || (!v136 && ((v135.to_u8() & 0x3u8) == 0u8))) && (v134 && !v137)) && (((v135 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v135 & 0x80000000u32) != 0u32)) }
+    let v139 = if v129 { (v125.to_u8() & 0x3u8) } else { (if v124 { (v125.to_u8() & 0x3u8) } else { 0u8 }) }
+    let v140 = ((v125 & 0x80000000u32) != 0u32) || v124
+    let v141 = if ((v125 & 0x80000000u32) != 0u32) { (if v127 { (if ((v128 & 0x80000000u32) != 0u32) { v139 } else { 0u8 }) } else { v139 }) } else { (if v140 { 0u8 } else { (if v134 { (if v136 { 3u8 } else { (v135.to_u8() & 0x3u8) }) } else { 0u8 }) }) }
+    let v142 = if ((v125 & 0x80000000u32) != 0u32) { (if v127 { v132 } else { v131 }) } else { (!v140 && (!v134 || v137)) }
+    let v143 = if v129 { ((v125 >> 3u32) & 0xfffffffu32) } else { (if v124 { ((v125 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+    let v144 = if ((v125 & 0x80000000u32) != 0u32) { (if v127 { (if ((v128 & 0x80000000u32) != 0u32) { v143 } else { 0u32 }) } else { v143 }) } else { (if v140 { 0u32 } else { (if v134 { (if v136 { 0xfffffffu32 } else { ((v135 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }
+    let v145 = if v129 { ((v125 & 0x80000000u32) != 0u32) } else { (v124 && ((v125 & 0x80000000u32) != 0u32)) }
+    let v146 = if ((v125 & 0x80000000u32) != 0u32) { (if v127 { (((v128 & 0x80000000u32) != 0u32) && v145) } else { v145 }) } else { (!v140 && (v134 && (!v136 && ((v135 & 0x80000000u32) != 0u32)))) }
+    let v147 = (v141.to_u32() | ((if v142 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v144 << 3u32) | ((if v146 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+    let v148 = round1.to_u32() == 0xffffffffu32
+    let v149 = round1.to_u32().wrapping_add(1u32)
+    let v150 = 0u32.wrapping_sub(v149)
+    let v151 = (v150.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+    let v152 = v149.wrapping_add(((v149 & 0x7fffffffu32) << 1u32))
+    let v153 = 64i32 < v150.to_i32()
+    let v154 = !v153 || ((v149.to_u8() & 0x3u8) == 0u8)
+    let v155 = if v153 { ((v149 & 0x4u32) != 0u32) } else { (v148 && ((v149 & 0x4u32) != 0u32)) }
+    let v156 = ((v152 & 0x80000000u32) != 0u32) && v155
+    let v157 = !v153 || (((v149 >> 3u32) & 0xfffffffu32) == 0u32)
+    let v158 = 4i32 < v149.to_i32()
+    let v159 = (((v152.wrapping_add((if ((v152 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v149)
+    let v160 = v159.to_i32() < v149.to_i32()
+    let v161 = v160 || ((v159 & 0x4u32) != 0u32)
+    let v162 = if ((v149 & 0x80000000u32) != 0u32) { (if v151 { ((((!((v152 & 0x80000000u32) != 0u32) || v154) && !v156) && (!((v152 & 0x80000000u32) != 0u32) || v157)) && !(((v152 & 0x80000000u32) != 0u32) && v153)) } else { (((v154 && !(v153 && ((v149 & 0x4u32) != 0u32))) && v157) && !v153) }) } else { ((((!v158 || (!v160 && ((v159.to_u8() & 0x3u8) == 0u8))) && (v158 && !v161)) && (((v159 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v159 & 0x80000000u32) != 0u32)) }
+    let v163 = if v153 { (v149.to_u8() & 0x3u8) } else { (if v148 { (v149.to_u8() & 0x3u8) } else { 0u8 }) }
+    let v164 = ((v149 & 0x80000000u32) != 0u32) || v148
+    let v165 = if ((v149 & 0x80000000u32) != 0u32) { (if v151 { (if ((v152 & 0x80000000u32) != 0u32) { v163 } else { 0u8 }) } else { v163 }) } else { (if v164 { 0u8 } else { (if v158 { (if v160 { 3u8 } else { (v159.to_u8() & 0x3u8) }) } else { 0u8 }) }) }
+    let v166 = if ((v149 & 0x80000000u32) != 0u32) { (if v151 { v156 } else { v155 }) } else { (!v164 && (!v158 || v161)) }
+    let v167 = if v153 { ((v149 >> 3u32) & 0xfffffffu32) } else { (if v148 { ((v149 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+    let v168 = if ((v149 & 0x80000000u32) != 0u32) { (if v151 { (if ((v152 & 0x80000000u32) != 0u32) { v167 } else { 0u32 }) } else { v167 }) } else { (if v164 { 0u32 } else { (if v158 { (if v160 { 0xfffffffu32 } else { ((v159 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }
+    let v169 = if v153 { ((v149 & 0x80000000u32) != 0u32) } else { (v148 && ((v149 & 0x80000000u32) != 0u32)) }
+    let v170 = if ((v149 & 0x80000000u32) != 0u32) { (if v151 { (((v152 & 0x80000000u32) != 0u32) && v169) } else { v169 }) } else { (!v164 && (v158 && (!v160 && ((v159 & 0x80000000u32) != 0u32)))) }
+    let v171 = (v165.to_u32() | ((if v166 { 1u8 } else { 0u8 }).to_u32() << 2u32) | (v168 << 3u32) | ((if v170 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+    let v172 = if v45 { 0u32 } else { (if v46 { 0u32 } else { v125 }) }
+    let v173 = if v44 { v172 } else { (if v48 { v172 } else { (if v50 { v172 } else { (if v51 { v172 } else { v62.to_u32() }) }) }) }
+    let v174 = if v45 { 0u32 } else { (if v46 { 0u32 } else { v149 }) }
+    let v175 = if arg1 { (if v45 { 0u8 } else { (if v46 { 0u8 } else { (if v124 { 0u8 } else { v141 }) }) }) } else { (if v45 { 0u8 } else { (if v46 { 0u8 } else { (if v148 { 0u8 } else { v165 }) }) }) }
+    let v176 = if v44 { v175 } else { (if v48 { v175 } else { (if v50 { v175 } else { (if v51 { v175 } else { (v64.to_u32().to_u8() & 0x3u8) }) }) }) }
+    let v177 = if arg1 { ((arg0 != 0u64) && ((arg0_at != 0u16) && ((round2.to_u32() != 0xffffffffu32) && v142))) } else { ((arg0 != 0u64) && ((arg0_at != 0u16) && ((round1.to_u32() != 0xffffffffu32) && v166))) }
+    let v178 = if v50 { v177 } else { (if v51 { v177 } else { ((v64.to_u32() & 0x4u32) != 0u32) }) }
+    let v179 = if v44 { v177 } else { (if v48 { v177 } else { v178 }) }
+    let v180 = if v42 { ((v64.to_u32() & 0x4u32) != 0u32) } else { v179 }
+    let v181 = if arg1 { (if v45 { 0u32 } else { (if v46 { 0u32 } else { (if v124 { 0u32 } else { v144 }) }) }) } else { (if v45 { 0u32 } else { (if v46 { 0u32 } else { (if v148 { 0u32 } else { v168 }) }) }) }
+    let v182 = if v44 { v181 } else { (if v48 { v181 } else { (if v50 { v181 } else { (if v51 { v181 } else { ((v64.to_u32() >> 3u32) & 0xfffffffu32) }) }) }) }
+    let v183 = if arg1 { ((arg0 != 0u64) && ((arg0_at != 0u16) && ((round2.to_u32() != 0xffffffffu32) && v146))) } else { ((arg0 != 0u64) && ((arg0_at != 0u16) && ((round1.to_u32() != 0xffffffffu32) && v170))) }
+    let v184 = if v51 { v183 } else { ((v64.to_u32() & 0x80000000u32) != 0u32) }
+    let v185 = if v50 { v183 } else { v184 }
+    let v186 = if v48 { v183 } else { v185 }
+    let v187 = if v44 { v183 } else { v186 }
+    let v188 = if v42 { ((v64.to_u32() & 0x80000000u32) != 0u32) } else { v187 }
+    let v189 = if v58 { v177 } else { (if v59 { v177 } else { (if v60 { v179 } else { ((v65.to_u32() & 0x4u32) != 0u32) }) }) }
+    let v190 = if v54 { v177 } else { (if v56 { v177 } else { v189 }) }
+    let v191 = if v42 { ((v65.to_u32() & 0x4u32) != 0u32) } else { v190 }
+    let v192 = if v59 { v183 } else { (if v60 { v187 } else { ((v65.to_u32() & 0x80000000u32) != 0u32) }) }
+    let v193 = if v58 { v183 } else { v192 }
+    let v194 = if v56 { v183 } else { v193 }
+    let v195 = if v54 { v183 } else { v194 }
+    let v196 = if v42 { ((v65.to_u32() & 0x80000000u32) != 0u32) } else { v195 }
+    let v197 = v124 || (v138 || v147)
+    let v198 = v148 || (v162 || v171)
+    let v199 = (v41 != 0u64) || (if arg1 { (v45 || (v46 || v197)) } else { (v45 || (v46 || v198)) })
+    heard.call(">TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FString%3e(${heard.thing(v66)},${"@stack65560;"})")
+    heard.call(">TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v66)},${"${1i32}"})")
+    if v5 {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(v66)},${"${v6.to_i32()}"},${"${v3.to_i32()}"},${"${16u64}"})")
+        heard.call(">DefaultCalculateSlack<int%3e(${"${v6.to_i32()}"},${"${v3.to_i32()}"},${"${16u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v66)},${"${v4.to_i32()}"},${"${(v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${16u64}"})")
+        if v30 != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v30)},${"${((v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 4u64)}"},${"${0u32}"})")
+        } else {
+            if !v35 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v30)},${"${((v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 4u64)}"},${"${0u32}"})")
+            }
+        }
+    }
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v41)})")
+    if v41 != 0u64 {
+        heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${heard.thing(v41)})")
+        if !(if arg1 { ((was_game_binaries_directories_room.to_u32().wrapping_sub(was_game_binaries_directories_count.to_u32()) != 0u32) || ((v67 && (was_game_binaries_directories_data != 0u64)) || v71)) } else { ((was_engine_binaries_directories_room.to_u32().wrapping_sub(was_engine_binaries_directories_count.to_u32()) != 0u32) || ((v72 && (was_engine_binaries_directories_data != 0u64)) || v75)) }) {
+            heard.call(">folded%5bEOSFree/+5%5d(${heard.thing((if arg1 { v52 } else { v61 }))})")
+        }
+    }
+    if v42 && !(if arg1 { (v45 || (v46 || v197)) } else { (v45 || (v46 || v198)) }) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v42 { (if arg1 { (if v45 { heard.thing(0u64) } else { (if v46 { heard.thing(0u64) } else { (if v124 { heard.thing(0u64) } else { (if v138 { heard.thing(0u64) } else { (if v147 { heard.thing(0u64) } else { "@heap;" }) }) }) }) }) } else { (if v45 { heard.thing(0u64) } else { (if v46 { heard.thing(0u64) } else { (if v148 { heard.thing(0u64) } else { (if v162 { heard.thing(0u64) } else { (if v171 { heard.thing(0u64) } else { "@heap;" }) }) }) }) }) }) } else { heard.thing(0u64) })})")
+    }
+    let which1 = v4.to_i32().to_i64().to_u64()
+    let left1 = if v42 { v43 } else { (if v44 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v124 { 0u64 } else { (if v138 { 0u64 } else { (if v147 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { (if v48 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v124 { 0u64 } else { (if v138 { 0u64 } else { (if v147 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { (if v50 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v124 { 0u64 } else { (if v138 { 0u64 } else { (if v147 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { (if v51 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v124 { 0u64 } else { (if v138 { 0u64 } else { (if v147 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { v52 }) }) }) }) }
+    let which2 = v4.to_i32().to_i64().to_u64()
+    let left2 = if v42 { v53 } else { (if v54 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v148 { 0u64 } else { (if v162 { 0u64 } else { (if v171 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { (if v56 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v148 { 0u64 } else { (if v162 { 0u64 } else { (if v171 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { (if v58 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v148 { 0u64 } else { (if v162 { 0u64 } else { (if v171 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { (if v59 { (if v45 { 0u64 } else { (if v46 { 0u64 } else { (if v148 { 0u64 } else { (if v162 { 0u64 } else { (if v171 { 0u64 } else { ark_place(6, 0) }) }) }) }) }) } else { v61 }) }) }) }) }
+    let which3 = v4.to_i32().to_i64().to_u64()
+    let left3 = if v42 { v62 } else { v173.to_i32() }
+    let which4 = v4.to_i32().to_i64().to_u64()
+    let left4 = if v42 { v63 } else { (if v54 { v174.to_i32() } else { (if v56 { v174.to_i32() } else { (if v58 { v174.to_i32() } else { (if v59 { v174.to_i32() } else { (if v60 { v173.to_i32() } else { v63 }) }) }) }) }) }
+    let which5 = v4.to_i32().to_i64().to_u64()
+    let left5 = ((if v42 { (v64.to_u32().to_u8() & 0x3u8) } else { v176 }).to_u32() | ((if v180 { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if v42 { ((v64.to_u32() >> 3u32) & 0xfffffffu32) } else { v182 }) << 3u32) | ((if v188 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    let which6 = v4.to_i32().to_i64().to_u64()
+    let left6 = ((if v42 { (v65.to_u32().to_u8() & 0x3u8) } else { (if v54 { v175 } else { (if v56 { v175 } else { (if v58 { v175 } else { (if v59 { v175 } else { (if v60 { v176 } else { (v65.to_u32().to_u8() & 0x3u8) }) }) }) }) }) }).to_u32() | ((if v191 { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if v42 { ((v65.to_u32() >> 3u32) & 0xfffffffu32) } else { (if v54 { v181 } else { (if v56 { v181 } else { (if v58 { v181 } else { (if v59 { v181 } else { (if v60 { v182 } else { ((v65.to_u32() >> 3u32) & 0xfffffffu32) }) }) }) }) }) }) << 3u32) | ((if v196 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    this.engine_binaries_directories_room = ((if v5 { (if arg1 { (was_engine_binaries_directories_room.to_u32() & 0x7fffffffu32) } else { v25 }) } else { (was_engine_binaries_directories_room.to_u32() & 0x7fffffffu32) }) | ((if (if v5 { (if arg1 { (was_engine_binaries_directories_room < 0i32) } else { v29 }) } else { (was_engine_binaries_directories_room < 0i32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    this.game_binaries_directories_room = ((if v5 { (if arg1 { v25 } else { (was_game_binaries_directories_room.to_u32() & 0x7fffffffu32) }) } else { (was_game_binaries_directories_room.to_u32() & 0x7fffffffu32) }) | ((if (if v5 { (if arg1 { v29 } else { (was_game_binaries_directories_room < 0i32) }) } else { (was_game_binaries_directories_room < 0i32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if v5 {
+        if v31 {
+            if !v35 {
+                if arg1 {
+                    if v36 {
+                        this.game_binaries_directories_data = 0u64
+                    }
+                } else {
+                    if v36 {
+                        this.engine_binaries_directories_data = 0u64
+                    }
+                }
+            }
+        } else {
+            if arg1 {
+                if v36 {
+                    this.game_binaries_directories_data = 0u64
+                }
+            } else {
+                if v36 {
+                    this.engine_binaries_directories_data = 0u64
+                }
+            }
+        }
+    }
+    if arg1 {
+        this.game_binaries_directories_count = v1.to_i32()
+    } else {
+        this.engine_binaries_directories_count = v2.to_i32()
+    }
+    while this.game_binaries_directories.len() <= which1 && which1 < 65536u64 { this.game_binaries_directories.push(FString {}) }
+    if which1 < this.game_binaries_directories.len() { this.game_binaries_directories[which1].data = left1 }
+    while this.engine_binaries_directories.len() <= which2 && which2 < 65536u64 { this.engine_binaries_directories.push(FString {}) }
+    if which2 < this.engine_binaries_directories.len() { this.engine_binaries_directories[which2].data = left2 }
+    while this.game_binaries_directories.len() <= which3 && which3 < 65536u64 { this.game_binaries_directories.push(FString {}) }
+    if which3 < this.game_binaries_directories.len() { this.game_binaries_directories[which3].count = left3 }
+    while this.engine_binaries_directories.len() <= which4 && which4 < 65536u64 { this.engine_binaries_directories.push(FString {}) }
+    if which4 < this.engine_binaries_directories.len() { this.engine_binaries_directories[which4].count = left4 }
+    while this.game_binaries_directories.len() <= which5 && which5 < 65536u64 { this.game_binaries_directories.push(FString {}) }
+    if which5 < this.game_binaries_directories.len() { this.game_binaries_directories[which5].room = left5 }
+    while this.engine_binaries_directories.len() <= which6 && which6 < 65536u64 { this.engine_binaries_directories.push(FString {}) }
+    if which6 < this.engine_binaries_directories.len() { this.engine_binaries_directories[which6].room = left6 }
+}
+
 /// @derived ShooterGame.exe FObjectCullPS::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FObjectCullPS.serialize(mut this: FObjectCullPS, arg0: FArchive, mut heard: Heard) -> bool {

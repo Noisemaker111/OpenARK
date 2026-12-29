@@ -1720,7 +1720,7 @@ def has_put(told, base, idx, leaf):
         if len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy") and c[1] == base:
             return True
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
-            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+            if not is_const(same(c[2], idx), 0):
                 return True
         if len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
             return True
@@ -1736,7 +1736,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
         c = told[i]
         lc = len(c)
         if lc == 4 and c[0] == "zero" and c[1] == base:
-            if fallback is None or depth >= 4:
+            if fallback is None or depth >= 8:
                 return None
             before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
@@ -1744,7 +1744,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[3])))
             return ite(in_range, const(0, before.w), before)
         if lc == 6 and c[0] == "copy" and c[1] == base:
-            if fallback is None or depth >= 4 or idx.op == "pair":
+            if fallback is None or depth >= 8 or idx.op == "pair":
                 return None
             before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
@@ -1754,7 +1754,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             src_elem = cat(src_elem, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_elem
             return ite(in_range, src_elem, before)
         if lc == 5 and c[0] == "move" and c[1] == base:
-            if fallback is None or depth >= 4 or idx.op == "pair":
+            if fallback is None or depth >= 8 or idx.op == "pair":
                 return None
             before_dst = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before_dst is None:
@@ -1770,9 +1770,9 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
         if lc == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
-            if c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]:
+            if is_const(same(c[2], idx), 0):
                 continue
-            if fallback is None or depth >= 4:
+            if fallback is None or depth >= 8:
                 return None
             before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
@@ -1782,7 +1782,7 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             hp1 = has_put(c[1], base, idx, leaf)
             hp2 = has_put(c[2], base, idx, leaf)
             if hp1 or hp2:
-                if depth >= 4:
+                if depth >= 8:
                     return None
                 before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
                 va = latest_put(c[1], base, idx, leaf, before, depth + 1) if hp1 else before
@@ -2697,11 +2697,33 @@ class Reader:
                 out.facts |= {node("isa", 1, self.solid(out.regs["rax"])[0], ret_kind)}
         return out
 
-    def caller_realloc(self, ptr, count, s=None):
+    def caller_realloc(self, ptr, count, s=None, depth=0):
         """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
+        if depth > 8:
+            return None
         live = self.unwrap_array_ptr(self.solid(ptr)[0], s)
         if live.op == "var" and (first := live.a[0].first.get(live)) is not None and first is not live:
-            return self.caller_realloc(first, count, s)
+            return self.caller_realloc(first, count, s, depth + 1)
+        if live.op == "ite":
+            def collect(n, d=0):
+                if d > 8:
+                    return None
+                n = self.unwrap_array_ptr(n, s)
+                if is_const(n, 0):
+                    return set()
+                if n.op == "ite":
+                    la, ra = collect(n.a[1], d + 1), collect(n.a[2], d + 1)
+                    return None if la is None or ra is None else la | ra
+                return {n}
+            leaves = collect(live)
+            if leaves and len(leaves) == 1:
+                return self.caller_realloc(next(iter(leaves)), count, s, depth + 1)
+            if leaves and not is_const(live.a[1], 0) and not is_const(live.a[2], 0):
+                ra = self.caller_realloc(live.a[1], count, s, depth + 1)
+                rb = self.caller_realloc(live.a[2], count, s, depth + 1)
+                if ra is not None and rb is not None:
+                    return ite(live.a[0], ra, rb)
+            return None
         if live.op == "leaf" and (live.a[-1].kind == "data" or (live.a[-1].kind == "obj" and live.a[-1].paths[0].endswith(".Data"))):
             at = live.a[0] + (live.a[-1].paths[0].replace("#data", "[]") if live.a[-1].kind == "data" else live.a[-1].paths[0] + "[]")
             if hasattr(self, "grown"):
