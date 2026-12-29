@@ -45,4 +45,7 @@ test "wave66_get_detailed_description_and_project_point_to_nav" {
     assert(host.try_native(dodo, "GetWiegthedAttack", []) is .Some(.Byte(255u8)))
     assert(host.try_native(smc, "CreateNamedDynamicMaterialInstance", [.Object(.None)]) is .Some(.Object(.Some(_))))
     assert(host.try_native(dodo, "DeferredSpawnAndFireProjectile_Start", [.Class(.Some("ShooterProjectile")), .Vector(Vec3.zero())]) is .Some(.Object(.Some(_))))
+    assert(host.try_native(dodo, "CanLevelUp", [.Byte(0u8)]) is .Some(.Bool(true)))
+    assert(host.try_native(dodo, "CanLevelUp", [.Byte(2u8)]) is .Some(.Bool(false)))
+    assert(host.try_native(dcm, "ClearDinoAINavigationTargetActor", [.Object(.Some(dodo))]) is .Some(.Bool(true)))
 }

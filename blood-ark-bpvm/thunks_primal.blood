@@ -700,15 +700,20 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp
         "canlevelup" => {
             let si = stat_index_from_u8(arg_at(args, 0).as_u8())
-            let tamed_pts = if args.len() > 1 { args[1].as_bool() } else { false }
             let ok = match target {
                 .Some(id) => {
-                    let st = host.take_or_init_status(id)
-                    let res = st.allow_level_ups && (if tamed_pts { st.tamed_points[si] > 0u8 } else { st.wild_points[si] > 0u8 })
-                    host.statuses.insert(id.id, move st)
-                    res
+                    let from_prop = host.held_at(id, "CanLevelUpValue", si.to_i32())
+                    if !(from_prop is .None) {
+                        from_prop.as_bool()
+                    } else {
+                        let st = host.take_or_init_status(id)
+                        let res = st.allow_level_ups && si != STAT_TORPIDITY && si != 6u64
+                        host.statuses.insert(id.id, move st)
+                        res
+                    }
                 }
                 .None => false
             }
