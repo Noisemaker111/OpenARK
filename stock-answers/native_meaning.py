@@ -586,6 +586,11 @@ def bitwise(op, a, b):
             return ite(y.a[0], x, const(0, x.w))
         if op == "or" and y.op == "ite" and is_const(y.a[2], 0) and y.a[0] is same(x, const(0, x.w)):
             return ite(y.a[0], y.a[1], x)
+        if op == "or" and x.op == "ite" and y.op == "ite":
+            if is_const(x.a[2], 0) and is_const(y.a[2], 0) and (y.a[0] is no(x.a[0]) or x.a[0] is no(y.a[0])):
+                return ite(x.a[0], x.a[1], y.a[1])
+            if x.a[0] is y.a[0] and is_const(x.a[2], 0) and is_const(y.a[1], 0):
+                return ite(x.a[0], x.a[1], y.a[2])
     cuts = sorted(edges(a) | edges(b))
     if len(cuts) > 2:
         return cat(*(bitwise(op, ext(a, lo, hi - lo), ext(b, lo, hi - lo)) for lo, hi in zip(cuts, cuts[1:])))
@@ -673,6 +678,8 @@ def sub(a, b):
         yes = b.a[0]
         if yes.op == "ite" and is_const(yes.a[1], 1) and is_const(yes.a[2], 0):
             yes = yes.a[0]
+        elif yes.op == "ite" and is_const(yes.a[1], 0) and is_const(yes.a[2], 1):
+            yes = no(yes.a[0])
         if yes.w == 1:
             return ite(yes, const(-1, a.w), const(0, a.w))
     if "unk" in (a.op, b.op):
@@ -2246,8 +2253,12 @@ class Reader:
                 return None
             raise NotPlain("calls " + target)
         name = self.p.names[rva][0]
-        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal", "_purecall"):
+        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal", "FError::Throwf__VA", "_purecall"):
             return None
+        if name == "SharedPointerInternals::EnableSharedFromThis":
+            s.calls += ((">" + quoted(name), ()),)
+            self.forget(s)
+            return s
         if name == "__security_check_cookie":
             s.calls += ((">__security_check_cookie(@symbol __security_cookie;)", ()),)
             return s
@@ -2316,6 +2327,36 @@ class Reader:
             s.regs["rax"] = const(1, 64)
             return s
         if rva in self.p.diverted:
+            if name in ("FName::ToString", "FName::AppendString"):
+                this_p, out = self.reg(s, "rcx"), self.reg(s, "rdx")
+                raw_name = self.fetch(this_p, 8, s)
+                if raw_name.op == "named":
+                    text = raw_name.a[0] + (f"_{raw_name.a[1] - 1}" if raw_name.a[1] else "")
+                elif is_const(raw_name, 0):
+                    text = "None"
+                else:
+                    raise NotPlain("calls " + name)
+                if name == "FName::AppendString":
+                    cur_num = self.fetch(add(out, const(8, 64)), 4, s)
+                    if not is_const(cur_num, 0):
+                        cur_data = self.fetch(out, 8, s)
+                        tv = heap_text(cur_data, cur_num, s.heap)
+                        if tv is None or tv.op != "text":
+                            raise NotPlain("calls " + name)
+                        text = tv.a[0] + text
+                sig = self.p.prototype(rva, *self.p.names[rva])
+                s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                encoded = text.encode("utf-16-le") + b"\0\0"
+                chars_base = f"heap{len(self.allocations)}"
+                self.allocations[chars_base] = len(encoded)
+                s.heap[chars_base] = {i: const(b, 8) for i, b in enumerate(encoded)}
+                chars_ptr = node("ptr", 64, chars_base, 0)
+                n_chars = const(len(encoded) // 2, 32)
+                self.store(s, *self.deeper(*self.reach(out, s), 8), chars_ptr)
+                self.store(s, *self.deeper(*self.reach(add(out, const(8, 64)), s), 4), n_chars)
+                self.store(s, *self.deeper(*self.reach(add(out, const(12, 64)), s), 4), n_chars)
+                self.forget(s)
+                return s
             if name == "LoadStringCacheProperty":
                 return self.string_cache(s, name)
             if name == "FCommandLine::Get":
@@ -2417,9 +2458,9 @@ class Reader:
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
         return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
 
-    def caller_realloc(self, ptr, count):
+    def caller_realloc(self, ptr, count, s=None):
         """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
-        live, _ = self.solid(ptr)
+        live = self.unwrap_array_ptr(self.solid(ptr)[0], s)
         if live.op == "leaf" and live.a[-1].kind == "data":
             at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
             if hasattr(self, "grown"):
@@ -2489,7 +2530,7 @@ class Reader:
             s.heap_copy.pop(live_old.a[0], None)
             s.freed = s.freed | {live_old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
-            if (resized := self.caller_realloc(old, size)) is not None:
+            if (resized := self.caller_realloc(old, size, s)) is not None:
                 s.regs["rax"] = resized
                 return s
             raise NotPlain("resizes caller-owned storage")
@@ -2688,7 +2729,8 @@ class Reader:
     def fills(self, s, name):
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
         to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
-        if count.op != "const" or count.a[0] > 4096:
+        max_const = 8192 if name.endswith("memset") else 4096
+        if count.op != "const" or count.a[0] > max_const:
             if name in ("MSVCR120!memmove", "MSVCR120!memcpy"):
                 if self.copy_into_heap(s, to, what, count):
                     s.calls += ((">" + quoted(name), (("void *", to), ("void *", what), ("unsigned __int64", count))),)
@@ -2878,6 +2920,121 @@ class Reader:
         s.regs["rax"] = const(res & 0xFFFFFFFF, 64)
         return s
 
+    def vsnwprintf_call(self, s, name):
+        """`_vsnwprintf(Buffer, Count, Format, Arguments)` for constant format and constant arguments."""
+        from decimal import Context, Decimal, ROUND_HALF_UP
+        to, room_n, form_ptr, at = (self.reg(s, r) for r in ("rcx", "rdx", "r8", "r9"))
+        if room_n.op != "const" or room_n.a[0] > 4096:
+            raise NotPlain(f"calls {name}")
+        if form_ptr.op != "const" or not (BASE <= form_ptr.a[0] < image.TRAPS):
+            raise NotPlain(f"calls {name}")
+        room = room_n.a[0]
+        form = self.a.wide(form_ptr.a[0])
+        arg_off = 0
+
+        def read_wide_arg(p):
+            if is_const(p, 0):
+                return "(null)"
+            if p.op == "const" and BASE <= p.a[0] < image.TRAPS:
+                return self.a.wide(p.a[0])
+            chars = []
+            while len(chars) < 1024:
+                v = self.fetch(add(p, const(2 * len(chars), 64)), 2, s)
+                if v.op != "const":
+                    raise NotPlain(f"calls {name}")
+                if v.a[0] == 0:
+                    return "".join(chars)
+                chars.append(chr(v.a[0]))
+            raise NotPlain(f"calls {name}")
+
+        def one(m):
+            nonlocal arg_off
+            if m[4] == "%":
+                return "%"
+            if "*" in m[0]:
+                raise NotPlain(f"calls {name}")
+            val = self.fetch(add(at, const(arg_off, 64)), 8, s)
+            arg_off += 8
+            flags = "%" + m[1] + m[2]
+            if m[4] == "s":
+                return (flags + "s") % read_wide_arg(val)
+            if val.op != "const":
+                raise NotPlain(f"calls {name}")
+            raw = val.a[0]
+            if m[4] in "fFgGeE":
+                x = struct.unpack("<d", struct.pack("<Q", raw))[0]
+                if m[4] in "fF" and math.isfinite(x) and not m[1]:
+                    wide, _, after = m[2].partition(".")
+                    exact = Decimal(x).quantize(Decimal(1).scaleb(-int(after or 6)), ROUND_HALF_UP, Context(prec=400))
+                    return f"{exact:f}".rjust(int(wide or 0))
+                return (flags + m[4]) % x
+            if m[4] in "di":
+                bits = 64 if m[3] in ("ll", "I64") else 32
+                raw &= (1 << bits) - 1
+                return (flags + "d") % (raw - (1 << bits) if raw >> bits - 1 else raw)
+            if m[4] in "uxX":
+                return (flags + m[4].replace("u", "d")) % (raw if m[3] in ("ll", "I64") else raw & 0xFFFFFFFF)
+            if m[4] == "c":
+                return chr(raw & 0xFFFF)
+            raise NotPlain(f"calls {name}")
+
+        text = re.sub(r"%([-+ 0#]*)([\d*]*(?:\.[\d*]+)?)(ll|I64|l|h)?(\w|%)", one, form)
+        raw_out = (text[:room].encode("utf-16-le") + b"\0\0")[:2 * room]
+        s.calls += ((">" + quoted(name), (("wchar_t *", to), ("unsigned __int64", room_n), ("const wchar_t *", form_ptr), ("char *", at))),)
+        for off in range(0, len(raw_out), 8):
+            k = min(8, len(raw_out) - off)
+            v = const(int.from_bytes(raw_out[off:off + k], "little"), 8 * k)
+            self.store(s, *self.deeper(*self.reach(add(to, const(off, 64)), s), k), v)
+        self.forget(s)
+        res = len(text) if len(text) <= room else 0xFFFFFFFFFFFFFFFF
+        s.regs["rax"] = const(res, 64)
+        return s
+
+    def wtoi_call(self, s, name):
+        """`_wtoi(str)` on a constant wide string."""
+        p = self.reg(s, "rcx")
+        chars = []
+        while len(chars) < 64:
+            v = self.fetch(add(p, const(2 * len(chars), 64)), 2, s)
+            if v.op != "const":
+                raise NotPlain(f"calls {name}")
+            if v.a[0] == 0:
+                break
+            chars.append(chr(v.a[0]))
+        else:
+            raise NotPlain(f"calls {name}")
+        text = "".join(chars)
+        m = re.match(r"\s*([+-]?\d+)", text)
+        val = int(m[1], 10) if m else 0
+        lo, hi = -(1 << 31), (1 << 31) - 1
+        val = max(lo, min(hi, val))
+        s.calls += ((">" + quoted(name), (("const wchar_t *", p),)),)
+        self.forget(s)
+        s.regs["rax"] = const(val & 0xFFFFFFFF, 64)
+        return s
+
+    def wcsstr_call(self, s, name):
+        """`wcsstr(haystack, needle)` on constant wide strings."""
+        p1, p2 = self.reg(s, "rcx"), self.reg(s, "rdx")
+        def read_wide(p):
+            chars = []
+            while len(chars) < 512:
+                v = self.fetch(add(p, const(2 * len(chars), 64)), 2, s)
+                if v.op != "const":
+                    return None
+                if v.a[0] == 0:
+                    return "".join(chars)
+                chars.append(chr(v.a[0]))
+            return None
+        hay, needle = read_wide(p1), read_wide(p2)
+        if hay is None or needle is None:
+            raise NotPlain(f"calls {name}")
+        idx = hay.find(needle)
+        s.calls += ((">" + quoted(name), (("const wchar_t *", p1), ("const wchar_t *", p2))),)
+        self.forget(s)
+        s.regs["rax"] = add(p1, const(2 * idx, 64)) if idx >= 0 else const(0, 64)
+        return s
+
     def wchar_rule(self, s, name):
         """C-locale wide character helpers (`towupper`, `towlower`, `iswspace`)."""
         c = ext(self.reg(s, "rcx"), 0, 16)
@@ -2902,7 +3059,8 @@ class Reader:
         """`strncpy` / `wcsncpy` for constant `n <= 4096` and NUL-terminated constant chars at `src`."""
         to, src, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         step = 2 if name.endswith("wcsncpy") else 1
-        if count.op != "const" or count.a[0] > 4096:
+        max_const = 8192 if name.endswith("memset") else 4096
+        if count.op != "const" or count.a[0] > max_const:
             if self.copy_into_heap(s, to, src, count if step == 1 else mul(count, const(step, 64))):
                 s.calls += ((">" + quoted(name), (("void *", to), ("const void *", src), ("unsigned __int64", count))),)
                 self.forget(s)
@@ -2941,9 +3099,11 @@ class Reader:
                "KERNEL32!InitializeCriticalSectionAndSpinCount": lock,
                "KERNEL32!IsDebuggerPresent": no_op_outside,
                "KERNEL32!OutputDebugStringW": no_op_outside,
+               "LoadStringCacheProperty": string_cache,
                **{f"MSVCR120!{n}": f for n, f in dict(
                    memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, wcsncpy=strncpy_call,
                    _wcsnicmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
+                   _vsnwprintf=vsnwprintf_call, _wtoi=wtoi_call, wcsstr=wcsstr_call,
                    free=no_op_outside, _onexit=no_op_outside,
                    _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}

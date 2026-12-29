@@ -8368,6 +8368,28 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UPaintingTexture.get_size_y(this)
             f.give("${given}")
         }
+        "UPaintingTexture::Init" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.ColorBuffer") {
+                row1.push(f.number(["this.ColorBuffer.$i"]).to_u8())
+            }
+            let this = UPaintingTexture { size_x: f.number(["this.SizeX"]).to_i32(), size_y: f.number(["this.SizeY"]).to_i32(), b_is_dirty: f.bool(["this.bIsDirty"]), b_needs_saving: f.bool(["this.bNeedsSaving"]), color_buffer: row1, color_buffer_data: f.thing(["this.ColorBuffer#data"]), color_buffer_count: f.number(["this.ColorBuffer#num"]).to_i32(), color_buffer_room: f.number(["this.ColorBuffer#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            UPaintingTexture.init(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.ColorBuffer", this.color_buffer.len())
+            for i in 0..this.color_buffer.len() {
+                f.put(["this.ColorBuffer.$i"], "${this.color_buffer[i]}")
+            }
+            f.put(["this.SizeX"], "${this.size_x}")
+            f.put(["this.SizeY"], "${this.size_y}")
+            f.put(["this.bIsDirty"], if this.b_is_dirty { "T" } else { "F" })
+            f.put(["this.bNeedsSaving"], if this.b_needs_saving { "T" } else { "F" })
+            f.put(["this.ColorBuffer#data"], f.heard.thing(this.color_buffer_data))
+            f.put(["this.ColorBuffer#num"], "${this.color_buffer_count}")
+            f.put(["this.ColorBuffer#max"], "${this.color_buffer_room}")
+            f.give("-")
+        }
         "UPanelWidget::GetChildIndex" => {
             let this = UPanelWidget { slots_count: f.number(["this.Slots#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -8677,6 +8699,13 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             UPrimalGameData.loaded_world(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalGameData::LocalIsGlobalExplorerNoteUnlocked" => {
             let arg0 = f.number(["arg0"]).to_i32()
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -8731,13 +8760,6 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UPrimalGameData.local_is_global_explorer_note_unlocked(arg0, program, program_fake_empty_local_players_each_at, program_fake_empty_local_players_each_at_player_controller_at, program_fake_empty_local_players_each_at_player_controller_at_primal_local_profile_at, program_g_engine, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_net_driver, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_owning_game_instance_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalGameData::LocalIsPerMapExplorerNoteUnlocked" => {
             let arg0 = f.number(["arg0"]).to_i32()
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -9603,11 +9625,6 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             UTerrainGenerator.post_create_terrain(this, mut f.heard)
             f.give("-")
         }
-        "UTerrainGenerator::PreGenerateTerrain" => {
-            let this = UTerrainGenerator {  }
-            UTerrainGenerator.pre_generate_terrain(this, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -9615,6 +9632,11 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
     match function {
+        "UTerrainGenerator::PreGenerateTerrain" => {
+            let this = UTerrainGenerator {  }
+            UTerrainGenerator.pre_generate_terrain(this, mut f.heard)
+            f.give("-")
+        }
         "UTexture2D::GetMaterialType" => {
             let this = UTexture2D {  }
             let given = UTexture2D.get_material_type(this)

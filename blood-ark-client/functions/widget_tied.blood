@@ -1537,6 +1537,12 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = SScissorRectBox.compute_desired_size(this, this_child_slot_widget_object)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SScrollBox::SetOrientation" => {
+            let this = SScrollBox {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            SScrollBox.set_orientation(this, arg0)
+            f.give("-")
+        }
         "SScrollBox::SetWidgetOffsets" => {
             let row1: Vec<i32> = []
             for i in 0..f.count("this.WidgetOffsets") {
@@ -1733,6 +1739,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1746,13 +1759,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,1,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -2440,6 +2446,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MinSliderValue.bIsSet"], if this_my_spin_box_object.min_slider_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USpinBox::SetMinValue" => {
             let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), min_value: f.f32(["this.MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -2457,13 +2470,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MinValue.bIsSet"], if this_my_spin_box_object.min_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUMGSequencePlayer::GetAnimation" => {
             let this = UUMGSequencePlayer { animation: f.thing(["this.Animation"]) }
             let given = UUMGSequencePlayer.get_animation(this)
