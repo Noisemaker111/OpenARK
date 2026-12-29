@@ -577,8 +577,16 @@ pub struct APrimalBuff_Companion {
     pub class: u64 = 0
     pub outer: u64 = 0
     pub net_driver_name: u64 = 0
+    pub async_loaded_dialogue_anim_texture: u64 = 0
+    pub async_loaded_sound_cue: u64 = 0
+    pub async_loaded_sound_wave: u64 = 0
+    pub current_reaction_sfx_index: i32 = 0
     pub debug_bypass_vr_teleport_restrictions: bool = false
     pub forced_monologue_cheat: bool = false
+    pub streamed_assets_data: u64 = 0
+    pub streamed_assets: Vec<FStringAssetReference> = []
+    pub streamed_assets_count: i32 = 0
+    pub streamed_assets_room: i32 = 0
 }
 
 /// @derived ShooterGame.pdb APrimalBuff_Grappled
@@ -8460,7 +8468,10 @@ pub struct FMassTeleportData {
 
 /// @derived ShooterGame.pdb FMaterial
 pub struct FMaterial {
+    pub game_thread_shader_map_reference: u64 = 0
     pub rendering_thread_shader_map: u64 = 0
+    pub outstanding_compile_shader_map_ids_allocator_instance_secondary_data_data: u64 = 0
+    pub outstanding_compile_shader_map_ids_array_num: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FMaterialFunctionInfo
@@ -8540,6 +8551,7 @@ pub struct FMaterialShaderMap {
     pub material_compilation_output_b_needs_scene_textures: bool = false
     pub material_compilation_output_b_modifies_mesh_position: bool = false
     pub material_compilation_output_b_needs_g_buffer: bool = false
+    pub b_compilation_finalized: bool = false
 }
 
 /// @derived ShooterGame.pdb FMaterialSpriteSceneProxy
@@ -9270,6 +9282,12 @@ pub struct FOriginalMeshData {
     pub original_materials_data: u64 = 0
     pub original_materials_count: i32 = 0
     pub original_materials_room: i32 = 0
+}
+
+/// @derived ShooterGame.pdb FOutBunch
+pub struct FOutBunch {
+    pub buffer_data: u64 = 0
+    pub num: i64 = 0
 }
 
 /// @derived ShooterGame.pdb FOutputDevice
@@ -17457,6 +17475,28 @@ pub struct FStingerFuel {
     pub consumption_interval: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FStreamable
+pub struct FStreamable {
+    pub b_async_load_request_outstanding: bool = false
+    pub b_async_unload_request_outstanding: bool = false
+}
+
+/// @derived ShooterGame.pdb FStreamableManager
+pub struct FStreamableManager {
+    pub streamable_items_pairs_elements_data: Vec<TSetElement_TPair_FStringAssetReference_FStreamable> = []
+    pub streamable_items_pairs_elements_data_data: u64 = 0
+    pub streamable_items_pairs_hash_inline_data_0: i32 = 0
+    pub streamable_items_pairs_hash_secondary_data_data: u64 = 0
+    pub streamable_items_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub streamable_items_pairs_hash_size: i32 = 0
+    pub streamable_redirects_pairs_elements_data: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+    pub streamable_redirects_pairs_elements_data_data: u64 = 0
+    pub streamable_redirects_pairs_hash_inline_data_0: i32 = 0
+    pub streamable_redirects_pairs_hash_secondary_data_data: u64 = 0
+    pub streamable_redirects_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub streamable_redirects_pairs_hash_size: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FStreamingManagerCollection
 pub struct FStreamingManagerCollection {
     pub streaming_managers_data: u64 = 0
@@ -17497,6 +17537,8 @@ pub struct FString {
 /// @derived ShooterGame.pdb FStringAssetReference
 pub struct FStringAssetReference {
     pub asset_long_pathname_data: u64 = 0
+    pub asset_long_pathname: Vec<u16> = []
+    pub asset_long_pathname_: Vec<u16> = []
     pub asset_long_pathname_count: i32 = 0
     pub asset_long_pathname_room: i32 = 0
 }
@@ -20244,6 +20286,27 @@ pub struct TSetElement_TPair_FShaderType_TRefCountPtr_FShader {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TSetElement<TPair<FStringAssetReference,FStreamable *> >
+pub struct TSetElement_TPair_FStringAssetReference_FStreamable {
+    pub value_key_asset_long_pathname: Vec<u16> = []
+    pub value_key_asset_long_pathname_: Vec<u16> = []
+    pub value_key_asset_long_pathname_count: i32 = 0
+    pub value_value: u64 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<FStringAssetReference,FStringAssetReference> >
+pub struct TSetElement_TPair_FStringAssetReference_FStringAssetReference {
+    pub value_key_asset_long_pathname: Vec<u16> = []
+    pub value_key_asset_long_pathname_: Vec<u16> = []
+    pub value_key_asset_long_pathname_count: i32 = 0
+    pub value_value_asset_long_pathname: Vec<u16> = []
+    pub value_value_asset_long_pathname_data: u64 = 0
+    pub value_value_asset_long_pathname_: Vec<u16> = []
+    pub value_value_asset_long_pathname_count: i32 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<TPair<FString,FRemoteConfigAsyncIOInfo> >
 pub struct TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo {
     pub value_key: Vec<u16> = []
@@ -21348,6 +21411,10 @@ pub struct UControlChannel {
     pub open_packet_id_last: i32 = 0
     pub negotiated_ver: i32 = 0
     pub b_needs_endian_inspection: bool = false
+    pub queued_messages_data: u64 = 0
+    pub queued_messages: Vec<TArray_unsigned_char_TSizedDefaultAllocator_32> = []
+    pub queued_messages_count: i32 = 0
+    pub queued_messages_room: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UCurveFloat
@@ -21756,6 +21823,7 @@ pub struct UEditableTextBox {
 /// @derived ShooterGame.pdb UEngine
 pub struct UEngine {
     pub small_font: u64 = 0
+    pub game_singleton: u64 = 0
     pub default_phys_material: u64 = 0
     pub weight_map_placeholder_texture: u64 = 0
     pub game_viewport: u64 = 0
@@ -23839,6 +23907,18 @@ pub struct UPrimalGameData {
 pub struct UPrimalGlobals {
     pub primal_game_data: u64 = 0
     pub primal_game_data_override: u64 = 0
+    pub streamable_manager_streamable_items_pairs_elements_data: Vec<TSetElement_TPair_FStringAssetReference_FStreamable> = []
+    pub streamable_manager_streamable_items_pairs_elements_data_data: u64 = 0
+    pub streamable_manager_streamable_items_pairs_hash_inline_data_0: i32 = 0
+    pub streamable_manager_streamable_items_pairs_hash_secondary_data_data: u64 = 0
+    pub streamable_manager_streamable_items_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub streamable_manager_streamable_items_pairs_hash_size: i32 = 0
+    pub streamable_manager_streamable_redirects_pairs_elements_data: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+    pub streamable_manager_streamable_redirects_pairs_elements_data_data: u64 = 0
+    pub streamable_manager_streamable_redirects_pairs_hash_inline_data_0: i32 = 0
+    pub streamable_manager_streamable_redirects_pairs_hash_secondary_data_data: u64 = 0
+    pub streamable_manager_streamable_redirects_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub streamable_manager_streamable_redirects_pairs_hash_size: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UPrimalHarvestingComponent
@@ -25762,11 +25842,20 @@ pub struct UUI_SurvivorProfile {
     pub explorer_notes_panel_half0: u64 = 0
     pub explorer_notes_panel_half1: u64 = 0
     pub explorer_notes_single_panel: u64 = 0
+    pub async_loaded_sound_wave: u64 = 0
+    pub async_loaded_sound_cue: u64 = 0
     pub panel_slots_0: i32 = 0
     pub panel_slots_1: i32 = 0
     pub panel_slots_2: i32 = 0
     pub panel_slots_3: i32 = 0
     pub currently_shown_entry: i32 = 0
+    pub streamed_assets_data: u64 = 0
+    pub streamed_assets: Vec<FStringAssetReference> = []
+    pub streamed_assets_count: i32 = 0
+    pub streamed_assets_room: i32 = 0
+    pub async_loading_dino_entry: u64 = 0
+    pub async_loaded_dino_texture: u64 = 0
+    pub async_loaded_dialogue_anim_texture: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_TribeManager
@@ -26177,7 +26266,11 @@ priv fn ark_row_FStaticMeshSection(items: Vec<FStaticMeshSection>, i: u64) -> FS
 
 priv fn ark_row_FStingerFuel(items: Vec<FStingerFuel>, i: u64) -> FStingerFuel { items.get_cloned(i) ?? FStingerFuel {} }
 
+priv fn ark_row_FStreamable(items: Vec<FStreamable>, i: u64) -> FStreamable { items.get_cloned(i) ?? FStreamable {} }
+
 priv fn ark_row_FString(items: Vec<FString>, i: u64) -> FString { items.get_cloned(i) ?? FString {} }
+
+priv fn ark_row_FStringAssetReference(items: Vec<FStringAssetReference>, i: u64) -> FStringAssetReference { items.get_cloned(i) ?? FStringAssetReference {} }
 
 priv fn ark_row_FTextLayout_FLineView(items: Vec<FTextLayout_FLineView>, i: u64) -> FTextLayout_FLineView { items.get_cloned(i) ?? FTextLayout_FLineView {} }
 
@@ -26270,6 +26363,10 @@ priv fn ark_row_TSetElement_TPair_FPrimitiveComponentId_FMotionBlurInfo(items: V
 priv fn ark_row_TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation(items: Vec<TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation>, i: u64) -> TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation { items.get_cloned(i) ?? TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation {} }
 
 priv fn ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(items: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader>, i: u64) -> TSetElement_TPair_FShaderType_TRefCountPtr_FShader { items.get_cloned(i) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {} }
+
+priv fn ark_row_TSetElement_TPair_FStringAssetReference_FStreamable(items: Vec<TSetElement_TPair_FStringAssetReference_FStreamable>, i: u64) -> TSetElement_TPair_FStringAssetReference_FStreamable { items.get_cloned(i) ?? TSetElement_TPair_FStringAssetReference_FStreamable {} }
+
+priv fn ark_row_TSetElement_TPair_FStringAssetReference_FStringAssetReference(items: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference>, i: u64) -> TSetElement_TPair_FStringAssetReference_FStringAssetReference { items.get_cloned(i) ?? TSetElement_TPair_FStringAssetReference_FStringAssetReference {} }
 
 priv fn ark_row_TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo(items: Vec<TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo>, i: u64) -> TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo { items.get_cloned(i) ?? TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo {} }
 

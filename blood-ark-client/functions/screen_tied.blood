@@ -7504,6 +7504,77 @@ priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
             f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
             f.give("-")
         }
+        "UUI_SurvivorProfile::UnloadAsyncLoadedDinoTexture" => {
+            let row1: Vec<FStringAssetReference> = []
+            for i in 0..f.count("this.StreamedAssets") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamedAssets.$i.AssetLongPathname") {
+                    row2.push(f.number(["this.StreamedAssets.$i.AssetLongPathname.$i2"]).to_u16())
+                }
+                row1.push(FStringAssetReference { asset_long_pathname: row2, asset_long_pathname_data: f.thing(["this.StreamedAssets.$i.AssetLongPathname#data"]), asset_long_pathname_count: f.number(["this.StreamedAssets.$i.AssetLongPathname#num"]).to_i32() })
+            }
+            let this = UUI_SurvivorProfile { dossier_image: f.thing(["this.DossierImage"]), async_loaded_sound_wave: f.thing(["this.AsyncLoadedSoundWave"]), async_loaded_sound_cue: f.thing(["this.AsyncLoadedSoundCue"]), streamed_assets: row1, streamed_assets_data: f.thing(["this.StreamedAssets#data"]), streamed_assets_count: f.number(["this.StreamedAssets#num"]).to_i32(), streamed_assets_room: f.number(["this.StreamedAssets#max"]).to_i32(), async_loading_dino_entry: f.thing(["this.AsyncLoadingDinoEntry"]), async_loaded_dino_texture: f.thing(["this.AsyncLoadedDinoTexture"]), async_loaded_dialogue_anim_texture: f.thing(["this.AsyncLoadedDialogueAnimTexture"]) }
+            let program = ArkProgram { g_world_world: f.thing(["program.GWorld.World"]) }
+            let program_g_engine = UEngine { game_singleton: f.thing(["program.GEngine.GameSingleton"]), time_between_purging_pending_kill_objects: f.f32(["program.GEngine.TimeBetweenPurgingPendingKillObjects"]) }
+            let row3: Vec<TSetElement_TPair_FStringAssetReference_FStreamable> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data") {
+                let row4: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row4.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                row3.push(TSetElement_TPair_FStringAssetReference_FStreamable { value_key_asset_long_pathname: row4, value_key_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row5: Vec<FSetElementId> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data") {
+                row5.push(FSetElementId { index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let row6: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data") {
+                let row7: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row7.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                let row8: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname") {
+                    row8.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname.$i2"]).to_u16())
+                }
+                row6.push(TSetElement_TPair_FStringAssetReference_FStringAssetReference { value_key_asset_long_pathname: row7, value_key_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value_asset_long_pathname: row8, value_value_asset_long_pathname_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#data"]), value_value_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#num"]).to_i32(), hash_next_id_index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row9: Vec<FSetElementId> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data") {
+                row9.push(FSetElementId { index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let program_g_engine_game_singleton = UPrimalGlobals { streamable_manager_streamable_items_pairs_elements_data: row3, streamable_manager_streamable_items_pairs_elements_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data#data"]), streamable_manager_streamable_items_pairs_hash_inline_data_0: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.InlineData.0"]).to_i32(), streamable_manager_streamable_items_pairs_hash_secondary_data_data_: row5, streamable_manager_streamable_items_pairs_hash_secondary_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data"]), streamable_manager_streamable_items_pairs_hash_size: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.HashSize"]).to_i32(), streamable_manager_streamable_redirects_pairs_elements_data: row6, streamable_manager_streamable_redirects_pairs_elements_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data#data"]), streamable_manager_streamable_redirects_pairs_hash_inline_data_0: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.InlineData.0"]).to_i32(), streamable_manager_streamable_redirects_pairs_hash_secondary_data_data_: row9, streamable_manager_streamable_redirects_pairs_hash_secondary_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data"]), streamable_manager_streamable_redirects_pairs_hash_size: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.HashSize"]).to_i32() }
+            let program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at: Vec<FStreamable> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data") {
+                program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.push(FStreamable { b_async_load_request_outstanding: f.bool(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"]), b_async_unload_request_outstanding: f.bool(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"]) })
+            }
+            let program_g_world_world = UWorld { time_since_last_pending_kill_purge: f.f32(["program.GWorld.World.TimeSinceLastPendingKillPurge"]), full_purge_triggered: f.bool(["program.GWorld.World.FullPurgeTriggered"]) }
+            let this_dossier_image = UImage { brush_resource_object: f.thing(["this.DossierImage.Brush.ResourceObject"]), my_image_object: f.thing(["this.DossierImage.MyImage.Object"]) }
+            let this_dossier_image_my_image_object = SImage { image_value: f.thing(["this.DossierImage.MyImage.Object.Image.Value"]), image_getter_delegate_instance: f.thing(["this.DossierImage.MyImage.Object.Image.Getter.DelegateInstance"]), image_b_is_set: f.bool(["this.DossierImage.MyImage.Object.Image.bIsSet"]) }
+            UUI_SurvivorProfile.unload_async_loaded_dino_texture(mut this, program, program_g_engine, program_g_engine_game_singleton, mut program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at, mut program_g_world_world, mut this_dossier_image, mut this_dossier_image_my_image_object, mut f.heard)
+            f.put(["this.AsyncLoadedSoundWave"], f.heard.thing(this.async_loaded_sound_wave))
+            f.put(["this.AsyncLoadedSoundCue"], f.heard.thing(this.async_loaded_sound_cue))
+            f.put(["this.StreamedAssets#data"], f.heard.thing(this.streamed_assets_data))
+            f.put(["this.StreamedAssets#num"], "${this.streamed_assets_count}")
+            f.put(["this.StreamedAssets#max"], "${this.streamed_assets_room}")
+            f.put(["this.AsyncLoadingDinoEntry"], f.heard.thing(this.async_loading_dino_entry))
+            f.put(["this.AsyncLoadedDinoTexture"], f.heard.thing(this.async_loaded_dino_texture))
+            f.put(["this.AsyncLoadedDialogueAnimTexture"], f.heard.thing(this.async_loaded_dialogue_anim_texture))
+            for i in 0..program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"], if program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_load_request_outstanding { "T" } else { "F" })
+            }
+            for i in 0..program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"], if program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_unload_request_outstanding { "T" } else { "F" })
+            }
+            f.put(["program.GWorld.World.TimeSinceLastPendingKillPurge"], f.heard.f32(program_g_world_world.time_since_last_pending_kill_purge))
+            f.put(["program.GWorld.World.FullPurgeTriggered"], if program_g_world_world.full_purge_triggered { "T" } else { "F" })
+            f.put(["this.DossierImage.Brush.ResourceObject"], f.heard.thing(this_dossier_image.brush_resource_object))
+            f.put(["this.DossierImage.MyImage.Object.Image.Value"], f.heard.thing(this_dossier_image_my_image_object.image_value))
+            f.put(["this.DossierImage.MyImage.Object.Image.Getter.DelegateInstance"], f.heard.thing(this_dossier_image_my_image_object.image_getter_delegate_instance))
+            f.put(["this.DossierImage.MyImage.Object.Image.bIsSet"], if this_dossier_image_my_image_object.image_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UUI_TribeManager::GetSelectedAllianceButtonIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.TribeAllianceEntryWidgets") {

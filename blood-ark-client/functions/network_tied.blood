@@ -569,6 +569,31 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bNeedsEndianInspection"], if this.b_needs_endian_inspection { "T" } else { "F" })
             f.give("-")
         }
+        "UControlChannel::QueueMessage" => {
+            let row1: Vec<TArray_unsigned_char_TSizedDefaultAllocator_32> = []
+            for i in 0..f.count("this.QueuedMessages") {
+                row1.push(TArray_unsigned_char_TSizedDefaultAllocator_32 { data: f.thing(["this.QueuedMessages.$i#data"]), count: f.number(["this.QueuedMessages.$i#num"]).to_i32(), room: f.number(["this.QueuedMessages.$i#max"]).to_i32() })
+            }
+            let this = UControlChannel { queued_messages: row1, queued_messages_data: f.thing(["this.QueuedMessages#data"]), queued_messages_count: f.number(["this.QueuedMessages#num"]).to_i32(), queued_messages_room: f.number(["this.QueuedMessages#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FOutBunch { buffer_data: f.thing(["arg0*.Buffer#data"]), num: f.number(["arg0*.Num"]).to_i64() }
+            let this_connection = UNetConnection { state: f.number(["this.Connection.State"]).to_u32() }
+            UControlChannel.queue_message(mut this, arg0, arg0_at, mut this_connection, mut f.heard)
+            for i in 0..this.queued_messages.len() {
+                f.put(["this.QueuedMessages.$i#data"], f.heard.thing(this.queued_messages[i].data))
+            }
+            for i in 0..this.queued_messages.len() {
+                f.put(["this.QueuedMessages.$i#max"], "${this.queued_messages[i].room}")
+            }
+            for i in 0..this.queued_messages.len() {
+                f.put(["this.QueuedMessages.$i#num"], "${this.queued_messages[i].count}")
+            }
+            f.put(["this.QueuedMessages#data"], f.heard.thing(this.queued_messages_data))
+            f.put(["this.QueuedMessages#num"], "${this.queued_messages_count}")
+            f.put(["this.QueuedMessages#max"], "${this.queued_messages_room}")
+            f.put(["this.Connection.State"], "${this_connection.state}")
+            f.give("-")
+        }
         "UEngine::GetWorldContextFromPendingNetGame" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.WorldList.Array") {
@@ -967,6 +992,13 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn network_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::GetNetRelevantActorCount" => {
             let this = UWorld { levels_count: f.number(["this.Levels#num"]).to_i32() }
             let this_levels_each_at: Vec<ULevel> = []

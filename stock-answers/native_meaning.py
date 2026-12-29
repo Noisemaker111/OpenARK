@@ -2968,10 +2968,21 @@ class Reader:
         return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
 
     def copy_into_heap(self, s, to, what, count):
-        """Record a symbolic-length copy of a caller TArray/FString/literal into a fresh temporary heap block."""
-        live_to, _ = self.solid(to)
-        if not (live_to.op == "ptr" and live_to.a[0] in s.heap and live_to.a[1] == 0
-                and not s.heap[live_to.a[0]]):
+        """Record a symbolic-length copy of a caller TArray/FString/literal/inline buffer into fresh temporary heap block(s)."""
+        def live_heaps(n, depth=0):
+            if depth > 8:
+                return None
+            if dead_ptr(n, s.freed):
+                return set()
+            if n.op == "ptr" and n.a[0] in s.heap and n.a[1] == 0 and not s.heap[n.a[0]]:
+                return {n.a[0]}
+            if n.op == "ite":
+                la, ra = live_heaps(n.a[1], depth + 1), live_heaps(n.a[2], depth + 1)
+                return None if la is None or ra is None else la | ra
+            return None
+
+        targets = live_heaps(to)
+        if not targets:
             return False
         def resolve_src(v, depth=0):
             if depth > 6:
@@ -2982,7 +2993,7 @@ class Reader:
                 return v
             if v.op in ("leaf", "elem") and v.a[-1].kind in ("data", "obj"):
                 return v
-            if v.op == "ptr" and v.a[0] == "stack":
+            if v.op == "ptr" and (v.a[0] == "stack" or v.a[0] in self.kinds):
                 return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
@@ -2998,7 +3009,8 @@ class Reader:
         resolved = resolve_src(what)
         if resolved is None:
             return False
-        s.heap_copy[live_to.a[0]] = (resolved, count)
+        for b in targets:
+            s.heap_copy[b] = (resolved, count)
         return True
 
     def unwrap_array_ptr(self, v, s=None, depth=0):

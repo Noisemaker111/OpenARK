@@ -1061,6 +1061,67 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff_Companion.is_companion_able_to_monologue(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalBuff_Companion::UnloadAsyncLoadedAudioAndTexture" => {
+            let row1: Vec<FStringAssetReference> = []
+            for i in 0..f.count("this.StreamedAssets") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamedAssets.$i.AssetLongPathname") {
+                    row2.push(f.number(["this.StreamedAssets.$i.AssetLongPathname.$i2"]).to_u16())
+                }
+                row1.push(FStringAssetReference { asset_long_pathname: row2, asset_long_pathname_data: f.thing(["this.StreamedAssets.$i.AssetLongPathname#data"]), asset_long_pathname_count: f.number(["this.StreamedAssets.$i.AssetLongPathname#num"]).to_i32() })
+            }
+            let this = APrimalBuff_Companion { async_loaded_dialogue_anim_texture: f.thing(["this.AsyncLoadedDialogueAnimTexture"]), async_loaded_sound_cue: f.thing(["this.AsyncLoadedSoundCue"]), async_loaded_sound_wave: f.thing(["this.AsyncLoadedSoundWave"]), current_reaction_sfx_index: f.number(["this.CurrentReactionSFXIndex"]).to_i32(), streamed_assets: row1, streamed_assets_data: f.thing(["this.StreamedAssets#data"]), streamed_assets_count: f.number(["this.StreamedAssets#num"]).to_i32(), streamed_assets_room: f.number(["this.StreamedAssets#max"]).to_i32() }
+            let program = ArkProgram {}
+            let program_g_engine = UEngine { game_singleton: f.thing(["program.GEngine.GameSingleton"]) }
+            let row3: Vec<TSetElement_TPair_FStringAssetReference_FStreamable> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data") {
+                let row4: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row4.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                row3.push(TSetElement_TPair_FStringAssetReference_FStreamable { value_key_asset_long_pathname: row4, value_key_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row5: Vec<FSetElementId> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data") {
+                row5.push(FSetElementId { index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let row6: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data") {
+                let row7: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row7.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                let row8: Vec<u16> = []
+                for i2 in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname") {
+                    row8.push(f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname.$i2"]).to_u16())
+                }
+                row6.push(TSetElement_TPair_FStringAssetReference_FStringAssetReference { value_key_asset_long_pathname: row7, value_key_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value_asset_long_pathname: row8, value_value_asset_long_pathname_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#data"]), value_value_asset_long_pathname_count: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#num"]).to_i32(), hash_next_id_index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row9: Vec<FSetElementId> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data") {
+                row9.push(FSetElementId { index: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let program_g_engine_game_singleton = UPrimalGlobals { streamable_manager_streamable_items_pairs_elements_data: row3, streamable_manager_streamable_items_pairs_elements_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data#data"]), streamable_manager_streamable_items_pairs_hash_inline_data_0: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.InlineData.0"]).to_i32(), streamable_manager_streamable_items_pairs_hash_secondary_data_data_: row5, streamable_manager_streamable_items_pairs_hash_secondary_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Hash.SecondaryData.Data"]), streamable_manager_streamable_items_pairs_hash_size: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.HashSize"]).to_i32(), streamable_manager_streamable_redirects_pairs_elements_data: row6, streamable_manager_streamable_redirects_pairs_elements_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Elements.Data#data"]), streamable_manager_streamable_redirects_pairs_hash_inline_data_0: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.InlineData.0"]).to_i32(), streamable_manager_streamable_redirects_pairs_hash_secondary_data_data_: row9, streamable_manager_streamable_redirects_pairs_hash_secondary_data_data: f.thing(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.Hash.SecondaryData.Data"]), streamable_manager_streamable_redirects_pairs_hash_size: f.number(["program.GEngine.GameSingleton.StreamableManager.StreamableRedirects.Pairs.HashSize"]).to_i32() }
+            let program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at: Vec<FStreamable> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data") {
+                program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.push(FStreamable { b_async_load_request_outstanding: f.bool(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"]), b_async_unload_request_outstanding: f.bool(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"]) })
+            }
+            APrimalBuff_Companion.unload_async_loaded_audio_and_texture(mut this, program, program_g_engine, program_g_engine_game_singleton, mut program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at, mut f.heard)
+            f.put(["this.AsyncLoadedDialogueAnimTexture"], f.heard.thing(this.async_loaded_dialogue_anim_texture))
+            f.put(["this.AsyncLoadedSoundCue"], f.heard.thing(this.async_loaded_sound_cue))
+            f.put(["this.AsyncLoadedSoundWave"], f.heard.thing(this.async_loaded_sound_wave))
+            f.put(["this.CurrentReactionSFXIndex"], "${this.current_reaction_sfx_index}")
+            f.put(["this.StreamedAssets#data"], f.heard.thing(this.streamed_assets_data))
+            f.put(["this.StreamedAssets#num"], "${this.streamed_assets_count}")
+            f.put(["this.StreamedAssets#max"], "${this.streamed_assets_room}")
+            for i in 0..program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"], if program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_load_request_outstanding { "T" } else { "F" })
+            }
+            for i in 0..program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["program.GEngine.GameSingleton.StreamableManager.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"], if program_g_engine_game_singleton_streamable_manager_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_unload_request_outstanding { "T" } else { "F" })
+            }
+            f.give("-")
+        }
         "APrimalBuff_Grappled::AllowGrappleLogic" => {
             let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), my_owner: f.thing(["this.MyOwner"]), b_has_grapple_buff_initialized: f.bool(["this.bHasGrappleBuffInitialized"]), b_has_any_valid_tethers: f.bool(["this.bHasAnyValidTethers"]) }
             let program = ArkProgram {}
@@ -1422,6 +1483,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_primal_char_movement_mode(this, this_character_movement_object)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::GetSnapshotComponent" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.name(["arg1"])
@@ -1441,13 +1509,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_snapshot_component(arg0, arg1, arg0_at, arg0_at_owned_components_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::GetWaterPressureAcclimationRate" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -2298,6 +2359,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_on_start_land_failed(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::BP_OnStartLandingNotify" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2307,13 +2375,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_on_start_landing_notify(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::BP_OverrideDinoName" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
@@ -3158,6 +3219,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer.bp_get_quantity_of_item_without_checking_inventory(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureItemContainer::IsValidForDinoFeedingContainer" => {
             let this = APrimalStructureItemContainer { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -3168,13 +3236,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer.is_valid_for_dino_feeding_container(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructureItemContainer::NetUpdateBoxName" => {
             let row1: Vec<u16> = []
             for i in 0..f.count("this.BoxName") {
@@ -3979,11 +4040,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = AShooterGameState.is_team_id_invincible(this, arg0, arg1, this_outer, this_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterGameState::IsValidMassTeleportData" => {
-            let arg0 = FMassTeleportData { initiated_by_actor: f.thing(["arg0.InitiatedByActor"]), my_teleporting_actors_count: f.number(["arg0.MyTeleportingActors#num"]).to_i32(), my_teleportation_attempt_map_count: f.number(["arg0.MyTeleportationAttemptMap#num"]).to_i32() }
-            let given = AShooterGameState.is_valid_mass_teleport_data(arg0)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -3991,6 +4047,11 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterGameState::IsValidMassTeleportData" => {
+            let arg0 = FMassTeleportData { initiated_by_actor: f.thing(["arg0.InitiatedByActor"]), my_teleporting_actors_count: f.number(["arg0.MyTeleportingActors#num"]).to_i32(), my_teleportation_attempt_map_count: f.number(["arg0.MyTeleportationAttemptMap#num"]).to_i32() }
+            let given = AShooterGameState.is_valid_mass_teleport_data(arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "AShooterGameState::QueueExplorerNoteForDeferredUnlock" => {
             let row1: Vec<i32> = []
             for i in 0..f.count("this.DeferredExplorerNoteUnlockQueue") {
@@ -4900,11 +4961,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = FArchive.get_archive_name(this, mut f.heard)
             f.give("sFArchive;")
         }
-        "FArchive::GetError" => {
-            let this = FArchive { ar_is_error: f.bool(["this.ArIsError"]) }
-            let given = FArchive.get_error(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -4912,6 +4968,11 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
     match function {
+        "FArchive::GetError" => {
+            let this = FArchive { ar_is_error: f.bool(["this.ArIsError"]) }
+            let given = FArchive.get_error(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "FArchive::GetExtraDataArchive" => {
             let row1: Vec<TSharedPtr_FArchive_1> = []
             for i in 0..f.count("this.ExtraDataArchives._Myfirst") {
@@ -5562,11 +5623,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = FCollisionShape.make_capsule_2(arg0)
             f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
         }
-        "FCollisionShape::MakeSphere" => {
-            let arg0 = f.f32(["arg0"])
-            let given = FCollisionShape.make_sphere(arg0)
-            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
-        }
         _ => return false
     }
     true
@@ -5574,6 +5630,11 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
     match function {
+        "FCollisionShape::MakeSphere" => {
+            let arg0 = f.f32(["arg0"])
+            let given = FCollisionShape.make_sphere(arg0)
+            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
+        }
         "FCollisionShape::SetSphere" => {
             let this = FCollisionShape { shape_type: f.number(["this.ShapeType"]).to_u32(), box_half_extent_x: f.f32(["this.Box.HalfExtentX"]) }
             let arg0 = f.f32(["arg0"])
@@ -6183,11 +6244,6 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = FInputEvent.is_left_shift_down(this)
             f.give(if given { "T" } else { "F" })
         }
-        "FInputEvent::IsRepeat" => {
-            let this = FInputEvent { b_is_repeat: f.bool(["this.bIsRepeat"]) }
-            let given = FInputEvent.is_repeat(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -6195,6 +6251,11 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
     match function {
+        "FInputEvent::IsRepeat" => {
+            let this = FInputEvent { b_is_repeat: f.bool(["this.bIsRepeat"]) }
+            let given = FInputEvent.is_repeat(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "FInstancedStaticMeshVertexFactoryShaderParameters::GetSize" => {
             let this = FInstancedStaticMeshVertexFactoryShaderParameters {  }
             let given = FInstancedStaticMeshVertexFactoryShaderParameters.get_size(this)
@@ -6858,11 +6919,6 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             let given = FNoopCounter.add(this, arg0)
             f.give("${given}")
         }
-        "FObjectReader::GetArchiveName" => {
-            let this = FObjectReader {  }
-            let given = FObjectReader.get_archive_name(this, mut f.heard)
-            f.give("sFObjectReader;")
-        }
         _ => return false
     }
     true
@@ -6870,6 +6926,11 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
     match function {
+        "FObjectReader::GetArchiveName" => {
+            let this = FObjectReader {  }
+            let given = FObjectReader.get_archive_name(this, mut f.heard)
+            f.give("sFObjectReader;")
+        }
         "FObjectWriter::GetArchiveName" => {
             let this = FObjectWriter {  }
             let given = FObjectWriter.get_archive_name(this, mut f.heard)
@@ -7472,6 +7533,13 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this.OverlapsAtEnd#max"], "${this.overlaps_at_end_room}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "FSeamlessTravelHandler::CancelTravel" => {
             let this = FSeamlessTravelHandler { b_transition_in_progress: f.bool(["this.bTransitionInProgress"]), loaded_package: f.thing(["this.LoadedPackage"]), loaded_world: f.thing(["this.LoadedWorld"]) }
             let this_loaded_world = UWorld { object_flags: f.number(["this.LoadedWorld.ObjectFlags"]).to_u32() }
@@ -7482,13 +7550,6 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this.LoadedWorld.ObjectFlags"], "${this_loaded_world.object_flags}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "FSingleThreadEvent::Create" => {
             let this = FSingleThreadEvent { b_manual_reset: f.bool(["this.bManualReset"]) }
             let arg0 = f.bool(["arg0"])
@@ -7637,6 +7698,81 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let this = FStaticMeshVertexBuffer {  }
             let given = FStaticMeshVertexBuffer.get_friendly_name(this, mut f.heard)
             f.give("sStatic-mesh vertices;")
+        }
+        "FStreamableManager::ResolveRedirects" => {
+            let row1: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+            for i in 0..f.count("this.StreamableRedirects.Pairs.Elements.Data") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row2.push(f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                let row3: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname") {
+                    row3.push(f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname.$i2"]).to_u16())
+                }
+                row1.push(TSetElement_TPair_FStringAssetReference_FStringAssetReference { value_key_asset_long_pathname_: row2, value_key_asset_long_pathname_count: f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value_asset_long_pathname_: row3, value_value_asset_long_pathname_data: f.thing(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#data"]), value_value_asset_long_pathname_count: f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#num"]).to_i32(), hash_next_id_index: f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row4: Vec<FSetElementId> = []
+            for i in 0..f.count("this.StreamableRedirects.Pairs.Hash.SecondaryData.Data") {
+                row4.push(FSetElementId { index: f.number(["this.StreamableRedirects.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FStreamableManager { streamable_redirects_pairs_elements_data: row1, streamable_redirects_pairs_elements_data_data: f.thing(["this.StreamableRedirects.Pairs.Elements.Data#data"]), streamable_redirects_pairs_hash_inline_data_0: f.number(["this.StreamableRedirects.Pairs.Hash.InlineData.0"]).to_i32(), streamable_redirects_pairs_hash_secondary_data_data_: row4, streamable_redirects_pairs_hash_secondary_data_data: f.thing(["this.StreamableRedirects.Pairs.Hash.SecondaryData.Data"]), streamable_redirects_pairs_hash_size: f.number(["this.StreamableRedirects.Pairs.HashSize"]).to_i32() }
+            let row5: Vec<u16> = []
+            for i in 0..f.count("arg0.AssetLongPathname") {
+                row5.push(f.number(["arg0.AssetLongPathname.$i"]).to_u16())
+            }
+            let arg0 = FStringAssetReference { asset_long_pathname_: row5, asset_long_pathname_data: f.thing(["arg0.AssetLongPathname#data"]), asset_long_pathname_count: f.number(["arg0.AssetLongPathname#num"]).to_i32() }
+            let given = FStreamableManager.resolve_redirects(this, arg0, mut f.heard)
+            f.give("(StringAssetReference AssetLongPathname=${f.empty(given.asset_long_pathname_count, "s;")})")
+        }
+        "FStreamableManager::Unload" => {
+            let row1: Vec<TSetElement_TPair_FStringAssetReference_FStreamable> = []
+            for i in 0..f.count("this.StreamableItems.Pairs.Elements.Data") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row2.push(f.number(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                row1.push(TSetElement_TPair_FStringAssetReference_FStreamable { value_key_asset_long_pathname_: row2, value_key_asset_long_pathname_count: f.number(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value: f.thing(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.StreamableItems.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.StreamableItems.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.StreamableItems.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let row4: Vec<TSetElement_TPair_FStringAssetReference_FStringAssetReference> = []
+            for i in 0..f.count("this.StreamableRedirects.Pairs.Elements.Data") {
+                let row5: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname") {
+                    row5.push(f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname.$i2"]).to_u16())
+                }
+                let row6: Vec<u16> = []
+                for i2 in 0..f.count("this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname") {
+                    row6.push(f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname.$i2"]).to_u16())
+                }
+                row4.push(TSetElement_TPair_FStringAssetReference_FStringAssetReference { value_key_asset_long_pathname_: row5, value_key_asset_long_pathname_count: f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Key.AssetLongPathname#num"]).to_i32(), value_value_asset_long_pathname_: row6, value_value_asset_long_pathname_data: f.thing(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#data"]), value_value_asset_long_pathname_count: f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.Value.Value.AssetLongPathname#num"]).to_i32(), hash_next_id_index: f.number(["this.StreamableRedirects.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row7: Vec<FSetElementId> = []
+            for i in 0..f.count("this.StreamableRedirects.Pairs.Hash.SecondaryData.Data") {
+                row7.push(FSetElementId { index: f.number(["this.StreamableRedirects.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FStreamableManager { streamable_items_pairs_elements_data: row1, streamable_items_pairs_elements_data_data: f.thing(["this.StreamableItems.Pairs.Elements.Data#data"]), streamable_items_pairs_hash_inline_data_0: f.number(["this.StreamableItems.Pairs.Hash.InlineData.0"]).to_i32(), streamable_items_pairs_hash_secondary_data_data_: row3, streamable_items_pairs_hash_secondary_data_data: f.thing(["this.StreamableItems.Pairs.Hash.SecondaryData.Data"]), streamable_items_pairs_hash_size: f.number(["this.StreamableItems.Pairs.HashSize"]).to_i32(), streamable_redirects_pairs_elements_data: row4, streamable_redirects_pairs_elements_data_data: f.thing(["this.StreamableRedirects.Pairs.Elements.Data#data"]), streamable_redirects_pairs_hash_inline_data_0: f.number(["this.StreamableRedirects.Pairs.Hash.InlineData.0"]).to_i32(), streamable_redirects_pairs_hash_secondary_data_data_: row7, streamable_redirects_pairs_hash_secondary_data_data: f.thing(["this.StreamableRedirects.Pairs.Hash.SecondaryData.Data"]), streamable_redirects_pairs_hash_size: f.number(["this.StreamableRedirects.Pairs.HashSize"]).to_i32() }
+            let row8: Vec<u16> = []
+            for i in 0..f.count("arg0.AssetLongPathname") {
+                row8.push(f.number(["arg0.AssetLongPathname.$i"]).to_u16())
+            }
+            let arg0 = FStringAssetReference { asset_long_pathname_: row8, asset_long_pathname_data: f.thing(["arg0.AssetLongPathname#data"]), asset_long_pathname_count: f.number(["arg0.AssetLongPathname#num"]).to_i32() }
+            let program = ArkProgram {}
+            let this_streamable_items_pairs_elements_data_each_value_value_at: Vec<FStreamable> = []
+            for i in 0..f.count("this.StreamableItems.Pairs.Elements.Data") {
+                this_streamable_items_pairs_elements_data_each_value_value_at.push(FStreamable { b_async_load_request_outstanding: f.bool(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"]), b_async_unload_request_outstanding: f.bool(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"]) })
+            }
+            FStreamableManager.unload(this, arg0, program, mut this_streamable_items_pairs_elements_data_each_value_value_at, mut f.heard)
+            for i in 0..this_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncLoadRequestOutstanding"], if this_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_load_request_outstanding { "T" } else { "F" })
+            }
+            for i in 0..this_streamable_items_pairs_elements_data_each_value_value_at.len() {
+                f.put(["this.StreamableItems.Pairs.Elements.Data.$i.Value.Value*.bAsyncUnloadRequestOutstanding"], if this_streamable_items_pairs_elements_data_each_value_value_at[i].b_async_unload_request_outstanding { "T" } else { "F" })
+            }
+            f.give("-")
         }
         "FString::EndsWith#1" => {
             let row1: Vec<u16> = []
@@ -8215,6 +8351,13 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let given = FTribeWar.is_tribe_war_on(this, arg0, arg0_at, arg0_at_game_state)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "FUObjectAllocator::FreeUObject" => {
             let this = FUObjectAllocator { permanent_object_pool: f.thing(["this.PermanentObjectPool"]), permanent_object_pool_tail: f.thing(["this.PermanentObjectPoolTail"]) }
             let arg0 = f.thing(["arg0"])
@@ -8238,13 +8381,6 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let given = FUObjectToken.get_object_w(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "FUint32toUint64ID::CombinedNumber" => {
             let arg0 = f.number(["arg0"]).to_u32()
             let arg1 = f.number(["arg1"]).to_u32()
@@ -8672,6 +8808,13 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             let given = SSpinBox_unsigned_char.snap(arg0, arg1)
             f.give(f.heard.f64(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "SSplitter::GetHandleBeingResizedFromMousePosition<0>" => {
             let arg0 = f.f32(["arg0"])
             let arg1 = f.f32(["arg1"])
@@ -8702,13 +8845,6 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             let given = STableViewBase.is_right_click_scrolling(this, this_scroll_bar_object_track_object)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "STableViewBase::OnCursorQuery" => {
             let this = STableViewBase { amount_scrolled_while_right_mouse_down: f.f32(["this.AmountScrolledWhileRightMouseDown"]) }
             let arg0 = FGeometry {  }
@@ -9310,6 +9446,13 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UEngine.get_world_context_from_world(this, arg0, this_world_list_array_each_at)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "UEngine::GetWorldContexts" => {
             let this = UEngine {  }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -9348,13 +9491,6 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UEngine.last_url_from_world(this, arg0, program, program_g_engine, program_g_engine_world_list_array_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "UGameInstance::GetFirstGamePlayer" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.LocalPlayers") {
@@ -9855,6 +9991,13 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UPreviewImage.get_preview_world(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalAbility::GetCooldownDuration" => {
             let this = UPrimalAbility { cooldown_duration: f.f32(["this.CooldownDuration"]) }
             let given = UPrimalAbility.get_cooldown_duration(this)
@@ -9911,13 +10054,6 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UPrimalEngramEntry.get_required_engram_points(this, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_game_viewport_world_net_driver, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, program_g_engine_world_list_array_each_at_this_current_world_at_net_driver_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalEngramEntry::GetRequiredLevel" => {
             let this = UPrimalEngramEntry { required_character_level: f.number(["this.RequiredCharacterLevel"]).to_i32(), my_engram_index: f.number(["this.MyEngramIndex"]).to_i32() }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -10992,6 +11128,13 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             let given = UShooterCharacterMovement.get_default_max_speed(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UShooterGameInstance::GetInitialState" => {
             let this = UShooterGameInstance {  }
             let given = UShooterGameInstance.get_initial_state(this)
@@ -11052,13 +11195,6 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["this.PendingState"], f.heard.name(this.pending_state))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UShooterGameInstance::GotoState" => {
             let this = UShooterGameInstance { world_context: f.thing(["this.WorldContext"]), pending_state: f.name(["this.PendingState"]) }
             let arg0 = f.name(["arg0"])
@@ -11872,6 +12008,13 @@ priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_physics_scene(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::GetRealTimeSeconds" => {
             let this = UWorld { real_time_seconds: f.f64(["this.RealTimeSeconds"]) }
             let given = UWorld.get_real_time_seconds(this)
@@ -11887,13 +12030,6 @@ priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_timer_manager(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::IsGameWorld" => {
             let this = UWorld { world_type: f.number(["this.WorldType"]).to_u8() }
             let given = UWorld.is_game_world(this)
