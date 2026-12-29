@@ -562,6 +562,52 @@ pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWe
     this.b_show_transponders_info = ((this.role != 3u8) && this.b_show_transponders_info)
 }
 
+/// @derived ShooterGameServer.exe UActorComponent::TickComponent
+/// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn UActorComponent.tick_component(mut this: UActorComponent, arg0: f32, arg1: u32, arg2: u64, every_u_actor_component: Map<u64, UActorComponent>, mut heard: Heard) {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    if this.b_use_bp_on_component_tick {
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 28))},${heard.name(0x80000087u64)},${"${arg1}"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UActorComponent;,@stack65560;,nBPOnComponentTick;)")
+        heard.call(">folded-low32(nBPOnComponentTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UActorComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UActorComponent;,15)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UActorComponent::BPOnComponentTick;"},${"@stack65528;{DeltaTime=${heard.f32(arg0)}}"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if !this.b_is_active {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+        x1 = ark_place(1, 0)
+        loop {
+            let v1 = (((every_u_actor_component.lookup(x1) ?? UActorComponent {}).object_flags >> 4u32).to_u8() & 0x3u8) == 0u8
+            let v2 = (every_u_actor_component.lookup(x1) ?? UActorComponent {}).outer
+            way1 = if (((every_u_actor_component.lookup(x1) ?? UActorComponent {}).object_flags >> 4u32).to_u8() & 0x3u8) != 0u8 { 1u8 } else if v1 && (v2 == 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v2
+        }
+        let v3 = way1 == 1u8
+        if way1 != 1u8 {
+            if this.primary_component_tick_b_can_ever_tick {
+                heard.call(">FTickFunction::SetTickFunctionEnable(${heard.thing(ark_place(1, 48))},${(if false { "T" } else { "F" })})")
+                if this.primary_component_tick_b_registered {
+                    if this.primary_component_tick_b_tick_enabled {
+                        heard.call(">FTickTaskLevel::RemoveTickFunction(${heard.thing(this.primary_component_tick_tick_task_level)},${heard.thing(ark_place(1, 48))})")
+                        heard.call(">FTickTaskLevel::AddTickFunction(${heard.thing(this.primary_component_tick_tick_task_level)},${heard.thing(ark_place(1, 48))})")
+                    }
+                }
+            }
+        }
+    }
+    let v4 = way1 == 1u8
+    if !this.b_is_active {
+        if way1 != 1u8 {
+            this.primary_component_tick_b_tick_enabled = (!this.primary_component_tick_b_can_ever_tick && this.primary_component_tick_b_tick_enabled)
+        }
+    }
+}
+
 /// @derived ShooterGameServer.exe UBTDecorator_BlueprintBase::ReceiveTick
 /// Holds where a `UBTDecorator_BlueprintBase` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
@@ -641,11 +687,93 @@ pub fn UChildConnection.tick(mut this: UChildConnection, this_parent: UNetConnec
 /// @derived ShooterGameServer.exe UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call
 pub fn UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0: u64) {}
 
+/// @derived ShooterGameServer.exe UPaintingStreamingComponent::TickComponent
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPaintingStreamingComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn UPaintingStreamingComponent.tick_component(mut this: UPaintingStreamingComponent, arg0: f32, arg1: u32, arg2: u64, every_u_object: Map<u64, UObject>, every_u_painting_streaming_component: Map<u64, UPaintingStreamingComponent>, mut program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
+    let was_b_has_cached_owner = this.b_has_cached_owner
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let x2: u64 = 0
+    let v1 = !was_b_has_cached_owner || (this.cached_owner == 0u64)
+    let v2 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
+    heard.call(">__chkstk(9304)")
+    heard.call(">UActorComponent::TickComponent(${heard.thing(ark_place(1, 0))},${heard.f32(arg0)},${"${arg1}"},${heard.thing(arg2)})")
+    if this.b_use_bp_on_component_tick {
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 44))},${heard.name(0x80000087u64)},${"${arg1}"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPaintingStreamingComponent;,@stack74888;,nBPOnComponentTick;)")
+        heard.call(">folded-low32(nBPOnComponentTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPaintingStreamingComponent+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UActorComponent;,@stack74888;,nBPOnComponentTick;)")
+        heard.call(">folded-low32(nBPOnComponentTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UActorComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UActorComponent;,15)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UActorComponent::BPOnComponentTick;"},${"@stack74856;{DeltaTime=${heard.f32(arg0)}}"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if !this.b_is_active {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+        x1 = ark_place(1, 0)
+        loop {
+            let v3 = (((every_u_painting_streaming_component.lookup(x1) ?? UPaintingStreamingComponent {}).object_flags >> 4u32).to_u8() & 0x3u8) == 0u8
+            let v4 = (every_u_painting_streaming_component.lookup(x1) ?? UPaintingStreamingComponent {}).outer
+            way1 = if (((every_u_painting_streaming_component.lookup(x1) ?? UPaintingStreamingComponent {}).object_flags >> 4u32).to_u8() & 0x3u8) != 0u8 { 1u8 } else if v3 && (v4 == 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v4
+        }
+        let v5 = way1 == 1u8
+        if way1 != 1u8 {
+            if this.primary_component_tick_b_can_ever_tick {
+                heard.call(">FTickFunction::SetTickFunctionEnable(${heard.thing(ark_place(1, 48))},${(if false { "T" } else { "F" })})")
+                if this.primary_component_tick_b_registered {
+                    if this.primary_component_tick_b_tick_enabled {
+                        heard.call(">FTickTaskLevel::RemoveTickFunction(${heard.thing(this.primary_component_tick_tick_task_level)},${heard.thing(ark_place(1, 48))})")
+                        heard.call(">FTickTaskLevel::AddTickFunction(${heard.thing(this.primary_component_tick_tick_task_level)},${heard.thing(ark_place(1, 48))})")
+                    }
+                }
+            }
+        }
+    }
+    let v6 = way1 == 1u8
+    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+    if !was_b_has_cached_owner {
+        if this.outer != 0u64 {
+            x2 = this.outer
+            loop {
+                let v7 = (every_u_object.lookup(x2) ?? UObject {}).outer
+                heard.call(">UObject::IsActor(${heard.thing(x2)})")
+                if v7 == 0u64 { break }
+                x2 = v7
+            }
+        }
+    }
+    if was_b_has_cached_owner && (this.cached_owner != 0u64) {
+        heard.call(">AActor::GetWorld(${heard.thing((if was_b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
+        if !v2 {
+            heard.call(">UPaintingStreamingComponent::PaintingCache(${heard.thing(ark_place(1, 0))})")
+            heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
+            heard.call(">UPaintingCache::Instance(${heard.thing(0u64)})")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    this.b_has_cached_owner = true
+    if !v1 {
+        program.b_get_world_overriden = (v2 && program.b_get_world_overriden)
+    }
+    if !this.b_is_active {
+        if way1 != 1u8 {
+            this.primary_component_tick_b_tick_enabled = (!this.primary_component_tick_b_can_ever_tick && this.primary_component_tick_b_tick_enabled)
+        }
+    }
+}
+
 /// @derived ShooterGameServer.exe UPawnAction_BlueprintBase::Tick
 /// Holds where a `UPawnAction_BlueprintBase` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPawnAction_BlueprintBase.tick(this: UPawnAction_BlueprintBase, arg0: f32, this_owner_component: UPawnActionsComponent, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 44))},${heard.name(0x80000088u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 45))},${heard.name(0x80000089u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPawnAction_BlueprintBase;,@stack65576;,nActionTick;)")
     heard.call(">folded-low32(nActionTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPawnAction_BlueprintBase+56;)")
@@ -658,8 +786,8 @@ pub fn UPawnAction_BlueprintBase.tick(this: UPawnAction_BlueprintBase, arg0: f32
 /// Holds where a `UPrimalWorldBuffCustomImplement` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalWorldBuffCustomImplement.tick(this: UPrimalWorldBuffCustomImplement, arg0: f32, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000090u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 47))},${heard.name(0x80000090u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000091u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 48))},${heard.name(0x80000091u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalWorldBuffCustomImplement;,@stack65624;,nTick;)")
     heard.call(">folded-low32(nTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalWorldBuffCustomImplement+56;)")

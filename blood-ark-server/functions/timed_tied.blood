@@ -181,6 +181,19 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
+        "UActorComponent::TickComponent" => {
+            let this = UActorComponent { primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]), b_is_active: f.bool(["this.bIsActive"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg2 = f.thing(["arg2"])
+            let every_u_actor_component: Map<u64, UActorComponent> = Map.new()
+            for who in f.holders() {
+                every_u_actor_component.insert(f.holder(who), UActorComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            UActorComponent.tick_component(mut this, arg0, arg1, arg2, every_u_actor_component, mut f.heard)
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.give("-")
+        }
         "UBTDecorator_BlueprintBase::ReceiveTick" => {
             let this = UBTDecorator_BlueprintBase {  }
             let arg0 = f.thing(["arg0"])
@@ -218,6 +231,29 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
         "UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call" => {
             let arg0 = f.thing(["arg0"])
             UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::TickComponent" => {
+            let this = UPaintingStreamingComponent { outer: f.thing(["this.Outer"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]), b_is_active: f.bool(["this.bIsActive"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg2 = f.thing(["arg2"])
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_painting_streaming_component: Map<u64, UPaintingStreamingComponent> = Map.new()
+            for who in f.holders() {
+                every_u_painting_streaming_component.insert(f.holder(who), UPaintingStreamingComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            UPaintingStreamingComponent.tick_component(mut this, arg0, arg1, arg2, every_u_object, every_u_painting_streaming_component, mut program, this_cached_owner, this_cached_owner_outer, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
         "UPawnAction_BlueprintBase::Tick" => {

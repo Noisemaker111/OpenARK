@@ -19,15 +19,18 @@ pub struct AActor {
     pub primary_actor_tick_b_saved_actor_tick_state_value: bool = false
     pub b_hidden: bool = false
     pub b_prevent_character_basing: bool = false
+    pub b_stasised: bool = false
     pub b_net_use_owner_relevancy: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_use_bp_get_multi_use_center_text: bool = false
     pub b_prevent_saving: bool = false
+    pub b_replicates: bool = false
     pub b_actor_enable_collision: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub network_and_stasis_range_multiplier: f32 = 0.0
     pub net_priority: f32 = 0.0
     pub b_can_be_damaged: bool = false
@@ -41,6 +44,9 @@ pub struct AActor {
     pub default_actor_location_x: f32 = 0.0
     pub default_actor_location_y: f32 = 0.0
     pub default_actor_location_z: f32 = 0.0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb ABasePlayerController
@@ -167,6 +173,9 @@ pub struct ADebugCameraController {
     pub spectator_pawn: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb ADefaultPawn
+pub struct ADefaultPawn {}
+
 /// @derived ShooterGameServer.pdb ADroppedItem
 pub struct ADroppedItem {
     pub object_flags: u32 = 0
@@ -192,6 +201,28 @@ pub struct ADroppedItemTorch {
     pub object_flags: u32 = 0
     pub passive_durability_cost_per_interval: f32 = 0.0
     pub last_durability_consumption_time: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb AEQSTestingPawn
+pub struct AEQSTestingPawn {}
+
+/// @derived ShooterGameServer.pdb AEmitter
+pub struct AEmitter {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb AFadingDestructibleActor
@@ -222,6 +253,39 @@ pub struct AHazardTrigger_Slide {
     pub b_is_active: bool = false
     pub last_activation_time: f64 = 0.0
     pub min_time_between_activations: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb AHierarchicalInstancedStaticMeshActor
+pub struct AHierarchicalInstancedStaticMeshActor {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb AInteractiveFoliageActor
+pub struct AInteractiveFoliageActor {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub capsule_component_object: u64 = 0
+    pub touching_actor_entry_position_x: f32 = 0.0
+    pub touching_actor_entry_position_y: f32 = 0.0
+    pub touching_actor_entry_position_z: f32 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb AMatineeActor
@@ -271,10 +335,43 @@ pub struct AMissionDispatcher {
     pub b_particle_system_active_only_when_mission_not_running: bool = false
 }
 
+/// @derived ShooterGameServer.pdb AMissionServerSidePoint
+pub struct AMissionServerSidePoint {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
+}
+
 /// @derived ShooterGameServer.pdb AMissionTrigger
 pub struct AMissionTrigger {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb AMissionType
@@ -324,10 +421,17 @@ pub struct APawn {
     pub object_flags: u32 = 0
     pub class: u64 = 0
     pub b_hidden: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub owner: u64 = 0
     pub role: u8 = 0
+    pub network_and_stasis_range_multiplier: f32 = 0.0
+    pub net_cull_distance_squared: f32 = 0.0
     pub net_priority: f32 = 0.0
     pub b_can_be_damaged: bool = false
     pub targeting_team: i32 = 0
+    pub instigator: u64 = 0
     pub root_component: u64 = 0
     pub default_actor_location_x: f32 = 0.0
     pub default_actor_location_y: f32 = 0.0
@@ -344,6 +448,25 @@ pub struct APawn {
     pub last_control_input_vector_x: f32 = 0.0
     pub last_control_input_vector_y: f32 = 0.0
     pub last_control_input_vector_z: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APhysicsVolume
+pub struct APhysicsVolume {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APlayerCameraManager
@@ -403,16 +526,33 @@ pub struct APrimalBotCharacter {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_use_fast_path_tick_after: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_prevent_saving: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub last_exit_stasis_time: f64 = 0.0
+    pub custom_tag: u64 = 0
     pub targeting_team: i32 = 0
     pub creation_time: f64 = 0.0
     pub root_component: u64 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub controller: u64 = 0
     pub character_movement_object: u64 = 0
     pub based_movement_movement_base: u64 = 0
+    pub b_uses_root_motion: bool = false
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_is_sleeping: bool = false
@@ -495,6 +635,7 @@ pub struct APrimalBotCharacter {
     pub b_is_horde_dino: bool = false
     pub swimming_run_speed_modifier: f32 = 0.0
     pub riding_swimming_run_speed_modifier: f32 = 0.0
+    pub last_valid_tame_version: i32 = 0
     pub alternate_dino_riding_animation: u64 = 0
     pub alternate_dino_riding_move_animation: u64 = 0
     pub default_dino_riding_animation: u64 = 0
@@ -515,14 +656,25 @@ pub struct APrimalBuff {
     pub object_flags: u32 = 0
     pub class: u64 = 0
     pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_replicates: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub network_and_stasis_range_multiplier: f32 = 0.0
     pub b_use_bp_inventory_item_used: bool = false
     pub targeting_team: i32 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub b_deactivated: bool = false
     pub deactivate_after_time: f32 = 0.0
     pub buff_description_buff_type: i32 = 0
@@ -830,16 +982,27 @@ pub struct APrimalDinoCharacter {
     pub internal_index: i32 = 0
     pub class: u64 = 0
     pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_use_fast_path_tick_after: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_stasised: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_prevent_saving: bool = false
+    pub b_replicates: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub default_stasis_component_octree_flags: i32 = 0
     pub last_exit_stasis_time: f64 = 0.0
+    pub custom_tag: u64 = 0
     pub b_can_be_damaged: bool = false
     pub b_use_bp_inventory_item_used: bool = false
     pub b_use_bp_inventory_item_dropped: bool = false
@@ -850,6 +1013,9 @@ pub struct APrimalDinoCharacter {
     pub default_actor_location_x: f32 = 0.0
     pub default_actor_location_y: f32 = 0.0
     pub default_actor_location_z: f32 = 0.0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub base_eye_height: f32 = 0.0
     pub player_state: u64 = 0
     pub remote_view_pitch: u8 = 0
@@ -864,6 +1030,7 @@ pub struct APrimalDinoCharacter {
     pub left_dynamic_actor_base_time: f32 = 0.0
     pub b_is_crouched: bool = false
     pub b_pressed_jump: bool = false
+    pub b_uses_root_motion: bool = false
     pub jump_key_hold_time: f32 = 0.0
     pub jump_max_hold_time: f32 = 0.0
     pub buffs: Vec<u64> = []
@@ -1143,6 +1310,7 @@ pub struct APrimalDinoCharacter {
     pub last_tick_delay_frame_count: i32 = 0
     pub next_tick_delay_allow_time: f64 = 0.0
     pub last_temp_dampen_movement_input_acceleration_frame: i32 = 0
+    pub last_valid_tame_version: i32 = 0
     pub non_dedicated_freeze_dino_physics_if_level_unloaded: u64 = 0
     pub non_dedicated_freeze_wild_dino_physics_if_levels_unloaded: Vec<u64> = []
     pub non_dedicated_freeze_wild_dino_physics_if_levels_unloaded_data: u64 = 0
@@ -1165,6 +1333,20 @@ pub struct APrimalEmitterSpawnable {}
 /// @derived ShooterGameServer.pdb APrimalProjectileArrow
 pub struct APrimalProjectileArrow {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub b_use_bp_ignore_radial_damage_victim: bool = false
 }
 
@@ -1177,6 +1359,20 @@ pub struct APrimalProjectileBoomerang {
 /// @derived ShooterGameServer.pdb APrimalProjectileDilo
 pub struct APrimalProjectileDilo {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub b_use_bp_ignore_radial_damage_victim: bool = false
 }
 
@@ -1210,13 +1406,30 @@ pub struct APrimalRaft {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_use_fast_path_tick_after: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub custom_tag: u64 = 0
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub controller: u64 = 0
     pub character_movement_object: u64 = 0
+    pub b_uses_root_motion: bool = false
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_is_sleeping: bool = false
@@ -1311,6 +1524,7 @@ pub struct APrimalRaft {
     pub last_movement_desired_rotation_mounted_weaponry_roll: f32 = 0.0
     pub swimming_run_speed_modifier: f32 = 0.0
     pub riding_swimming_run_speed_modifier: f32 = 0.0
+    pub last_valid_tame_version: i32 = 0
     pub b_raft_allow_crafting: bool = false
     pub b_bp_override_swimming_acceleration: bool = false
     pub b_allow_override_updates_when_no_raft_rider: bool = false
@@ -1438,14 +1652,30 @@ pub struct APrimalStingerShip {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_use_fast_path_tick_after: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
+    pub b_replicates: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub custom_tag: u64 = 0
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub controller: u64 = 0
     pub character_movement_object: u64 = 0
+    pub b_uses_root_motion: bool = false
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_is_sleeping: bool = false
@@ -1521,6 +1751,7 @@ pub struct APrimalStingerShip {
     pub last_tick_delay_frame_count: i32 = 0
     pub next_tick_delay_allow_time: f64 = 0.0
     pub last_temp_dampen_movement_input_acceleration_frame: i32 = 0
+    pub last_valid_tame_version: i32 = 0
     pub b_consumes_fuel: bool = false
     pub primary_fuels: Vec<FStingerFuel> = []
     pub primary_fuels_count: i32 = 0
@@ -1531,19 +1762,31 @@ pub struct APrimalStructure {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
     pub class: u64 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_prevent_saving: bool = false
+    pub b_replicates: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub network_and_stasis_range_multiplier: f32 = 0.0
     pub custom_tag: u64 = 0
     pub b_can_be_damaged: bool = false
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
     pub owned_components: Vec<u64> = []
+    pub owned_components_data: u64 = 0
     pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub b_ignore_destruction_effects: bool = false
     pub destroyed_mesh: u64 = 0
     pub health: f32 = 0.0
@@ -1762,14 +2005,27 @@ pub struct APrimalStructureElevatorPlatform {
 pub struct APrimalStructureElevatorTrack {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub b_can_be_damaged: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
@@ -2052,8 +2308,22 @@ pub struct APrimalStructureItemContainer_HordeCrate {
 pub struct APrimalStructureItemContainer_SupplyCrate {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub b_can_be_damaged: bool = false
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
@@ -2178,8 +2448,22 @@ pub struct APrimalStructureLadder {
 pub struct APrimalStructureMovingContainer {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
@@ -2283,7 +2567,21 @@ pub struct APrimalStructureSeatingMusic {
 pub struct APrimalStructureSeating_DriverSeat {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
@@ -2424,8 +2722,22 @@ pub struct APrimalStructureTurret {
 pub struct APrimalStructureTurretBallista {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_allow_picking_up_structure_after_placement: bool = false
@@ -2566,9 +2878,23 @@ pub struct APrimalStructureUnderwaterBubble {
 pub struct APrimalStructureWaterPipe {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub b_can_be_damaged: bool = false
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub health: f32 = 0.0
     pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
@@ -2872,6 +3198,7 @@ pub struct APrimalWorldSettings {
     pub actor_lists_14: Vec<u64> = []
     pub actor_lists_14_count: i32 = 0
     pub actor_lists_14_room: i32 = 0
+    pub b_disable_spatial_replication: bool = false
     pub pauser: u64 = 0
     pub structure_id_map_pairs_elements_data: Vec<TSetElement_TPair_unsigned_int_AActor> = []
     pub structure_id_map_pairs_elements_data_data: u64 = 0
@@ -2903,10 +3230,67 @@ pub struct APrimalWorldSettings {
     pub human_male_anim_montage_overrides_pairs_hash_size: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb ARiftSpawningVolume
+pub struct ARiftSpawningVolume {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
+}
+
 /// @derived ShooterGameServer.pdb ASOTFNotification
 pub struct ASOTFNotification {
     pub object_flags: u32 = 0
     pub outer: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb ASaveGameActor
+pub struct ASaveGameActor {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb ASaveGameActorTickable
+pub struct ASaveGameActorTickable {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter
@@ -3328,10 +3712,23 @@ pub struct AShooterPlayerState {
 /// @derived ShooterGameServer.pdb AShooterProjectile
 pub struct AShooterProjectile {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_replicates: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
     pub network_and_stasis_range_multiplier: f32 = 0.0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub b_use_weapon_colorization: bool = false
     pub b_use_bp_ignore_radial_damage_victim: bool = false
 }
@@ -3339,11 +3736,28 @@ pub struct AShooterProjectile {
 /// @derived ShooterGameServer.pdb AShooterProjectile_Swarm
 pub struct AShooterProjectile_Swarm {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_tick_task_level: u64 = 0
+    pub primary_actor_tick_target: u64 = 0
+    pub b_replicates: bool = false
+    pub remote_role: u8 = 0
+    pub net_dormancy: u8 = 0
+    pub owned_components_data: u64 = 0
+    pub owned_components_count: i32 = 0
+    pub owned_components_room: i32 = 0
     pub b_use_bp_ignore_radial_damage_victim: bool = false
     pub swarm_data: Vec<FBoid> = []
     pub swarm_data_data: u64 = 0
     pub swarm_data_count: i32 = 0
 }
+
+/// @derived ShooterGameServer.pdb AShooterSpectatorPawn
+pub struct AShooterSpectatorPawn {}
 
 /// @derived ShooterGameServer.pdb AShooterWeapon
 pub struct AShooterWeapon {
@@ -3788,6 +4202,9 @@ pub struct AVRMainBoss_Character {
     pub b_is_horde_dino: bool = false
 }
 
+/// @derived ShooterGameServer.pdb AWheeledVehicle
+pub struct AWheeledVehicle {}
+
 /// @derived ShooterGameServer.pdb AWorldSettings
 pub struct AWorldSettings {
     pub outer: u64 = 0
@@ -3823,7 +4240,10 @@ pub struct ArkProgram {
     pub gnpc_network_stasis_range_scale_player_count_end: i32 = 0
     pub g_structure_mem_opts: bool = false
     pub b_get_world_overriden: bool = false
+    pub behavior_tree_ticking_modulus: i32 = 0
+    pub g_test_register_component_tick_functions: u64 = 0
     pub g_test_register_tick_functions: u64 = 0
+    pub movement_component_ticking_modulus: i32 = 0
     pub g_engine: u64 = 0
     pub b_is_overriden: bool = false
     pub g_world_is_save_game: bool = false
@@ -3850,6 +4270,8 @@ pub struct ArkProgram {
     pub saved_position: f32 = 0.0
     pub saved_owner: u64 = 0
     pub saved_interp_data: u64 = 0
+    pub static26658: u32 = 0
+    pub static26659: u64 = 0
     pub static27144: u32 = 0
     pub static27145: u64 = 0
     pub static27146: u32 = 0
@@ -5173,11 +5595,27 @@ pub struct TWeakObjectPtr_AShooterPlayerController_FWeakObjectPtr_FIndexToObject
 pub struct UActorComponent {
     pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_start_with_tick_enabled: bool = false
+    pub primary_component_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub primary_component_tick_target: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
     pub b_has_been_created: bool = false
     pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
     pub b_use_bp_on_component_destroyed: bool = false
     pub custom_tag: u64 = 0
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub b_physics_state_created: bool = false
     pub b_replicates: bool = false
+    pub world: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UAnimInstance
@@ -5283,7 +5721,13 @@ pub struct UBTDecorator_BlueprintBase {}
 
 /// @derived ShooterGameServer.pdb UBeamWeaponComponent
 pub struct UBeamWeaponComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_is_active: bool = false
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub world: u64 = 0
@@ -5304,9 +5748,30 @@ pub struct UBeamWeaponComponent {
     pub b_absolute_scale: bool = false
     pub attach_socket_name: u64 = 0
     pub damage_type_class: u64 = 0
+    pub chargeup_time: f32 = 0.0
+    pub when_charging_wait_for_call_to_fire: bool = false
+    pub charge_start_time: f64 = 0.0
     pub start_time: f64 = 0.0
     pub is_firing: bool = false
     pub is_charging_up: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent
+pub struct UBehaviorTreeComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub ai_owner: u64 = 0
+    pub ticking_modulus: i32 = 0
+    pub low_quality_ticking_modulus: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UBillboardComponent
@@ -5396,6 +5861,18 @@ pub struct UBoxReflectionCaptureComponent {
 
 /// @derived ShooterGameServer.pdb UBrainComponent
 pub struct UBrainComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub ai_owner: u64 = 0
     pub messages_to_process_data: u64 = 0
     pub messages_to_process_count: i32 = 0
     pub messages_to_process_room: i32 = 0
@@ -5449,6 +5926,7 @@ pub struct UCameraComponent {
 
 /// @derived ShooterGameServer.pdb UCapsuleComponent
 pub struct UCapsuleComponent {
+    pub class: u64 = 0
     pub component_to_world_rotation_x: f32 = 0.0
     pub component_to_world_rotation_y: f32 = 0.0
     pub component_to_world_rotation_z: f32 = 0.0
@@ -5464,6 +5942,9 @@ pub struct UCapsuleComponent {
     pub b_absolute_location: bool = false
     pub b_absolute_rotation: bool = false
     pub b_absolute_scale: bool = false
+    pub bounds_origin_x: f32 = 0.0
+    pub bounds_origin_y: f32 = 0.0
+    pub bounds_origin_z: f32 = 0.0
     pub attach_socket_name: u64 = 0
     pub capsule_half_height: f32 = 0.0
     pub capsule_radius: f32 = 0.0
@@ -5476,7 +5957,17 @@ pub struct UChannel {
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent
 pub struct UCharacterMovementComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
+    pub primary_component_tick_tick_group: u8 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_use_fast_path: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub world: u64 = 0
@@ -5485,6 +5976,8 @@ pub struct UCharacterMovementComponent {
     pub velocity_y: f32 = 0.0
     pub velocity_z: f32 = 0.0
     pub b_dedicated_force_ticking_every_frame: bool = false
+    pub ticking_modulus: i32 = 0
+    pub low_quality_ticking_modulus: i32 = 0
     pub nav_agent_props_b_can_crouch: bool = false
     pub nav_agent_props_b_can_jump: bool = false
     pub pawn_owner: u64 = 0
@@ -5563,7 +6056,10 @@ pub struct UChildConnection {
 
 /// @derived ShooterGameServer.pdb UClass
 pub struct UClass {
+    pub class: u64 = 0
+    pub name: u64 = 0
     pub super_struct: u64 = 0
+    pub class_flags: u32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UControlPointMeshComponent
@@ -6162,11 +6658,26 @@ pub struct UMeshComponent {
 
 /// @derived ShooterGameServer.pdb UMovementComponent
 pub struct UMovementComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
     pub updated_component: u64 = 0
     pub velocity_x: f32 = 0.0
     pub velocity_y: f32 = 0.0
     pub velocity_z: f32 = 0.0
+    pub b_auto_update_tick_registration: bool = false
     pub b_dedicated_force_ticking_every_frame: bool = false
+    pub ticking_modulus: i32 = 0
+    pub low_quality_ticking_modulus: i32 = 0
+    pub b_in_initialize_component: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UNavLinkCustomComponent
@@ -6225,6 +6736,28 @@ pub struct UNavMovementComponent {
     pub nav_agent_props_agent_radius: f32 = 0.0
     pub nav_agent_props_agent_height: f32 = 0.0
     pub b_update_nav_agent_with_owners_collision: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UNavRelevantComponent
+pub struct UNavRelevantComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub bounds_min_x: f32 = 0.0
+    pub bounds_min_y: f32 = 0.0
+    pub bounds_min_z: f32 = 0.0
+    pub bounds_max_x: f32 = 0.0
+    pub bounds_max_y: f32 = 0.0
+    pub bounds_max_z: f32 = 0.0
+    pub bounds_is_valid: u8 = 0
 }
 
 /// @derived ShooterGameServer.pdb UNavTestRenderingComponent
@@ -6317,7 +6850,16 @@ pub struct UObjectBase {
 
 /// @derived ShooterGameServer.pdb UPaintingStreamingComponent
 pub struct UPaintingStreamingComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_is_active: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
     pub server_pending_jobs: Vec<TSharedRef_FPaintingStreamingJob_0> = []
     pub server_pending_jobs_count: i32 = 0
 }
@@ -6931,6 +7473,22 @@ pub struct UPrimalGlobals {
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent
 pub struct UPrimalHarvestingComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_start_with_tick_enabled: bool = false
+    pub primary_component_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub primary_component_tick_target: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub b_physics_state_created: bool = false
+    pub world: u64 = 0
     pub b_is_default_harvesting_component: bool = false
 }
 
@@ -6940,6 +7498,13 @@ pub struct UPrimalInventoryComponent {
     pub internal_index: i32 = 0
     pub class: u64 = 0
     pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub world: u64 = 0
@@ -7044,7 +7609,9 @@ pub struct UPrimalInventoryComponent_Static {
 
 /// @derived ShooterGameServer.pdb UPrimalItem
 pub struct UPrimalItem {
+    pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub outer: u64 = 0
     pub b_can_build_structures: bool = false
     pub b_allow_equpping_item: bool = false
     pub b_allow_inventory_item: bool = false
@@ -7198,12 +7765,15 @@ pub struct UPrimalItem {
     pub item_icon: u64 = 0
     pub alternate_item_icon_below_durability: u64 = 0
     pub alternate_item_icon_below_durability_value: f32 = 0.0
+    pub item_icon_material_parent: u64 = 0
     pub item_color_id_0: i16 = 0
     pub item_color_id_1: i16 = 0
     pub item_color_id_2: i16 = 0
     pub item_color_id_3: i16 = 0
     pub item_color_id_4: i16 = 0
     pub item_color_id_5: i16 = 0
+    pub item_icon_material: u64 = 0
+    pub hud_icon_material: u64 = 0
     pub item_quantity: i32 = 0
     pub b_map_override_item_skin_keep_original_structure_to_build: bool = false
     pub structure_to_build_class: u64 = 0
@@ -7599,6 +8169,41 @@ pub struct USceneComponent {
     pub component_velocity_z: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb UScriptComponent
+pub struct UScriptComponent {
+    pub object_flags: u32 = 0
+    pub class: u64 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub world: u64 = 0
+    pub context: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UScriptContextComponent
+pub struct UScriptContextComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_registered: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub world: u64 = 0
+    pub context: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UShapeComponent
 pub struct UShapeComponent {
     pub component_to_world_rotation_x: f32 = 0.0
@@ -7797,6 +8402,7 @@ pub struct USkeletalMeshComponent {
     pub b_force_refpose: bool = false
     pub b_old_force_ref_pose: bool = false
     pub b_required_bones_up_to_date: bool = false
+    pub b_dedicated_force_ticking_every_frame: bool = false
     pub root_body_index: i32 = 0
     pub bodies: Vec<u64> = []
     pub bodies_count: i32 = 0
@@ -8240,6 +8846,7 @@ pub struct UWindDirectionalSourceComponent {
 
 /// @derived ShooterGameServer.pdb UWorld
 pub struct UWorld {
+    pub object_flags: u32 = 0
     pub class: u64 = 0
     pub level_name_hash_elements_data: Vec<TSetElement_FName> = []
     pub level_name_hash_hash_inline_data_0: i32 = 0
@@ -8256,6 +8863,7 @@ pub struct UWorld {
     pub player_controller_list_data: u64 = 0
     pub player_controller_list: Vec<TAutoWeakObjectPtr_APlayerController> = []
     pub player_controller_list_count: i32 = 0
+    pub physics_scene: u64 = 0
     pub world_type: u8 = 0
     pub time_seconds: f64 = 0.0
     pub delta_time_seconds: f32 = 0.0
