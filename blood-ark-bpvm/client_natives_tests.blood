@@ -95,4 +95,13 @@ test "client started-script missing natives" {
     host_set_prop_quiet(mut host, ch, "bIsDead", .Bool(true))
     assert (host.call_native(.Some(ch), .None, "IsAlive", mut empty) catch { _ => .None }) == .Some(.Bool(false))
     assert (host.call_native(.Some(ch), .None, "IsDead", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+
+    // APrimalBuff_Companion::CanPlayCompanionReaction recognizes FStringAssetReference.AssetLongPathname
+    let sfx_ref = Value.Struct { type_name: "StringAssetReference", fields: [StructFieldEntry { name: "AssetLongPathname", val: .Str("/Game/Genesis/Sounds/HLNA_React.HLNA_React") }] }
+    let react = Value.Struct { type_name: "CompanionReactionData", fields: [
+        StructFieldEntry { name: "ReactionSFXArray", val: .Array([sfx_ref]) },
+        StructFieldEntry { name: "ChanceToOccur", val: .Float(1.0f32) },
+    ] }
+    let cr_a: Vec<Value> = [react]
+    assert (host.call_native(.Some(ch), .None, "CanPlayCompanionReaction", mut cr_a) catch { _ => .None }) == .Some(.Bool(true))
 }
