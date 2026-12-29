@@ -23,6 +23,8 @@ from unicorn import x86_const as X
 HOME = Path.home()
 PROGRAM = Path(os.environ.get("ARK_DIR", HOME / ".openark/ase-dev/ARK")) / "ShooterGame/Binaries/Win64/ShooterGameServer.exe"
 KEEP = Path(os.environ.get("STOCK_ANSWERS_CACHE", "/var/tmp/stock-answers"))
+BLOOD_RE_URL = "https://github.com/Noisemaker111/blood-re.git"
+BLOOD_RE_REV = "57a3cce1a85e541e398c61ed74c3397d50c0768e"
 BASE = 0x140000000
 HEAP, HEAP_SIZE = 0x20000000, 0x8000000
 STACK, STACK_SIZE = 0x7F0000000, 0x200000
@@ -104,13 +106,39 @@ def cached(name, make):
     return value
 
 
+def blood_re_dir():
+    """Fetches and caches `Noisemaker111/blood-re` at `BLOOD_RE_REV` inside `KEEP`."""
+    import tempfile
+    dest = KEEP / f"blood-re-{BLOOD_RE_REV}"
+    if (dest / "native-flow" / "package.blood").is_file() and (dest / "native-inputs" / "package.blood").is_file():
+        return dest
+    KEEP.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=KEEP) as d:
+        repo = Path(d) / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "fetch", "-q", "--depth", "1", BLOOD_RE_URL, BLOOD_RE_REV], cwd=repo, check=True)
+        subprocess.run(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], cwd=repo, check=True)
+        if not ((repo / "native-flow" / "package.blood").is_file()
+                and (repo / "native-inputs" / "package.blood").is_file()):
+            raise RuntimeError(f"blood-re@{BLOOD_RE_REV} missing native-flow or native-inputs")
+        try:
+            repo.replace(dest)
+        except OSError:
+            if not ((dest / "native-flow" / "package.blood").is_file()
+                    and (dest / "native-inputs" / "package.blood").is_file()):
+                raise
+    return dest
+
+
 def native_lib():
     """Builds and caches the compiled Blood native-flow cdylib (`ark_flow` and `ark_refs`)."""
     import ctypes
     import hashlib
     import tempfile
-    source = Path(__file__).resolve().parent / "native-flow"
-    identity = hashlib.sha256(subprocess.check_output(["blood", "--version"]))
+    source = blood_re_dir() / "native-flow"
+    identity = hashlib.sha256(BLOOD_RE_REV.encode())
+    identity.update(subprocess.check_output(["blood", "--version"]))
     for file in ("package.blood", "flow.blood"):
         identity.update((source / file).read_bytes())
     lib = KEEP / f"native-flow-{identity.hexdigest()[:20]}.so"

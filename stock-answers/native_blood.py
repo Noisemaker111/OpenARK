@@ -1760,8 +1760,7 @@ class Unread:
         for module in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview",
                        "native_ranges", "native_calls", "ark_image", "engine_calls", "native_registry", "script_questions"):
             code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
-        for file in ("package.blood", "flow.blood"):
-            code.update(hashlib.sha256((here / "native-flow" / file).read_bytes()).digest())
+        code.update(image.BLOOD_RE_REV.encode())
         for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
             stamp = path.stat() if path.exists() else None
             identity = (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) if stamp else None
@@ -1889,8 +1888,8 @@ def family_names(families, only):
     """Read the answer headers and the client inventory together, preserving order and overloads."""
     import subprocess
     import tempfile
-    source = Path(__file__).resolve().parent / "native-inputs"
-    digest = hashlib.sha256()
+    source = image.blood_re_dir() / "native-inputs"
+    digest = hashlib.sha256(image.BLOOD_RE_REV.encode())
     for path in sorted(p for p in source.glob("*.blood") if p.is_file()):
         digest.update(path.name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     digest.update(subprocess.check_output(["blood", "--version"]))
