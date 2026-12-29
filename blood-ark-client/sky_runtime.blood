@@ -386,3 +386,22 @@ pub fn MatineeSkyRuntime.find_fog_parameter(m: MatineeSkyRuntime, name: str) -> 
     m.shader_params.lookup(name)
 }
 
+/// Atmospheric fog pixel-shader permutation selector (`AtmosphericFogShader AtmosphericPixelMain`).
+///
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableAll>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableGroundAndLightShaft>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableGroundScattering>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableLightShaft>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunAndGround>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunAndLightShaft>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunDisk>
+/// @derived TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>
+pub fn atmospheric_fog_ps_flags(disable_sun: bool, disable_ground: bool, disable_light_shaft: bool) -> u32 {
+    let f = 0u32
+    if disable_sun { f |= 1u32 }
+    if disable_ground { f |= 2u32 }
+    if disable_light_shaft { f |= 4u32 }
+    f
+}
+
+

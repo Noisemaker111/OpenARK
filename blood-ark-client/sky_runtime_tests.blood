@@ -91,4 +91,6 @@ test "ADayCycleManager, ATrueSkySequenceActor, USkyLightComponent, and FogCompon
     assert(mat.interp_pos > 0.49f32 && mat.interp_pos < 0.51f32)
     mat.bind_fog_parameter("ExponentialFogParameters", 3u32)
     assert(mat.find_fog_parameter("ExponentialFogParameters") == .Some(3u32))
+    assert(atmospheric_fog_ps_flags(false, false, false) == 0u32)
+    assert(atmospheric_fog_ps_flags(true, true, true) == 7u32)
 }
