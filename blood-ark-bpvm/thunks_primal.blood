@@ -1496,6 +1496,8 @@ pub fn call_primal_thunk(
             let rot = arg_at(args, 3).as_rotator()
             let dino = host.spawn_actor_at(cls, loc, .None)
             host.set_actor_rotation(dino, rot)
+            let _ = host.raise(dino, "ReceiveBeginPlay", [])
+            let _ = host.raise(dino, "BPDinoPostBeginPlay", [])
             .Some(.Object(.Some(dino)))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x65ffd0)

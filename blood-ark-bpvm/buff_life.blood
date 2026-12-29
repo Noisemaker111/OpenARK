@@ -67,6 +67,7 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         PropertyEntry { name: "MaxSwimSpeed", val: .Float(300.0f32) },
         PropertyEntry { name: "MaxFlySpeed", val: .Float(600.0f32) },
         PropertyEntry { name: "Buoyancy", val: .Float(1.0f32) },
+        PropertyEntry { name: "bRequireAccelerationForUseControllerDesiredRotation", val: .Bool(true) },
     ]
     host.register_class(move cmc)
     host.register_class(ClassDef.new("ShooterCharacterMovement", .Some("CharacterMovementComponent")))
@@ -78,9 +79,28 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         "CharacterDamageImpulseMultiplier", "CustomTimeDilation", "BuffedDamageMult", "BuffedResistanceMult",
     ]
     for i in 0..pc_ones.len() { pc.defaults.push(PropertyEntry { name: pc_ones[i].clone(), val: .Float(1.0f32) }) }
+    pc.defaults.push(PropertyEntry { name: "BPTimerServerMin", val: .Float(2.5f32) })
+    pc.defaults.push(PropertyEntry { name: "BPTimerServerMax", val: .Float(5.0f32) })
     host.register_class(move pc)
     host.register_class(ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter")))
     host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
+    // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager: ViewPitchMin=-87, ViewPitchMax=87
+    let pcm = ClassDef.new("PlayerCameraManager", .Some("Actor"))
+    pcm.defaults = [
+        PropertyEntry { name: "ViewPitchMin", val: .Float(-89.9f32) },
+        PropertyEntry { name: "ViewPitchMax", val: .Float(89.9f32) },
+        PropertyEntry { name: "ViewYawMin", val: .Float(0.0f32) },
+        PropertyEntry { name: "ViewYawMax", val: .Float(359.999f32) },
+        PropertyEntry { name: "ViewRollMin", val: .Float(-89.9f32) },
+        PropertyEntry { name: "ViewRollMax", val: .Float(89.9f32) },
+    ]
+    host.register_class(move pcm)
+    let spcm = ClassDef.new("ShooterPlayerCameraManager", .Some("PlayerCameraManager"))
+    spcm.defaults = [
+        PropertyEntry { name: "ViewPitchMin", val: .Float(-87.0f32) },
+        PropertyEntry { name: "ViewPitchMax", val: .Float(87.0f32) },
+    ]
+    host.register_class(move spcm)
 }
 
 /// One change a buff or an item works into a character's value over time.
