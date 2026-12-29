@@ -43,6 +43,15 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = APlayerController.server_check_client_possession_validate(this)
             f.give(if given { "T" } else { "F" })
         }
+        "APlayerController::ServerPause_Implementation" => {
+            let this = APlayerController {  }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { pauser: f.thing(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.Pauser"]) })
+            }
+            APlayerController.server_pause_implementation(this, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.give("-")
+        }
         "APlayerController::ServerPause_Validate" => {
             let this = APlayerController { player: f.thing(["this.Player"]) }
             let program = ArkProgram {}
@@ -369,10 +378,6 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_class: Map<u64, UClass> = Map.new()
-            for who in f.holders() {
-                every_u_class.insert(f.holder(who), UClass { class: f.thing(["$who.Class"]) })
-            }
             let every_u_level: Map<u64, ULevel> = Map.new()
             for who in f.holders() {
                 every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), owning_world: f.thing(["$who.OwningWorld"]) })
@@ -408,7 +413,7 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            AShooterPlayerController.server_remove_pawn_item_implementation(mut this, arg0, arg1, every_a_actor, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_outer, this_outer_owning_world, mut f.heard)
+            AShooterPlayerController.server_remove_pawn_item_implementation(mut this, arg0, arg1, every_a_actor, every_a_shooter_character, every_fu_object_item, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_outer, this_outer_owning_world, mut f.heard)
             f.put(["this.LastServerRemovePawnItemTime"], f.heard.f64(this.last_server_remove_pawn_item_time))
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
@@ -444,6 +449,27 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             AShooterPlayerController.server_request_inventory_use_item_with_actor_implementation(this, arg0, arg1, arg2, arg3, every_a_shooter_character, every_fu_object_item, every_u_object, mut arg1_at, arg1_at_cached_owner, arg1_at_cached_owner_outer, arg1_at_cached_owner_outer_owning_world, arg1_at_outer, arg1_at_world, program, mut f.heard)
             f.put(["arg1*.bHasCachedOwner"], if arg1_at.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveDinoFromTamingListByID_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos") {
+                row1.push(f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"]))
+            }
+            let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), actively_taming_dinos: row1, actively_taming_dinos_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#data"]), actively_taming_dinos_count: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32() }
+            let this_outer_owning_world_authority_game_mode_actively_taming_dinos_each_at: Vec<APrimalDinoCharacter> = []
+            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos") {
+                this_outer_owning_world_authority_game_mode_actively_taming_dinos_each_at.push(APrimalDinoCharacter { dino_id1: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i*.DinoID1"]).to_u32(), dino_id2: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i*.DinoID2"]).to_u32() })
+            }
+            AShooterPlayerController.server_request_remove_dino_from_taming_list_by_id_implementation(this, arg0, arg1, this_outer_owning_world, mut this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_actively_taming_dinos_each_at, mut f.heard)
+            for i in 0..this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"], f.heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos[i]))
+            }
+            f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"], "${this_outer_owning_world_authority_game_mode.actively_taming_dinos_count}")
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestSetPin_Implementation" => {
@@ -592,6 +618,13 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = ATestBeaconClient.server_pong_validate(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UCharacterMovementComponent::ServerMoveDualOnlyRotation_Validate" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = f.f32(["arg0"])
@@ -622,13 +655,6 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.server_move_dual_with_rotation_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UCharacterMovementComponent::ServerMoveDual_Validate" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = f.f32(["arg0"])

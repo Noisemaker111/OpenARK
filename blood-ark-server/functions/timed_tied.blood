@@ -122,6 +122,13 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Outer.OwningWorld.ForceBlockLoadTimeout"], f.heard.f64(this_outer_owning_world.force_block_load_timeout))
             f.give("-")
         }
+        "AShooterPlayerController::FlushPrimalStats" => {
+            let this = AShooterPlayerController { b_is_primal_stats_timer_active: f.bool(["this.bIsPrimalStatsTimerActive"]) }
+            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
+            AShooterPlayerController.flush_primal_stats(mut this, this_outer_owning_world, mut f.heard)
+            f.put(["this.bIsPrimalStatsTimerActive"], if this.b_is_primal_stats_timer_active { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterWeapon::ClearClientReload" => {
             let this = AShooterWeapon { b_client_already_reloaded: f.bool(["this.bClientAlreadyReloaded"]) }
             AShooterWeapon.clear_client_reload(mut this)
@@ -224,6 +231,13 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             let this = UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.f32(["arg0"])
             UPrimalWorldBuffCustomImplement.tick(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "URCONServer::Tick" => {
+            let this = URCONServer {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            URCONServer.tick(this, arg0, arg1)
             f.give("-")
         }
         "UShooterGameInstance::Tick" => {

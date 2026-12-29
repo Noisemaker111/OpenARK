@@ -22,6 +22,7 @@ pub struct Heard {
     names: Vec<str> = []
     things: Vec<str> = []
     parents: Map<str, str> = Map.new()
+    texts: Map<str, str> = Map.new()
 }
 
 pub fn Heard.call(mut h: Heard, what: str) {
@@ -45,11 +46,13 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
     }
     // An address of nothing here is a wrong answer of that function, never the end of all the others.
     let listed = if who == 3u64 { ark_symbols().len() } else if who == 5u64 { ark_classes().len() } else { 0u64 }
-    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
+    if who == 0u64 || who > 6u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
     if who == 3u64 { return "@symbol ${ark_symbols()[off.to_u64()]};" }
+    if who == 4u64 { return "@stack${65536i64 - off};" }
     if who == 5u64 { return "@class ${ark_classes()[off.to_u64()]};" }
+    if who == 6u64 { return "@heap;" }
     // A place in something nobody made is nowhere, and never what ARK gives.
-    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 { return "@nowhere+$off;" }
+    if who == 0u64 || who > 6u64 && who < 16u64 { return "@nowhere+$off;" }
     let name = if who == 1u64 { "this" } else if who == 2u64 { "result" } else { "arg${who - 16u64}" }
     if off == 0i64 { "@$name;" } else { "@$name+$off;" }
 }
@@ -90,6 +93,39 @@ priv fn hex(bits: u64, count: u64) -> str {
 
 pub fn Heard.f32(_h: Heard, v: f32) -> str { "f${hex(std.f32.to_bits(v).to_u64(), 8u64)}" }
 pub fn Heard.f64(_h: Heard, v: f64) -> str { "d${hex(std.f64.to_bits(v), 16u64)}" }
+
+pub fn Heard.text(h: Heard, v: u64) -> str {
+    if v == 0u64 { return "s;" }
+    let label = h.thing(v)
+    if label.starts_with("@what ") && label.ends_with(" holds;") {
+        let key = label[6u64..label.len() - 7u64].clone()
+        return h.texts.lookup(key) ?? "s;"
+    }
+    "s;"
+}
+
+pub fn Heard.list(h: Heard, v: u64) -> str {
+    if v == 0u64 { return "[]" }
+    let label = h.thing(v)
+    if label.starts_with("@what ") && label.ends_with(" holds;") {
+        let key = label[6u64..label.len() - 7u64].clone()
+        return h.texts.lookup(key) ?? "[]"
+    }
+    "[]"
+}
+
+pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str {
+    if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
+}
+
+pub fn Heard.name_text(h: Heard, v: u64) -> str {
+    let n = h.name(v)
+    if n.len() >= 2u64 { "s${n[1u64..n.len() - 1u64]};" } else { "s;" }
+}
+
+fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str {
+    if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
+}
 
 struct Frame {
     heard: Heard
@@ -164,6 +200,7 @@ priv fn Frame.read_member(mut f: Frame, text: str, at: u64, path: str, mut piece
             if i < text.len() && text.byte(i) == ',' { i += 1u64 }
         }
         pieces.push(Piece { path: "$path]", text: "]" })
+        f.heard.texts.insert(path.clone(), text[at..i + 1u64].clone())
         f.held(path, n)
         return i + 1u64
     }
@@ -176,7 +213,10 @@ priv fn Frame.read_member(mut f: Frame, text: str, at: u64, path: str, mut piece
     }
     let value = text[i..end].clone()
     // A text counts the nothing it ends in. A character the frame spells `%2c` is one.
-    if c == 's' && end - i > 2u64 { f.held(path, end - i - 1u64 - 2u64 * (value.split("%").len() - 1u64)) }
+    if c == 's' {
+        f.heard.texts.insert(path.clone(), value.clone())
+        if end - i > 2u64 { f.held(path, end - i - 1u64 - 2u64 * (value.split("%").len() - 1u64)) }
+    }
     pieces.push(Piece { path: path.clone(), text: value.clone() })
     f.values.insert(path.clone(), move value)
     end
