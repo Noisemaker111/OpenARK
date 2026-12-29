@@ -505,11 +505,15 @@ priv fn call_ark_ext4_world_math_ui(
             } else if args.len() > 1 { args[1] = missed(start, end) }
             .Some(.Bool(got_hit))
         }
+        // @derived ShooterGameServer.pdb FTransform::Inverse
         "inversetransform" => {
             let tf = arg_at(args, 0).as_transform()
-            let inv_t = Vec3.new(-tf.translation.x, -tf.translation.y, -tf.translation.z)
+            let inv_s = Vec3.new(one_over(tf.scale3d.x), one_over(tf.scale3d.y), one_over(tf.scale3d.z))
             let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
-            .Some(.Transform(Transform { rotation: inv_q, translation: inv_t, scale3d: tf.scale3d }))
+            let scaled_t = Vec3.new(tf.translation.x * inv_s.x, tf.translation.y * inv_s.y, tf.translation.z * inv_s.z)
+            let rot_t = inv_q.rotate_vector(scaled_t)
+            let inv_t = Vec3.new(-rot_t.x, -rot_t.y, -rot_t.z)
+            .Some(.Transform(Transform { rotation: inv_q, translation: inv_t, scale3d: inv_s }))
         }
         "bpprojectworldtoscreenpositionraw" => {
             if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }

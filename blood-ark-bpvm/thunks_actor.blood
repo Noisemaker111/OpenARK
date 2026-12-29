@@ -607,8 +607,9 @@ pub fn call_actor_thunk(
         "getrelativetransform" => {
             let tf = match target {
                 .Some(id) => if host.is_a(id, "SceneComponent") {
+                    let turned = host.held(id, "RelativeRotation")
                     Transform {
-                        rotation: rotator_to_quat(host.held(id, "RelativeRotation").as_rotator()),
+                        rotation: if turned is .None { Quat.identity() } else { rotator_to_quat(turned.as_rotator()) },
                         translation: host.held(id, "RelativeLocation").as_vector(),
                         scale3d: match host.held(id, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() },
                     }

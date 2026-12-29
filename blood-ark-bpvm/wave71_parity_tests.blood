@@ -35,4 +35,12 @@ test "wave71_untamed_team_canland_and_attached_chars" {
     let rot_tf = Transform { rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)), translation: Vec3.zero(), scale3d: Vec3.one() }
     let inv_r = host.try_native(carcha, "BPRTransformInverse", [.Transform(rot_tf), .Rotator(Rotator.zero())])
     assert(inv_r is .Some(.Rotator(rr)) && rr.yaw < -89.0f32 && rr.yaw > -91.0f32)
+
+    let sc = host.spawn_actor_at("SceneComponent", Vec3.zero(), .None)
+    let rtf = host.try_native(sc, "GetRelativeTransform", [])
+    assert(rtf is .Some(.Transform(t)) && t.rotation.w == 1.0f32 && t.rotation.y == 0.0f32)
+
+    let scaled_tf = Transform { rotation: Quat.identity(), translation: Vec3.new(10.0f32, 0.0f32, 0.0f32), scale3d: Vec3.new(2.0f32, 2.0f32, 2.0f32) }
+    let inv_tf = host.try_native(carcha, "InverseTransform", [.Transform(scaled_tf)])
+    assert(inv_tf is .Some(.Transform(it)) && it.scale3d.x > 0.49f32 && it.scale3d.x < 0.51f32 && it.translation.x < -4.9f32 && it.translation.x > -5.1f32)
 }
