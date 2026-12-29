@@ -238,7 +238,7 @@ fn known(mut list: Vec<str>, text: str) -> u64 {
 
 /// How many things a list holds.
 fn Frame.count(f: Frame, path: str) -> u64 {
-    std.num.parse_u64(f.values.lookup("$path#num") ?? "0") catch { _ => 0u64 }
+    std.num.parse_u64(f.values.lookup(f.resolve("$path#num") ?? return 0u64) ?? "0") catch { _ => 0u64 }
 }
 
 /// The place an argument points at: `arg1`, or `arg1+8` inside it.
@@ -425,7 +425,12 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
             continue
         }
         for k in 0..f.parts.len() {
-            if f.parts[k].was.ends_with("=@${who[1]};") {
+            // An array element can point to a named object just as a field can.
+            let refers = false
+            for j in 0..f.parts[k].pieces.len() {
+                if f.parts[k].pieces[j].text == "@${who[1]};" { refers = true; break }
+            }
+            if refers {
                 f.values.insert(who[1].clone(), "@${who[1]};")
                 f.named.push(who[1].clone())
                 break

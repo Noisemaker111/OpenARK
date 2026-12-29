@@ -222,6 +222,19 @@ def write_support(out, namespace=SERVER_NAMESPACE):
             i = f.read_member(text, eq + 1u64, member, mut pieces, items)''',
                 1,
             ).replace(
+                'f.values.lookup("$path#num") ?? "0"',
+                'f.values.lookup(f.resolve("$path#num") ?? return 0u64) ?? "0"',
+                1,
+            ).replace(
+                '            if f.parts[k].was.ends_with("=@${who[1]};") {',
+                '''            // An array element can point to a named object just as a field can.
+            let refers = false
+            for j in 0..f.parts[k].pieces.len() {
+                if f.parts[k].pieces[j].text == "@${who[1]};" { refers = true; break }
+            }
+            if refers {''',
+                1,
+            ).replace(
                 "    if there { return }\n    let was = f.find(paths)",
                 '    if there { return }\n    if f.live && !paths.is_empty() {\n        let p = paths[0].clone()\n        let label = if p.starts_with("this.") { "${p[4u64..p.len()]}=" } else { "$p=" }\n        f.parts.push(Part { label, pieces: [Piece { path: p, text: text.clone() }].to_vec(), was: "" })\n        return\n    }\n    let was = f.find(paths)',
                 1,

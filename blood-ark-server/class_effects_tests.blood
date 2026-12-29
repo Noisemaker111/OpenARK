@@ -40,3 +40,13 @@ test "a reflected class without a sparse row keeps its enum names and array memb
     entry.values.insert("EngramGroup", .Text { v: "unknown" })
     assert entry.method_effect(method, frame).is_none()
 }
+
+test "a world referenced through an indirect array participates in the call sequence" {
+    let entry = native_settings("PrimalEngramEntry")
+    let method = "UPrimalEngramEntry::GetRequiredEngramPoints"
+    let actors = ".context.ThisCurrentWorld=@world;|.context.WorldType=1|.engine.GameViewport=@;"
+    let contexts = ".engine.WorldList=(IndirectArray Array=(Container Data=[@context;],Capacity=4,Storage=@object1;))"
+    let state = ".state.OverrideEngramEntries=[]|.world.GameState=@state;"
+    let effect = entry.method_effect(method, "member|$actors|$contexts|$state") ?? ""
+    assert effect == "1|>UShooterGameViewportClient::GetGameWorld()|>UShooterGameViewportClient::GetViewportClient(@;)|>UEngine::GetWorldContexts(@engine;)|>UWorld::GetNetMode(@world;)"
+}
