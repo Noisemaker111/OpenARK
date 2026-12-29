@@ -145,6 +145,12 @@ priv fn ParticleShow.has_ended(mut w: ParticleShow, e: ParticleEffect) -> bool {
             if f.active != 0u64 { all = false }
             continue
         }
+        // AnimTrail completes as soon as its trail is disabled and no particles remain (`FParticleAnimTrailEmitterInstance::HasCompleted`).
+        if f.kind == ParticleFlowKind.AnimTrail {
+            let done = !f.trail_enabled && f.active == 0u64
+            if !done { all = false } else if lod.required.kill_when_done { f.runs = false }
+            continue
+        }
         // One the card plays goes by the loops it has run, not by the time that takes.
         let loops = if e.emitters[f.emitter].card is .Some(card) { e.emitters[card.from].lods[0u64].required.loops } else { lod.required.loops }
         let through = if f.kind == ParticleFlowKind.Card { f.loops >= loops } else { loops.to_f32() * f.duration <= f.age }

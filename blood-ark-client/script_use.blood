@@ -73,6 +73,7 @@ fn ClientScripts.aimed_menu(mut s: ClientScripts, pc: u32, at: math.Vec3, forwar
             || s.host.is_a(obj, "PrimalCharacter") || s.host.is_a(obj, "PrimalBuff")
             || s.host.held(obj, "bHidden").as_bool() || !s.host.held(obj, "bBlueprintMultiUseEntries").as_bool() { continue }
         if s.host.raise(obj, "AllowManualMultiUseActivation", [.Object(.Some(player))]) is .Some(.Bool(ok)) && !ok { continue }
+        if !s.allow_structure_access(obj, player) { continue }
         let pos = s.host.get_actor_location(obj)
         let (x, y, z) = (pos.x - at.x, pos.y - at.y, pos.z - at.z)
         let d2 = x*x + y*y + z*z
@@ -90,6 +91,50 @@ fn ClientScripts.aimed_menu(mut s: ClientScripts, pc: u32, at: math.Vec3, forwar
     if s.host.script_faults.len() != faults || !s.host.is_valid_object(pawn) { return .None }
     if !s.host.is_valid_object(actor) || !s.host.is_valid_object(player) || s.host.get_controlled_pawn(player) != .Some(pawn) { return .None }
     .Some(ActorMenu { guid, entries: move entries })
+}
+
+/// Check structure access override, inventory item-use permission/notification, and buff activation/deactivation notices.
+/// @derived ShooterGame.pdb APrimalStructureItemContainer::AllowStructureAccess, UPrimalInventoryComponent::AllowUseInInventory, NotifyItemAdded, NotifyItemRemoved, RemoteInventoryAllowViewing, RemoteInventoryAllowRemoveItems, AllowAddInventoryItem, APrimalBuff::Deactivate, NotifyOtherBuffActivated, NotifyOtherBuffDeactivated
+/// @runs APrimalStructureItemContainer::BPOverrideAllowStructureAccess UPrimalInventoryComponent::BPAllowUseInInventory UPrimalInventoryComponent::BPNotifyItemAdded UPrimalInventoryComponent::BPNotifyItemRemoved UPrimalInventoryComponent::BPRemoteInventoryAllowViewing UPrimalInventoryComponent::BPRemoteInventoryAllowRemoveItems UPrimalInventoryComponent::BPAllowAddInventoryItem APrimalBuff::BPDeactivated APrimalBuff::BPNotifyOtherBuffActivated APrimalBuff::BPNotifyOtherBuffDeactivated
+fn ClientScripts.allow_structure_access(mut s: ClientScripts, container: blood_ark_bpvm.ObjectId, pc: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(container) || !s.host.is_a(container, "PrimalStructureItemContainer") { return true }
+    match s.host.raise(container, "BPOverrideAllowStructureAccess", [.Object(.Some(pc)), .Bool(true), .Bool(false)]) {
+        .Some(.Bool(v)) => v,
+        _ => true,
+    }
+}
+
+fn ClientScripts.allow_inventory_item_use(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId, item: blood_ark_bpvm.ObjectId, pc: blood_ark_bpvm.ObjectId) -> bool {
+    if !s.host.is_valid_object(inv) || !s.host.is_a(inv, "PrimalInventoryComponent") { return true }
+    let _ = s.host.raise(inv, "BPRemoteInventoryAllowViewing", [.Object(.Some(pc))])
+    let _ = s.host.raise(inv, "BPRemoteInventoryAllowRemoveItems", [.Object(.Some(pc)), .Object(.Some(item)), .Bool(false)])
+    let _ = s.host.raise(inv, "BPAllowAddInventoryItem", [.Object(.Some(item)), .Int(0i32), .Bool(false)])
+    match s.host.raise(inv, "BPAllowUseInInventory", [.Object(.Some(item)), .Bool(false), .Object(.Some(pc))]) {
+        .Some(.Bool(v)) => v,
+        _ => true,
+    }
+}
+
+fn ClientScripts.notify_inventory_item_added(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId, item: blood_ark_bpvm.ObjectId, equipped: bool) {
+    if !s.host.is_valid_object(inv) || !s.host.is_a(inv, "PrimalInventoryComponent") { return }
+    let _ = s.host.raise(inv, "BPNotifyItemAdded", [.Object(.Some(item)), .Bool(equipped)])
+}
+
+fn ClientScripts.notify_inventory_item_removed(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId, item: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(inv) || !s.host.is_a(inv, "PrimalInventoryComponent") { return }
+    let _ = s.host.raise(inv, "BPNotifyItemRemoved", [.Object(.Some(item))])
+}
+
+fn ClientScripts.notify_buff_lifecycle(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId, other_buff: Option<blood_ark_bpvm.ObjectId>, deactivated: bool) {
+    if !s.host.is_valid_object(buff) || !s.host.is_a(buff, "PrimalBuff") { return }
+    if deactivated {
+        let _ = s.host.raise(buff, "BPDeactivated", [.Object(.None)])
+        if other_buff is .Some(other) && s.host.is_valid_object(other) && s.host.is_valid_object(buff) {
+            let _ = s.host.raise(buff, "BPNotifyOtherBuffDeactivated", [.Object(.Some(other))])
+        }
+    } else if other_buff is .Some(other) && s.host.is_valid_object(other) {
+        let _ = s.host.raise(buff, "BPNotifyOtherBuffActivated", [.Object(.Some(other))])
+    }
 }
 
 struct ActorMenu {

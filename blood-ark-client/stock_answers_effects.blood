@@ -159,6 +159,23 @@ fn ParticleBatch.words(b: ParticleBatch) -> Vec<Vec<u32>> {
         }
         return marks
     }
+    if b.kind == ParticleBatchKind.Trails {
+        let out: Vec<u32> = [1u32, 0u32, 0u32, 0u32, 0u32, 0u32, b.primitives, 1u32, 0u32, (b.count - 1u64).to_u32()]
+        if b.corners.len() > 0u64 {
+            out.push(b.corners.len().to_u32() * 4u32)
+            for x in b.corners { out.push(std.f32.to_bits(x)) }
+        }
+        if b.offset > 0u32 {
+            out.push(b.offset)
+            for x in b.spots { out.push(x) }
+        }
+        if b.dynamics.len() > 0u64 {
+            out.push(b.dynamics.len().to_u32() * 4u32)
+            for x in b.dynamics { out.push(std.f32.to_bits(x)) }
+        }
+        for x in b.told { out.push(std.f32.to_bits(x)) }
+        return [move out]
+    }
     let count = b.count.to_u32()
     let (triangles, last) = match b.kind {
         .Sprites => (2u32, count * 4u32 - 1u32)

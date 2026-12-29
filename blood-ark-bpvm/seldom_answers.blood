@@ -564,9 +564,21 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
                     return .Some(.Some(.Bool(false)))
                 }
             }
+            let conscious = match host.try_native(c, "IsConscious", []) {
+                .Some(v) => v.as_bool()
+                .None => !host.held_flag(c, "bIsDead") && !host.held_flag(c, "bIsSleeping")
+            }
+            if !conscious { return .Some(.Some(.Bool(false))) }
             let by = host.held(id, "MyOwner").as_object()
-            let (.Some(lives), .Some(drags)) = (host.try_native(c, "IsAlive", []), host.try_native(c, "GetDragWeight", [.Object(by)])) else { return .None }
-            .Some(.Bool(lives.as_bool() && !host.held_flag(c, "bIsSleeping") && drags.as_f32() <= host.held_num(id, "PullableWeightLimit")))
+            let drags = match host.try_native(c, "GetDragWeight", [.Object(by)]) {
+                .Some(v) => v.as_f32()
+                .None => host.held_num(c, "DragWeight")
+            }
+            let limit = match host_get_prop_opt(host, id, "PullableWeightLimit") {
+                .Some(v) => v.as_f32()
+                .None => 550.0f32
+            }
+            .Some(.Bool(drags <= limit))
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0)
         "addgrappletether" => {

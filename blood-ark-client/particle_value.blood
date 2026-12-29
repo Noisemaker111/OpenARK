@@ -139,6 +139,11 @@ priv fn ParticleValue.between(v: ParticleValue, a: u64, b: u64, part: f32, k: u6
 @budget(max_heap_allocs: 0)
 priv fn ParticleValue.unbaked(v: ParticleValue) -> bool { (v.entries == 0u64 || v.op == 0u8) && v.rule.len() > 0u64 }
 
+@budget(max_heap_allocs: 0)
+pub fn ParticleValue.unbaked_uniform(v: ParticleValue) -> bool {
+    v.unbaked() && (v.rule[0u64].kind == ParticleRuleKind.Between || v.rule[0u64].kind == ParticleRuleKind.BetweenCurves)
+}
+
 /// The number this setting has at `t`.
 /// @derived ShooterGame.pdb FRawDistributionFloat::GetValue
 @budget(max_heap_allocs: 0)
@@ -159,11 +164,26 @@ pub fn ParticleValue.one(v: ParticleValue, t: f32, params: [ParticleParam], mut 
 /// @derived ShooterGame.pdb FRawDistributionVector::GetValue
 @budget(max_heap_allocs: 0)
 pub fn ParticleValue.three(v: ParticleValue, t: f32, params: [ParticleParam], mut seed: u32) -> ParticleVec {
-    if v.unbaked() { return v.rule[0u64].three(t, params, mut seed) }
+    v.three_extreme(t, params, 0i32, mut seed)
+}
+
+/// The three numbers this setting has at `t`, optionally picking the low (`extreme < 0`) or high (`extreme > 0`) end for uniform/extreme distributions.
+/// @derived ShooterGame.pdb FRawDistributionVector::GetValue
+@budget(max_heap_allocs: 0)
+pub fn ParticleValue.three_extreme(v: ParticleValue, t: f32, params: [ParticleParam], extreme: i32, mut seed: u32) -> ParticleVec {
+    if v.unbaked() {
+        let r = v.rule[0u64]
+        if extreme != 0i32 && r.extremes && (r.kind == ParticleRuleKind.Between || r.kind == ParticleRuleKind.BetweenCurves) {
+            let (low, high) = if r.kind == ParticleRuleKind.Between { (r.low, r.high) } else { r.curve(t) }
+            return if extreme > 0i32 { particle_locked(high, r.locked) } else { particle_locked(low, r.locked) }
+        }
+        return r.three(t, params, mut seed)
+    }
     if v.entries == 0u64 || v.op == 0u8 || v.op > PARTICLE_TABLE_EXTREME { return PARTICLE_ZERO }
     let (a, b, part) = v.rows(t)
     if v.op == PARTICLE_TABLE_EXTREME {
-        let half = if particle_roll(mut seed) > 0.5f32 { v.sub } else { 0u64 }
+        let pick_high = if extreme != 0i32 { extreme > 0i32 } else { particle_roll(mut seed) > 0.5f32 }
+        let half = if pick_high { v.sub } else { 0u64 }
         return ParticleVec { x: v.between(a, b, part, half), y: v.between(a, b, part, half + 1u64), z: v.between(a, b, part, half + 2u64) }
     }
     let low = ParticleVec { x: v.between(a, b, part, 0u64), y: v.between(a, b, part, 1u64), z: v.between(a, b, part, 2u64) }

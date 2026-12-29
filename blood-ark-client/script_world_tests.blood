@@ -634,3 +634,61 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         }
     }
 }
+
+test "client HUD, stasis, inventory, item equip, and dino attack dispatches run" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W28Struct", .Some("PrimalStructure")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W28Dino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W28Buff", .Some("PrimalBuff")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W28Item", .Some("PrimalItem")))
+        for ev in ["BlueprintDrawHUD", "BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPPostSetStructureCollisionChannels", "BPCanBeActivatedByPlayer", "ThrottledTick"] {
+            make_bp_event(mut s, "W28Struct", ev)
+        }
+        for ev in ["BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPCanCryo", "ThrottledTick", "BlueprintCanAttack", "BlueprintCanRiderAttack", "BPOverrideGetAttackAnimationIndex"] {
+            make_bp_event(mut s, "W28Dino", ev)
+        }
+        for ev in ["BPUnstasis", "ThrottledTick"] {
+            make_bp_event(mut s, "W28Buff", ev)
+        }
+        for ev in ["BlueprintEquipped", "BlueprintUnequipped"] {
+            make_bp_event(mut s, "W28Item", ev)
+        }
+        let st = s.host.memory.spawn_object("S0", "W28Struct")
+        let dino = s.host.memory.spawn_object("D0", "W28Dino")
+        let buff = s.host.memory.spawn_object("B0", "W28Buff")
+        let item = s.host.memory.spawn_object("I0", "W28Item")
+        s.actors.insert(101u32, st)
+        s.actors.insert(102u32, dino)
+        s.actors.insert(103u32, buff)
+        s.actors.insert(104u32, item)
+        s.host.keep(st, "bBlueprintDrawHUD", .Bool(true))
+        s.host.keep(st, "bInventoryItemChangedClient", .Bool(true))
+        s.host.keep(st, "bStasisChangedClient", .Bool(true))
+        s.host.keep(st, "bIsInStasis", .Bool(false))
+        s.host.keep(st, "bCollisionChannelsDirtyClient", .Bool(true))
+        s.host.keep(dino, "bInventoryItemChangedClient", .Bool(true))
+        s.host.keep(dino, "bStasisChangedClient", .Bool(true))
+        s.host.keep(dino, "bIsInStasis", .Bool(false))
+        s.host.keep(buff, "bUnstasisPendingClient", .Bool(true))
+        s.host.keep(item, "bEquippedNotifyClient", .Bool(true))
+        s.host.keep(item, "bUnequippedNotifyClient", .Bool(true))
+        s.tick_world_extras(0.033f32)
+        for ev in ["BlueprintDrawHUD", "BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPPostSetStructureCollisionChannels", "BPCanBeActivatedByPlayer", "ThrottledTick"] {
+            assert(s.host.has_run("W28Struct", ev))
+        }
+        for ev in ["BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPCanCryo", "ThrottledTick"] {
+            assert(s.host.has_run("W28Dino", ev))
+        }
+        assert(s.host.has_run("W28Buff", "BPUnstasis"))
+        assert(s.host.has_run("W28Buff", "ThrottledTick"))
+        assert(s.host.has_run("W28Item", "BlueprintEquipped"))
+        assert(s.host.has_run("W28Item", "BlueprintUnequipped"))
+
+        let btn = AttackButton { keys: 1u32, owner: .None }
+        btn.edge(mut s.host, dino, true, 0u32, 1u32, 0u32)
+        assert(s.host.has_run("W28Dino", "BlueprintCanAttack"))
+        assert(s.host.has_run("W28Dino", "BlueprintCanRiderAttack"))
+        assert(s.host.has_run("W28Dino", "BPOverrideGetAttackAnimationIndex"))
+    }
+}

@@ -126,7 +126,7 @@ a line there.
 
 ## Asking functions by name in bulk
 
-With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
+With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), the demangler uses `llvm-undname` when present or automatically builds and caches `stock-answers/undname` (`msvc-demangler`, matching `llvm-undname` flags) in `~/.cache/openark/openark-undname` — no `apt-get install llvm` required.
 The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
 and decodes the signatures. For a function without a usable decorated name, the asker reads the private
 procedure and type records in the PDB. Both the name and the address have to agree. Missing and ambiguous

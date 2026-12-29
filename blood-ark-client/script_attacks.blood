@@ -15,11 +15,11 @@ fn AttackButton.cancel(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHo
 }
 
 /// @derived ShooterGame.pdb AShooterPlayerController::SetupInputComponent, OnStartFire, OnStopFire, OnStartTargeting, OnStopTargeting
-/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, BPFireWeapon, StartSecondaryActionEvent, BPWeaponZoom, ForceDisableCameraOverrides, AShooterWeapon_Projectile::OnHideProjectile, OnUnHideProjectile
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, CanAttack, CanRiderAttack, GetAttackAnimationIndex, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, BPFireWeapon, StartSecondaryActionEvent, BPWeaponZoom, ForceDisableCameraOverrides, BPGetCrosshairColor, AShooterWeapon_Projectile::OnHideProjectile, OnUnHideProjectile, APrimalBuff::BPHandleOnStartAltFire
 /// @runs AShooterPlayerController::OnStartFire AShooterPlayerController::OnStartTargeting
-/// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex
-/// @runs APrimalBuff::bUseBPHandleOnStartFire APrimalBuff::bUseBPHandleOnStopFire
-/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPFireWeapon AShooterWeapon::StartSecondaryActionEvent AShooterWeapon::BPWeaponZoom AShooterWeapon::ForceDisableCameraOverrides AShooterWeapon_Projectile::OnHideProjectile AShooterWeapon_Projectile::OnUnHideProjectile
+/// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex APrimalDinoCharacter::BlueprintCanAttack APrimalDinoCharacter::BlueprintCanRiderAttack APrimalDinoCharacter::BPOverrideGetAttackAnimationIndex
+/// @runs APrimalBuff::bUseBPHandleOnStartFire APrimalBuff::bUseBPHandleOnStopFire APrimalBuff::BPHandleOnStartAltFire
+/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPFireWeapon AShooterWeapon::StartSecondaryActionEvent AShooterWeapon::BPWeaponZoom AShooterWeapon::ForceDisableCameraOverrides AShooterWeapon::BPGetCrosshairColor AShooterWeapon_Projectile::OnHideProjectile AShooterWeapon_Projectile::OnUnHideProjectile
 fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                      primary: bool, previous: u32, current: u32, consumed: u32) {
     let down = (current & b.keys) != 0u32
@@ -29,6 +29,15 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
     else if b.owner == .Some(who) { b.owner = .None }
     else { return }
     if primary {
+        if down && host.is_a(who, "PrimalDinoCharacter") {
+            let can_atk = match host.raise(who, "BlueprintCanAttack", [.Int(0i32), .Float(0.0f32), .Float(0.0f32), .Object(.None)]) { .Some(.Bool(v)) => v, _ => true }
+            let can_rider = if can_atk && host.is_valid_object(who) {
+                match host.raise(who, "BlueprintCanRiderAttack", [.Int(0i32)]) { .Some(.Bool(v)) => v, _ => true }
+            } else { false }
+            if can_rider && host.is_valid_object(who) {
+                let _ = host.raise(who, "BPOverrideGetAttackAnimationIndex", [.Int(0i32), .Array([])])
+            }
+        }
         if down && host.is_a(who, "ShooterCharacter") {
             if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
                 let _ = host.raise(weapon, "ForceDisableCameraOverrides", [])

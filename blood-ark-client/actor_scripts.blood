@@ -286,8 +286,8 @@ fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, 
     }
 }
 
-/// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit, AShooterProjectile::BPInitializedVelocity
-/// @runs APrimalBuff::bUsesInstigator APrimalBuff::bUseBPSetupForInstigator APrimalBuff::BPInstigatorSleeped AShooterProjectile::BPInitializedVelocity
+/// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit, AShooterProjectile::BPInitializedVelocity, APrimalDinoCharacter::BPDinoPostBeginPlay, APrimalBuff::BPActivated
+/// @runs APrimalBuff::bUsesInstigator APrimalBuff::bUseBPSetupForInstigator APrimalBuff::BPInstigatorSleeped APrimalBuff::BPActivated APrimalDinoCharacter::BPDinoPostBeginPlay APrimalDinoCharacter::BPOnRepIsCharging AShooterProjectile::BPInitializedVelocity
 /// @runs AActor::UserConstructionScript AActor::BPPreInitializeComponents AActor::BPPostInitializeComponents AActor::ReceiveBeginPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str, said: WireSaid, news: Vec<WireNews>) {
     if s.actors.lookup(actor.guid) is .Some(id) { s.apply(id, said, news); return }
@@ -341,7 +341,7 @@ fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
 /// @runs APrimalDinoCharacter::RidingTick
 /// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomEvent
 /// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomState except AShooterCharacter
-/// @runs APrimalBuff::NextBuffTickTimeClient APrimalCharacter::NextBPTimerNonDedicated
+/// @runs APrimalBuff::NextBuffTickTimeClient APrimalBuff::BuffTickClient APrimalCharacter::NextBPTimerNonDedicated APrimalCharacter::BPTimerNonDedicated UAnimInstance::BlueprintUpdateAnimation UAnimInstance::BlueprintInitializeAnimation
 fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
     let (timers, latents) = s.host.tick_world_collect(dt)
     s.host.tick_actors(dt)
