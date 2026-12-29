@@ -313,3 +313,30 @@ test "dying calls require the matching receiver, event and enabled flag on the c
     let _ = runs.remove("APrimalBuff::bUsesInstigator")
     assert(actor_starts(client, runs, rows).len() == 1u64)
 }
+
+test "mount input needs the right button, event owner, enabled handler and live controller" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Mount::BPHandleControllerInitiatedAttack", "APrimalDinoCharacter", true),
+        client_entry("/Game/Mount::BPHandleOnStopTargeting", "APrimalDinoCharacter", true),
+        client_entry("/Game/Mount::BPAdjustAttackIndex", "APrimalDinoCharacter", true),
+        client_entry("/Game/Mount::BPHandleOnStopFire", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPHandleOnStopFire", "APrimalBuff", true),
+        client_entry("/Game/Other::BPHandleOnStopFire", "AActor", true),
+    ] }
+    let rows = "/Game/Mount\tbAllowRiding\t/Game/Mount::BPHandleControllerInitiatedAttack\n/Game/Mount\tbAllowRiding\t/Game/Mount::BPHandleOnStopTargeting\n/Game/Mount\tbUseBPAdjustAttackIndex\t/Game/Mount::BPAdjustAttackIndex\n/Game/Mount\tbAllowRiding\t/Game/Mount::BPHandleOnStopFire\n/Game/Buff\tbUseBPHandleOnStopFire\t/Game/Buff::BPHandleOnStopFire\n/Game/Mount\tbAllowRiding\t/Game/Other::BPHandleOnStopFire"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "APawn::InputDelegateBinding", "APrimalDinoCharacter::OnControllerInitiatedAttack",
+                 "APrimalDinoCharacter::bUseBPAdjustAttackIndex", "APrimalBuff::bUseBPHandleOnStopFire"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("AShooterPlayerController::OnStartTargeting")
+    let secondary = actor_starts(client, runs, rows)
+    assert(secondary.len() == 3u64 && secondary.contains("/Game/Mount::BPHandleOnStopTargeting"))
+    let _ = runs.insert("AShooterPlayerController::OnStartFire")
+    assert(actor_starts(client, runs, rows).len() == 4u64)
+    let _ = runs.insert("APrimalBuff::bUsesInstigator")
+    let both = actor_starts(client, runs, rows)
+    assert(both.len() == 5u64 && !both.contains("/Game/Other::BPHandleOnStopFire"))
+    assert(actor_starts(client, runs, rows.replace("bUseBPAdjustAttackIndex", "bAllowRiding")).len() == 4u64)
+    let _ = runs.remove("APawn::InputDelegateBinding")
+    assert(actor_starts(client, runs, rows).is_empty())
+}

@@ -82,6 +82,84 @@ pub struct CreatureLifecycle {
     pub client_rot_interp_speed: f32
     pub snapshot_scale: f32
     pub tpv_camera_offset_mult: f32
+    /// Taming, claiming, water death, fleeing, dragging and IK/HUD metadata.
+    pub auto_tameable: bool
+    pub wild_baby_age_weight: f32
+    pub maintain_horiz_ground_vel: bool
+    pub slope_bias_max_capsule_pct: f32
+    pub only_tick_rendered_keep_dedi: bool
+    pub use_bp_notify_bumped: bool
+    pub deprecate_dino: bool
+    pub use_bp_custom_relevant: bool
+    pub check_bp_allow_claiming: bool
+    pub wild_allow_target_neutral_structs: bool
+    pub footsteps_max_range: f32
+    pub melee_blocked_by_stationary: bool
+    pub component_mass_scale: f32
+    pub unsubmerged_water_mode: u8
+    pub retain_carried_on_dismount: bool
+    pub max_drag_distance: f32
+    pub use_poop_anim_notify: bool
+    pub ragdoll_death_impulse_scaler: f32
+    pub ragdoll_retain_anims: bool
+    pub force_draw_hud: bool
+    pub draw_health_bar: bool
+    pub can_push_others: bool
+    pub break_flee_health_pct: f32
+    pub die_if_left_water: bool
+    pub effector_interp_speed: f32
+    pub require_accel_for_controller_rot: bool
+    pub use_custom_health_bar_color: bool
+    pub use_bp_override_floating_hud: bool
+    pub use_bp_tamed_tick: bool
+    pub use_bp_override_access_inv: bool
+    pub tpv_structure_placing_height_mult: f32
+    pub always_update_aim_offset: bool
+    pub dist_from_ground_start_ik: f32
+    pub dist_from_ground_start_ik_bias: f32
+    pub force_simple_ik: bool
+    pub leg_limit_ratio_cyl_height: f32
+    /// Wave-3 creature gang, mating, turret-ignore, movement, gravity & IK rules.
+    pub max_impulse_vel_z: f32
+    pub force_update_values_limit: f32
+    pub ik_interp_speed: f32
+    pub ik_interp_speed_up: f32
+    pub client_rot_interp_mult_ground: f32
+    pub human_ik_bone_mod_scalars: bool
+    pub dino_ik_use_leg_limits: bool
+    pub ragdoll_rep_interval: f32
+    pub dino_ik_anim_leg_z_offset: bool
+    pub gravity_scale: f32
+    pub carried_baby_size_override: f32
+    pub prevent_hurt_anim: bool
+    pub prevent_neuter: bool
+    pub use_root_loc_swim_offset: bool
+    pub use_bp_mount_state_changed: bool
+    pub use_bp_play_dying: bool
+    pub flyer_dont_auto_land_dismount: bool
+    pub use_bp_notify_bumped_pawn: bool
+    pub dino_ik_slope_root_offset: f32
+    pub dino_ik_slope_root_mult: bool
+    pub ik_root_offset_interp_speed: f32
+    pub prevent_water_hop_plane_offset: f32
+    pub wild_ignored_by_turrets: bool
+    pub force_disable_physics_dedi: bool
+    pub only_poop_anim_walking: bool
+    pub dmg_notify_team_aggro_mult: f32
+    pub tamed_swim_accel_z_mult: f32
+    pub baby_prevent_exiting_water: bool
+    pub gang_damage: f32
+    pub gang_damage_resistance: f32
+    pub max_pct_capsule_ik: f32
+    pub prevent_wild_trapping: bool
+    pub female_mating_range_add: f32
+    pub use_tamed_visible_comps: bool
+    pub backwards_max_speed_mult: f32
+    pub location_based_attack: bool
+    pub simple_ik_rate: f32
+    pub ik_feet_align_interp: f32
+    pub glide_when_mounted: bool
+    pub debug_ik: bool
 }
 
 /// Native constructor defaults from `APrimalCharacter` and `APrimalDinoCharacter`.
@@ -155,6 +233,82 @@ pub fn CreatureLifecycle.native() -> CreatureLifecycle {
         client_rot_interp_speed: 10.0f32,
         snapshot_scale: 1.0f32,
         tpv_camera_offset_mult: 1.0f32,
+        auto_tameable: false,
+        wild_baby_age_weight: 0.0f32,
+        maintain_horiz_ground_vel: true,
+        slope_bias_max_capsule_pct: 0.0f32,
+        only_tick_rendered_keep_dedi: false,
+        use_bp_notify_bumped: false,
+        deprecate_dino: false,
+        use_bp_custom_relevant: false,
+        check_bp_allow_claiming: false,
+        wild_allow_target_neutral_structs: false,
+        footsteps_max_range: 0.0f32,
+        melee_blocked_by_stationary: false,
+        component_mass_scale: 1.0f32,
+        unsubmerged_water_mode: MODE_WALKING,
+        retain_carried_on_dismount: false,
+        max_drag_distance: 0.0f32,
+        use_poop_anim_notify: false,
+        ragdoll_death_impulse_scaler: 1.0f32,
+        ragdoll_retain_anims: false,
+        force_draw_hud: false,
+        draw_health_bar: false,
+        can_push_others: true,
+        break_flee_health_pct: 0.0f32,
+        die_if_left_water: false,
+        effector_interp_speed: 0.0f32,
+        require_accel_for_controller_rot: false,
+        use_custom_health_bar_color: false,
+        use_bp_override_floating_hud: false,
+        use_bp_tamed_tick: false,
+        use_bp_override_access_inv: false,
+        tpv_structure_placing_height_mult: 1.0f32,
+        always_update_aim_offset: false,
+        dist_from_ground_start_ik: 0.0f32,
+        dist_from_ground_start_ik_bias: 0.0f32,
+        force_simple_ik: false,
+        leg_limit_ratio_cyl_height: 0.0f32,
+        max_impulse_vel_z: 0.0f32,
+        force_update_values_limit: 0.0f32,
+        ik_interp_speed: 0.0f32,
+        ik_interp_speed_up: 0.0f32,
+        client_rot_interp_mult_ground: 1.0f32,
+        human_ik_bone_mod_scalars: false,
+        dino_ik_use_leg_limits: false,
+        ragdoll_rep_interval: 0.0f32,
+        dino_ik_anim_leg_z_offset: false,
+        gravity_scale: 1.0f32,
+        carried_baby_size_override: 0.0f32,
+        prevent_hurt_anim: false,
+        prevent_neuter: false,
+        use_root_loc_swim_offset: false,
+        use_bp_mount_state_changed: false,
+        use_bp_play_dying: false,
+        flyer_dont_auto_land_dismount: false,
+        use_bp_notify_bumped_pawn: false,
+        dino_ik_slope_root_offset: 0.0f32,
+        dino_ik_slope_root_mult: false,
+        ik_root_offset_interp_speed: 0.0f32,
+        prevent_water_hop_plane_offset: 0.0f32,
+        wild_ignored_by_turrets: false,
+        force_disable_physics_dedi: false,
+        only_poop_anim_walking: false,
+        dmg_notify_team_aggro_mult: 0.5f32,
+        tamed_swim_accel_z_mult: 1.0f32,
+        baby_prevent_exiting_water: false,
+        gang_damage: 0.0f32,
+        gang_damage_resistance: 0.0f32,
+        max_pct_capsule_ik: 0.0f32,
+        prevent_wild_trapping: false,
+        female_mating_range_add: 0.0f32,
+        use_tamed_visible_comps: false,
+        backwards_max_speed_mult: 1.0f32,
+        location_based_attack: false,
+        simple_ik_rate: 0.0f32,
+        ik_feet_align_interp: 0.0f32,
+        glide_when_mounted: false,
+        debug_ik: false,
     }
 }
 
@@ -179,6 +333,22 @@ pub struct CreatureAssetRefs {
     pub targetable_damage_fx_phys_mat: str
     pub ik_legs_count: u64
     pub has_shape_color: bool
+    pub tamed_ai_controller_override: str
+    pub attack_los_socket_name: str
+    pub drag_bone_name: str
+    pub hide_bone_names_count: u64
+    pub sleep_consume_food_anim: str
+    pub jump_anim: str
+    pub start_riding_anim_override: str
+    pub stop_riding_anim_override: str
+    pub attack_offset: Vec3
+    pub floating_hud_world_offset: Vec3
+    pub landed_anim: str
+    pub hud_overlay_tooltip_widget: str
+    pub root_loc_swim_offset: Vec3
+    pub ik_ground_plane_overrides_count: u64
+    pub ik_root_adjustment_points_count: u64
+    pub mount_char_socket_name: str
 }
 
 /// Reads cooked water movement mode (`DefaultWaterMovementMode`), defaulting to `MODE_SWIMMING`.
@@ -263,6 +433,82 @@ pub fn read_creature_lifecycle(body: Vec<ChainLink>, movement: ClassSettings) ->
         client_rot_interp_speed: chain_f32(body, "ClientRotationInterpSpeed", 0i32, n.client_rot_interp_speed),
         snapshot_scale: chain_f32(body, "SnapshotScale", 0i32, n.snapshot_scale),
         tpv_camera_offset_mult: chain_f32(body, "TPVCameraOffsetMultiplier", 0i32, n.tpv_camera_offset_mult),
+        auto_tameable: chain_mark(body, "bAutoTameable", n.auto_tameable),
+        wild_baby_age_weight: chain_f32(body, "WildBabyAgeWeight", 0i32, n.wild_baby_age_weight),
+        maintain_horiz_ground_vel: movement.on("bMaintainHorizontalGroundVelocity"),
+        slope_bias_max_capsule_pct: chain_f32(body, "SlopeBiasForMaxCapsulePercent", 0i32, n.slope_bias_max_capsule_pct),
+        only_tick_rendered_keep_dedi: chain_mark(body, "bOnlyTickWhenRenderedDontDisableOnDedicatedServer", n.only_tick_rendered_keep_dedi),
+        use_bp_notify_bumped: chain_mark(body, "bUseBPNotifyBumpedByPawn", n.use_bp_notify_bumped),
+        deprecate_dino: chain_mark(body, "bDeprecateDino", n.deprecate_dino),
+        use_bp_custom_relevant: chain_mark(body, "bUseBPCustomIsRelevantForClient", n.use_bp_custom_relevant),
+        check_bp_allow_claiming: chain_mark(body, "bCheckBPAllowClaiming", n.check_bp_allow_claiming),
+        wild_allow_target_neutral_structs: chain_mark(body, "bWildAllowTargetingNeutralStructures", n.wild_allow_target_neutral_structs),
+        footsteps_max_range: chain_f32(body, "FootstepsMaxRange", 0i32, n.footsteps_max_range),
+        melee_blocked_by_stationary: chain_mark(body, "bMeleeSwingDamageBlockedByAllStationaryObjects", n.melee_blocked_by_stationary),
+        component_mass_scale: chain_f32(body, "ComponentMassScale", 0i32, n.component_mass_scale),
+        unsubmerged_water_mode: if chain_count(body, "UnSubmergedWaterMovementMode", 1i32) == 3i32 { MODE_SWIMMING } else { MODE_WALKING },
+        retain_carried_on_dismount: chain_mark(body, "bRetainCarriedCharacterOnDismount", n.retain_carried_on_dismount),
+        max_drag_distance: chain_f32(body, "MaxDragDistance", 0i32, n.max_drag_distance),
+        use_poop_anim_notify: chain_mark(body, "bUsePoopAnimationNotify", n.use_poop_anim_notify),
+        ragdoll_death_impulse_scaler: chain_f32(body, "RagdollDeathImpulseScaler", 0i32, n.ragdoll_death_impulse_scaler),
+        ragdoll_retain_anims: chain_mark(body, "bRagdollRetainAnimations", n.ragdoll_retain_anims),
+        force_draw_hud: chain_mark(body, "bForceDrawHUD", n.force_draw_hud),
+        draw_health_bar: chain_mark(body, "bDrawHealthBar", n.draw_health_bar),
+        can_push_others: chain_mark(body, "bCanPushOthers", n.can_push_others),
+        break_flee_health_pct: chain_f32(body, "BreakFleeHealthPercentage", 0i32, n.break_flee_health_pct),
+        die_if_left_water: chain_mark(body, "bDieIfLeftWater", n.die_if_left_water),
+        effector_interp_speed: chain_f32(body, "EffectorInterpSpeed", 0i32, n.effector_interp_speed),
+        require_accel_for_controller_rot: movement.on("bRequireAccelerationForUseControllerDesiredRotation"),
+        use_custom_health_bar_color: chain_mark(body, "bUseCustomHealthBarColor", n.use_custom_health_bar_color),
+        use_bp_override_floating_hud: chain_mark(body, "bUseBPOverrideFloatingHUDLocation", n.use_bp_override_floating_hud),
+        use_bp_tamed_tick: chain_mark(body, "bUseBPTamedTick", n.use_bp_tamed_tick),
+        use_bp_override_access_inv: chain_mark(body, "bUseBPOverrideAccessInventoryInput", n.use_bp_override_access_inv),
+        tpv_structure_placing_height_mult: chain_f32(body, "TPVStructurePlacingHeightMultiplier", 0i32, n.tpv_structure_placing_height_mult),
+        always_update_aim_offset: chain_mark(body, "bAlwaysUpdateAimOffsetInterpolation", n.always_update_aim_offset),
+        dist_from_ground_start_ik: chain_f32(body, "DistanceFromGroundToStartIK", 0i32, n.dist_from_ground_start_ik),
+        dist_from_ground_start_ik_bias: chain_f32(body, "DistanceFromGroundToStartIKBias", 0i32, n.dist_from_ground_start_ik_bias),
+        force_simple_ik: chain_mark(body, "bForceSimpleIK", n.force_simple_ik),
+        leg_limit_ratio_cyl_height: chain_f32(body, "LegLimitRatioFromCylinderHeight", 0i32, n.leg_limit_ratio_cyl_height),
+        max_impulse_vel_z: movement.number_or("MaxImpulseVelocityZ", n.max_impulse_vel_z),
+        force_update_values_limit: chain_f32(body, "ForceUpdateValuesTimeLimit", 0i32, n.force_update_values_limit),
+        ik_interp_speed: chain_f32(body, "IkInterpSpeed", 0i32, n.ik_interp_speed),
+        ik_interp_speed_up: chain_f32(body, "IkInterpSpeedUp", 0i32, n.ik_interp_speed_up),
+        client_rot_interp_mult_ground: chain_f32(body, "ClientRotationInterpSpeedMultiplierGround", 0i32, n.client_rot_interp_mult_ground),
+        human_ik_bone_mod_scalars: chain_mark(body, "bHumanIKUseBoneModiferLegScalars", n.human_ik_bone_mod_scalars),
+        dino_ik_use_leg_limits: chain_mark(body, "bDinoIKUseLegLimits", n.dino_ik_use_leg_limits),
+        ragdoll_rep_interval: chain_f32(body, "RagdollReplicationInterval", 0i32, n.ragdoll_rep_interval),
+        dino_ik_anim_leg_z_offset: chain_mark(body, "bDinoIKAnimationLegZOffseting", n.dino_ik_anim_leg_z_offset),
+        gravity_scale: movement.number_or("GravityScale", n.gravity_scale),
+        carried_baby_size_override: chain_f32(body, "CarriedAsBabyPassengerSizeLimitOverride", 0i32, n.carried_baby_size_override),
+        prevent_hurt_anim: chain_mark(body, "bPreventHurtAnim", n.prevent_hurt_anim),
+        prevent_neuter: chain_mark(body, "bPreventNeuter", n.prevent_neuter),
+        use_root_loc_swim_offset: chain_mark(body, "bUseRootLocSwimOffset", n.use_root_loc_swim_offset),
+        use_bp_mount_state_changed: chain_mark(body, "bUseBPOnMountStateChanged", n.use_bp_mount_state_changed),
+        use_bp_play_dying: chain_mark(body, "bUseBPPlayDying", n.use_bp_play_dying),
+        flyer_dont_auto_land_dismount: chain_mark(body, "bFlyerDontAutoLandOnDismount", n.flyer_dont_auto_land_dismount),
+        use_bp_notify_bumped_pawn: chain_mark(body, "bUseBPNotifyBumpedPawn", n.use_bp_notify_bumped_pawn),
+        dino_ik_slope_root_offset: chain_f32(body, "DinoIKSlopeMatchingRootHeightOffset", 0i32, n.dino_ik_slope_root_offset),
+        dino_ik_slope_root_mult: chain_mark(body, "bDinoIKSlopeMatchingRootHeightOffsetMultiplier", n.dino_ik_slope_root_mult),
+        ik_root_offset_interp_speed: chain_f32(body, "IkRootOffsetInterpSpeed", 0i32, n.ik_root_offset_interp_speed),
+        prevent_water_hop_plane_offset: movement.number_or("PreventWaterHoppingPlaneOffset", n.prevent_water_hop_plane_offset),
+        wild_ignored_by_turrets: chain_mark(body, "bWildIgnoredByAutoTurrets", n.wild_ignored_by_turrets),
+        force_disable_physics_dedi: chain_mark(body, "bForceDisablePhysicsOnDediServer", n.force_disable_physics_dedi),
+        only_poop_anim_walking: chain_mark(body, "bOnlyPlayPoopAnimWhileWalking", n.only_poop_anim_walking),
+        dmg_notify_team_aggro_mult: chain_f32(body, "DamageNotifyTeamAggroMultiplier", 0i32, n.dmg_notify_team_aggro_mult),
+        tamed_swim_accel_z_mult: movement.number_or("TamedSwimmingAccelZMultiplier", n.tamed_swim_accel_z_mult),
+        baby_prevent_exiting_water: chain_mark(body, "bBabyPreventExitingWater", n.baby_prevent_exiting_water),
+        gang_damage: chain_f32(body, "GangDamage", 0i32, n.gang_damage),
+        gang_damage_resistance: chain_f32(body, "GangDamageResistance", 0i32, n.gang_damage_resistance),
+        max_pct_capsule_ik: chain_f32(body, "MaxPercentOfCapsulHeightAllowedForIK", 0i32, n.max_pct_capsule_ik),
+        prevent_wild_trapping: chain_mark(body, "bPreventWildTrapping", n.prevent_wild_trapping),
+        female_mating_range_add: chain_f32(body, "FemaleMatingRangeAddition", 0i32, n.female_mating_range_add),
+        use_tamed_visible_comps: chain_mark(body, "bUseTamedVisibleComponents", n.use_tamed_visible_comps),
+        backwards_max_speed_mult: movement.number_or("BackwardsMaxSpeedMultiplier", n.backwards_max_speed_mult),
+        location_based_attack: chain_mark(body, "bLocationBasedAttack", n.location_based_attack),
+        simple_ik_rate: chain_f32(body, "SimpleIkRate", 0i32, n.simple_ik_rate),
+        ik_feet_align_interp: chain_f32(body, "IkFeetAlignmentInterpSpeed", 0i32, n.ik_feet_align_interp),
+        glide_when_mounted: chain_mark(body, "bGlideWhenMounted", n.glide_when_mounted),
+        debug_ik: chain_mark(body, "bDebugIK", n.debug_ik),
     }
 }
 
@@ -291,6 +537,22 @@ pub fn read_creature_asset_refs(body: Vec<ChainLink>) -> CreatureAssetRefs {
         targetable_damage_fx_phys_mat: chain_object(body, "TargetableDamageFXDefaultPhysMaterial"),
         ik_legs_count: match chain_value(body, "IkLegs", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
         has_shape_color: chain_value(body, "ShapeColor", 0i32).is_some(),
+        tamed_ai_controller_override: chain_object(body, "TamedAIControllerOverride"),
+        attack_los_socket_name: match chain_value(body, "AttackLineOfSightMeshSocketName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        drag_bone_name: match chain_value(body, "DragBoneName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        hide_bone_names_count: match chain_value(body, "HideBoneNames", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        sleep_consume_food_anim: chain_object(body, "SleepConsumeFoodAnim"),
+        jump_anim: chain_object(body, "JumpAnim"),
+        start_riding_anim_override: chain_object(body, "StartRidingAnimOverride"),
+        stop_riding_anim_override: chain_object(body, "StopRidingAnimOverride"),
+        attack_offset: chain_vec3(body, "AttackOffset"),
+        floating_hud_world_offset: chain_vec3(body, "FloatingHUDTextWorldOffset"),
+        landed_anim: chain_object(body, "LandedAnim"),
+        hud_overlay_tooltip_widget: chain_object(body, "HUDOverlayToolTipWidget"),
+        root_loc_swim_offset: chain_vec3(body, "RootLocSwimOffset"),
+        ik_ground_plane_overrides_count: match chain_value(body, "IkGroundPlaneOverrides", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        ik_root_adjustment_points_count: match chain_value(body, "IkRootAdjustmentPoints", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        mount_char_socket_name: match chain_value(body, "MountCharacterSocketName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
     }
 }
 

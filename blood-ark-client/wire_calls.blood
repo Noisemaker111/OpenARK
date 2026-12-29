@@ -43,10 +43,16 @@ fn ClientBitWriter.write_call(mut body: ClientBitWriter, class: str, name: str, 
     assert found.is_some()
     let .Some(call) = found else { return }
     assert call.words.len() == words.len()
+    body.write_numbered_call(call, wire_sizes(class, c.fields), words) catch { ClientNetError { .. } => assert false }
+}
+
+/// A native call keeps its field number on a Blueprint subclass. The range of
+/// that number includes the subclass's own replicated properties and methods.
+fn ClientBitWriter.write_numbered_call(mut body: ClientBitWriter, call: WireCall, limit: u32, words: Vec<WireValue>) fails { ClientNetError } {
     let params = ClientBitWriter.new()
-    call.write(mut params, words, WireItems.none()) catch { ClientNetError { .. } => assert false }
+    call.write(mut params, words, WireItems.none())?
     let rpc = ClientBitWriter.new()
-    rpc.write_int_wrapped(call.field, wire_sizes(class, c.fields))
+    rpc.write_int_wrapped(call.field, limit)
     rpc.write_int_packed(params.num_bits.to_u32())
     rpc.write_bits(params.buf.view_of(), params.num_bits)
     body.write_int_packed(rpc.num_bits.to_u32())

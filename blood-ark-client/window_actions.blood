@@ -11,6 +11,7 @@ fn handle_hotbar_and_fire(
     dirs: ArkGameDirs,
     max_tex: u64,
     inv_ui_on: bool,
+    ui_busy: bool,
     mut sounds: GameSounds,
     mut live_sess_opt: Option<LiveUdpSession>,
     mut umg_inv: UmgInventoryUi,
@@ -81,6 +82,13 @@ fn handle_hotbar_and_fire(
                     }
                 }
             }
+            // Decide the receiver once, before polling another network frame.
+            // A mount's attack must never also fire the survivor's weapon.
+            let mounted = false
+            if std.mem.replace(mut live_sess_opt, .None) is .Some(session) {
+                mounted = session.send_script_input(pst, inv_ui_on || ui_busy || hotbar_clicked || build.kind != 0u16)
+                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move session)))
+            }
             // Build mode wheel rotation and RMB cancel
             if !inv_ui_on && build.kind != 0u16 {
                 if pst.wheel_delta != 0i32 { build.rotate_by_wheel(pst.wheel_delta) }
@@ -92,6 +100,7 @@ fn handle_hotbar_and_fire(
             // Live LMB primary weapon fire (`ServerFireProjectileEx`/`ServerFireProjectile` for ranged,
             // `ServerStartWeaponFire` 343 + `ServerStartWeaponAltFire` 342 for melee/harvest) + swing/recoil animation
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
+            if mounted && build.kind == 0u16 { prev_lmb_down = false; return }
             let active_wname = if vm_bank_opt is .Some(b) { b.active_weapon_name.clone() } else { "" }
             let proj_fam = catalog_projectile_family(active_wname)
             if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked && build.kind != 0u16 {

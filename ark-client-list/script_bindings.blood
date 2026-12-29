@@ -176,7 +176,19 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
         if clock && !runs.contains("AActor::ReceiveTick") { continue }
         let jump = event == "BPOnStartJump" || event == "BPOnStopJump" || event == "BP_OnJumpPressed" ||
             event == "BP_OnJumpReleased" || event == "BPPreventOnStartJump"
-        if jump && !runs.contains("APawn::InputDelegateBinding") { continue }
+        let primary = event == "BPHandleOnStartFire" || event == "BPHandleOnStopFire"
+        let secondary = event == "BPHandleOnStopTargeting"
+        let attack = event == "BPHandleControllerInitiatedAttack" || event == "BPAdjustAttackIndex" || event == "InterceptInputEvent"
+        let button = primary || secondary || attack
+        if (jump || button) && !runs.contains("APawn::InputDelegateBinding") { continue }
+        if button {
+            let fire = runs.contains("AShooterPlayerController::OnStartFire")
+            let aim = runs.contains("AShooterPlayerController::OnStartTargeting")
+            if primary && !fire || secondary && !aim || attack && !fire && !aim { continue }
+            if primary && flag == "bUse$event" {
+                if !runs.contains("APrimalBuff::bUsesInstigator") { continue }
+            } else if !runs.contains("APrimalDinoCharacter::OnControllerInitiatedAttack") { continue }
+        }
         let attached = event == "BPPreventInstigatorMovementMode" || event == "BPOnInstigatorMovementModeChangedNotify" || event == "BPPreventOnStartJump"
         if attached && !runs.contains("APrimalBuff::bUsesInstigator") { continue }
         let dying = event == "BlueprintPlayDying" || event == "BPInstigatorDied"
@@ -189,6 +201,10 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
             else if event == "BPDeactivated" && flag == "bUseBPDeactivated" { ("APrimalBuff", "bUseBPDeactivated") }
             else if event == "BPOnMovementModeChangedNotify" && flag == "bUseBPOnMovementModeChangedNotify" { ("APrimalCharacter", flag.clone()) }
             else if attached && flag == "bUse$event" { ("APrimalBuff", flag.clone()) }
+            else if primary && flag == "bUse$event" { ("APrimalBuff", flag.clone()) }
+            else if event == "BPAdjustAttackIndex" && flag == "bUseBPAdjustAttackIndex" { ("APrimalDinoCharacter", flag.clone()) }
+            else if (event == "BPHandleControllerInitiatedAttack" || event == "BPHandleOnStopFire" || secondary || event == "InterceptInputEvent")
+                && flag == "bAllowRiding" { ("APrimalDinoCharacter", "OnControllerInitiatedAttack") }
             else if (event == "BPOnStartJump" || event == "BPOnStopJump") && flag == "bAllowRiding" { ("APrimalDinoCharacter", flag.clone()) }
             else if (event == "BP_OnJumpPressed" || event == "BP_OnJumpReleased") && flag == "bUseBlueprintJumpInputEvents" { ("APrimalCharacter", flag.clone()) }
             else if event == "BPClientDoMultiUse" && flag == "bBlueprintMultiUseEntries"
@@ -205,7 +221,7 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
         for _ in 0..64u64 {
             if runs.contains("not $at::UserConstructionScript") || runs.contains("not $at::$hook") || clock && runs.contains("not $at::ReceiveTick") { break }
             if at == owner { defines = true }
-            if jump && runs.contains("not $at::InputDelegateBinding") { break }
+            if (jump || button) && runs.contains("not $at::InputDelegateBinding") { break }
             if at == "APrimalDinoCharacter" || at == "AShooterCharacter" { controlled = true }
             if menu && (at == "APrimalBuff" || at == "APrimalCharacter" || at == "APrimalStructure")
                 && runs.contains("$at::$hook") { dispatched = true }

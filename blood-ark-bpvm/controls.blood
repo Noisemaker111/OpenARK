@@ -26,10 +26,19 @@ fn ArkNativeHost.controls_attack(mut host: ArkNativeHost, who: ObjectId, asked: 
         if charges || (!burdened && host.way_of_moving(who) != MOVE_FALLING) { host.toggle_charge(who); return }
     }
     let .Some(how) = host.attack_of(who, which) else { return }
+    // The client only checks a status it actually received. The server makes
+    // the authoritative stamina and rider checks when it receives the request.
+    if !host.is_server && how.get_struct_field("bPreventWhenInsufficientStamina").as_bool() {
+        if host.statuses.get_view(who.id) is .Some(state) && state.current_values.len() > STAT_STAMINA {
+            let cost = how.get_struct_field("StaminaCost").as_f32()
+            if cost <= 0.0f32 { cost = host.held_num(who, "MeleeAttackStaminaCost") }
+            if state.current_values[STAT_STAMINA] < cost { return }
+        }
+    }
     let aims = how.get_struct_field("SetAttackTargetTime").as_f32()
     if aims > 0.0f32 { host.keep(who, "EndAttackTargetTime", .Double(host.world_time_seconds() + aims.to_f64())) }
     // One that is really ridden attacks in the world; its class is asked there whether its rider may.
-    if !host.lists_nobody && host.held_flag(who, "bHasRider") { host.asked.push(AskedOfServer { what: "Attack", who, amount: which }) }
+    if !host.lists_nobody && (!host.is_server || host.held_flag(who, "bHasRider")) { host.asked.push(AskedOfServer { what: "Attack", who, amount: which }) }
     else { let _ = host.try_native(who, "ServerRequestAttack", [.Int(which)]) }
     let leaps = host.held(who, "RidingAttackExtraVelocity").as_vector()
     if host.held_flag(who, "bHasRider") && leaps.len() > 0.0f32 { let _ = host.set_named_timer(who, RIDING_LEAP, host.held_num(who, "RidingAttackExtraVelocityDelay"), false) }
@@ -133,4 +142,16 @@ fn ArkNativeHost.fire_button(mut host: ArkNativeHost, who: ObjectId, down: bool,
         host.keep(who, "bLocalPrimaryAttackPressed", .Bool(false))
         let _ = host.raise(who, "BPHandleOnStopFire", [])
     } else { host.tell_buffs(who, "bUseBPHandleOnStopFire", "BPHandleOnStopFire", [gamepad]) }
+}
+
+/// The second attack can be walking-only. ARK uses the third one off the ground
+/// only when both slots exist. The release always belongs to the original pawn.
+/// @derived ShooterGame.pdb APrimalCharacter::OnStartTargeting, OnStopTargeting, APrimalDinoCharacter::OnStartTargeting, OnStopTargeting
+pub fn ArkNativeHost.mount_targeting(mut host: ArkNativeHost, who: ObjectId, down: bool) {
+    host.hear_button(who, if down { "TargetingPressed" } else { "TargetingReleased" })
+    if !host.is_valid_object(who) { return }
+    if !down { let _ = host.raise(who, "BPHandleOnStopTargeting", []); return }
+    let alternate = host.held(who, "AttackInfos") is .Array(attacks) && attacks.len() > 2u64
+        && attacks[1].get_struct_field("bRequiresWalking").as_bool() && host.way_of_moving(who) != MOVE_WALKING
+    host.controls_attack(who, if alternate { 2i32 } else { 1i32 })
 }
