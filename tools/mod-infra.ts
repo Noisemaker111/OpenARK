@@ -20,7 +20,7 @@ export const MANIFEST_FILE = "blood/panel/builtin_mods.blood";
 const PANEL_SETTINGS = "blood/panel/settings.blood";
 const CATALOGS = ["ark-render/crates/panel/static/settings.json", "blood/panel/catalog_data.blood"];
 const CONTRACTS = "helpers/ark-contracts/src";
-const SOURCE_ROOTS = ["ark-render/crates", "installer/src", "blood", "openark-blood-ui"];
+const SOURCE_ROOTS = ["ark-render/crates", "blood", "openark-blood-ui"];
 const WATCHER_ROOT = "ark-render/crates/livemods/src";
 
 /** Code that asks Steam for a mod, or tells ARK's installer to (which deletes the `.mod` of one it cannot find). */
@@ -31,7 +31,6 @@ export const WORKSHOP_GUARDS: Record<string, { file: string; line: string }[]> =
   "ark-render/crates/panel/src/modinstall.rs": [{ file: "ark-render/crates/panel/src/modinstall.rs", line: "id.to_string() == crate::config::DINO_BOOKS_MOD_ID" }],
   "ark-render/crates/ark-render/src/modsync/anon.rs": [{ file: "ark-render/crates/ark-render/src/modsync.rs", line: "builtin_mods::try_ensure_ready(w.id) || mod_ready(w)" }],
   "openark-blood-ui/mod_install.blood": [{ file: "openark-blood-ui/mod_install.blood", line: "if is_builtin_mod(m.id) { continue }" }],
-  "installer/src/workshop_install.rs": [{ file: "installer/src/workshop_install.rs", line: ".filter(|(id, _, _)| !crate::builtin_mods::is_builtin(*id))" }],
 };
 
 const WORLD_SAVE = /SavedArks|join\("Saved"\)|\.ark"/;

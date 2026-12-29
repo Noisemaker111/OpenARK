@@ -72,7 +72,6 @@ export function planDevChecks(
   let runPerf = Boolean(opts.all);
 
   const winArkRender = new Set<string>();
-  const winInstaller = new Set<string>();
   const linuxArkCheck = new Set<string>();
   const linuxArkTest = new Set<string>();
   const linuxGames = new Map<string, string>(); // workspace -> crate
@@ -82,7 +81,6 @@ export function planDevChecks(
   if (opts.all) {
     winArkRender.add("ark-render");
     winArkRender.add("ark-loader");
-    winInstaller.add("ark-patcher");
     linuxArkCheck.add("livemods");
     linuxArkCheck.add("arkfix");
     linuxArkCheck.add("ark-ui");
@@ -149,12 +147,7 @@ export function planDevChecks(
     if (f.startsWith("helpers/ark-contracts/")) {
       winArkRender.add("ark-render");
       winArkRender.add("ark-loader");
-      winInstaller.add("ark-patcher");
       linuxArkCheck.add("ark-panel");
-    } else if (f.startsWith("helpers/steam-content/")) {
-      winInstaller.add("ark-patcher");
-    } else if (f.startsWith("installer/")) {
-      winInstaller.add("ark-patcher");
     } else if (f.startsWith("games/evolved/")) {
       const crate = /^games\/evolved\/([^/]+)\//.exec(f)?.[1];
       if (crate) {
@@ -187,7 +180,6 @@ export function planDevChecks(
 
   const winCrates: { workspace: string; crates: string[] }[] = [];
   if (winArkRender.size) winCrates.push({ workspace: "ark-render", crates: [...winArkRender].sort() });
-  if (winInstaller.size) winCrates.push({ workspace: "installer", crates: [...winInstaller].sort() });
 
   const linuxChecks: { workspace: string; checkCrates: string[]; testCrates: string[] }[] = [];
   if (linuxArkCheck.size || linuxArkTest.size) {

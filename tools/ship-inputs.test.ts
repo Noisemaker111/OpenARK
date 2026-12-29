@@ -28,6 +28,6 @@ describe("lanes", () => {
 
 test("every file a shipped crate embeds is there: a change to one alone builds no Rust in the queue (door.json)", () => {
   const files = embeddedFiles(root, shippedCrates(root));
-  expect(files).toContain("ark-render/tools/mod/spell-book/dist/999000095/T_DinoTome_Metal.uasset");
+  expect(files).toContain("ark-render/tools/mod/spell-book/art/arms.json");
   expect(files.filter((f) => !existsSync(join(root, f)))).toEqual([]);
 });

@@ -26,11 +26,10 @@ describe("dev-check multi-platform planner", () => {
     expect(plan.linuxChecks[0]!.testCrates).toContain("ark-ui");
   });
 
-  test("a shared ark-contracts edit fans out to ark-render, ark-loader, ark-patcher, and ark-panel", () => {
+  test("a shared ark-contracts edit fans out to ark-render, ark-loader, and ark-panel", () => {
     const plan = planDevChecks(["helpers/ark-contracts/src/lib.rs"]);
     expect(plan.winCrates).toEqual([
       { workspace: "ark-render", crates: ["ark-loader", "ark-render"] },
-      { workspace: "installer", crates: ["ark-patcher"] },
     ]);
     expect(plan.linuxChecks[0]!.checkCrates).toContain("ark-panel");
   });
