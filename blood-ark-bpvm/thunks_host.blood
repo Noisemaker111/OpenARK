@@ -1478,8 +1478,8 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                     StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
                 ] }
             }
-            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying, APrimalTargetableActor::BPHitEffect (0x13843a0)
-            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent APrimalTargetableActor::BPHitEffect
+            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying, APrimalTargetableActor::BPHitEffect (0x13843a0), BPDied (0x1384300)
+            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent APrimalTargetableActor::BPHitEffect APrimalTargetableActor::BPDied
             if host.is_a(victim, "PrimalTargetableActor") && host.held_flag(victim, "bUseBPHitEffect") {
                 let _ = host.raise(victim, "BPHitEffect", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer), .Bool(false), .Object(.None), .Vector(host.get_actor_location(victim)), .Rotator(Rotator.zero())])
             }
@@ -1495,6 +1495,9 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
             }
             host.creature_dies(victim)
+            if host.is_a(victim, "PrimalTargetableActor") {
+                let _ = host.raise(victim, "BPDied", [.Float(dmg), ev.clone(), blow.controller(host), .Object(blow.causer)])
+            }
             let _ = host.raise(victim, "BPPlayDying", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer)])
             let _ = host.raise(victim, "BlueprintPlayDying", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer)])
             if host.is_a(victim, "PrimalDinoCharacter") { let _ = host.try_native(victim, "ClearCarriedCharacter", []) }

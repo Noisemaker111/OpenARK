@@ -505,10 +505,24 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .None
         }
         "divide_doublefloat" => { let by = arg_at(args, 1).as_f32().to_f64(); .Some(.Double(if by == 0.0 { 0.0 } else { first.as_f64() / by })) }
-        // @derived ShooterGameServer.pdb APrimalStructureSeating::ClearSeats CharacterPerSeat, SeatedCharacter
+        // @derived ShooterGameServer.pdb APrimalStructureSeating::ClearSeats CharacterPerSeat, SeatedCharacter, BPReleasedPlayer (0x13a92c0)
+        // @runs APrimalStructureSeating::BPReleasedPlayer
         "clearseats" => {
-            if host.held(id, "CharacterPerSeat") is .Array(l) { for i in 0..l.len() { if l[i].as_object().is_some() { return .None } } }
-            if host.held(id, "SeatedCharacter").as_object().is_none() { .None } else { return .None }
+            if host.held(id, "CharacterPerSeat") is .Array(l) {
+                let cleared = Vec.new<Value>()
+                for i in 0..l.len() {
+                    if l[i].as_object() is .Some(seated) {
+                        let _ = host.raise(id, "BPReleasedPlayer", [.Object(.Some(seated)), .Int(i.to_i32())])
+                    }
+                    cleared.push(.Object(.None))
+                }
+                host.keep(id, "CharacterPerSeat", .Array(move cleared))
+            }
+            if host.held(id, "SeatedCharacter").as_object() is .Some(seated) {
+                host.keep(id, "SeatedCharacter", .Object(.None))
+                let _ = host.raise(id, "BPReleasedPlayer", [.Object(.Some(seated)), .Int(0i32)])
+            }
+            .None
         }
         "cleardinoainavigationtargetactor" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb AShooterGameState::CancelMassTeleport MassTeleportQueue, MassTeleportQueueToAdd
