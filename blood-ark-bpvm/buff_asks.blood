@@ -130,8 +130,12 @@ fn ArkNativeHost.any_buff_says(mut host: ArkNativeHost, who: ObjectId, flag: str
 /// @derived ShooterGameServer.pdb APrimalCharacter::AllowMovementMode (0x0053f3a0), APrimalBuff::PreventInstigatorMovementMode (0x0043f850)
 /// @runs ACharacter::BP_PreventMovementMode
 pub fn ArkNativeHost.buffs_stop_mode(mut host: ArkNativeHost, who: ObjectId, mode: u8) -> bool {
-    if host.raise(who, "BP_PreventMovementMode", [.Byte(mode), .Byte(0u8)]) is .Some(v) { if v.as_bool() { return true } }
-    host.any_buff_says(who, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", [.Byte(mode), .Byte(0u8)])
+    host.prevent_move_mode(who, mode, 0u8)
+}
+
+fn ArkNativeHost.prevent_move_mode(mut host: ArkNativeHost, who: ObjectId, mode: u8, custom: u8) -> bool {
+    if host.raise(who, "BP_PreventMovementMode", [.Byte(mode), .Byte(custom)]) is .Some(v) { if v.as_bool() { return true } }
+    host.any_buff_says(who, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", [.Byte(mode), .Byte(custom)])
 }
 
 /// Whether a buff or its own script keeps `who` from looking out of its own eyes.

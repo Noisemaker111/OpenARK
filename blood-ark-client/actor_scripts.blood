@@ -116,8 +116,13 @@ fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<bl
 }
 
 /// @derived ShooterGame.pdb FRepLayout::CallRepNotifies, UProperty::RepNotifyFunc
+/// @derived ShooterGame.pdb UCharacterMovementComponent::ApplyNetworkMovementMode
+/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BP_PreventMovementMode
+/// @runs APrimalCharacter::bUseBPOnMovementModeChangedNotify
+/// @runs APrimalBuff::bUseBPPreventInstigatorMovementMode APrimalBuff::bUseBPOnInstigatorMovementModeChangedNotify
 /// @runs AActor::RepNotifyFunc except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: WireSaid, news: Vec<WireNews>) {
+    let mode: Option<u8> = .None
     let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
     let queued: Set<str> = Set.new()
     let links = Vec.new<(str, Option<blood_ark_bpvm.ObjectId>)>()
@@ -133,6 +138,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             if queued.insert(n.name.clone()) { links.push((n.name.clone(), s.host.held(id, n.name).as_object())) }
         }
         let value = s.value(part.ty, n.v) ?? continue
+        if n.name == "ReplicatedMovementMode" && value is .Byte(packed) { mode = .Some(packed) }
         if n.name == "ReplicatedMovement" {
             s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
             s.host.set_actor_rotation(id, value.get_struct_field("Rotation").as_rotator())
@@ -159,6 +165,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     }
     // Finish every write in this update before the first listener can read the object.
     for link in links { s.actor_link(id, link.0, link.1) }
+    if mode is .Some(packed) && s.host.is_valid_object(id) { s.host.apply_network_mode(id, packed) }
     for notice in notices { let _ = s.host.raise(id, notice.0, [notice.1.clone()]) }
 }
 
@@ -183,7 +190,7 @@ fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, 
 }
 
 /// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit
-/// @runs APrimalBuff::bUseBPSetupForInstigator
+/// @runs APrimalBuff::bUsesInstigator APrimalBuff::bUseBPSetupForInstigator
 /// @runs AActor::UserConstructionScript AActor::BPPreInitializeComponents AActor::BPPostInitializeComponents AActor::ReceiveBeginPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str, said: WireSaid, news: Vec<WireNews>) {
     if s.actors.lookup(actor.guid) is .Some(id) { s.apply(id, said, news); return }
