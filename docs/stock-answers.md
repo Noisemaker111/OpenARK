@@ -11,7 +11,10 @@ bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its na
 ```
 
 It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Most of it
-needs no game files. The first run builds it (about 20 s); after that only what you changed is built.
+needs no game files. The first run builds it (about 20 s); after that only what you changed is built. The full default
+run overlaps fetching cooked content with building, builds with `--release`, shards answer files by size across
+`$(nproc)` cores in parallel with `replication`, and merges the three verdict tables in sorted filename order.
+`--cached` likewise overlaps `replication` with answer shards and parses shard plans in one Python call.
 
 Without a name it also writes these tables for other programs, next to `answers/` and not in git:
 
@@ -111,7 +114,7 @@ A `%!` line names a body the emulator could not ask and why. A `%?` line gives t
 
 ### Reading those functions as Blood
 
-Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. To compare, first generate the private server questions above and use the same executable for both steps. The reader uses LLVM’s `llvm-undname` for C++ signatures when installed, and otherwise automatically builds and caches `stock-answers/undname` (`msvc-demangler`, matching `llvm-undname` flags) in `~/.cache/openark/openark-undname` — no `apt-get install llvm` required. Set `ARK_DIR` to the directory containing `ShooterGame` when the image is outside the default installation. The registration reader imports `registry` from `client-answers`. Set `PYTHONPATH` as shown here for the reader and the setting tools below.
+Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. Both `server_blood.py` and `setting_readers.py` automatically parallelize reading across up to 4 dynamically scheduled forked workers (`gc.freeze()` before fork, `gc.disable()` inside workers), then emit results in exact original order; `server_blood.py --write` also skips rewriting unchanged generated files so Blood keeps its source index. To compare, first generate the private server questions above and use the same executable for both steps. The reader uses LLVM’s `llvm-undname` for C++ signatures when installed, and otherwise automatically builds and caches `stock-answers/undname` (`msvc-demangler`, matching `llvm-undname` flags) in `~/.cache/openark/openark-undname` — no `apt-get install llvm` required. Set `ARK_DIR` to the directory containing `ShooterGame` when the image is outside the default installation. The registration reader imports `registry` from `client-answers`. Set `PYTHONPATH` as shown here for the reader and the setting tools below.
 
 ```sh
 export PYTHONPATH="$PWD/stock-answers:$PWD/client-answers"

@@ -8,7 +8,7 @@ import struct
 import subprocess
 import tempfile
 
-from native_blood import Made, Program, Reader, ROOT, image, package
+from native_blood import Made, Program, Reader, ROOT, image, package, parallel_meanings, register_nodes
 from native_questions import families
 
 ACTIONS = ("client call", "server call", "timed")
@@ -29,6 +29,8 @@ def targets(program):
 
 
 def read_all():
+    import gc
+
     program = Program(image.Ark())
     made = Made(Reader(program))
     names = targets(program)
@@ -36,20 +38,48 @@ def read_all():
     counts = Counter(names.values())
     read = Counter()
     reasons = {}
+    planned = []
+    pending = []
     for name, family in sorted(names.items()):
-        first = len(made.functions)
         variants = program.variants(name)
         if not variants:
             reasons[name] = "no body in the server symbols"
+            planned.append((name, family, ()))
             continue
-        for i in range(len(variants)):
-            key = name if len(variants) == 1 else f"{name}#{i+1}"
-            made.add(key)
-            if key in made.why:
-                reasons[key] = made.why[key]
-        if len(made.functions) - first == len(variants):
-            read[family] += 1
-        groups[family.replace(" ", "_")].extend(made.functions[first:])
+        keys = tuple(name if len(variants) == 1 else f"{name}#{i+1}" for i in range(len(variants)))
+        planned.append((name, family, keys))
+        pending.extend(keys)
+    # Reuse the client reader's forked worker pool for reader.meaning(), then
+    # replay Function()/bind() sequentially in sorted order for byte-identical output.
+    image.KEEP.mkdir(parents=True, exist_ok=True)
+    computed = parallel_meanings(made, pending, None)
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for name, family, keys in planned:
+            if not keys:
+                continue
+            first = len(made.functions)
+            for key in keys:
+                if computed is not None:
+                    ok, payload = computed[key]
+                    if ok:
+                        m, assumed = payload
+                        register_nodes(m)
+                        made.add_meaning(key, m, assumed)
+                    else:
+                        made.why[key] = payload
+                else:
+                    made.add(key)
+                if key in made.why:
+                    reasons[key] = made.why[key]
+            if len(made.functions) - first == len(keys):
+                read[family] += 1
+            groups[family.replace(" ", "_")].extend(made.functions[first:])
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     for family in (*ACTIONS, "value"):
         print(f"{family}: {read[family]} of {counts[family]} names read whole")
     print(f"Calls and timed: {sum(read[k] for k in ACTIONS)} of {sum(counts[k] for k in ACTIONS)}")
@@ -187,13 +217,19 @@ def write_package(made, groups, out=SERVER_OUT):
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
     for name, text in generated.items():
-        (out / name).write_text(text)
+        dest = out / name
+        content = text.encode()
+        if not dest.exists() or dest.read_bytes() != content:
+            dest.write_bytes(content)
     write_support(out)
-    (out / "package.blood").write_text(
+    pkg_path = out / "package.blood"
+    pkg_text = (
         '/// Functions of ARK\'s own server in Blood, made from the program\'s machine code by `stock-answers/server_blood.py`:\n'
         '/// RPCs, validators, timed callbacks and class methods on the typed fields they touch.\n'
         f'Package {{ name: "{SERVER_NAMESPACE}", entry: "{SERVER_NAMESPACE}" }}\n'
-    )
+    ).encode()
+    if not pkg_path.exists() or pkg_path.read_bytes() != pkg_text:
+        pkg_path.write_bytes(pkg_text)
 
 
 def write_support(out, namespace=SERVER_NAMESPACE):
@@ -313,7 +349,10 @@ pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str,
     }}
 }}
 '''
-        (out / name).write_text(src)
+        dest = out / name
+        content = src.encode()
+        if not dest.exists() or dest.read_bytes() != content:
+            dest.write_bytes(content)
 
 
 def main():
