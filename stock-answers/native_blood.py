@@ -1144,14 +1144,17 @@ class Function:
                     return "${if " + bare(w.as_kind(value, leaf)) + ' { "T" } else { "F" }}'
                 return "${" + w.as_kind(value, leaf) + "}"
             if path + "#num" in told:
-                if t == "FString" and path + "#data" in told:
+                if path + "#data" in told:
                     dv = told[path + "#data"][1]
-                    if dv.op == "text":
-                        return "s" + quoted(dv.a[0]).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ";"
-                    if dv.op == "name_text":
-                        return "${heard.name_text(" + w.name(dv.a[0]) + ")}"
-                    if dv.op != "unk" and not self.has_temp_ptr(dv):
-                        return "${heard.text(" + w.u(dv) + ")}"
+                    if t == "FString":
+                        if dv.op == "text":
+                            return "s" + quoted(dv.a[0]).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ";"
+                        if dv.op == "name_text":
+                            return "${heard.name_text(" + w.name(dv.a[0]) + ")}"
+                        if dv.op != "unk" and not self.has_temp_ptr(dv):
+                            return "${heard.text(" + w.u(dv) + ")}"
+                    elif dv.op != "unk" and not self.has_temp_ptr(dv):
+                        return "${heard.list(" + w.u(dv) + ")}"
                 if is_const(told[path + "#num"][1], 0):
                     return "s;" if t == "FString" else "[]"
                 raise NotPlain("hands an event a list")

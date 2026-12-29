@@ -2294,11 +2294,16 @@ class Reader:
                 for other, of in writes:
                     # Two of one line may be one thing, which then holds what was written last.
                     if of.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
-                        if isinstance(base, tuple) and isinstance(other, tuple) and base[0] == other[0] and base[1].op != "pair" and other[1].op != "pair" and is_const(same(base[1], other[1]), 0):
-                            continue
+                        if isinstance(base, tuple) and isinstance(other, tuple):
+                            if base[0] == other[0] and base[1].op != "pair" and other[1].op != "pair" and is_const(same(base[1], other[1]), 0):
+                                continue
+                            if (base[0] in self.lists and other[0] in self.lists
+                                    and self.lists[base[0]][0] == self.lists[other[0]][0]
+                                    and self.lists[base[0]][1] != self.lists[other[0]][1]):
+                                continue
                         if (a1 := self.addr_of(base)) is not None and (a2 := self.addr_of(other)) is not None and is_const(same(a1, a2), 0):
                             continue
-                        if isinstance(base, tuple) or isinstance(other, tuple) or not disjoint(g, guards[other, of]):
+                        if not disjoint(g, guards[other, of]):
                             raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
                 guards[base, leaf] = g
@@ -2398,7 +2403,8 @@ class Reader:
                 return None
             raise NotPlain("calls " + target)
         name = self.p.names[rva][0]
-        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal", "FError::Throwf__VA", "_purecall"):
+        if name in ("FDebug::AssertFailed", "FDebug::EnsureFailed", "FDebug::EnsureNotFalseFormatted",
+                    "FError::LowLevelFatal", "FError::Throwf__VA", "_purecall"):
             return None
         if name == "SharedPointerInternals::EnableSharedFromThis":
             s.calls += ((">" + quoted(name), ()),)
@@ -2729,17 +2735,22 @@ class Reader:
 
         prior = {}
         live_old, _ = self.solid(old)
-        if op == "Free" and old.op == "ite" and (targets := heap_targets(old)):
+        if op in ("Free", "Realloc") and old.op == "ite" and (targets := heap_targets(old)):
             live_targets = [b for b in targets if b in s.heap]
             if not live_targets:
-                raise NotPlain("invalid temporary allocation base")
-            for b in live_targets:
-                s.heap.pop(b)
-                s.heap_copy.pop(b, None)
-                s.heap_name.pop(b, None)
-                s.freed = s.freed | {b}
-            return s
-        if live_old.op == "ptr" and live_old.a[0] in self.allocations:
+                if op == "Free":
+                    raise NotPlain("invalid temporary allocation base")
+            else:
+                if len(live_targets) == 1:
+                    prior = s.heap[live_targets[0]]
+                for b in live_targets:
+                    s.heap.pop(b)
+                    s.heap_copy.pop(b, None)
+                    s.heap_name.pop(b, None)
+                    s.freed = s.freed | {b}
+                if op == "Free":
+                    return s
+        elif live_old.op == "ptr" and live_old.a[0] in self.allocations:
             if live_old.a[1] or live_old.a[0] not in s.heap:
                 raise NotPlain("invalid temporary allocation base")
             prior = s.heap.pop(live_old.a[0])
@@ -3345,6 +3356,11 @@ class Reader:
             flags = "%" + m[1] + m[2]
             if m[4] == "s":
                 return (flags + "s") % read_wide_arg(val)
+            if m[4] in "diuxX":
+                bits = 64 if m[3] in ("ll", "I64") else 32
+                val = ext(val, 0, bits)
+            elif m[4] == "c":
+                val = ext(val, 0, 16)
             if val.op != "const":
                 raise NotPlain(f"calls {name}")
             raw = val.a[0]
@@ -3356,13 +3372,11 @@ class Reader:
                     return f"{exact:f}".rjust(int(wide or 0))
                 return (flags + m[4]) % x
             if m[4] in "di":
-                bits = 64 if m[3] in ("ll", "I64") else 32
-                raw &= (1 << bits) - 1
                 return (flags + "d") % (raw - (1 << bits) if raw >> bits - 1 else raw)
             if m[4] in "uxX":
-                return (flags + m[4].replace("u", "d")) % (raw if m[3] in ("ll", "I64") else raw & 0xFFFFFFFF)
+                return (flags + m[4].replace("u", "d")) % raw
             if m[4] == "c":
-                return chr(raw & 0xFFFF)
+                return chr(raw)
             raise NotPlain(f"calls {name}")
 
         text = re.sub(r"%([-+ 0#]*)([\d*]*(?:\.[\d*]+)?)(ll|I64|l|h)?(\w|%)", one, form)
@@ -3371,7 +3385,11 @@ class Reader:
         for off in range(0, len(raw_out), 8):
             k = min(8, len(raw_out) - off)
             v = const(int.from_bytes(raw_out[off:off + k], "little"), 8 * k)
-            self.store(s, *self.deeper(*self.reach(add(to, const(off, 64)), s), k), v)
+            dst = add(to, const(off, 64))
+            if dst.op == "const" and BASE <= dst.a[0] < image.TRAPS:
+                self.store(s, "program", dst.a[0] - BASE, v)
+            else:
+                self.write_at(dst, v, s)
         self.forget(s)
         res = len(text) if len(text) <= room else 0xFFFFFFFFFFFFFFFF
         s.regs["rax"] = const(res, 64)
@@ -3475,11 +3493,24 @@ class Reader:
         s.regs["rax"] = zext(v, 64)
         return s
 
+    def malloc_call(self, s, name):
+        size = self.reg(s, "rcx")
+        s.calls += ((">" + quoted(name), (("unsigned __int64", size),)),)
+        self.forget(s)
+        base = f"heap{len(self.allocations)}"
+        extent = max(1, size.a[0]) if size.op == "const" else None
+        self.allocations[base] = extent
+        if hasattr(self, "alloc_sizes"):
+            self.alloc_sizes[base] = size
+        s.heap[base] = {}
+        s.regs["rax"] = node("ptr", 64, base, 0)
+        return s
+
     def strncpy_call(self, s, name):
         """`strncpy` / `wcsncpy` for constant `n <= 4096` and NUL-terminated constant chars at `src`."""
         to, src, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         step = 2 if name.endswith("wcsncpy") else 1
-        max_const = 8192 if name.endswith("memset") else 4096
+        max_const = 16384
         if count.op != "const" or count.a[0] > max_const:
             if self.copy_into_heap(s, to, src, count if step == 1 else mul(count, const(step, 64))):
                 s.calls += ((">" + quoted(name), (("void *", to), ("const void *", src), ("unsigned __int64", count))),)
@@ -3496,13 +3527,25 @@ class Reader:
             raw.extend(b.a[0].to_bytes(step, "little"))
             if b.a[0] == 0:
                 break
-        if len(raw) < n:
-            raw.extend(bytes(n - len(raw)))
         s.calls += ((">" + quoted(name), (("void *", to), ("void *", src), ("unsigned __int64", count))),)
-        for off in range(0, n, 8):
-            k = min(8, n - off)
-            v = const(int.from_bytes(raw[off:off + k], "little"), 8 * k)
-            self.store(s, *self.reach(add(to, const(off, 64)), s), v)
+        if to.op == "const" and BASE <= to.a[0] < image.TRAPS:
+            # Write the string + NUL, and clear any previously-written bytes in the zero-padded tail.
+            rva0 = to.a[0] - BASE
+            for off in range(0, len(raw), 8):
+                k = min(8, len(raw) - off)
+                v = const(int.from_bytes(raw[off:off + k], "little"), 8 * k)
+                self.store(s, "program", rva0 + off, v)
+            lo_bit, hi_bit = 8 * (rva0 + len(raw)), 8 * (rva0 + n)
+            for (b, leaf) in list(s.mem):
+                if b == "program" and lo_bit <= leaf.at and leaf.at + leaf.width <= hi_bit:
+                    s.mem[b, leaf] = const(0, leaf.width)
+        else:
+            if len(raw) < n:
+                raw.extend(bytes(n - len(raw)))
+            for off in range(0, n, 8):
+                k = min(8, n - off)
+                v = const(int.from_bytes(raw[off:off + k], "little"), 8 * k)
+                self.store(s, *self.reach(add(to, const(off, 64)), s), v)
         self.forget(s)
         s.regs["rax"] = to
         if self.name_scopes.intersection(self.inside):
@@ -3531,7 +3574,7 @@ class Reader:
                    _wcsnicmp=wcsnicmp_call, wcsncmp=wcsnicmp_call, _wcsicmp=wcsnicmp_call, wcscmp=wcsnicmp_call,
                    _stricmp=wcsnicmp_call, strcmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
                    _vsnwprintf=vsnwprintf_call, _wtoi=wtoi_call, _wcstoi64=wcstoi64_call, _wcstoui64=wcstoi64_call, wcsstr=wcsstr_call,
-                   free=no_op_outside, _onexit=no_op_outside,
+                   malloc=malloc_call, free=no_op_outside, _onexit=no_op_outside,
                    _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule, iswdigit=wchar_rule).items()}}
 
@@ -3887,7 +3930,7 @@ class Reader:
                     return v
                 if v.op == "const" and BASE <= v.a[0] < image.TRAPS:
                     return node("text", 64, self.a.wide(v.a[0]))
-                if v.op in ("leaf", "elem") and v.a[-1].kind == "data" and v.a[-1].to == "wchar_t":
+                if v.op in ("leaf", "elem") and v.a[-1].kind == "data":
                     return v
                 if v.op == "ptr" and v.a[0] in s.heap_copy:
                     return resolve_event_str(s.heap_copy[v.a[0]][0], depth + 1)
@@ -3897,10 +3940,10 @@ class Reader:
                         return ite(v.a[0], a, b)
                 return None
             for path, (i, leaf, v) in by_path.items():
-                if path.endswith("#data") and leaf.to == "wchar_t":
+                if path.endswith("#data"):
                     num_entry = by_path.get(path[:-5] + "#num")
                     if num_entry:
-                        if (tv := heap_text(v, num_entry[2], s.heap, heap_name=s.heap_name)) is not None:
+                        if leaf.to == "wchar_t" and (tv := heap_text(v, num_entry[2], s.heap, heap_name=s.heap_name)) is not None:
                             held[i] = tv
                         elif (rv := resolve_event_str(v)) is not None:
                             held[i] = rv if rv.op in ("text", "name_text") else ite(same(num_entry[2], const(0, 32)), const(0, 64), rv)
@@ -4029,7 +4072,8 @@ class Reader:
             return self.p.prototype(rva, name, symbol)
         except Unanswered as error:
             if str(error) != "variadic procedure" or name.rsplit("::", 1)[-1] not in (
-                    "Printf__VA", "Sprintf__VA", "Snprintf__VA", "Logf__VA", "EnsureNotFalseFormatted"):
+                    "Printf__VA", "Sprintf__VA", "Snprintf__VA", "Logf__VA", "EnsureNotFalseFormatted",
+                    "LowLevelOutputDebugStringf"):
                 raise
             text = self.p.signatures.get(symbol, "")
             if not text.endswith(", ...)"):
@@ -4562,7 +4606,7 @@ class Reader:
             self.looping -= 1
 
     def rounds(self, fn, head, s, inside, stops, first):
-        for _ in range(65):
+        for _ in range(256):
             ends = self.round(fn, head, s.copy(), stops, inside)
             if head not in ends:
                 # It does not come back: no loop from here on.

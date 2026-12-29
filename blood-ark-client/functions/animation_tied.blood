@@ -426,6 +426,37 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "FAnimationRuntime::UpdateDesiredBoneWeight" => {
+            let row1: Vec<FPerBoneBlendWeight> = []
+            for i in 0..f.count("arg0") {
+                row1.push(FPerBoneBlendWeight { source_index: f.number(["arg0.$i.SourceIndex"]).to_i32(), blend_weight: f.f32(["arg0.$i.BlendWeight"]) })
+            }
+            let arg0 = TArray_FPerBoneBlendWeight_TSizedDefaultAllocator_32 { items_: row1 }
+            let row2: Vec<FPerBoneBlendWeight> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FPerBoneBlendWeight { source_index: f.number(["arg1.$i.SourceIndex"]).to_i32(), blend_weight: f.f32(["arg1.$i.BlendWeight"]) })
+            }
+            let arg1 = TArray_FPerBoneBlendWeight_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let row3: Vec<f32> = []
+            for i in 0..f.count("arg2") {
+                row3.push(f.f32(["arg2.$i"]))
+            }
+            let arg2 = TArray_float_TSizedDefaultAllocator_32 { items: row3 }
+            let row4: Vec<u16> = []
+            for i in 0..f.count("arg3.BoneIndicesArray") {
+                row4.push(f.number(["arg3.BoneIndicesArray.$i"]).to_u16())
+            }
+            let arg3 = FBoneContainer { bone_indices_array__: row4, bone_indices_array_count: f.number(["arg3.BoneIndicesArray#num"]).to_i32() }
+            let arg4 = f.thing(["arg4"])
+            FAnimationRuntime.update_desired_bone_weight(arg0, mut arg1, arg2, arg3, arg4, mut f.heard)
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.SourceIndex"], "${arg1.items[i].source_index}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.BlendWeight"], f.heard.f32(arg1.items[i].blend_weight))
+            }
+            f.give("-")
+        }
         "FCompressedOffsetData::IsValid" => {
             let this = FCompressedOffsetData { offset_data_count: f.number(["this.OffsetData#num"]).to_i32() }
             let given = FCompressedOffsetData.is_valid(this)
@@ -901,6 +932,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimMontage.get_section_length(this, arg0)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UAnimMontage::GetSectionStartAndEndTime" => {
             let row1: Vec<FCompositeSection> = []
             for i in 0..f.count("this.CompositeSections") {
@@ -917,13 +955,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             if arg2.to_bits() != was_1.to_bits() { f.put(["arg2"], f.heard.f32(arg2)) }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UAnimMontage::IsValidAdditive" => {
             let row1: Vec<FSlotAnimationTrack> = []
             for i in 0..f.count("this.SlotAnimTracks") {
@@ -1136,6 +1167,67 @@ priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
             let arg1_ref_skeleton = FReferenceSkeleton { ref_bone_info_: row3 }
             let given = UBlendSpaceBase.get_per_bone_interpolation_index(this, arg0, arg1, arg1_ref_skeleton, mut f.heard)
             f.give("${given}")
+        }
+        "UBlendSpaceBase::InitializeFilter" => {
+            let this = UBlendSpaceBase { interpolation_param_0_interpolation_time: f.f32(["this.InterpolationParam.0.InterpolationTime"]), interpolation_param_0_interpolation_type: f.number(["this.InterpolationParam.0.InterpolationType"]).to_u8(), interpolation_param_1_interpolation_time: f.f32(["this.InterpolationParam.1.InterpolationTime"]), interpolation_param_1_interpolation_type: f.number(["this.InterpolationParam.1.InterpolationType"]).to_u8(), interpolation_param_2_interpolation_time: f.f32(["this.InterpolationParam.2.InterpolationTime"]), interpolation_param_2_interpolation_type: f.number(["this.InterpolationParam.2.InterpolationType"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<FFilterData> = []
+            for i in 0..f.count("arg0*.FilterPerAxis.0.FilterWindow") {
+                row1.push(FFilterData { input: f.f32(["arg0*.FilterPerAxis.0.FilterWindow.$i.Input"]), time: f.f32(["arg0*.FilterPerAxis.0.FilterWindow.$i.Time"]) })
+            }
+            let row2: Vec<FFilterData> = []
+            for i in 0..f.count("arg0*.FilterPerAxis.1.FilterWindow") {
+                row2.push(FFilterData { input: f.f32(["arg0*.FilterPerAxis.1.FilterWindow.$i.Input"]), time: f.f32(["arg0*.FilterPerAxis.1.FilterWindow.$i.Time"]) })
+            }
+            let row3: Vec<FFilterData> = []
+            for i in 0..f.count("arg0*.FilterPerAxis.2.FilterWindow") {
+                row3.push(FFilterData { input: f.f32(["arg0*.FilterPerAxis.2.FilterWindow.$i.Input"]), time: f.f32(["arg0*.FilterPerAxis.2.FilterWindow.$i.Time"]) })
+            }
+            let arg0_at = FBlendFilter { filter_per_axis_0_last_output: f.f32(["arg0*.FilterPerAxis.0.LastOutput"]), filter_per_axis_0_filter_window: row1, filter_per_axis_0_filter_window_data: f.thing(["arg0*.FilterPerAxis.0.FilterWindow#data"]), filter_per_axis_0_filter_window_count: f.number(["arg0*.FilterPerAxis.0.FilterWindow#num"]).to_i32(), filter_per_axis_0_filter_window_room: f.number(["arg0*.FilterPerAxis.0.FilterWindow#max"]).to_i32(), filter_per_axis_0_interpolation_type: f.number(["arg0*.FilterPerAxis.0.InterpolationType"]).to_u32(), filter_per_axis_0_current_stack_index: f.number(["arg0*.FilterPerAxis.0.CurrentStackIndex"]).to_i32(), filter_per_axis_0_time_duration: f.f32(["arg0*.FilterPerAxis.0.TimeDuration"]), filter_per_axis_0_num_valid_filter: f.number(["arg0*.FilterPerAxis.0.NumValidFilter"]).to_i32(), filter_per_axis_0_current_time: f.f32(["arg0*.FilterPerAxis.0.CurrentTime"]), filter_per_axis_1_last_output: f.f32(["arg0*.FilterPerAxis.1.LastOutput"]), filter_per_axis_1_filter_window: row2, filter_per_axis_1_filter_window_data: f.thing(["arg0*.FilterPerAxis.1.FilterWindow#data"]), filter_per_axis_1_filter_window_count: f.number(["arg0*.FilterPerAxis.1.FilterWindow#num"]).to_i32(), filter_per_axis_1_filter_window_room: f.number(["arg0*.FilterPerAxis.1.FilterWindow#max"]).to_i32(), filter_per_axis_1_interpolation_type: f.number(["arg0*.FilterPerAxis.1.InterpolationType"]).to_u32(), filter_per_axis_1_current_stack_index: f.number(["arg0*.FilterPerAxis.1.CurrentStackIndex"]).to_i32(), filter_per_axis_1_time_duration: f.f32(["arg0*.FilterPerAxis.1.TimeDuration"]), filter_per_axis_1_num_valid_filter: f.number(["arg0*.FilterPerAxis.1.NumValidFilter"]).to_i32(), filter_per_axis_1_current_time: f.f32(["arg0*.FilterPerAxis.1.CurrentTime"]), filter_per_axis_2_last_output: f.f32(["arg0*.FilterPerAxis.2.LastOutput"]), filter_per_axis_2_filter_window: row3, filter_per_axis_2_filter_window_data: f.thing(["arg0*.FilterPerAxis.2.FilterWindow#data"]), filter_per_axis_2_filter_window_count: f.number(["arg0*.FilterPerAxis.2.FilterWindow#num"]).to_i32(), filter_per_axis_2_filter_window_room: f.number(["arg0*.FilterPerAxis.2.FilterWindow#max"]).to_i32(), filter_per_axis_2_interpolation_type: f.number(["arg0*.FilterPerAxis.2.InterpolationType"]).to_u32(), filter_per_axis_2_current_stack_index: f.number(["arg0*.FilterPerAxis.2.CurrentStackIndex"]).to_i32(), filter_per_axis_2_time_duration: f.f32(["arg0*.FilterPerAxis.2.TimeDuration"]), filter_per_axis_2_num_valid_filter: f.number(["arg0*.FilterPerAxis.2.NumValidFilter"]).to_i32(), filter_per_axis_2_current_time: f.f32(["arg0*.FilterPerAxis.2.CurrentTime"]) }
+            UBlendSpaceBase.initialize_filter(this, arg0, mut arg0_at, mut f.heard)
+            for i in 0..arg0_at.filter_per_axis_0_filter_window.len() {
+                f.put(["arg0*.FilterPerAxis.0.FilterWindow.$i.Input"], f.heard.f32(arg0_at.filter_per_axis_0_filter_window[i].input))
+            }
+            for i in 0..arg0_at.filter_per_axis_0_filter_window.len() {
+                f.put(["arg0*.FilterPerAxis.0.FilterWindow.$i.Time"], f.heard.f32(arg0_at.filter_per_axis_0_filter_window[i].time))
+            }
+            for i in 0..arg0_at.filter_per_axis_1_filter_window.len() {
+                f.put(["arg0*.FilterPerAxis.1.FilterWindow.$i.Input"], f.heard.f32(arg0_at.filter_per_axis_1_filter_window[i].input))
+            }
+            for i in 0..arg0_at.filter_per_axis_1_filter_window.len() {
+                f.put(["arg0*.FilterPerAxis.1.FilterWindow.$i.Time"], f.heard.f32(arg0_at.filter_per_axis_1_filter_window[i].time))
+            }
+            for i in 0..arg0_at.filter_per_axis_2_filter_window.len() {
+                f.put(["arg0*.FilterPerAxis.2.FilterWindow.$i.Input"], f.heard.f32(arg0_at.filter_per_axis_2_filter_window[i].input))
+            }
+            for i in 0..arg0_at.filter_per_axis_2_filter_window.len() {
+                f.put(["arg0*.FilterPerAxis.2.FilterWindow.$i.Time"], f.heard.f32(arg0_at.filter_per_axis_2_filter_window[i].time))
+            }
+            f.put(["arg0*.FilterPerAxis.0.LastOutput"], f.heard.f32(arg0_at.filter_per_axis_0_last_output))
+            f.put(["arg0*.FilterPerAxis.0.FilterWindow#num"], "${arg0_at.filter_per_axis_0_filter_window_count}")
+            f.put(["arg0*.FilterPerAxis.0.FilterWindow#max"], "${arg0_at.filter_per_axis_0_filter_window_room}")
+            f.put(["arg0*.FilterPerAxis.0.InterpolationType"], "${arg0_at.filter_per_axis_0_interpolation_type}")
+            f.put(["arg0*.FilterPerAxis.0.CurrentStackIndex"], "${arg0_at.filter_per_axis_0_current_stack_index}")
+            f.put(["arg0*.FilterPerAxis.0.TimeDuration"], f.heard.f32(arg0_at.filter_per_axis_0_time_duration))
+            f.put(["arg0*.FilterPerAxis.0.NumValidFilter"], "${arg0_at.filter_per_axis_0_num_valid_filter}")
+            f.put(["arg0*.FilterPerAxis.0.CurrentTime"], f.heard.f32(arg0_at.filter_per_axis_0_current_time))
+            f.put(["arg0*.FilterPerAxis.1.LastOutput"], f.heard.f32(arg0_at.filter_per_axis_1_last_output))
+            f.put(["arg0*.FilterPerAxis.1.FilterWindow#num"], "${arg0_at.filter_per_axis_1_filter_window_count}")
+            f.put(["arg0*.FilterPerAxis.1.FilterWindow#max"], "${arg0_at.filter_per_axis_1_filter_window_room}")
+            f.put(["arg0*.FilterPerAxis.1.InterpolationType"], "${arg0_at.filter_per_axis_1_interpolation_type}")
+            f.put(["arg0*.FilterPerAxis.1.CurrentStackIndex"], "${arg0_at.filter_per_axis_1_current_stack_index}")
+            f.put(["arg0*.FilterPerAxis.1.TimeDuration"], f.heard.f32(arg0_at.filter_per_axis_1_time_duration))
+            f.put(["arg0*.FilterPerAxis.1.NumValidFilter"], "${arg0_at.filter_per_axis_1_num_valid_filter}")
+            f.put(["arg0*.FilterPerAxis.1.CurrentTime"], f.heard.f32(arg0_at.filter_per_axis_1_current_time))
+            f.put(["arg0*.FilterPerAxis.2.LastOutput"], f.heard.f32(arg0_at.filter_per_axis_2_last_output))
+            f.put(["arg0*.FilterPerAxis.2.FilterWindow#num"], "${arg0_at.filter_per_axis_2_filter_window_count}")
+            f.put(["arg0*.FilterPerAxis.2.FilterWindow#max"], "${arg0_at.filter_per_axis_2_filter_window_room}")
+            f.put(["arg0*.FilterPerAxis.2.InterpolationType"], "${arg0_at.filter_per_axis_2_interpolation_type}")
+            f.put(["arg0*.FilterPerAxis.2.CurrentStackIndex"], "${arg0_at.filter_per_axis_2_current_stack_index}")
+            f.put(["arg0*.FilterPerAxis.2.TimeDuration"], f.heard.f32(arg0_at.filter_per_axis_2_time_duration))
+            f.put(["arg0*.FilterPerAxis.2.NumValidFilter"], "${arg0_at.filter_per_axis_2_num_valid_filter}")
+            f.put(["arg0*.FilterPerAxis.2.CurrentTime"], f.heard.f32(arg0_at.filter_per_axis_2_current_time))
+            f.give("-")
         }
         "UBlendSpaceBase::IsTooCloseToExistingSamplePoint" => {
             let this = UBlendSpaceBase {  }
