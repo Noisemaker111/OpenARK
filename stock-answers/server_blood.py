@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -60,9 +61,12 @@ def read_all():
 
 
 def decode(cells):
-    words = [int(v) for v in cells.split()]
+    words = list(map(int, cells.split()))
     size = words[0]
-    data = b"".join(w.to_bytes(2, "little") for w in words[1:])
+    try:
+        data = struct.pack(f"<{len(words)-1}H", *words[1:])
+    except struct.error as error:
+        raise OverflowError("frame word outside unsigned 16-bit range") from error
     if size < 0 or size > len(data) or any(data[size:]):
         raise ValueError("invalid frame length or padding")
     return data[:size].decode()

@@ -22,7 +22,7 @@ from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
 from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
-from kept_answers import client_only_set, scripts_by_class
+from kept_answers import client_only_set, script_inventory, scripts_by_class
 from questions import dice
 from world import GAME_DATA, World
 
@@ -978,16 +978,18 @@ class Asker:
 
     def ask_script(self, name):
         a = self.a
-        path = next((p for p in self.b.of(self.package).functions if p == f"{self.b.class_path(self.package)}.{name}"), None)
-        if not path:
+        functions = self.b.of(self.package).functions
+        path = f"{self.b.class_path(self.package)}.{name}" if functions else None
+        if path not in functions:
             raise Unanswered("the class's file has no such function")
         function = self.b.named(path)
         if a.kind_of(function) != "UFunction":
             raise Unanswered(a.label(function))
         code = self.f.code(path)
-        need = {(path, at) for at in code.reach()}
+        reachable = code.reach()
+        need = {(path, at) for at in reachable}
         starts, graph = [(path, None)], None
-        waiting = list(code.graph_calls(code.reach()))
+        waiting = list(code.graph_calls(reachable))
         seen = set()
         while waiting:
             graph_name, entry = waiting.pop()
@@ -1392,7 +1394,7 @@ def main():
         Asker(sys.stdout)
         return
     what, share, shares, part = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-    by_class = scripts_by_class()
+    by_class, client_only = script_inventory("" if part == "moving bodies" else part)
     if listed := os.environ.get("ONLY_SCRIPTS"):
         # `<file>`: a line a script, its class and its name (kept_answers.py). A moving body's is asked whole.
         only = {}
@@ -1410,6 +1412,8 @@ def main():
         # Each shard still emits a valid stream. Only the pre-warm and shards with
         # work need a world, its executable, layouts and cooked game data.
         asker = Asker(f) if classes else None
+        if asker is not None:
+            asker._client_only = client_only
         for (package, native), scripts in classes:
             began = time.monotonic()
             asker.ask_class(package, native, scripts)

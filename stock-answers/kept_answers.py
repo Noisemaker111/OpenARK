@@ -37,48 +37,62 @@ NATIVE_ONLY_FILE = re.compile(r"^blood-ark-bpvm/(?:plain_natives|seldom_answers|
 QUOTED_NAME = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{2,})"')
 
 
-def _read_list(path):
-    out, at = {}, None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line[0] == "@":
-            package, native, _ = line[1:].split("\t")
-            at = out.setdefault((package, native), [])
-        elif line[0] not in "#-":
-            at.append(line.split("\t")[0])
+def _read_list(path, part=""):
+    out = {}
+    # Skip unselected packages before parsing their individual function rows.
+    for group in ("\n" + path.read_text(encoding="utf-8")).split("\n@")[1:]:
+        header, _, body = group.partition("\n")
+        package, native, _ = header.split("\t")
+        if part in package:
+            out.setdefault((package, native), []).extend(
+                line.partition("\t")[0] for line in body.splitlines() if not line.startswith(("#", "-")))
     return out
 
 
-def _moving():
-    return {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text(encoding="utf-8").splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
+def _moving(part=""):
+    # The stock list includes every native function. Only read animation blueprint rows.
+    rows = SEEN.read_bytes()
+    moving = set()
+    for match in re.finditer(b"AnimBlueprintGeneratedClass", rows):
+        start = rows.rfind(b"\n", 0, match.start()) + 1
+        if rows.startswith(b"moving picture\t/", start):
+            end = rows.find(b"\n", match.end())
+            line = rows[start:end if end >= 0 else None].decode().rstrip("\r")
+            package = line.split("\t")[1].partition(" (")[0]
+            if part in package:
+                moving.add(package)
+    return moving
 
 
-def client_only_set():
-    """`{(package, script)}` listed only for the client (excluding server scripts and moving bodies)."""
-    moving = _moving()
-    server = {(pkg, s) for (pkg, _), scripts in _read_list(LIST).items() for s in scripts}
-    if not CLIENT_LIST.exists():
-        return set()
-    return {(pkg, s) for (pkg, _), scripts in _read_list(CLIENT_LIST).items() if pkg not in moving for s in scripts if (pkg, s) not in server}
-
-
-def scripts_by_class():
-    """`{(package, C++ class): [script]}`, union of `ark-server-list` and `ark-client-list` scripts, ARK's and the mods' alike.
-    A moving body's blueprint has nothing in place of the scripts: all it carries is asked (`carried`)."""
-    moving = _moving()
-    out = {of: list(scripts) for of, scripts in _read_list(LIST).items() if of[0] not in moving}
+def script_inventory(part=""):
+    """Union of the two script lists and the client-only calls, in one pass."""
+    moving = _moving(part)
+    out = {of: scripts for of, scripts in _read_list(LIST, part).items() if of[0] not in moving}
+    server = {(pkg, s) for (pkg, _), scripts in out.items() for s in scripts}
+    only = set()
     if CLIENT_LIST.exists():
-        for of, scripts in _read_list(CLIENT_LIST).items():
+        for of, scripts in _read_list(CLIENT_LIST, part).items():
             if of[0] in moving:
                 continue
             cur = out.setdefault(of, [])
             seen = set(cur)
             for s in scripts:
+                if (of[0], s) not in server:
+                    only.add((of[0], s))
                 if s not in seen:
                     seen.add(s)
                     cur.append(s)
     for package in moving:
         out[(package, "")] = None
-    return out
+    return out, only
+
+
+def client_only_set():
+    return script_inventory()[1]
+
+
+def scripts_by_class():
+    return script_inventory()[0]
 
 
 def asker():
@@ -136,13 +150,13 @@ def rows(path):
 
 def plan(folder, verdicts, index, manifest, mods, everything):
     files, now, folder = Files(manifest, mods), asker(), Path(folder)
-    client_only = client_only_set()
+    classes, client_only = script_inventory()
     exact = {(r[0], r[1]) for r in rows(verdicts) + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
     kept = collections.defaultdict(dict)
     for package, script, chain, key, by in rows(index):
         kept[package][script] = key == files.key(chain.split("|")) and (by == now or (package, script) in exact or script == WHOLE)
     listed, ask = [], []
-    for (package, _), scripts in sorted(scripts_by_class().items(), key=lambda x: (files.shelf(x[0][0]), x[0][0])):
+    for (package, _), scripts in sorted(classes.items(), key=lambda x: (files.shelf(x[0][0]), x[0][0])):
         listed += [(package, s) for s in ([WHOLE] if scripts is None else scripts)]
         had = {} if everything else kept[package]
         lacks = [WHOLE] * (not had or not all(had.values())) if scripts is None else [s for s in scripts if not had.get(s)]

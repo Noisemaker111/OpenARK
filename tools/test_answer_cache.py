@@ -34,6 +34,20 @@ class AnswerCacheTests(unittest.TestCase):
             got = MOD.affected_by_diff("client", ["blood-ark-client/functions/native_foo.blood"], tsvs)
             self.assertEqual(got, {"native-batch.tsv"})
 
+    def test_client_native_and_shader_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sheets = self.make_tsvs(Path(tmp))
+            mixed = Path(tmp) / "mixed.tsv"
+            mixed.write_text("# A\tx\ty\n# TShaderMap<FGlobalShaderType>::GetShader<F>\tframe...\teffect\n")
+            sheets.append(mixed)
+            for path in ("blood-ark-client/compare/effects.blood", "client-answers/private-calls.tsv"):
+                self.assertEqual(MOD.affected_by_diff("client", [path], sheets), {"native-batch.tsv", mixed.name})
+            self.assertIn(mixed.name, MOD.affected_by_diff("client", ["blood-ark-client/ue4_curves.blood"], sheets))
+            self.assertEqual(MOD.affected_by_diff("client", ["client-answers/shader-map.tsv"], sheets), {mixed.name})
+            self.assertEqual(MOD.affected_by_diff("client", ["client-answers/shader-verdicts.tsv"], sheets), set())
+            for path in ("blood-ark-client/stock_answers_shaders.blood", "tools/answer-cache.py"):
+                self.assertEqual(MOD.affected_by_diff("client", [path], sheets), {p.name for p in sheets})
+
     def test_client_single_tsv_only_touches_that_tsv(self):
         with tempfile.TemporaryDirectory() as tmp:
             tsvs = self.make_tsvs(Path(tmp))

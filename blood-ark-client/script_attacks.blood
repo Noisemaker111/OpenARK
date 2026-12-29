@@ -45,8 +45,14 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
         }
         let _ = host.try_native(who, if down { "OnStartFire" } else { "OnStopFire" }, [.Bool(false)])
     } else {
+        if down {
+            for buff in host.active_buff_actors(who) {
+                if host.is_valid_object(buff) { let _ = host.raise_if(buff, "bUseBPHandleOnStartAltFire", "BPHandleOnStartAltFire", [.Bool(false)]) }
+            }
+        }
         if host.is_a(who, "ShooterCharacter") {
             if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
+                let _ = host.raise_if(weapon, "bUseBPGetCrosshairColor", "BPGetCrosshairColor", [])
                 if down { let _ = host.raise(weapon, "StartSecondaryActionEvent", []) }
                 if host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPWeaponZoom", [.Bool(down)]) }
             }

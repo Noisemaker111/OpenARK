@@ -1,0 +1,213 @@
+/// Client-side TimelineComponent playback (FTimeline::TickTimeline) and LevelScriptActor
+/// PostProcessVolume enter/leave delegate dispatch (FSceneView::StartFinalPostprocessSettings).
+namespace blood_ark_client
+
+struct TimelineEventPoint {
+    time: f32
+    func: str
+}
+
+struct TimelineSpec {
+    name: str
+    length: f32
+    looping: bool
+    auto_play: bool
+    update_fn: str
+    finished_fn: str
+    events: Vec<TimelineEventPoint>
+}
+
+struct ActiveTimeline {
+    owner: blood_ark_bpvm.ObjectId
+    name: str
+    length: f32
+    position: f32
+    play_rate: f32
+    playing: bool
+    looping: bool
+    reverse: bool
+    update_fn: str
+    finished_fn: str
+    events: Vec<TimelineEventPoint>
+}
+
+struct LevelVolumeBinding {
+    entered_fn: str
+    left_fn: str
+}
+
+/// Read cooked UTimelineTemplate exports for an actor class chain.
+/// @derived ShooterGame.pdb UTimelineTemplate::GetUpdateFunctionName, GetFinishedFunctionName, GetEventTrackFunctionName
+fn read_timeline_specs(files: DropContent, package: str) -> Vec<TimelineSpec> needs { std.sys.Fs } {
+    let out = Vec.new<TimelineSpec>()
+    let seen: Set<str> = Set.new()
+    let .Ok(chain) = drop_chain(files, package) else { return out }
+    for d in chain {
+        for ex in d.exports {
+            if ex.class_name != "TimelineTemplate" { continue }
+            let raw_name = ex.name.clone()
+            let base = if raw_name.ends_with("_Template") { raw_name[0u64..raw_name.len() - 9u64].clone() } else { raw_name }
+            if base.is_empty() || !seen.insert(base.clone()) { continue }
+            let length = drop_num(drop_prop(ex.props, "TimelineLength"), 5.0f32)
+            let looping = drop_yes(ex.props, "bLoop", false)
+            let auto_play = drop_yes(ex.props, "bAutoPlay", false)
+            let events = Vec.new<TimelineEventPoint>()
+            for tr in drop_items(drop_prop(ex.props, "EventTracks")) {
+                let p = drop_inside(.Some(tr.clone()))
+                let track_name = drop_text(drop_prop(p, "TrackName"))
+                if !track_name.is_empty() {
+                    events.push(TimelineEventPoint { time: 0.0f32, func: "${base}__${track_name}__EventFunc" })
+                }
+            }
+            out.push(TimelineSpec {
+                name: base.clone(),
+                length,
+                looping,
+                auto_play,
+                update_fn: "${base}__UpdateFunc",
+                finished_fn: "${base}__FinishedFunc",
+                events: move events,
+            })
+        }
+    }
+    out
+}
+
+/// Read cooked ActorDelegateBinding exports for PostProcessVolume enter/leave handlers on a level blueprint.
+/// @derived ShooterGame.pdb UActorDelegateBinding::BindDynamicDelegates, FSceneView::StartFinalPostprocessSettings
+fn read_level_volume_bindings(files: DropContent, package: str) -> Vec<LevelVolumeBinding> needs { std.sys.Fs } {
+    let out = Vec.new<LevelVolumeBinding>()
+    let .Ok(chain) = drop_chain(files, package) else { return out }
+    for d in chain {
+        for ex in d.exports {
+            if ex.class_name != "ActorDelegateBinding" { continue }
+            for item in drop_items(drop_prop(ex.props, "ActorDelegateBindings")) {
+                let p = drop_inside(.Some(item.clone()))
+                let delegate = drop_text(drop_prop(p, "DelegatePropertyName"))
+                let method = drop_text(drop_prop(p, "FunctionNameToBind"))
+                if method.is_empty() { continue }
+                if delegate == "OnPostProcessVolumeEntered" {
+                    out.push(LevelVolumeBinding { entered_fn: method, left_fn: "" })
+                } else if delegate == "OnPostProcessVolumeLeft" {
+                    out.push(LevelVolumeBinding { entered_fn: "", left_fn: method })
+                }
+            }
+        }
+    }
+    out
+}
+
+fn ClientScripts.prepare_timelines(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
+    if s.timeline_specs.contains(class) { return }
+    let specs = read_timeline_specs(files, package)
+    if !specs.is_empty() { s.timeline_specs.insert(class.clone(), move specs) }
+}
+
+fn ClientScripts.attach_timelines(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId, class: str) {
+    let specs = s.timeline_specs.lookup(class) ?? return
+    for spec in specs {
+        s.timelines.push(ActiveTimeline {
+            owner,
+            name: spec.name.clone(),
+            length: spec.length,
+            position: 0.0f32,
+            play_rate: 1.0f32,
+            playing: spec.auto_play,
+            looping: spec.looping,
+            reverse: false,
+            update_fn: spec.update_fn.clone(),
+            finished_fn: spec.finished_fn.clone(),
+            events: spec.events.clone(),
+        })
+    }
+}
+
+fn ClientScripts.drop_timelines(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId) {
+    let kept = Vec.new<ActiveTimeline>()
+    for tl in std.mem.take(mut s.timelines) {
+        if tl.owner != owner { kept.push(tl.clone()) }
+    }
+    s.timelines = move kept
+}
+
+/// Step all playing client timelines and dispatch Update, Event, and Finished callbacks.
+/// @derived ShooterGame.pdb FTimeline::TickTimeline, FTimeline::SetPlaybackPosition
+/// @runs AActor::*__UpdateFunc AActor::*__FinishedFunc AActor::*__EventFunc
+fn ClientScripts.tick_timelines(mut s: ClientScripts, dt: f32) {
+    if dt <= 0.0f32 || s.timelines.is_empty() { return }
+    let list = std.mem.take(mut s.timelines)
+    for i in 0u64..list.len() {
+        let tl = list[i].clone()
+        if !tl.playing || !s.host.is_valid_object(tl.owner) {
+            s.timelines.push(move tl)
+            continue
+        }
+        let prev = tl.position
+        let step = dt * tl.play_rate * (if tl.reverse { -1.0f32 } else { 1.0f32 })
+        let next = prev + step
+        let finished = false
+        if !tl.reverse && next >= tl.length {
+            if tl.looping && tl.length > 0.0f32 { next = next - tl.length }
+            else { next = tl.length; tl.playing = false; finished = true }
+        } else if tl.reverse && next <= 0.0f32 {
+            if tl.looping && tl.length > 0.0f32 { next = tl.length + next }
+            else { next = 0.0f32; tl.playing = false; finished = true }
+        }
+        tl.position = next
+        for ev in tl.events {
+            let crossed = if !tl.reverse { prev <= ev.time && ev.time <= next } else { next <= ev.time && ev.time <= prev }
+            if crossed && !ev.func.is_empty() && s.host.is_valid_object(tl.owner) {
+                let _ = s.host.raise(tl.owner, ev.func, [])
+            }
+        }
+        if !tl.update_fn.is_empty() && s.host.is_valid_object(tl.owner) {
+            let _ = s.host.raise(tl.owner, tl.update_fn, [])
+        }
+        if finished && !tl.finished_fn.is_empty() && s.host.is_valid_object(tl.owner) {
+            let _ = s.host.raise(tl.owner, tl.finished_fn, [])
+        }
+        s.timelines.push(move tl)
+    }
+}
+
+/// Evaluate PostProcessVolume bounds at the client camera/pawn position and dispatch enter/leave
+/// delegates on the persistent ALevelScriptActor.
+/// @derived ShooterGame.pdb FSceneView::StartFinalPostprocessSettings, UActorDelegateBinding::BindDynamicDelegates
+/// @runs ALevelScriptActor::BndEvt__*_PostprocessVolumeEnteredSignature__DelegateSignature ALevelScriptActor::BndEvt__*_PostprocessVolumeLeftSignature__DelegateSignature
+fn ClientScripts.sync_postprocess_volumes(mut s: ClientScripts, view_loc: blood_ark_bpvm.Vec3) {
+    let .Some(level_id) = s.level_actor else { return }
+    if !s.host.is_valid_object(level_id) || s.level_volume_bindings.is_empty() { return }
+    let bindings = s.level_volume_bindings.clone()
+    for g in s.actors.keys_view() {
+        let .Some(vol) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(vol) || !s.host.is_a(vol, "PostProcessVolume") { continue }
+        let unbounded = s.host.held(vol, "bUnbound").as_bool()
+        let inside = if unbounded {
+            true
+        } else {
+            let pos = s.host.get_actor_location(vol)
+            let r = actor_overlap_radius(s.host, vol)
+            let dx = view_loc.x - pos.x
+            let dy = view_loc.y - pos.y
+            let dz = view_loc.z - pos.z
+            dx * dx + dy * dy + dz * dz <= r * r
+        }
+        let was = s.active_pp_volumes.contains(vol.id)
+        if inside == was { continue }
+        if inside {
+            let _ = s.active_pp_volumes.insert(vol.id)
+            for b in bindings {
+                if !b.entered_fn.is_empty() && s.host.is_valid_object(level_id) {
+                    let _ = s.host.raise(level_id, b.entered_fn, [.Object(.Some(vol))])
+                }
+            }
+        } else {
+            let _ = s.active_pp_volumes.remove(vol.id)
+            for b in bindings {
+                if !b.left_fn.is_empty() && s.host.is_valid_object(level_id) {
+                    let _ = s.host.raise(level_id, b.left_fn, [.Object(.Some(vol))])
+                }
+            }
+        }
+    }
+}

@@ -262,18 +262,30 @@ priv fn ClassSettings.link_references(mut s: ClassSettings, roots: ArkMapRoots) 
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance; ShooterGameServer.pdb UObject constructors
 fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
     let s = ClassSettings { package: package.clone(), native: "", line: Vec.new<str>(), values: Map.new() }
-    let links = blueprint_line(roots, package)
-    for i in 0..links.len() { s.line.push(ascii_lower_str(links[i])) }
-    s.native = native_class_of(roots, package)
-    s.add_native(s.native.clone())
-    for k in 0..links.len() {
-        let from = links[links.len() - 1u64 - k]
-        let .Some(class) = read_cooked_class(roots, from) else { continue }
-        let .Some(props) = class.defaults else { continue }
-        for i in 0..props.props.len() {
-            let p = props.props[i]
-            s.write(setting_key(class.pkg.name(p.name), p.array_index), cooked_setting(class.pkg, from, p.tag, p.value))
+    // Walk the same cooked classes as the property reader. Push each class's
+    // fields backwards so popping applies parents first, in serialization order.
+    let fields = Vec.new<(str, Setting)>()
+    let cur = package.clone()
+    while !cur.is_empty() && s.line.len() < 12u64 {
+        let parent = ""
+        let found = roots.with_seen_class(cur) { class =>
+            parent = class.parent.clone()
+            if parent.is_empty() { s.native = blueprint_super_name(class.pkg) }
+            if class.defaults is .Some(props) {
+                for i in 0..props.props.len() {
+                    let p = props.props[props.props.len() - 1u64 - i]
+                    fields.push((setting_key(class.pkg.name(p.name), p.array_index), cooked_setting(class.pkg, cur, p.tag, p.value)))
+                }
+            }
         }
+        if !found { break }
+        s.line.push(ascii_lower_str(cur))
+        cur = move parent
+    }
+    s.add_native(s.native.clone())
+    while !fields.is_empty() {
+        let (key, value) = fields.pop() catch { NotFound => break }
+        s.write(key, move value)
     }
     s.link_references(roots)
     s

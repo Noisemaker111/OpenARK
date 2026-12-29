@@ -36,6 +36,10 @@ export function fastImage(target: FastTarget): { exe: string; pdb: string } | un
 /** A new box has no `zstd`, which `tar --zstd` runs. */
 export const UNZSTD = 'await Bun.write(Bun.stdout, new Response(Bun.stdin.stream().pipeThrough(new DecompressionStream("zstd"))))';
 
+// Retry transient HTTP responses (including 429/5xx) and refused connections.
+// Retrying permanent 403s with --retry-all-errors cost 34s on an out-of-scope box.
+export const GATEWAY_CURL = "curl -fsS --retry 5 --retry-connrefused";
+
 /** The gateway a T3 box's git already uses; it also serves T3's private folder. Undefined anywhere else. */
 export function boxGateway(): string | undefined {
   if (process.platform !== "linux" || !Bun.which("git")) return;
@@ -55,11 +59,25 @@ export function fetchBoxEngine(home = homedir()): boolean {
   // What is unpacked gets its place last, so half a file never looks whole.
   const script = `set -o pipefail
     url="$1/files/noisemaker111/openark/engine.tar.zst"; home=$2; piece=1048576
-    size=$(curl -fsSI --retry 5 --retry-all-errors "$url" | tr -d '\\r' | awk 'tolower($1) == "content-length:" { print $2 }') || exit 1
+    size=$(${GATEWAY_CURL} -I "$url" | tr -d '\\r' | awk 'tolower($1) == "content-length:" { print $2 }') || exit 1
+    [[ $size =~ ^[1-9][0-9]*$ ]] || exit 1
     parts=$home/.cache/openark/engine-$size; new=$parts/new
     rm -rf "$new"; mkdir -p "$new"
-    export url piece parts
-    seq -f %04.0f 0 $(((size - 1) / piece)) | xargs -P16 -I{} bash -c '[ -e "$parts/{}" ] || { n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$parts/{}.part" "$url" && mv "$parts/{}.part" "$parts/{}"; }' || exit 1
+    export url piece parts size
+    seq -f %04.0f 0 $(((size - 1) / piece)) | xargs -P16 -I{} bash -c '
+      n=$((10#{}))
+      expected=$((size - n * piece))
+      if (( expected > piece )); then expected=$piece; fi
+      [ -f "$parts/{}" ] && [ "$(stat -c%s "$parts/{}")" = "$expected" ] && exit 0
+      for delay in 1 2 4 8 16 0; do
+        ${GATEWAY_CURL} -r $((n * piece))-$((n * piece + expected - 1)) -o "$parts/{}.part" "$url"
+        case $? in
+          0) if [ "$(stat -c%s "$parts/{}.part")" = "$expected" ]; then mv "$parts/{}.part" "$parts/{}"; exit $?; fi ;;
+          18|52|55|56|92) ;; # interrupted transfer
+          *) exit 255 ;; # stop scheduling ranges on a permanent error
+        esac
+        [ "$delay" -gt 0 ] && sleep "$delay" || exit 255
+      done' || exit 1
     cat "$parts"/???? | "$3" -e "$4" | tar -x -C "$new" || exit 1
     cp -rlf "$new/." "$home/" && rm -rf "$parts"`;
   const got = Bun.spawnSync(["bash", "-c", script, "_", gateway, home, process.execPath, UNZSTD], { stdout: "ignore", stderr: "pipe" });

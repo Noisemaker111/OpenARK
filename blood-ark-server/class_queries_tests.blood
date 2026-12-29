@@ -20,6 +20,12 @@ test "native class queries include the cooked inventory entries in the stack lim
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
         let bag = read_class_settings(roots, "/Game/Aberration/CoreBlueprints/Inventories/PrimalInventoryComponentBP_CityTerminal")
+        let held = roots.remembering()
+        let first = read_class_settings(held, bag.package)
+        assert first == bag
+        first.values.insert("MaxInventoryItems", .Whole { v: -1i32 })
+        assert read_class_settings(held, bag.package) == bag
+        held.forget()
         let listed = bag.list("DefaultInventoryItems").len().to_i32()
         assert listed > 0i32
         assert bag.get_max_inventory_items(false) == bag.whole("MaxInventoryItems") + listed
@@ -50,4 +56,12 @@ test "native class queries read nested defaults, binary vectors and reflected en
     assert item.allow_slotting(0u64, false).is_none()
     item.values.insert("MyItemType", .Whole { v: 256i32 })
     assert item.allow_slotting(0u64, false).is_none()
+}
+
+test "Blueprint paths precede native declarations but cannot claim their fields" {
+    let child = ClassSettings.known_by(["/game/primalearth/actor", "actor"])
+    assert child.native_slot("BACTORenablecollision") == declared_slot("actor", "bactorenablecollision")
+    assert child.native_slot("BACTORenablecollision").is_some()
+    let unknown = ClassSettings.known_by(["/game/primalearth/actor"])
+    assert unknown.native_slot("bActorEnableCollision") == .None
 }

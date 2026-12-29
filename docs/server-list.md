@@ -61,6 +61,10 @@ Missing local verdicts leave comparisons open. Exporting this table changes no s
 
 ### Native class dispatch
 
+The class loader walks the cooked parents once, keeping the declared property order within each class.
+It reads the native superclass from the last Blueprint, then applies the inherited defaults before the
+child's own values. A cached class can serve several receivers. Each receiver owns the values it changes.
+
 The generated methods follow the native class of the cooked receiver. An override can read fewer settings than the parent. Only the members read by that body are bound. The world and game mode both refer to the Shooter game state installed at level setup. A path that requires an unsupported allocation stays open.
 
 Class methods take names, asset paths, class references and array lengths from the receiver. A method that reads the storage or an element cannot use a length alone. A class reference retains its Blueprint package in the call trace. Parent tests start at the native class found by following that package’s cooked parents. An unresolved class reference leaves the call unanswered. When loading a saved sleeper the weapon's own attachment override takes precedence, then the pawn's generated `GetWeaponAttachPoint` supplies the socket.
@@ -72,6 +76,22 @@ The call comparison distinguishes an unused register from a zero argument. A fra
 In the offline server environment, run `python stock-answers/saved_replication.py` to rebuild the native save bindings. The generator reads the server’s property registrations and checks offsets, widths and bit masks against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers, floating-point fields and dynamic Boolean arrays. Each saved Boolean element takes one byte. A network update writes one bit for each changed element. The loader rejects a truncated array or a different element type. References, enums, other arrays and composite values need their own codecs.
 
 On world load the server matches the save’s names and tags to the native class hierarchy and the actual channel layout. It applies restored values before live state, Blueprint updates and the species exclusions. Connection conditions and send order still come from the layout. Run `blood test saved_replication_tests.blood` in the server package to check reload, exclusions, inherited fields and a second update with no changes.
+
+### Native subclasses of creatures
+
+Rafts, ships, Stingers and bots inherit the creature layout. Their native fields come before any
+Blueprint fields. To regenerate the Blood declarations with the private server image and symbols,
+run `stock-answers/creature_layouts.py` and `stock-answers/saved_replication.py` with the
+[native question environment](stock-answers.md#native-tree-calls). The first reads the actual parent
+commands, handles, conditions and constructor defaults. A registered field the class never sends
+still reserves its handle. The second checks the save and network flags, including inherited fields.
+
+The sender compares script writes with the previous values, including individual members of fuel
+information. A null object clears a reference. An object without a network identity stays pending.
+The ship inherits the raft's saved creation time and sends it on opening only. Run
+`blood test species_replication_tests.blood` from the server package with the cooked files.
+The sender comparison checks the wire updates. It cannot establish that the game has simulated the
+motion, steering or fuel use that produces each update.
 
 ## Component updates on join
 

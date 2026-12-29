@@ -260,4 +260,42 @@ test "shared client and server VM operations match ARK" {
     let xf_args: Vec<Value> = [.Transform(Transform.identity())]
     assert (host.call_native(.Some(hism), .None, "AddInstance", mut xf_args) catch { _ => .None }) == .Some(.Int(0i32))
     assert (host.call_native(.Some(hism), .None, "AddInstance", mut xf_args) catch { _ => .None }) == .Some(.Int(1i32))
+    // GetAllLocalPlayerCameraManagers finds spawned camera managers
+    let cam2 = host.spawn_actor_at("PlayerCameraManager", Vec3.zero(), .None)
+    let cams = host.call_native(.None, .None, "GetAllLocalPlayerCameraManagers", mut empty) catch { _ => .None }
+    assert cams is .Some(.Array(list)) && list.contains(.Object(.Some(cam2)))
+    // SetRider updates Rider and bHasRider
+    let rider = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let mount = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let set_r: Vec<Value> = [.Object(.Some(rider))]
+    let _ = host.call_native(.Some(mount), .None, "SetRider", mut set_r) catch { _ => .None }
+    assert host.held(mount, "bHasRider") == .Bool(true) && host.held(mount, "Rider") == .Object(.Some(rider))
+    // IsPointInVacuumBase detects dry underwater bases and ignores flooded ones
+    let vac = host.spawn_actor_at("PrimalStructureUnderwaterBase", Vec3.new(100.0f32, 0.0f32, 0.0f32), .None)
+    let pt_in: Vec<Value> = [.Object(.None), .Vector(Vec3.new(110.0f32, 0.0f32, 0.0f32))]
+    assert (host.call_native(.None, .None, "IsPointInVacuumBase", mut pt_in) catch { _ => .None }) == .Some(.Bool(true))
+    host_set_prop_quiet(mut host, vac, "bIsFlooded", .Bool(true))
+    assert (host.call_native(.None, .None, "IsPointInVacuumBase", mut pt_in) catch { _ => .None }) == .Some(.Bool(false))
+    // BreakGrappleTether removes indexed tether
+    let gbuff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    host.keep(gbuff, "CurrentGrappleTethers", .Array([.Int(1i32), .Int(2i32)]))
+    let brk: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.Some(gbuff), .None, "BreakGrappleTether", mut brk) catch { _ => .None }) == .Some(.Bool(true))
+    assert host.held(gbuff, "CurrentGrappleTethers") is .Array(rem) && rem.len() == 1u64
+    // UImage::GetDynamicMaterial creates and caches a MaterialInstanceDynamic in Brush.ResourceObject
+    let img = host.spawn_actor_at("Image", Vec3.zero(), .None)
+    let base_mat = host.spawn_actor_at("Material", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, img, "Brush", .Struct { type_name: "SlateBrush", fields: [StructFieldEntry { name: "ResourceObject", val: .Object(.Some(base_mat)) }] })
+    let mid_res = host.call_native(.Some(img), .None, "GetDynamicMaterial", mut empty) catch { _ => .None }
+    let .Some(.Object(.Some(mid_id))) = mid_res else { assert false; return }
+    assert host.memory.get_class_name(mid_id) == .Some("MaterialInstanceDynamic")
+    assert host.held(img, "Brush").get_struct_field("ResourceObject") == .Object(.Some(mid_id))
+    assert (host.call_native(.Some(img), .None, "GetDynamicMaterial", mut empty) catch { _ => .None }) == .Some(.Object(.Some(mid_id)))
+    // UMeshComponent::CreateDynamicMaterialInstance resolves OverrideMaterials
+    let smc = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, smc, "OverrideMaterials", .Array([.Object(.Some(base_mat))]))
+    let cdmi_args: Vec<Value> = [.Int(0i32), .Object(.None)]
+    let smc_mid = host.call_native(.Some(smc), .None, "CreateDynamicMaterialInstance", mut cdmi_args) catch { _ => .None }
+    let .Some(.Object(.Some(smc_mid_id))) = smc_mid else { assert false; return }
+    assert host.memory.get_class_name(smc_mid_id) == .Some("MaterialInstanceDynamic")
 }

@@ -223,7 +223,7 @@ fn walk_class_defaults(roots: ArkMapRoots, package_path: str, visit: (blood_ark_
 
 /// Gives `use_it` the class at `package_path`, read once while `roots` remember. False when there is none.
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
-priv fn ArkMapRoots.with_seen_class(roots: ArkMapRoots, package_path: str, use_it: (CookedClass) -> ()) -> bool needs { std.sys.Fs } {
+fn ArkMapRoots.with_seen_class(roots: ArkMapRoots, package_path: str, use_it: (CookedClass) -> ()) -> bool needs { std.sys.Fs } {
     if roots.classes.get_view(package_path) is .Some(class) {
         use_it(class)
         return true

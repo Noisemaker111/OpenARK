@@ -72,17 +72,19 @@ if [ -n "$plan" ]; then
 fi
 
 # Our own programs: the reader of scripts that is also our interpreter, the reader of cooked files and the one of symbols.
-if [ -z "${BPVM:-}" ]; then
-  export BPVM=$cache/bin/bpvm-$(cat blood-ark-bpvm/*.blood | sha256sum | cut -c1-16)
-  [ -x "$BPVM" ] || (cd blood-ark-bpvm && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$BPVM.part" >&2 && mv "$BPVM.part" "$BPVM")
+if [ -z "$shelve_only" ] && [ -z "${BPVM:-}" ]; then
+  key=$({ blood --version && sha256sum blood-ark-bpvm/{*.blood,c/*.c,package.lock}; } | sha256sum | cut -c1-16)
+  export BPVM=$cache/bin/bpvm-$key
+  [ -x "$BPVM" ] || (cd blood-ark-bpvm && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$BPVM.$$.part" >&2 && mv "$BPVM.$$.part" "$BPVM")
 fi
-if ! command -v openark >/dev/null; then
+# Only asking the game needs the cooked-file and symbol readers.
+if [ -n "$ask" ] && ! command -v openark >/dev/null; then
   mkdir -p "$HOME/.local/bin"
   # From the root: the workspace in blood/ is the panel's alone.
   blood pkg fetch >/dev/null 2>&1 || true
   blood build --release blood/cli -o "$HOME/.local/bin/openark" >&2
 fi
-if ! command -v binary-decompile >/dev/null; then
+if [ -n "$ask" ] && ! command -v binary-decompile >/dev/null; then
   git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$cache/binary-decompile"
   (cd "$cache/binary-decompile" && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$HOME/.local/bin/binary-decompile" >&2)
 fi

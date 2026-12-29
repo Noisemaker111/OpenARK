@@ -1224,11 +1224,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb ABiomeZoneVolume::IsPointInVacuumBase (0x2032e0)
         "ispointinvacuumbase" => {
-            if first.as_object().is_none() || host.lists_nobody { return .Some(.Some(.Bool(false))) }
+            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
             let pt = arg_at(args, 1).as_vector()
             let bases = host.find_actors_by_class("PrimalStructureUnderwaterBase")
             let inside = false
             for i in 0..bases.len() {
+                if host.held_flag(bases[i], "bIsFlooded") { continue }
                 let at = host.get_actor_location(bases[i])
                 if minus(pt, at).len_sq() <= 22500.0f32 { inside = true; break }
             }

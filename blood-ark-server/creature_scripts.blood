@@ -136,7 +136,10 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let made: [str; 3] = [class_name_of(SURVIVOR_PAWN), class.clone(), controller.clone()]
     for k in 0..made.len() { rt.know_native_base(made[k]) }
     let moments = rt.host.creature_has_moments(class)
-    let sends = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
+    let sends = match srv.script_values.species[slot] {
+        .Some(facts) => !facts.native_tags.is_empty() || rt.has_script(class, STARTS)
+        .None => false
+    }
     let born_with = chain_packages(body, "DefaultBuffs")
     let tamed_with = chain_packages(body, "DefaultTamedBuffs")
     let _ = rt.host.ready_start(class)
@@ -211,10 +214,11 @@ priv fn saved_script_value(save: ArkSave, p: SaveProperty) -> Option<blood_ark_b
 
 /// Keeps what the save says of a creature until its script starts from it.
 /// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties before BeginPlay
-fn CreatureScripts.keep_saved(mut s: CreatureScripts, key: u64, species: u64, save: ArkSave, obj: SaveObject) {
+fn CreatureScripts.keep_saved(mut s: CreatureScripts, key: u64, species: u64, save: ArkSave, obj: SaveObject, props: Option<ScriptProps>) {
     if !s.species.contains(species) { return }
     let kept = Vec.new<(str, blood_ark_bpvm.Value)>()
     for p in 0..obj.properties.len() {
+        if props is .Some(facts) && !facts.accepts_saved(save, obj.properties[p]) { continue }
         if saved_script_value(save, obj.properties[p]) is .Some(v) { kept.push((save.name_of(obj.properties[p].name), v)) }
     }
     s.saved.insert(key, move kept)
@@ -263,7 +267,7 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
 
 /// A script's value as the wire takes it; an empty struct in a list is all nothing.
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem, UArrayProperty over UStructProperty
-priv fn ArkServer.script_wire_value(mut srv: ArkServer, val: blood_ark_bpvm.Value, ty: RepPropType, names: Vec<str>) -> Option<RepPropValue> {
+fn ArkServer.script_wire_value(mut srv: ArkServer, rt: ServerBpRuntime, val: blood_ark_bpvm.Value, ty: RepPropType, names: Vec<str>) -> Option<RepPropValue> {
     match (ty, val) {
         (.Object, .Class(.Some(name))) => {
             let package = srv.creature_scripts.packages.lookup(ascii_lower_str(name)) ?? ""
@@ -271,7 +275,24 @@ priv fn ArkServer.script_wire_value(mut srv: ArkServer, val: blood_ark_bpvm.Valu
             .Some(.Object { v: srv.guid_cache.register_static_path("$package.$name", Guid.zero()) })
         }
         (.Object, .Class(.None)) => .Some(ty.default_value())
-        (.Byte, .Byte(b)) => .Some(.Byte { v: b })
+        (.Object, .Object(_) | .WeakObject(_)) => {
+            let .Some(id) = val.as_object() else { return .Some(ty.default_value()) }
+            let .Some(guid) = srv.script_reference(rt, id) else { return .None }
+            .Some(.Object { v: guid })
+        }
+        (.DynamicArray { elem: .Object }, .Array(items)) => {
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() {
+                let .Some(v) = srv.script_wire_value(rt, items[i], .Object, names) else { return .None }
+                out.push(v)
+            }
+            .Some(.Array { items: move out })
+        }
+        (.Byte | .Enum { .. }, .Byte(b)) => .Some(.Byte { v: b })
+        (.Byte | .Enum { .. }, .Int(n)) => if n >= 0i32 && n <= 255i32 { .Some(.Byte { v: n.to_u8() }) } else { .None }
+        (.Vector, .Vector(_)) | (.RotatorShort, .Rotator(_)) => {
+            try { .Some(plain_to_wire(.One { ty }, val)?) } catch { NetError { .. } => .None }
+        }
         (.DynamicArray { elem: .Struct { kind } }, .Array(items)) => {
             let types = kind.field_types()
             let out = Vec.with_capacity<RepPropValue>(items.len())
@@ -282,7 +303,7 @@ priv fn ArkServer.script_wire_value(mut srv: ArkServer, val: blood_ark_bpvm.Valu
                         .Struct { fields: have, .. } => for h in 0..have.len() { if have[h].name == names[f] { break .Some(have[h].val.clone()) } } else { .None }
                         _ => .None
                     }
-                    let v: Option<RepPropValue> = match held { .Some(h) => srv.script_wire_value(h, types[f], names), .None => .Some(types[f].default_value()) }
+                    let v: Option<RepPropValue> = match held { .Some(h) => srv.script_wire_value(rt, h, types[f], names), .None => .Some(types[f].default_value()) }
                     let .Some(known) = v else { return .None }
                     fields.push(known)
                 }
@@ -296,7 +317,7 @@ priv fn ArkServer.script_wire_value(mut srv: ArkServer, val: blood_ark_bpvm.Valu
 
 /// Takes over what the script now holds in the values its class sends, and gives back what each was.
 /// @derived ShooterGameServer.pdb FRepLayout::CompareProperties over UClass::ClassReps
-priv fn ArkServer.take_script_changes(mut srv: ArkServer, rt: ServerBpRuntime, at: u64) -> Vec<(str, RepPropValue)> {
+fn ArkServer.take_script_changes(mut srv: ArkServer, rt: ServerBpRuntime, at: u64) -> Vec<(str, RepPropValue)> {
     let was = Vec.new<(str, RepPropValue)>()
     let (object, key) = (srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].key)
     let slot = srv.gameplay.species_id[srv.creature_scripts.bodies[at].row].to_u64()
@@ -310,9 +331,11 @@ priv fn ArkServer.take_script_changes(mut srv: ArkServer, rt: ServerBpRuntime, a
     }
     let kept = srv.script_values.saved.remove(key) ?? Vec.new<(str, RepPropValue)>()
     for k in 0..sent.len() {
-        let held: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(object, sent[k].0)?) } catch { _ => .None }
+        let path = sent[k].0.split(".")
+        let held: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(object, path[0])?) } catch { _ => .None }
         let .Some(val) = held else { continue }
-        let .Some(now) = srv.script_wire_value(val, sent[k].1, sent[k].3) else { continue }
+        for j in 1u64..path.len() { val = val.get_struct_field(path[j]) }
+        let .Some(now) = srv.script_wire_value(rt, val, sent[k].1, sent[k].3) else { continue }
         let place: Option<u64> = for i in 0..kept.len() { if kept[i].0 == sent[k].0 { break .Some(i) } } else { .None }
         let before = if place is .Some(i) { kept[i].1.dup() } else { sent[k].2.dup() }
         if prop_value_net_eq(now, before) { continue }

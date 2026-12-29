@@ -890,10 +890,19 @@ class Ark:
     def wide(self, address):
         out = bytearray()
         while True:
-            c = self.read(address + len(out), 2)
-            if c == b"\0\0":
+            # Read whole UTF-16 units up to the page boundary. With a stack
+            # probe, even touching a byte beyond the terminator can reject a call.
+            at = address + len(out)
+            room = 4096 - at % 4096
+            size = 2 if self.stack_probe is not None else max(2, min(256, room & ~1))
+            block = self.read(at, size)
+            end = block.find(b"\0\0")
+            while end >= 0 and end % 2:
+                end = block.find(b"\0\0", end + 1)
+            if end >= 0:
+                out.extend(block[:end])
                 return out.decode("utf-16-le")
-            out += c
+            out.extend(block)
 
     def set(self, obj, kind, field, value, index=0):
         """Writes one field of `obj`, a `kind`, whatever its type: number, flag bit, pointer or raw bytes."""

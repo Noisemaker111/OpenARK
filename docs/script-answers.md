@@ -275,6 +275,14 @@ releases dispatch `BPReleasedPlayer`; blocking hits and Matinee/companion update
 `BPGetHUDOverrideBuffProgressBarPercent`, `BPGetCrosshairAlpha`, and `AllowGrappling`; and items
 handle `BPInitIconMaterial`, `BPClientHandleItemNetExecCommand`, `BPSupportUseOntoItem`,
 `ApplyingSkinOntoItem`, `RemovedSkinFromItem`, and `BPPreventRiding`.
+Actors with cooked `TimelineTemplate` exports step their timelines each client frame to dispatch
+`*__UpdateFunc`, `*__EventFunc`, and `*__FinishedFunc`, while persistent `ALevelScriptActor`
+instances bind cooked `ActorDelegateBinding` PostProcessVolume enter/leave handlers and fire them
+as the client camera enters or exits volume bounds.
+Per-frame client HUD, movement, and mission updates also evaluate `HideBuffFromHUD`,
+`PreventActorTargeting`, `PreventJump`, `BPModifyFOV`, `OnLanded`, `BPIsHidden`,
+`BPNotifyLevelUp`, `GetSocketForMeleeTraceForHitBlockers`, `GetPerPlayerWorldIndicators`,
+and `HandleMissionGetPerPlayerIndicators`.
 
 ## Client animation events
 
