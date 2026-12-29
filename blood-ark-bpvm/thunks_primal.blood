@@ -1408,8 +1408,10 @@ pub fn call_primal_thunk(
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge, RefreshBabyScaling
         // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge (0x6c52c0): returns immediately when !bIsBaby
         "setbabyage" => {
             if target is .Some(dino_id) {
+                if !host.held_flag(dino_id, "bIsBaby") { return .Some(.None) }
                 host_set_prop_quiet(mut host, dino_id, "BabyAge", .Float(clamp_f32_safe(arg_at(args, 0).as_f32(), 0.0f32, 1.0f32)))
                 let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
             }
