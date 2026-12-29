@@ -100,7 +100,7 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
-def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, include_unread=False, alternate=None):
+def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
     paths = targets(fn, kind, setting, props, a.layouts)
@@ -126,8 +126,7 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, 
                     cooked.put(a, ask.obj, kind, name, index, prop["value"])
                 except (cooked.KeepPart, TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
-        if state is not None:
-            field, v = state
+        for field, v in state:
             if field not in inputs or field == setting.partition("::")[2]:
                 raise ValueError("not an independent receiver input")
             a.set(ask.obj, kind, field, v)
@@ -193,9 +192,7 @@ def compare(table, rank, report):
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in wanted:
-        made.add(name)
-    by_name = {fn.m.name: fn for fn in made.functions}
+    by_name = {name: made.add(name) for name in wanted}
     text_functions(a)
     a.native_registry = Functions(a)
     engine_calls.name_index(a, "None")

@@ -1,6 +1,6 @@
 """Ask scalar class methods about every listed package, without reading product verdicts."""
 from collections import Counter, defaultdict
-from itertools import product
+from itertools import combinations, product
 from pathlib import Path
 import re
 import struct
@@ -75,14 +75,20 @@ def arguments(fn, props):
 
 
 def contexts(fn, field):
-    """The cooked state first. Try each other direct input separately to open a closed branch."""
-    yield None, []
+    """Open dependent branches with one input, then pairs. Never change the subject here."""
+    yield (), []
+    choices = []
     for leaf in sorted(fn.touched["this"], key=lambda item: item.at):
         name = leaf.paths[0].removeprefix(".")
         if name == field or name.endswith("#num"):
             continue
-        for value, text in enumerate({"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]):
-            yield (name, value), [name + "=" + text]
+        values = {"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]
+        choices.append([((name, v), name + "=" + token) for v, token in enumerate(values)])
+    for count in (1, 2):
+        for fields in combinations(choices, count):
+            for trial in product(*fields):
+                state, text = zip(*trial)
+                yield state, list(text)
 
 
 def change(content, pairs, a, fn, key, prop):
@@ -137,11 +143,10 @@ def record():
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in sorted(queries(program, pairs, expanded=True)):
-        made.add(name)
+    methods = [made.add(name) for name in sorted(queries(program, pairs, expanded=True))]
     if made.why or not made.functions:
         raise ValueError("could not reproduce the translated methods")
-    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in made.functions}
+    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in methods}
     content = cooked.Cooked()
     content.read(sorted({p for keys in wanted.values() for key in keys for p in pairs[key]}))
     for package in content.packages:
@@ -154,7 +159,7 @@ def record():
     engine_calls.name_index(a, "None")
     ask = ClassAsk(Program(a))
     objects, lines, counts = {}, [], Counter()
-    for fn in made.functions:
+    for fn in methods:
         name = fn.m.name
         label = "class." + name
         lines.append(f"# {label}\tpart native field type change arguments...\tdefault cooked changed")
