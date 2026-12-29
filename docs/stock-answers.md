@@ -372,3 +372,11 @@ The server imports Game and GameUserSettings scalars including strings, bytes an
 Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_overrides.py` to rebuild the inherited settings used by the class loader. The generator runs each available parent and child constructor from the server executable. It compares only members with the same declaring class, type, index and checked layout. It omits unreadable fields and changes already represented in the native table. Floats are compared at the server's single precision.
 
 The loader applies these overrides at each step in the native hierarchy before applying the cooked class chain. A child can clear a flag inside a struct even when its other fields are identical to the parent's. A later child can set the flag again. To check the full set of three-state comparisons, run `bash tools/stock-answers.sh class.`.
+
+### Settings in methods with calls and writes
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/setting_effect_sheet.py` with the private server executable, symbols and cooked packages. The recorder scans the listed classes and their direct setting loads through the shared reader. It asks the server program at constructor defaults, on the cooked class or component, and after changing one observed member. The same arguments are used throughout. A method that cannot be prepared is reported by name. A package the program cannot answer has a reason in the sheet.
+
+Run `bash tools/stock-answers.sh class.effect.` with the cooked files available to compare. Each row holds three input frames with every bound scalar removed. The server loads those members from the named receiver and changes just the indicated member for the last call. A frame written as `=` repeats the first input. Spaces and percent signs are escaped as `%20` and `%25`. The three outputs retain the entire effect including the return bits, writes, call order and arguments.
+
+An attribution line requires the cooked branch to have read the setting and the changed call to have a different effect. Missing answers and disagreements remain in the comparison. Identical outputs alone prove nothing about the setting. Run `python3 stock-answers/test_setting_effect_sheet.py` to check the rows and their attribution without game files.
