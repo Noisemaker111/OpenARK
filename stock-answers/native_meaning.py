@@ -1995,7 +1995,7 @@ class State:
         return s
 
 
-def pointee(n, seen=None):
+def pointee(n, seen=None, resolve=None):
     """The kind of thing a pointer worked out by the function points at."""
     seen = set() if seen is None else seen
     if n in seen:
@@ -2003,11 +2003,14 @@ def pointee(n, seen=None):
     seen.add(n)
     if n.op in ("leaf", "elem"):
         leaf = n.a[-1]
-        return leaf.to if leaf.kind == "obj" and leaf.to != "void" else None
+        if leaf.kind == "obj":
+            to = resolve(n, leaf.to) if resolve else leaf.to
+            return to if to and to != "void" else None
+        return None
     if n.op == "class":
         return "UClass"
     some = n.a[1:] if n.op == "ite" else (n.a[0].first.get(n), n.a[0].next.get(n)) if n.op == "var" else ()
-    kinds = {k for x in some if x is not None and (k := pointee(x, seen))}
+    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve))}
     return kinds.pop() if len(kinds) == 1 else None
 
 
@@ -5455,7 +5458,7 @@ class Reader:
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
-                if kind := self.to_level(p, pointee(p)):
+                if kind := self.to_level(p, pointee(p, resolve=self.to_level)):
                     kind = self.really(p, kind, held, s)
                     return self.is_of(("*" + kind, p), kind, p), off
                 if p.op == "ite" and p is not whole:
@@ -5545,6 +5548,10 @@ class Reader:
         if (kind == "AGameState" and p.op == "leaf" and p.a[-1].paths == (".GameState",)
                 and self.p.above(self.kinds[p.a[0]]) & {"UWorld", "AGameMode"}):
             return "AShooterGameState"
+        if (p.op in ("leaf", "elem") and p.a[-1].paths == (".UserData",) and kind == "void"
+                and (p.a[0] == "*SWidget" or self.kinds.get(p.a[0]) == "SWidget")):
+            # ARK's SWidget::UserData stores UPrimalUI/UObject pointers.
+            return "UObject"
         if p.op == "leaf" and p.a[0] == "program.GEngine" and p.a[-1].paths == (".GameSingleton",):
             # The one thing ARK keeps for the whole game: every function that asks for it takes it for this, unasked.
             return "UPrimalGlobals"
@@ -5786,7 +5793,7 @@ class Reader:
                 if is_const(resolved_c, 0):
                     self.write_at(add(right, more), v, s, guard)
                     return
-                pt = pointee(base_p)
+                pt = pointee(base_p, resolve=self.to_level)
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
                     s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))

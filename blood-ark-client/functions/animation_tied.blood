@@ -1286,6 +1286,52 @@ priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.OnMontageBlendingOutStarted.DelegateInstance"], f.heard.thing(arg0_at.on_montage_blending_out_started_delegate_instance))
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FAnimNode_Base>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FAnimNode_Base {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FAnimNode_Base { evaluate_graph_exposed_inputs_bound_function: f.name(["arg0*.EvaluateGraphExposedInputs.BoundFunction"]) }
+            let arg0_each: Vec<FAnimNode_Base> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FAnimNode_Base { evaluate_graph_exposed_inputs_bound_function: f.name(["arg0.$i.EvaluateGraphExposedInputs.BoundFunction"]) })
+            }
+            let arg1_each: Vec<FAnimNode_Base> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FAnimNode_Base { evaluate_graph_exposed_inputs_bound_function: f.name(["arg1.$i.EvaluateGraphExposedInputs.BoundFunction"]) })
+            }
+            let given = UScriptStruct_TCppStructOps_FAnimNode_Base.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.EvaluateGraphExposedInputs.BoundFunction"], f.heard.name(arg0_at.evaluate_graph_exposed_inputs_bound_function))
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EvaluateGraphExposedInputs.BoundFunction"], f.heard.name(arg0_each[i].evaluate_graph_exposed_inputs_bound_function))
+            }
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FAnimNode_RefPose>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FAnimNode_RefPose {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FAnimNode_RefPose { evaluate_graph_exposed_inputs_bound_function: f.name(["arg0*.EvaluateGraphExposedInputs.BoundFunction"]), ref_pose_type: f.number(["arg0*.RefPoseType"]).to_u8() }
+            let arg0_each: Vec<FAnimNode_RefPose> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FAnimNode_RefPose { evaluate_graph_exposed_inputs_bound_function: f.name(["arg0.$i.EvaluateGraphExposedInputs.BoundFunction"]), ref_pose_type: f.number(["arg0.$i.RefPoseType"]).to_u8() })
+            }
+            let arg1_each: Vec<FAnimNode_RefPose> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FAnimNode_RefPose { evaluate_graph_exposed_inputs_bound_function: f.name(["arg1.$i.EvaluateGraphExposedInputs.BoundFunction"]), ref_pose_type: f.number(["arg1.$i.RefPoseType"]).to_u8() })
+            }
+            let given = UScriptStruct_TCppStructOps_FAnimNode_RefPose.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.EvaluateGraphExposedInputs.BoundFunction"], f.heard.name(arg0_at.evaluate_graph_exposed_inputs_bound_function))
+            f.put(["arg0*.RefPoseType"], "${arg0_at.ref_pose_type}")
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EvaluateGraphExposedInputs.BoundFunction"], f.heard.name(arg0_each[i].evaluate_graph_exposed_inputs_bound_function))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.RefPoseType"], "${arg0_each[i].ref_pose_type}")
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator {  }
             let arg0 = f.thing(["arg0"])
@@ -1548,6 +1594,43 @@ priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.bLockBone"], if arg0_at.b_lock_bone { "T" } else { "F" })
             f.put(["arg0*.bRemoveBone"], if arg0_at.b_remove_bone { "T" } else { "F" })
             f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FBoneNode>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FBoneNode {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FBoneNode { name_deprecated: f.name(["arg0*.Name_DEPRECATED"]), parent_index_deprecated: f.number(["arg0*.ParentIndex_DEPRECATED"]).to_i32(), translation_retargeting_mode: f.number(["arg0*.TranslationRetargetingMode"]).to_u8(), b_lock_bone: f.bool(["arg0*.bLockBone"]), b_remove_bone: f.bool(["arg0*.bRemoveBone"]) }
+            let arg0_each: Vec<FBoneNode> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FBoneNode { name_deprecated: f.name(["arg0.$i.Name_DEPRECATED"]), parent_index_deprecated: f.number(["arg0.$i.ParentIndex_DEPRECATED"]).to_i32(), translation_retargeting_mode: f.number(["arg0.$i.TranslationRetargetingMode"]).to_u8(), b_lock_bone: f.bool(["arg0.$i.bLockBone"]), b_remove_bone: f.bool(["arg0.$i.bRemoveBone"]) })
+            }
+            let arg1_each: Vec<FBoneNode> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FBoneNode { name_deprecated: f.name(["arg1.$i.Name_DEPRECATED"]), parent_index_deprecated: f.number(["arg1.$i.ParentIndex_DEPRECATED"]).to_i32(), translation_retargeting_mode: f.number(["arg1.$i.TranslationRetargetingMode"]).to_u8(), b_lock_bone: f.bool(["arg1.$i.bLockBone"]), b_remove_bone: f.bool(["arg1.$i.bRemoveBone"]) })
+            }
+            let given = UScriptStruct_TCppStructOps_FBoneNode.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.Name_DEPRECATED"], f.heard.name(arg0_at.name_deprecated))
+            f.put(["arg0*.ParentIndex_DEPRECATED"], "${arg0_at.parent_index_deprecated}")
+            f.put(["arg0*.TranslationRetargetingMode"], "${arg0_at.translation_retargeting_mode}")
+            f.put(["arg0*.bLockBone"], if arg0_at.b_lock_bone { "T" } else { "F" })
+            f.put(["arg0*.bRemoveBone"], if arg0_at.b_remove_bone { "T" } else { "F" })
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Name_DEPRECATED"], f.heard.name(arg0_each[i].name_deprecated))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.ParentIndex_DEPRECATED"], "${arg0_each[i].parent_index_deprecated}")
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.TranslationRetargetingMode"], "${arg0_each[i].translation_retargeting_mode}")
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.bLockBone"], if arg0_each[i].b_lock_bone { "T" } else { "F" })
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.bRemoveBone"], if arg0_each[i].b_remove_bone { "T" } else { "F" })
+            }
+            f.give(if given { "T" } else { "F" })
         }
         "UScriptStruct::TCppStructOps<FCollisionResponse>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FCollisionResponse {  }

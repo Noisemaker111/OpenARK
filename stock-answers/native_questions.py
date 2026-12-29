@@ -335,7 +335,67 @@ class Ask:
                 raise Unanswered("ambiguous default constructor for " + kind)
             a.call(ctors[0], obj)
         elif a.default_at is None and kind+"::"+kind.rsplit("::", 1)[-1] in a.by_name:
-            raise Unanswered("constructor needs arguments for " + kind)
+            ctor_name = kind + "::" + kind.rsplit("::", 1)[-1]
+            candidates = []
+            for r, _, k, m in a.by_name[ctor_name]:
+                if k != "func" or not m:
+                    continue
+                try:
+                    sig = self.p.prototype(r, ctor_name, m)
+                except Unanswered:
+                    continue
+                if len(sig.params) == 1 and sig.params[0] in (f"const {kind} &", f"{kind} &", f"{kind} &&"):
+                    continue
+                candidates.append((m, sig))
+            if len(candidates) > 1:
+                # Prefer a unique constructor taking only numeric/boolean scalars (e.g. vec4(float, float, float, float)).
+                scalar_types = ("bool", "char", "signed char", "unsigned char", "short", "unsigned short",
+                                "int", "unsigned int", "long", "unsigned long", "__int64", "unsigned __int64",
+                                "size_t", "float", "double")
+                scalar_ctors = [c for c in candidates if c[1].params and all(pt in scalar_types for pt in c[1].params)]
+                if len(scalar_ctors) == 1:
+                    candidates = scalar_ctors
+            if len(candidates) != 1:
+                raise Unanswered("constructor needs arguments for " + kind)
+            mangled, sig = candidates[0]
+            making = getattr(self, "_making", None)
+            if making is None:
+                making = self._making = set()
+            if kind in making:
+                raise Unanswered("recursive constructor for " + kind)
+            making.add(kind)
+            try:
+                cargs = []
+                for pt in sig.params:
+                    if pt in ("const char *", "char *"):
+                        s = a.alloc(16, note="empty-cstr", keep=True)
+                        a.write(s, b"\0")
+                        cargs.append(s)
+                    elif pt in ("bool", "char", "signed char", "unsigned char", "short", "unsigned short",
+                                "int", "unsigned int", "long", "unsigned long", "__int64", "unsigned __int64",
+                                "size_t"):
+                        cargs.append(0)
+                    elif pt in ("float", "double"):
+                        cargs.append(0.0)
+                    elif pt.endswith("*"):
+                        target = pt[:-1].strip()
+                        if target.startswith("const "):
+                            target = target[6:].strip()
+                        if target and target not in making and self.a.layouts.known(target):
+                            saved_budget = self.budget
+                            try:
+                                cargs.append(self.instance(target))
+                            except FAULTS:
+                                cargs.append(0)
+                            finally:
+                                self.budget = saved_budget
+                        else:
+                            cargs.append(0)
+                    else:
+                        raise Unanswered(f"constructor needs {pt} for {kind}")
+                a.call(mangled, obj, *cargs)
+            finally:
+                making.discard(kind)
         elif f"??_7{kind}@@6B@" in a.by_mangled:
             a.write(obj, struct.pack("<Q", BASE + a.table_of(kind)))
         return obj
@@ -1422,7 +1482,7 @@ def server_targets(name, family, functions):
         yield name
 
 
-def families(side, library=False, server_functions=None, wanted=None):
+def families(side, library=False, server_functions=None, wanted=None, client_functions=None):
     names = {}
     for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
         if line.startswith("#"):
@@ -1432,7 +1492,17 @@ def families(side, library=False, server_functions=None, wanted=None):
             if family == "clouds" and not why:
                 names[name] = family
             continue
-        if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
+        if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it sends"):
+            continue
+        if family == "call it answers":
+            if not wanted or family not in wanted:
+                continue
+            if client_functions is not None:
+                for target in (name + "_Implementation", name):
+                    if target in client_functions:
+                        names.setdefault(target, family)
+            else:
+                names.setdefault(name, family)
             continue
         if server_functions is not None:
             # A timer can fire a network call. Filter before deduplication
@@ -1517,7 +1587,7 @@ def main(args, destination=None, fill=0):
             from native_style import start_text
             start_text(ask)
     server = args.side == "server"
-    family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
+    family = families("client" if library else args.side, library, p.funcs if server else None, args.family, p.funcs if args.side == "client" else None)
     space = ""
     if library and not args.program:
         space = "simul::" + args.side + "::"

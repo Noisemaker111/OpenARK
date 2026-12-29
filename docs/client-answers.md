@@ -148,7 +148,8 @@ Keep the output separate until the complete sheet has been checked. The order ma
 and delegate counters, which are inputs to each question.
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
+separate cloud and sky libraries (pass `--family "call it answers"` to include client RPC bodies and their
+`_Implementation` entries). To cover the clouds family, run the same tool on both library images
 with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
 
 ```
@@ -159,9 +160,13 @@ bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
 The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
 shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
 A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
-before the first question. The shared asker checks the MSVC symbols for public, protected and private
-default constructors. It requires a unique entry. A class needing constructor arguments that the asker
-cannot supply stays open.
+before the first question, loading sibling Simul libraries (`SimulBase_MD`, `SimulMeta_MD`, `SimulMath_MD`,
+`SimulGeometry_MD`, `SimulCrossPlatform_MD`, `SimulTerrain_MD`, `SimulSky_MD`) via `beside()` with CRT
+scalar math services and empty MSVC STL tag globals. The shared asker checks the MSVC symbols for public,
+protected and private default constructors, and for standalone Simul libraries also resolves a unique
+non-copy constructor taking simple string, scalar, or constructible peer-pointer arguments (or a unique
+all-scalar constructor such as `vec4`). A class needing constructor arguments that the asker cannot supply
+stays open.
 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in

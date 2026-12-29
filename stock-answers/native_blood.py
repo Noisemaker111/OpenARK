@@ -424,7 +424,7 @@ class Function:
         self.text = self.write()
 
     def oversized(self):
-        return self.text.count("if ") > 700 or self.text.count("\n") > 2500
+        return self.text.count("if ") > 700 or self.text.count("\n") > 2500 or len(self.variables) > 100
 
     def base_name(self, base):
         if base == "this":
@@ -513,11 +513,9 @@ class Function:
         kind = self.struct_of(base)
         none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         prefix = base[:base.rindex("[]") + 2] if "[]" in base else ""
-        if base in self.m.lists or prefix in self.m.lists and index.op == "pair":
+        if (base in self.m.lists and self.m.lists[base][0] in self.m.kinds) or (prefix in self.m.lists and index.op == "pair" and self.m.lists[prefix][0] in self.m.kinds):
             suffix = "" if base in self.m.lists else base[len(prefix):]
             holder, held = self.m.lists[base if base in self.m.lists else prefix]
-            if holder not in self.m.kinds:
-                raise NotPlain("a row handed over by where it begins")
             if suffix:
                 self.embedded.add(base)
             field = Leaf(held.at, 0, f"Vec<{kind}>", (held.paths[0].replace("#data", "") + "[]" + suffix,), base)
@@ -855,12 +853,12 @@ class Function:
         params = []
         self.params = []
         def root_owner(b):
-            while b in m.lists:
+            while b in m.lists and m.lists[b][0] in m.kinds:
                 b = m.lists[b][0]
             return b
 
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
-        for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists and b not in self.embedded)]:
+        for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and (b not in m.lists or m.lists[b][0] not in m.kinds) and b not in self.embedded)]:
             changed = any(b == base for b, _ in writes) or any(b == base or root_owner(b) == base for (b, _), _ in others) \
                 or any(b == base or root_owner(b) == base for b, _ in self.loop_puts)
             name = self.base_name(base)
@@ -958,7 +956,7 @@ class Function:
                 ]
             outer = self.base_name(holder)
             return [f"if {outer_idx} < {outer}.len() && {inner_idx} < {outer}[{outer_idx}].{inner_field}.len() {{ {outer}[{outer_idx}].{inner_field}[{inner_idx}]{field} = {value} }}"]
-        if base in self.m.lists:
+        if base in self.m.lists and self.m.lists[base][0] in self.m.kinds:
             holder, held = self.m.lists[base]
             row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
             self.touched[holder][row] = True
@@ -980,7 +978,7 @@ class Function:
         leaves = self.made.places.of(self.m.kinds[base])
         for leaf in leaves:
             self.touched[base][leaf] = True
-        if base in self.m.lists:
+        if base in self.m.lists and self.m.lists[base][0] in self.m.kinds:
             holder, held = self.m.lists[base]
             row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
             self.touched[holder][row] = True
@@ -1512,12 +1510,12 @@ class Made:
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
                           "        " + self.put("$who", leaf, value("left")), "    }", "}"]
-            elif b in m.lists and m.lists[b][0] == base or b == base:
+            elif b in m.lists and m.lists[b][0] == base and base in m.kinds or b == base:
                 holder = base if b != base else base[:base.rindex("[]")]
                 row = name
-                list_path = base + m.lists[b][1].paths[0].replace("#data", "") if b in m.lists else holder
-                path = list_path + ".$i" + (b[b.rindex("[]") + 2:] if b not in m.lists else "")
-                if b in m.lists:
+                list_path = base + m.lists[b][1].paths[0].replace("#data", "") if b != base else holder
+                path = list_path + ".$i" + (b[b.rindex("[]") + 2:] if b == base else "")
+                if b != base:
                     held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == b)
                     row = f"{name}.{self.field(m.kinds[base], held)}"
                 if b in m.grown and simple(leaf) and list_path not in grown_done:

@@ -436,6 +436,64 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = FShader.get_type_size(this)
             f.give("${given}")
         }
+        "FShaderParameterMap::ContainsParameterAllocation" => {
+            let row1: Vec<TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation> = []
+            for i in 0..f.count("this.ParameterMap.Pairs.Elements.Data") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.ParameterMap.Pairs.Elements.Data.$i.Value.Key") {
+                    row2.push(f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Key.$i2"]).to_u16())
+                }
+                row1.push(TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation { value_key: row2, value_key_count: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Key#num"]).to_i32(), hash_next_id_index: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.ParameterMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.ParameterMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FShaderParameterMap { parameter_map_pairs_elements_data: row1, parameter_map_pairs_elements_data_data: f.thing(["this.ParameterMap.Pairs.Elements.Data#data"]), parameter_map_pairs_hash_inline_data_0: f.number(["this.ParameterMap.Pairs.Hash.InlineData.0"]).to_i32(), parameter_map_pairs_hash_secondary_data_data_: row3, parameter_map_pairs_hash_secondary_data_data: f.thing(["this.ParameterMap.Pairs.Hash.SecondaryData.Data"]), parameter_map_pairs_hash_size: f.number(["this.ParameterMap.Pairs.HashSize"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = f.number(["arg0*"]).to_u16()
+            let arg0_each: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let given = FShaderParameterMap.contains_parameter_allocation(this, arg0, arg0_at, arg0_each, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FShaderParameterMap::FindParameterAllocation" => {
+            let row1: Vec<TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation> = []
+            for i in 0..f.count("this.ParameterMap.Pairs.Elements.Data") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.ParameterMap.Pairs.Elements.Data.$i.Value.Key") {
+                    row2.push(f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Key.$i2"]).to_u16())
+                }
+                row1.push(TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation { value_key: row2, value_key_count: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Key#num"]).to_i32(), value_value_buffer_index: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Value.BufferIndex"]).to_u16(), value_value_base_index: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Value.BaseIndex"]).to_u16(), value_value_size: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Value.Size"]).to_u16(), value_value_b_bound: f.bool(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Value.bBound"]), hash_next_id_index: f.number(["this.ParameterMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.ParameterMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.ParameterMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FShaderParameterMap { parameter_map_pairs_elements_data: row1, parameter_map_pairs_elements_data_data: f.thing(["this.ParameterMap.Pairs.Elements.Data#data"]), parameter_map_pairs_hash_inline_data_0: f.number(["this.ParameterMap.Pairs.Hash.InlineData.0"]).to_i32(), parameter_map_pairs_hash_secondary_data_data_: row3, parameter_map_pairs_hash_secondary_data_data: f.thing(["this.ParameterMap.Pairs.Hash.SecondaryData.Data"]), parameter_map_pairs_hash_size: f.number(["this.ParameterMap.Pairs.HashSize"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u16()
+            let arg2 = f.number(["arg2"]).to_u16()
+            let arg3 = f.number(["arg3"]).to_u16()
+            let arg0_at = f.number(["arg0*"]).to_u16()
+            let arg0_each: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let was_0 = arg1
+            let was_1 = arg2
+            let was_2 = arg3
+            let given = FShaderParameterMap.find_parameter_allocation(mut this, arg0, mut arg1, mut arg2, mut arg3, arg0_at, arg0_each, mut f.heard)
+            for i in 0..this.parameter_map_pairs_elements_data.len() {
+                f.put(["this.ParameterMap.Pairs.Elements.Data.$i.Value.Value.bBound"], if this.parameter_map_pairs_elements_data[i].value_value_b_bound { "T" } else { "F" })
+            }
+            if arg1 != was_0 { f.put(["arg1"], "${arg1}") }
+            if arg2 != was_1 { f.put(["arg2"], "${arg2}") }
+            if arg3 != was_2 { f.put(["arg3"], "${arg3}") }
+            f.give(if given { "T" } else { "F" })
+        }
         "FTrueSkyPlugin::GetActiveSequence" => {
             let this = FTrueSkyPlugin {  }
             let given = FTrueSkyPlugin.get_active_sequence(this)

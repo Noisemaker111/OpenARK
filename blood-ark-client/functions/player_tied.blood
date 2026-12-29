@@ -8327,6 +8327,107 @@ priv fn player_tied_11(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.CameraSwitchOffset.Roll"], f.heard.f32(arg0_at.camera_switch_offset_roll))
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FClimbingTransitionParams>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FClimbingTransitionParams {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FClimbingTransitionParams { location_interp_speed: f.f32(["arg0*.LocationInterpSpeed"]), rotation_interp_speed: f.f32(["arg0*.RotationInterpSpeed"]), overshoot_duration: f.f32(["arg0*.OvershootDuration"]), overshoot_curve_exp: f.f32(["arg0*.OvershootCurveExp"]), overshoot_curve_start_offset: f.f32(["arg0*.OvershootCurveStartOffset"]), overshoot_curve_direction_bias: f.f32(["arg0*.OvershootCurveDirectionBias"]), overshoot_curve_start_bias: f.f32(["arg0*.OvershootCurveStartBias"]), overshoot_curve_end_offset: f.f32(["arg0*.OvershootCurveEndOffset"]), overshoot_curve_end_bias: f.f32(["arg0*.OvershootCurveEndBias"]), camera_location_interp_speed: f.f32(["arg0*.CameraLocationInterpSpeed"]), camera_rotation_interp_speed: f.f32(["arg0*.CameraRotationInterpSpeed"]), b_camera_switch: f.bool(["arg0*.bCameraSwitch"]), camera_transition_duration: f.f32(["arg0*.CameraTransitionDuration"]), camera_switch_strength_x: f.f32(["arg0*.CameraSwitchStrength.X"]), camera_switch_strength_y: f.f32(["arg0*.CameraSwitchStrength.Y"]), camera_switch_strength_z: f.f32(["arg0*.CameraSwitchStrength.Z"]), camera_switch_location_interp_speed: f.f32(["arg0*.CameraSwitchLocationInterpSpeed"]), camera_switch_rotation_interp_speed: f.f32(["arg0*.CameraSwitchRotationInterpSpeed"]), camera_switch_offset_pitch: f.f32(["arg0*.CameraSwitchOffset.Pitch"]), camera_switch_offset_yaw: f.f32(["arg0*.CameraSwitchOffset.Yaw"]), camera_switch_offset_roll: f.f32(["arg0*.CameraSwitchOffset.Roll"]) }
+            let arg0_each: Vec<FClimbingTransitionParams> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FClimbingTransitionParams { location_interp_speed: f.f32(["arg0.$i.LocationInterpSpeed"]), rotation_interp_speed: f.f32(["arg0.$i.RotationInterpSpeed"]), overshoot_duration: f.f32(["arg0.$i.OvershootDuration"]), overshoot_curve_exp: f.f32(["arg0.$i.OvershootCurveExp"]), overshoot_curve_start_offset: f.f32(["arg0.$i.OvershootCurveStartOffset"]), overshoot_curve_direction_bias: f.f32(["arg0.$i.OvershootCurveDirectionBias"]), overshoot_curve_start_bias: f.f32(["arg0.$i.OvershootCurveStartBias"]), overshoot_curve_end_offset: f.f32(["arg0.$i.OvershootCurveEndOffset"]), overshoot_curve_end_bias: f.f32(["arg0.$i.OvershootCurveEndBias"]), camera_location_interp_speed: f.f32(["arg0.$i.CameraLocationInterpSpeed"]), camera_rotation_interp_speed: f.f32(["arg0.$i.CameraRotationInterpSpeed"]), b_camera_switch: f.bool(["arg0.$i.bCameraSwitch"]), camera_transition_duration: f.f32(["arg0.$i.CameraTransitionDuration"]), camera_switch_strength_x: f.f32(["arg0.$i.CameraSwitchStrength.X"]), camera_switch_strength_y: f.f32(["arg0.$i.CameraSwitchStrength.Y"]), camera_switch_strength_z: f.f32(["arg0.$i.CameraSwitchStrength.Z"]), camera_switch_location_interp_speed: f.f32(["arg0.$i.CameraSwitchLocationInterpSpeed"]), camera_switch_rotation_interp_speed: f.f32(["arg0.$i.CameraSwitchRotationInterpSpeed"]), camera_switch_offset_pitch: f.f32(["arg0.$i.CameraSwitchOffset.Pitch"]), camera_switch_offset_yaw: f.f32(["arg0.$i.CameraSwitchOffset.Yaw"]), camera_switch_offset_roll: f.f32(["arg0.$i.CameraSwitchOffset.Roll"]) })
+            }
+            let arg1_each: Vec<FClimbingTransitionParams> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FClimbingTransitionParams { location_interp_speed: f.f32(["arg1.$i.LocationInterpSpeed"]), rotation_interp_speed: f.f32(["arg1.$i.RotationInterpSpeed"]), overshoot_duration: f.f32(["arg1.$i.OvershootDuration"]), overshoot_curve_exp: f.f32(["arg1.$i.OvershootCurveExp"]), overshoot_curve_start_offset: f.f32(["arg1.$i.OvershootCurveStartOffset"]), overshoot_curve_direction_bias: f.f32(["arg1.$i.OvershootCurveDirectionBias"]), overshoot_curve_start_bias: f.f32(["arg1.$i.OvershootCurveStartBias"]), overshoot_curve_end_offset: f.f32(["arg1.$i.OvershootCurveEndOffset"]), overshoot_curve_end_bias: f.f32(["arg1.$i.OvershootCurveEndBias"]), camera_location_interp_speed: f.f32(["arg1.$i.CameraLocationInterpSpeed"]), camera_rotation_interp_speed: f.f32(["arg1.$i.CameraRotationInterpSpeed"]), b_camera_switch: f.bool(["arg1.$i.bCameraSwitch"]), camera_transition_duration: f.f32(["arg1.$i.CameraTransitionDuration"]), camera_switch_strength_x: f.f32(["arg1.$i.CameraSwitchStrength.X"]), camera_switch_strength_y: f.f32(["arg1.$i.CameraSwitchStrength.Y"]), camera_switch_strength_z: f.f32(["arg1.$i.CameraSwitchStrength.Z"]), camera_switch_location_interp_speed: f.f32(["arg1.$i.CameraSwitchLocationInterpSpeed"]), camera_switch_rotation_interp_speed: f.f32(["arg1.$i.CameraSwitchRotationInterpSpeed"]), camera_switch_offset_pitch: f.f32(["arg1.$i.CameraSwitchOffset.Pitch"]), camera_switch_offset_yaw: f.f32(["arg1.$i.CameraSwitchOffset.Yaw"]), camera_switch_offset_roll: f.f32(["arg1.$i.CameraSwitchOffset.Roll"]) })
+            }
+            let given = UScriptStruct_TCppStructOps_FClimbingTransitionParams.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.LocationInterpSpeed"], f.heard.f32(arg0_at.location_interp_speed))
+            f.put(["arg0*.RotationInterpSpeed"], f.heard.f32(arg0_at.rotation_interp_speed))
+            f.put(["arg0*.OvershootDuration"], f.heard.f32(arg0_at.overshoot_duration))
+            f.put(["arg0*.OvershootCurveExp"], f.heard.f32(arg0_at.overshoot_curve_exp))
+            f.put(["arg0*.OvershootCurveStartOffset"], f.heard.f32(arg0_at.overshoot_curve_start_offset))
+            f.put(["arg0*.OvershootCurveDirectionBias"], f.heard.f32(arg0_at.overshoot_curve_direction_bias))
+            f.put(["arg0*.OvershootCurveStartBias"], f.heard.f32(arg0_at.overshoot_curve_start_bias))
+            f.put(["arg0*.OvershootCurveEndOffset"], f.heard.f32(arg0_at.overshoot_curve_end_offset))
+            f.put(["arg0*.OvershootCurveEndBias"], f.heard.f32(arg0_at.overshoot_curve_end_bias))
+            f.put(["arg0*.CameraLocationInterpSpeed"], f.heard.f32(arg0_at.camera_location_interp_speed))
+            f.put(["arg0*.CameraRotationInterpSpeed"], f.heard.f32(arg0_at.camera_rotation_interp_speed))
+            f.put(["arg0*.bCameraSwitch"], if arg0_at.b_camera_switch { "T" } else { "F" })
+            f.put(["arg0*.CameraTransitionDuration"], f.heard.f32(arg0_at.camera_transition_duration))
+            f.put(["arg0*.CameraSwitchStrength.X"], f.heard.f32(arg0_at.camera_switch_strength_x))
+            f.put(["arg0*.CameraSwitchStrength.Y"], f.heard.f32(arg0_at.camera_switch_strength_y))
+            f.put(["arg0*.CameraSwitchStrength.Z"], f.heard.f32(arg0_at.camera_switch_strength_z))
+            f.put(["arg0*.CameraSwitchLocationInterpSpeed"], f.heard.f32(arg0_at.camera_switch_location_interp_speed))
+            f.put(["arg0*.CameraSwitchRotationInterpSpeed"], f.heard.f32(arg0_at.camera_switch_rotation_interp_speed))
+            f.put(["arg0*.CameraSwitchOffset.Pitch"], f.heard.f32(arg0_at.camera_switch_offset_pitch))
+            f.put(["arg0*.CameraSwitchOffset.Yaw"], f.heard.f32(arg0_at.camera_switch_offset_yaw))
+            f.put(["arg0*.CameraSwitchOffset.Roll"], f.heard.f32(arg0_at.camera_switch_offset_roll))
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.LocationInterpSpeed"], f.heard.f32(arg0_each[i].location_interp_speed))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.RotationInterpSpeed"], f.heard.f32(arg0_each[i].rotation_interp_speed))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootDuration"], f.heard.f32(arg0_each[i].overshoot_duration))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootCurveExp"], f.heard.f32(arg0_each[i].overshoot_curve_exp))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootCurveStartOffset"], f.heard.f32(arg0_each[i].overshoot_curve_start_offset))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootCurveDirectionBias"], f.heard.f32(arg0_each[i].overshoot_curve_direction_bias))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootCurveStartBias"], f.heard.f32(arg0_each[i].overshoot_curve_start_bias))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootCurveEndOffset"], f.heard.f32(arg0_each[i].overshoot_curve_end_offset))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.OvershootCurveEndBias"], f.heard.f32(arg0_each[i].overshoot_curve_end_bias))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraLocationInterpSpeed"], f.heard.f32(arg0_each[i].camera_location_interp_speed))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraRotationInterpSpeed"], f.heard.f32(arg0_each[i].camera_rotation_interp_speed))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.bCameraSwitch"], if arg0_each[i].b_camera_switch { "T" } else { "F" })
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraTransitionDuration"], f.heard.f32(arg0_each[i].camera_transition_duration))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchStrength.X"], f.heard.f32(arg0_each[i].camera_switch_strength_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchStrength.Y"], f.heard.f32(arg0_each[i].camera_switch_strength_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchStrength.Z"], f.heard.f32(arg0_each[i].camera_switch_strength_z))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchLocationInterpSpeed"], f.heard.f32(arg0_each[i].camera_switch_location_interp_speed))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchRotationInterpSpeed"], f.heard.f32(arg0_each[i].camera_switch_rotation_interp_speed))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchOffset.Pitch"], f.heard.f32(arg0_each[i].camera_switch_offset_pitch))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchOffset.Yaw"], f.heard.f32(arg0_each[i].camera_switch_offset_yaw))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.CameraSwitchOffset.Roll"], f.heard.f32(arg0_each[i].camera_switch_offset_roll))
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "UScriptStruct::TCppStructOps<FClimbingTypeSettings>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FClimbingTypeSettings {  }
             let arg0 = f.thing(["arg0"])
@@ -8461,6 +8562,35 @@ priv fn player_tied_11(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.PrerequisiteObject.ObjectSerialNumber"], "${arg0_at.prerequisite_object_object_serial_number}")
             f.put(["arg0*.PrerequisiteTickFunction"], f.heard.thing(arg0_at.prerequisite_tick_function))
             f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FTickPrerequisite>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FTickPrerequisite {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FTickPrerequisite { prerequisite_object_object_index: f.number(["arg0*.PrerequisiteObject.ObjectIndex"]).to_i32(), prerequisite_object_object_serial_number: f.number(["arg0*.PrerequisiteObject.ObjectSerialNumber"]).to_i32(), prerequisite_tick_function: f.thing(["arg0*.PrerequisiteTickFunction"]) }
+            let arg0_each: Vec<FTickPrerequisite> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FTickPrerequisite { prerequisite_object_object_index: f.number(["arg0.$i.PrerequisiteObject.ObjectIndex"]).to_i32(), prerequisite_object_object_serial_number: f.number(["arg0.$i.PrerequisiteObject.ObjectSerialNumber"]).to_i32(), prerequisite_tick_function: f.thing(["arg0.$i.PrerequisiteTickFunction"]) })
+            }
+            let arg1_each: Vec<FTickPrerequisite> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FTickPrerequisite { prerequisite_object_object_index: f.number(["arg1.$i.PrerequisiteObject.ObjectIndex"]).to_i32(), prerequisite_object_object_serial_number: f.number(["arg1.$i.PrerequisiteObject.ObjectSerialNumber"]).to_i32(), prerequisite_tick_function: f.thing(["arg1.$i.PrerequisiteTickFunction"]) })
+            }
+            let given = UScriptStruct_TCppStructOps_FTickPrerequisite.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.PrerequisiteObject.ObjectIndex"], "${arg0_at.prerequisite_object_object_index}")
+            f.put(["arg0*.PrerequisiteObject.ObjectSerialNumber"], "${arg0_at.prerequisite_object_object_serial_number}")
+            f.put(["arg0*.PrerequisiteTickFunction"], f.heard.thing(arg0_at.prerequisite_tick_function))
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.PrerequisiteObject.ObjectIndex"], "${arg0_each[i].prerequisite_object_object_index}")
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.PrerequisiteObject.ObjectSerialNumber"], "${arg0_each[i].prerequisite_object_object_serial_number}")
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.PrerequisiteTickFunction"], f.heard.thing(arg0_each[i].prerequisite_tick_function))
+            }
+            f.give(if given { "T" } else { "F" })
         }
         "UScriptStruct::TCppStructOps<FURL>::Destruct" => {
             let this = UScriptStruct_TCppStructOps_FURL {  }

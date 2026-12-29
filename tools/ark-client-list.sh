@@ -91,7 +91,7 @@ if [ "${1:-}" = scripts ]; then shift; client_scripts "$@"; exit; fi
 sky=$cache/sky
 if [ ! -e "$sky/.whole" ]; then
   mkdir -p "$sky"
-  printf '%s\n' 'regex:^Engine/Binaries/ThirdParty/Simul/Win64/(Simul(Sky|Clouds|Math)|TrueSkyPluginRender)_MD\.(dll|pdb)$' >"$sky/wanted"
+  printf '%s\n' 'regex:^Engine/Binaries/ThirdParty/Simul/Win64/(Simul(Base|Clouds|CrossPlatform|Geometry|Math|Meta|Sky|Terrain)|TrueSkyPluginRender)_MD\.(dll|pdb)$' >"$sky/wanted"
   ARK_SERVER_DIR=$sky/files ARK_FILES=$sky/wanted ARK_MODS=" " bash tools/runner-content.sh
   for dll in "$sky"/files/Engine/Binaries/ThirdParty/Simul/Win64/*.dll; do
     binary-decompile symbols "$dll" --pdb "${dll%.dll}.pdb" --filter :: --limit 10000000 >"$sky/$(basename "$dll" .dll).txt"

@@ -3370,6 +3370,67 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.Font.Hinting"], "${arg0_at.font_hinting}")
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FLeaderboardColumnDefinition>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FLeaderboardColumnDefinition { width_percent: f.f32(["arg0*.WidthPercent"]), column_padding_left: f.f32(["arg0*.ColumnPadding.Left"]), column_padding_top: f.f32(["arg0*.ColumnPadding.Top"]), column_padding_right: f.f32(["arg0*.ColumnPadding.Right"]), column_padding_bottom: f.f32(["arg0*.ColumnPadding.Bottom"]), font_font_object: f.thing(["arg0*.Font.FontObject"]), font_font_draw_scalar: f.f32(["arg0*.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["arg0*.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["arg0*.Font.FontName"]), font_size: f.number(["arg0*.Font.Size"]).to_i32(), font_hinting: f.number(["arg0*.Font.Hinting"]).to_u8() }
+            let arg0_each: Vec<FLeaderboardColumnDefinition> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FLeaderboardColumnDefinition { width_percent: f.f32(["arg0.$i.WidthPercent"]), column_padding_left: f.f32(["arg0.$i.ColumnPadding.Left"]), column_padding_top: f.f32(["arg0.$i.ColumnPadding.Top"]), column_padding_right: f.f32(["arg0.$i.ColumnPadding.Right"]), column_padding_bottom: f.f32(["arg0.$i.ColumnPadding.Bottom"]), font_font_object: f.thing(["arg0.$i.Font.FontObject"]), font_font_draw_scalar: f.f32(["arg0.$i.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["arg0.$i.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["arg0.$i.Font.FontName"]), font_size: f.number(["arg0.$i.Font.Size"]).to_i32(), font_hinting: f.number(["arg0.$i.Font.Hinting"]).to_u8() })
+            }
+            let arg1_each: Vec<FLeaderboardColumnDefinition> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FLeaderboardColumnDefinition { width_percent: f.f32(["arg1.$i.WidthPercent"]), column_padding_left: f.f32(["arg1.$i.ColumnPadding.Left"]), column_padding_top: f.f32(["arg1.$i.ColumnPadding.Top"]), column_padding_right: f.f32(["arg1.$i.ColumnPadding.Right"]), column_padding_bottom: f.f32(["arg1.$i.ColumnPadding.Bottom"]), font_font_object: f.thing(["arg1.$i.Font.FontObject"]), font_font_draw_scalar: f.f32(["arg1.$i.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["arg1.$i.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["arg1.$i.Font.FontName"]), font_size: f.number(["arg1.$i.Font.Size"]).to_i32(), font_hinting: f.number(["arg1.$i.Font.Hinting"]).to_u8() })
+            }
+            let given = UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.WidthPercent"], f.heard.f32(arg0_at.width_percent))
+            f.put(["arg0*.ColumnPadding.Left"], f.heard.f32(arg0_at.column_padding_left))
+            f.put(["arg0*.ColumnPadding.Top"], f.heard.f32(arg0_at.column_padding_top))
+            f.put(["arg0*.ColumnPadding.Right"], f.heard.f32(arg0_at.column_padding_right))
+            f.put(["arg0*.ColumnPadding.Bottom"], f.heard.f32(arg0_at.column_padding_bottom))
+            f.put(["arg0*.Font.FontObject"], f.heard.thing(arg0_at.font_font_object))
+            f.put(["arg0*.Font.FontDrawScalar"], f.heard.f32(arg0_at.font_font_draw_scalar))
+            f.put(["arg0*.Font.EnableOutlineAndGlowInShader"], if arg0_at.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["arg0*.Font.FontName"], f.heard.name(arg0_at.font_font_name))
+            f.put(["arg0*.Font.Size"], "${arg0_at.font_size}")
+            f.put(["arg0*.Font.Hinting"], "${arg0_at.font_hinting}")
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.WidthPercent"], f.heard.f32(arg0_each[i].width_percent))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.ColumnPadding.Left"], f.heard.f32(arg0_each[i].column_padding_left))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.ColumnPadding.Top"], f.heard.f32(arg0_each[i].column_padding_top))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.ColumnPadding.Right"], f.heard.f32(arg0_each[i].column_padding_right))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.ColumnPadding.Bottom"], f.heard.f32(arg0_each[i].column_padding_bottom))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Font.FontObject"], f.heard.thing(arg0_each[i].font_font_object))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Font.FontDrawScalar"], f.heard.f32(arg0_each[i].font_font_draw_scalar))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Font.EnableOutlineAndGlowInShader"], if arg0_each[i].font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Font.FontName"], f.heard.name(arg0_each[i].font_font_name))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Font.Size"], "${arg0_each[i].font_size}")
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.Font.Hinting"], "${arg0_each[i].font_hinting}")
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPrimalFolderIcons {  }
             let arg0 = f.thing(["arg0"])
@@ -3418,6 +3479,27 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UShooterGameUserSettings.get_quality_level_postprocessing(this)
             f.give("${given}")
         }
+        "UShooterGameViewportClient::GetNumScenes" => {
+            let this = UShooterGameViewportClient { viewport_content_stack_count: f.number(["this.ViewportContentStack#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let this_viewport_content_stack_each_object_at: Vec<SWidget> = []
+            for i in 0..f.count("this.ViewportContentStack") {
+                this_viewport_content_stack_each_object_at.push(SWidget { user_data: f.thing(["this.ViewportContentStack.$i.Object*.UserData"]) })
+            }
+            let this_viewport_content_stack_each_object_at_user_data_at: Vec<UPrimalUI> = []
+            for i in 0..f.count("this.ViewportContentStack") {
+                this_viewport_content_stack_each_object_at_user_data_at.push(UPrimalUI { class: f.thing(["this.ViewportContentStack.$i.Object*.UserData*.Class"]) })
+            }
+            let given = UShooterGameViewportClient.get_num_scenes(this, arg0, this_viewport_content_stack_each_object_at, this_viewport_content_stack_each_object_at_user_data_at, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USizeBox::GetMaxDesiredHeight" => {
             let this = USizeBox { b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), max_desired_height: f.f32(["this.MaxDesiredHeight"]) }
             let arg0 = f.thing(["arg0"])
@@ -3431,13 +3513,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = USizeBox.get_slot_class(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "USlider::SetValue" => {
             let this = USlider { value: f.f32(["this.Value"]), my_slider_object: f.thing(["this.MySlider.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -4375,6 +4450,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.was_painting_last_frame(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_EngramsMenu::ConfirmationDialogCancelled" => {
             let this = UUI_EngramsMenu { engrams_data_list: f.thing(["this.EngramsDataList"]), scroll_offset: f.f32(["this.ScrollOffset"]), b_force_scroll_offset: f.bool(["this.bForceScrollOffset"]) }
             let this_engrams_data_list = UDataListPanel { desired_scroll_offset: f.f32(["this.EngramsDataList.DesiredScrollOffset"]), my_scroll_box_object: f.thing(["this.EngramsDataList.MyScrollBox.Object"]) }
@@ -4407,13 +4489,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_EngramsMenu.get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_GenericConfirmationDialog::OnGamepadActiveChanged" => {
             let this = UUI_GenericConfirmationDialog { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), game_pad_panel: f.thing(["this.GamePadPanel"]) }
             let arg0 = f.bool(["arg0"])
@@ -5783,6 +5858,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_ListTamedDinos::GetSelectedDinoForUpload" => {
             let row1: Vec<TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject> = []
             for i in 0..f.count("this.DinoList") {
@@ -5805,13 +5887,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_ListTamedDinos.get_selected_slot_button_index(this, this_entry_widgets_each_at_my_data_list_button_at)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_MainMenu::ConfirmationDialogCancelled" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.TotalConversionsEntryWidgets") {
@@ -6687,6 +6762,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_TribeManager::TribeAllianceMemberButtonSelected" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.TribeAllianceMemberWidgets") {
@@ -6743,13 +6825,6 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UVictoryCore::ChangeSaturation" => {
             let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
             let arg1 = f.f32(["arg1"])

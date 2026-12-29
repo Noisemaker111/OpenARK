@@ -539,7 +539,7 @@ pub fn APrimalStructure.get_bed_filter_class(this: APrimalStructure, program: Ar
         }
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    TSubclassOf_APrimalStructure { class: (if v4 { (if ((this.object_flags & 0x4000u32) != 0u32) { 0u64 } else { ark_place(5, 103) }) } else { 0u64 }) }
+    TSubclassOf_APrimalStructure { class: (if v4 { (if ((this.object_flags & 0x4000u32) != 0u32) { 0u64 } else { ark_place(5, 104) }) } else { 0u64 }) }
 }
 
 /// @derived ShooterGame.exe APrimalStructure::GetPaintingTexture
@@ -2005,7 +2005,7 @@ pub fn UContextMenu.get_main_container(this: UContextMenu, this_components_each_
     heard.call(">Cast<UPanelWidget%3e(${heard.thing(v6)})")
     if !v5 {
         heard.call(">folded%5bUPanelWidget::StaticClass/+2%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 104))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 105))})")
     }
     (if v5 { 0u64 } else { (if heard.is_a((this_components_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UPanelWidget") { v6 } else { 0u64 }) })
 }
@@ -2052,7 +2052,7 @@ pub fn UDataListEntryButton.can_be_clicked(this: UDataListEntryButton, every_fu_
                 if !(v8 || (v9 || v6)) {
                     heard.call(">UDataListEntryInterface::StaticClass()")
                     heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v8 { 0u64 } else { (if v9 { 0u64 } else { v5 }) }))},${heard.thing(ark_place(5, 105))})")
+                    heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v8 { 0u64 } else { (if v9 { 0u64 } else { v5 }) }))},${heard.thing(ark_place(5, 106))})")
                 }
             }
         }
@@ -2150,7 +2150,7 @@ pub fn UDataListEntryButton.get_tint_color(this: UDataListEntryButton, arg0: FLi
             if !(v7 || (v8 || v5)) {
                 heard.call(">UDataListEntryInterface::StaticClass()")
                 heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 105))})")
+                heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 106))})")
             }
             heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(v9)},${heard.thing(0u64)})")
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v9)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
@@ -2187,7 +2187,7 @@ pub fn UDataListEntryButton.on_after_context_menu_created(this: UDataListEntryBu
     if arg0 != 0u64 {
         heard.call(">UContextMenu::StaticClass()")
         heard.call(">UContextMenu::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 106))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 107))})")
     }
     if !v3 {
         heard.call(">UContextMenu::InitializeMe(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.thing(0u64)},${heard.thing(this.context_menu_anchor)},${heard.thing(ark_place(1, 0))})")
@@ -2986,7 +2986,7 @@ pub fn UDataListEntryButton_PrimalFolder.get_tint_color(this: UDataListEntryButt
             if !(v7 || (v8 || v5)) {
                 heard.call(">UDataListEntryInterface::StaticClass()")
                 heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 105))})")
+                heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 106))})")
             }
             heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(v9)},${heard.thing(0u64)})")
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v9)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
@@ -3195,7 +3195,7 @@ pub fn UDataListEntryButton_PrimalItem.get_tint_color(this: UDataListEntryButton
             if !(v7 || (v8 || v5)) {
                 heard.call(">UDataListEntryInterface::StaticClass()")
                 heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 105))})")
+                heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 106))})")
             }
             heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(v9)},${heard.thing(0u64)})")
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v9)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
@@ -3589,7 +3589,7 @@ pub fn UDataListEntryWidget.does_data_list_panel_use_list_widgets(this: UDataLis
         if v7 != 0u64 {
             heard.call(">UDataListEntryEngramList::StaticClass()")
             heard.call(">UDataListEntryEngramList::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 107))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 108))})")
         }
     }
     !(v6 || (v8 || (!heard.is_a(v7, "UDataListEntryEngramList") || v8)))
@@ -3658,7 +3658,7 @@ pub fn UDataListEntryWidget.get_my_data_list_entry_interface(this: UDataListEntr
     if !(v7 || (v8 || v5)) {
         heard.call(">UDataListEntryInterface::StaticClass()")
         heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 105))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 106))})")
     }
     0u64
 }
@@ -4416,7 +4416,7 @@ pub fn UDataListPanel.get_button_for_entry(this: UDataListPanel, arg0: u64, ever
                     if !v17 {
                         heard.call(">UDataListEntryInterface::StaticClass()")
                         heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(v18)},${heard.thing(ark_place(5, 105))})")
+                        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(v18)},${heard.thing(ark_place(5, 106))})")
                     }
                 } else {
                     if v3 != 0u64 {
@@ -4425,7 +4425,7 @@ pub fn UDataListPanel.get_button_for_entry(this: UDataListPanel, arg0: u64, ever
                         if !v17 {
                             heard.call(">UDataListEntryInterface::StaticClass()")
                             heard.call(">UDataListEntryInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(v18)},${heard.thing(ark_place(5, 105))})")
+                            heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(v18)},${heard.thing(ark_place(5, 106))})")
                         }
                     }
                 }
@@ -4497,7 +4497,7 @@ pub fn UDataListPanel.get_items_in_subfolder(this: UDataListPanel, arg0: FString
     if !(v9 || (v10 || v7)) {
         heard.call(">UDataListProviderInterface::StaticClass()")
         heard.call(">UDataListProviderInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v9 { 0u64 } else { (if v10 { 0u64 } else { v6 }) }))},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v9 { 0u64 } else { (if v10 { 0u64 } else { v6 }) }))},${heard.thing(ark_place(5, 109))})")
     }
     arg1.count = 0i32
     arg1.room = 0i32
@@ -5119,7 +5119,7 @@ pub fn UDataListPanel.internal_minimal_refresh(this: UDataListPanel, arg0: u64, 
     if !(v7 || (v8 || v5)) {
         heard.call(">UDataListProviderInterface::StaticClass()")
         heard.call(">UDataListProviderInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v7 { 0u64 } else { (if v8 { 0u64 } else { v4 }) }))},${heard.thing(ark_place(5, 109))})")
     }
 }
 
@@ -5688,7 +5688,7 @@ pub fn UDinoListButtonWidget.on_after_context_menu_created(this: UDinoListButton
     if arg0 != 0u64 {
         heard.call(">UContextMenu::StaticClass()")
         heard.call(">UContextMenu::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 106))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 107))})")
     }
     if !v3 {
         heard.call(">UContextMenu::InitializeMe(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.thing(0u64)},${heard.thing(this.context_menu_anchor)},${heard.thing(ark_place(1, 0))})")
@@ -7182,7 +7182,7 @@ pub fn UInventoryPanelWidget.on_crafting_item_selected(this: UInventoryPanelWidg
                 if !v46 {
                     heard.call(">UDataListEntryWidget::StaticClass()")
                     heard.call(">UDataListEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v45)},${heard.thing(ark_place(5, 109))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v45)},${heard.thing(ark_place(5, 110))})")
                 }
                 if !v48 {
                     heard.call(">UDataListEntryWidget::GetDataListButton(${heard.thing((if v46 { 0u64 } else { (if v47 { v45 } else { 0u64 }) }))})")
@@ -7434,7 +7434,7 @@ pub fn UInventoryPanelWidget.on_inventory_item_selected(this: UInventoryPanelWid
                 if !v46 {
                     heard.call(">UDataListEntryWidget::StaticClass()")
                     heard.call(">UDataListEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v45)},${heard.thing(ark_place(5, 109))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v45)},${heard.thing(ark_place(5, 110))})")
                 }
                 if !v48 {
                     heard.call(">UDataListEntryWidget::GetDataListButton(${heard.thing((if v46 { 0u64 } else { (if v47 { v45 } else { 0u64 }) }))})")
@@ -7631,7 +7631,7 @@ pub fn UInventoryQuickSlotsPanel.init(mut this: UInventoryQuickSlotsPanel, arg0:
     if !v12 {
         heard.call(">UDataListPanel::StaticClass()")
         heard.call(">UDataListPanel::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 110))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 111))})")
     }
     if !v16 {
         heard.call(">UDataListPanel::InitializeMe(${heard.thing(v15)},${heard.thing(arg0)})")
@@ -10110,6 +10110,70 @@ pub fn UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this: 
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FLeaderboardColumnDefinition>::Copy
+pub fn UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.copy_(this: UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FLeaderboardColumnDefinition, mut arg0_each: Vec<FLeaderboardColumnDefinition>, arg1_each: Vec<FLeaderboardColumnDefinition>) -> bool {
+    let width_percent1: f32 = 0.0
+    let column_padding_left1: f32 = 0.0
+    let column_padding_top1: f32 = 0.0
+    let column_padding_right1: f32 = 0.0
+    let column_padding_bottom1: f32 = 0.0
+    let font_font_object1: u64 = 0
+    let font_font_draw_scalar1: f32 = 0.0
+    let font_enable_outline_and_glow_in_shader1: bool = false
+    let font_font_name1: u64 = 0
+    let font_size1: u32 = 0
+    let font_hinting1: u8 = 0
+    let x1: u32 = 0
+    let round1: u64 = 0
+    width_percent1 = arg0_at.width_percent
+    column_padding_left1 = arg0_at.column_padding_left
+    column_padding_top1 = arg0_at.column_padding_top
+    column_padding_right1 = arg0_at.column_padding_right
+    column_padding_bottom1 = arg0_at.column_padding_bottom
+    font_font_object1 = arg0_at.font_font_object
+    font_font_draw_scalar1 = arg0_at.font_font_draw_scalar
+    font_enable_outline_and_glow_in_shader1 = arg0_at.font_enable_outline_and_glow_in_shader
+    font_font_name1 = arg0_at.font_font_name
+    font_size1 = arg0_at.font_size.to_u32()
+    font_hinting1 = arg0_at.font_hinting
+    x1 = arg2.to_u32()
+    round1 = 0u64
+    loop {
+        let v1 = x1 == 0u32
+        let v2 = arg1.wrapping_add(round1.wrapping_mul(56u64)) == arg0
+        if x1 != 0u32 {
+            if round1 < arg0_each.len() { arg0_each[round1].width_percent = if v2 { width_percent1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).width_percent } }
+            if round1 < arg0_each.len() { arg0_each[round1].column_padding_left = if v2 { column_padding_left1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).column_padding_left } }
+            if round1 < arg0_each.len() { arg0_each[round1].column_padding_top = if v2 { column_padding_top1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).column_padding_top } }
+            if round1 < arg0_each.len() { arg0_each[round1].column_padding_right = if v2 { column_padding_right1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).column_padding_right } }
+            if round1 < arg0_each.len() { arg0_each[round1].column_padding_bottom = if v2 { column_padding_bottom1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).column_padding_bottom } }
+            if round1 < arg0_each.len() { arg0_each[round1].font_font_object = if v2 { font_font_object1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).font_font_object } }
+            if round1 < arg0_each.len() { arg0_each[round1].font_font_draw_scalar = if v2 { font_font_draw_scalar1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).font_font_draw_scalar } }
+            if round1 < arg0_each.len() { arg0_each[round1].font_enable_outline_and_glow_in_shader = if v2 { font_enable_outline_and_glow_in_shader1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).font_enable_outline_and_glow_in_shader } }
+            if round1 < arg0_each.len() { arg0_each[round1].font_font_name = if v2 { font_font_name1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).font_font_name } }
+            if round1 < arg0_each.len() { arg0_each[round1].font_size = if v2 { font_size1.to_i32() } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).font_size } }
+            if round1 < arg0_each.len() { arg0_each[round1].font_hinting = if v2 { font_hinting1 } else { (arg1_each.get_cloned(round1) ?? FLeaderboardColumnDefinition {}).font_hinting } }
+        }
+        if v1 { break }
+        let next_x1 = x1.wrapping_add(0xffffffffu32)
+        let next_round1 = round1.wrapping_add(1u64)
+        x1 = next_x1
+        round1 = next_round1
+    }
+    arg0_at.width_percent = width_percent1
+    arg0_at.column_padding_left = column_padding_left1
+    arg0_at.column_padding_top = column_padding_top1
+    arg0_at.column_padding_right = column_padding_right1
+    arg0_at.column_padding_bottom = column_padding_bottom1
+    arg0_at.font_font_object = font_font_object1
+    arg0_at.font_font_draw_scalar = font_font_draw_scalar1
+    arg0_at.font_enable_outline_and_glow_in_shader = font_enable_outline_and_glow_in_shader1
+    arg0_at.font_font_name = font_font_name1
+    arg0_at.font_size = font_size1.to_i32()
+    arg0_at.font_hinting = font_hinting1
+    true
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct
 pub fn UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this: UScriptStruct_TCppStructOps_FPrimalFolderIcons, arg0: u64, mut heard: Heard) {
     heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
@@ -10159,6 +10223,48 @@ pub fn UShooterGameUserSettings.get_quality_level_postprocessing(this: UShooterG
     this.scalability_quality_post_process_quality
 }
 
+/// @derived ShooterGame.exe UShooterGameViewportClient::GetNumScenes
+pub fn UShooterGameViewportClient.get_num_scenes(this: UShooterGameViewportClient, arg0: bool, this_viewport_content_stack_each_object_at: Vec<SWidget>, this_viewport_content_stack_each_object_at_user_data_at: Vec<UPrimalUI>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let x2: u8 = 0
+    let x3: u32 = 0
+    x1 = 0u32
+    x2 = 0u8
+    x3 = 0u32
+    loop {
+        let v1 = (this_viewport_content_stack_each_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SWidget {}).user_data
+        let v2 = v1 == 0u64
+        let v3 = (this_viewport_content_stack_each_object_at_user_data_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).class
+        let v4 = heard.is_a(v3, "UPrimalUI")
+        let v5 = v2 || (!v4 || v2)
+        let v6 = (x2.to_u32() | (x3 << 8u32)).wrapping_add(1u32)
+        let v7 = heard.is_a(v3, "UUI_XBoxFooter")
+        if x1.to_i32() < this.viewport_content_stack_count {
+            heard.call(">Cast<UPrimalUI%3e(${heard.thing(v1)})")
+            if v1 != 0u64 {
+                heard.call(">UPrimalUI::StaticClass()")
+                heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 47))})")
+            }
+            if !v5 {
+                if !arg0 {
+                    heard.call(">UUI_XBoxFooter::StaticClass()")
+                    heard.call(">UUI_XBoxFooter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing((if v2 { 0u64 } else { (if v4 { v1 } else { 0u64 }) }))},${heard.thing(ark_place(5, 112))})")
+                }
+            }
+        }
+        if !(x1.to_i32() < this.viewport_content_stack_count) { break }
+        let next_x1 = x1.wrapping_add(1u32)
+        let next_x2 = if v5 { x2 } else { (if arg0 { v6.to_u8() } else { (if v7 { x2 } else { v6.to_u8() }) }) }
+        let next_x3 = if v5 { x3 } else { (if arg0 { (v6 >> 8u32) } else { (if v7 { x3 } else { (v6 >> 8u32) }) }) }
+        x1 = next_x1
+        x2 = next_x2
+        x3 = next_x3
+    }
+    (x2.to_u32() | (x3 << 8u32)).to_i32()
+}
+
 /// @derived ShooterGame.exe USizeBox::GetMaxDesiredHeight
 pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f32) -> bool {
     if arg0 != 0u64 {
@@ -10169,7 +10275,7 @@ pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f
 
 /// @derived ShooterGame.exe USizeBox::GetSlotClass
 pub fn USizeBox.get_slot_class(this: USizeBox) -> u64 {
-    ark_place(5, 111)
+    ark_place(5, 113)
 }
 
 /// @derived ShooterGame.exe USlider::SetValue
@@ -10207,7 +10313,7 @@ pub fn USpawnMapWidget.assign_spawn_ui(mut this: USpawnMapWidget, arg0: u64, arg
     if arg0 != 0u64 {
         heard.call(">UUI_Spawn::StaticClass()")
         heard.call(">UUI_Spawn::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 96))})")
     }
     if v1 {
         this.spawn_ui = 0u64
@@ -11376,7 +11482,7 @@ pub fn UUI_ChatBox.set_panel_location(this: UUI_ChatBox, arg0: bool, this_chat_m
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_panel_container_slot.parent)})")
                         if this_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_panel_container_slot.parent)},${heard.thing(ark_place(5, 113))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_panel_container_slot.parent)},${heard.thing(ark_place(5, 114))})")
                         }
                         if v9 {
                             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v15)},${"@stack65768;"})")
@@ -11439,7 +11545,7 @@ pub fn UUI_ChatBox.set_panel_location(this: UUI_ChatBox, arg0: bool, this_chat_m
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_panel_container_slot.parent)})")
                         if this_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_panel_container_slot.parent)},${heard.thing(ark_place(5, 113))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_panel_container_slot.parent)},${heard.thing(ark_place(5, 114))})")
                         }
                         if v9 {
                             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v15)},${"@stack65768;"})")
@@ -13452,7 +13558,7 @@ pub fn UUI_Hub.is_sub_menu_active(this: UUI_Hub, arg0: u32, this_sub_menu_switch
         if v10 != 0u64 {
             heard.call(">UPrimalSubMenuUI::StaticClass()")
             heard.call(">UPrimalSubMenuUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v10)},${heard.thing(ark_place(5, 114))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v10)},${heard.thing(ark_place(5, 115))})")
         }
     }
     !(v8 || ((v11 || (!v12 || v11)) || ((if v11 { 0u64 } else { (if v12 { v10 } else { 0u64 }) }) != this.active_sub_menu)))
@@ -13839,7 +13945,7 @@ pub fn UUI_Inventory.enable_refresh_button(this: UUI_Inventory, mut every_s_widg
     if this_stats_panel.remote_stats_panel != 0u64 {
         heard.call(">UStatsPanelWidget_Obelisk::StaticClass()")
         heard.call(">UStatsPanelWidget_Obelisk::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_stats_panel.remote_stats_panel)},${heard.thing(ark_place(5, 115))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_stats_panel.remote_stats_panel)},${heard.thing(ark_place(5, 116))})")
     }
     if !v3 {
         heard.call(">UStatsPanelWidget_Obelisk::EnableRefreshArkButton(${heard.thing((if v1 { 0u64 } else { (if v2 { this_stats_panel.remote_stats_panel } else { 0u64 }) }))})")
@@ -14039,7 +14145,7 @@ pub fn UUI_Inventory.equip_all_in_folder(this: UUI_Inventory, arg0: u64, every_a
     if arg0_at.my_data_list_button != 0u64 {
         heard.call(">UDataListEntryButton_PrimalFolder::StaticClass()")
         heard.call(">UDataListEntryButton_PrimalFolder::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_data_list_button)},${heard.thing(ark_place(5, 116))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_data_list_button)},${heard.thing(ark_place(5, 117))})")
     }
     if !(v1 || (!heard.is_a(arg0_at_my_data_list_button.class, "UDataListEntryButton_PrimalFolder") || v1)) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(arg0_at_my_data_list_button.my_data_list_entry_widget.wrapping_add(712u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
@@ -14083,7 +14189,7 @@ pub fn UUI_Inventory.equip_all_in_folder(this: UUI_Inventory, arg0: u64, every_a
                         if !(v43 || v46) {
                             heard.call(">UDataListProviderInterface::StaticClass()")
                             heard.call(">UDataListProviderInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v43 { 0u64 } else { (if v45 { 0u64 } else { v39 }) }))},${heard.thing(ark_place(5, 108))})")
+                            heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing((if v43 { 0u64 } else { (if v45 { 0u64 } else { v39 }) }))},${heard.thing(ark_place(5, 109))})")
                         }
                     }
                 }
@@ -14764,7 +14870,7 @@ pub fn UUI_Inventory.set_last_selected_data_list(mut this: UUI_Inventory, arg0: 
                 if !v45 {
                     heard.call(">UDataListEntryWidget::StaticClass()")
                     heard.call(">UDataListEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v44)},${heard.thing(ark_place(5, 109))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v44)},${heard.thing(ark_place(5, 110))})")
                 }
                 if !v47 {
                     heard.call(">UDataListEntryWidget::GetDataListButton(${heard.thing((if v45 { 0u64 } else { (if v46 { v44 } else { 0u64 }) }))})")
@@ -15254,7 +15360,7 @@ pub fn UUI_Inventory.store_highlighted_state(mut this: UUI_Inventory, mut every_
     if !v9 {
         heard.call(">UDataListEntryWidget::StaticClass()")
         heard.call(">UDataListEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v36)},${heard.thing(ark_place(5, 109))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v36)},${heard.thing(ark_place(5, 110))})")
         if v10 {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v36.wrapping_add(720u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">Cast<UPrimalItem%3e(${heard.thing(v37)})")
@@ -16668,7 +16774,7 @@ pub fn UUI_MissionList.get_mission_requirement_entry_by_tag(this: UUI_MissionLis
             if v1 != 0u64 {
                 heard.call(">UMissionRequirementEntryWidget::StaticClass()")
                 heard.call(">UMissionRequirementEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 117))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 118))})")
             }
         }
         way1 = if !v4 { 1u8 } else if v4 && (!(v2 || (!v3 || v2)) && ((v5.to_u32() == arg0.to_u32()) && ((v5 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()))) { 2u8 } else { 0u8 }
@@ -16731,7 +16837,7 @@ pub fn UUI_OptionsMenu.options_graph_tick(this: UUI_OptionsMenu, arg0: FGeometry
     heard.call(">FGeometry::FGeometry(${"@stack65616;"})")
     heard.call(">FGeometry::operator%3d(${"@stack65616;"},${heard.thing(ark_place(16, 0))})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 118))},${heard.name(0x8000025au64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 119))},${heard.name(0x8000025au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_OptionsMenu;,@stack65688;,nOptionsGraphTick;)")
     heard.call(">folded-low32(nOptionsGraphTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_OptionsMenu+56;)")
@@ -17050,7 +17156,7 @@ pub fn UUI_PreviewWidget.force_lod0(this: UUI_PreviewWidget, arg0: u64, mut arg0
         heard.call(">folded%5bUSkeletalMeshComponent::StaticClass/+3%5d(${"~"})")
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 4))})")
         heard.call(">folded%5bUStaticMeshComponent::StaticClass/+2%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 119))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 120))})")
     }
     if arg0 != 0u64 {
         if heard.is_a(arg0_at.class, "USkeletalMeshComponent") {
@@ -17191,7 +17297,7 @@ pub fn UUI_SessionSortArrow.on_session_arrow_clicked(mut this: UUI_SessionSortAr
     }
     heard.call(">UUI_ListSessions::StaticClass()")
     heard.call(">UUI_ListSessions::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent_ui)},${heard.thing(ark_place(5, 120))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent_ui)},${heard.thing(ark_place(5, 121))})")
     if v1 {
         this.current_state = 1u32
         this_arrow_image.brush_resource_object = this.up_image
@@ -17398,7 +17504,7 @@ pub fn UUI_SpawnPoint.get_name_label(this: UUI_SpawnPoint, this_components_each_
     heard.call(">Cast<UTextBlock%3e(${heard.thing(v6)})")
     if !v5 {
         heard.call(">folded%5bUTextBlock::StaticClass/+2%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 121))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 122))})")
     }
     (if v5 { 0u64 } else { (if heard.is_a((this_components_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UTextBlock") { v6 } else { 0u64 }) })
 }
@@ -17528,7 +17634,7 @@ pub fn UUI_Subtitles.hide_subtitles(mut this: UUI_Subtitles, mut every_s_widget:
     }
     heard.call(">UUI_Subtitles::OnHideSubtitles(${heard.thing(ark_place(1, 0))})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 122))},${heard.name(0x8000025cu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 123))},${heard.name(0x8000025cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65688;,nOnHideSubtitles;)")
     heard.call(">folded-low32(nOnHideSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -17644,7 +17750,7 @@ pub fn UUI_Subtitles.is_icon_visible(this: UUI_Subtitles, this_dialogue_icon_ima
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 122))},${heard.name(0x8000025cu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 123))},${heard.name(0x8000025cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnHideSubtitles;)")
     heard.call(">folded-low32(nOnHideSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -17658,7 +17764,7 @@ pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_show_subtitles(this: UUI_Subtitles, mut heard: Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000025du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 122))},${heard.name(0x8000025du64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 123))},${heard.name(0x8000025du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnShowSubtitles;)")
     heard.call(">folded-low32(nOnShowSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -18410,7 +18516,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                     if !v31 {
                         heard.call(">UGenericDataListEntry::StaticClass()")
                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v35)},${heard.thing(ark_place(5, 123))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v35)},${heard.thing(ark_place(5, 124))})")
                     }
                 } else {
                     if v18 != 0u64 {
@@ -18419,7 +18525,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v31 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v35)},${heard.thing(ark_place(5, 123))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v35)},${heard.thing(ark_place(5, 124))})")
                         }
                     }
                 }
@@ -18460,7 +18566,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v51 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v55)},${heard.thing(ark_place(5, 123))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v55)},${heard.thing(ark_place(5, 124))})")
                         }
                     } else {
                         if v36 != 0u64 {
@@ -18469,7 +18575,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v51 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v55)},${heard.thing(ark_place(5, 123))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v55)},${heard.thing(ark_place(5, 124))})")
                             }
                         }
                     }
@@ -18513,7 +18619,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v75 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v79)},${heard.thing(ark_place(5, 123))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v79)},${heard.thing(ark_place(5, 124))})")
                             }
                         } else {
                             if v60 != 0u64 {
@@ -18522,7 +18628,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v75 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v79)},${heard.thing(ark_place(5, 123))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v79)},${heard.thing(ark_place(5, 124))})")
                                 }
                             }
                         }
@@ -18564,7 +18670,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v95 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v99)},${heard.thing(ark_place(5, 123))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v99)},${heard.thing(ark_place(5, 124))})")
                             }
                         } else {
                             if v80 != 0u64 {
@@ -18573,7 +18679,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v95 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v99)},${heard.thing(ark_place(5, 123))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v99)},${heard.thing(ark_place(5, 124))})")
                                 }
                             }
                         }
@@ -18617,7 +18723,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v119 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v123)},${heard.thing(ark_place(5, 123))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v123)},${heard.thing(ark_place(5, 124))})")
                                 }
                             } else {
                                 if v104 != 0u64 {
@@ -18626,7 +18732,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v119 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v123)},${heard.thing(ark_place(5, 123))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v123)},${heard.thing(ark_place(5, 124))})")
                                     }
                                 }
                             }
@@ -18670,7 +18776,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v143 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v147)},${heard.thing(ark_place(5, 123))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v147)},${heard.thing(ark_place(5, 124))})")
                                     }
                                 } else {
                                     if v128 != 0u64 {
@@ -18679,7 +18785,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v143 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v147)},${heard.thing(ark_place(5, 123))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v147)},${heard.thing(ark_place(5, 124))})")
                                         }
                                     }
                                 }
@@ -18722,7 +18828,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v163 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v167)},${heard.thing(ark_place(5, 123))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v167)},${heard.thing(ark_place(5, 124))})")
                                 }
                             } else {
                                 if v148 != 0u64 {
@@ -18731,7 +18837,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v163 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v167)},${heard.thing(ark_place(5, 123))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v167)},${heard.thing(ark_place(5, 124))})")
                                     }
                                 }
                             }
@@ -18775,7 +18881,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v187 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v191)},${heard.thing(ark_place(5, 123))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v191)},${heard.thing(ark_place(5, 124))})")
                                     }
                                 } else {
                                     if v172 != 0u64 {
@@ -18784,7 +18890,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v187 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v191)},${heard.thing(ark_place(5, 123))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v191)},${heard.thing(ark_place(5, 124))})")
                                         }
                                     }
                                 }
@@ -18828,7 +18934,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v211 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v215)},${heard.thing(ark_place(5, 123))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v215)},${heard.thing(ark_place(5, 124))})")
                                         }
                                     } else {
                                         if v196 != 0u64 {
@@ -18837,7 +18943,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v211 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v215)},${heard.thing(ark_place(5, 123))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v215)},${heard.thing(ark_place(5, 124))})")
                                             }
                                         }
                                     }
@@ -18881,7 +18987,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v235 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v239)},${heard.thing(ark_place(5, 123))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v239)},${heard.thing(ark_place(5, 124))})")
                                             }
                                         } else {
                                             if v220 != 0u64 {
@@ -18890,7 +18996,7 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                                 if !v235 {
                                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v239)},${heard.thing(ark_place(5, 123))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v239)},${heard.thing(ark_place(5, 124))})")
                                                 }
                                             }
                                         }

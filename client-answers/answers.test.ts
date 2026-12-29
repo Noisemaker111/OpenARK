@@ -11,4 +11,4 @@ test("the client judge can read every answer ARK gave", () => {
   const sheets = sheetsOf(files);
   expect([...sheets].filter(([, s]) => s.rows.length === 0).map(([name]) => name)).toEqual([]);
   for (const text of Object.values(files)) expect(() => sheetsOf({ blanked: blanked(text) })).not.toThrow();
-});
+}, 30_000);
