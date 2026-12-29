@@ -26,7 +26,7 @@ runs:
       with:
         path: .blood/pkgs
         key: blood-pkgs-0.0.19-v2-${{ hashFiles('package.lock', 'workspace.blood') }}
-    - if: inputs.fetch == 'true' && steps.pkgs.outputs.cache-hit != 'true'
+    - if: inputs.fetch == 'true'
       shell: bash
       run: |
         "$HOME/.blood/bin/blood" pkg fetch
