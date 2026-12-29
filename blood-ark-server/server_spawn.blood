@@ -53,6 +53,7 @@ fn ArkServer.spawn_initial_channels(
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
     let pc_vals = srv.layout_pc.default_values()
+    srv.apply_controller_script(actor_idx, mut pc_vals)
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "TargetingTeam", .Int32 { v: target_team })
@@ -243,9 +244,16 @@ fn ArkServer.restart_player(mut srv: ArkServer, pi: u64, actor_idx: u64) {
 fn ArkServer.name_possessed_pawn(mut srv: ArkServer, pi: u64) {
     let vals = srv.peers[pi].pc_channel.rep_state.values.clone()
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.targeting_team.len() {
+        srv.apply_controller_script(ai, mut vals)
         let _ = srv.layout_pc.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
     }
     let _ = srv.layout_pc.set_by_name(mut vals, "Pawn", .Object { v: srv.peers[pi].char_guid })
+    srv.send_controller_delta(pi, vals)
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::GetLifetimeReplicatedProps
+fn ArkServer.send_controller_delta(mut srv: ArkServer, pi: u64, vals: Vec<RepPropValue>) {
+    if vals == srv.peers[pi].pc_channel.rep_state.values { return }
     let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
     let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].pc_guid)
     if (try {

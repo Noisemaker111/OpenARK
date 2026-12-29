@@ -52,7 +52,7 @@ fn ArkServer.script_package(srv: ArkServer, rt: ServerBpRuntime, class: str) -> 
 
 /// What clients know a script object as; none for one they do not.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject
-priv fn ArkServer.speaker(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId) -> Option<Speaker> {
+fn ArkServer.speaker(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId) -> Option<Speaker> {
     if srv.creature_scripts.by_object.lookup(object.id) is .Some(at) {
         let row = srv.creature_scripts.bodies[at].row
         return if row < srv.actors.len() { .Some(.Body { row }) } else { .None }
@@ -68,7 +68,7 @@ priv fn ArkServer.speaker(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark
 
 /// The number clients know it by; no actor when none has been shown it.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
-priv fn ArkServer.speaker_guid(srv: ArkServer, by: Speaker) -> NetworkGuid {
+fn ArkServer.speaker_guid(srv: ArkServer, by: Speaker) -> NetworkGuid {
     match by {
         .Body { row } => srv.known_as(row)
         .Mind { row } => match srv.peer_playing(row) { .Some(pi) => srv.peers[pi].pc_guid, .None => NetworkGuid.invalid() }

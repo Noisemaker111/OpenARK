@@ -1,0 +1,203 @@
+namespace blood_ark_server
+
+test "native script command handles match the shipping actor channels" {
+    for layout in [build_dino_character_layout(), build_shooter_character_layout(), build_game_state_layout(),
+                   build_primal_buff_layout(), build_shooter_weapon_layout(), build_world_settings_layout(),
+                   build_player_controller_layout(), build_dropped_item_layout()] {
+        let seen = Set.new<str>()
+        let count = 0u64
+        for i in 0..layout.properties.len() {
+            let root = ascii_lower_str(layout.properties[i].name.split(".")[0])
+            if !seen.insert(root.clone()) { continue }
+            for (handle, path, _) in native_script_commands(layout.class_name, root) {
+                let .Some(index) = layout.index_by_handle(handle) else { assert false; return }
+                assert layout.properties[index].name == path
+                count += 1u64
+            }
+        }
+        assert count > 0u64
+    }
+}
+
+test "a script movement tether reaches only its pawn and the channel sends each change once" {
+    let srv = ArkServer.new("Tether", "TheIsland", 17777u16, spawn_dino_herd(2u64))
+    let rt = ServerBpRuntime.new(false)
+    let at = srv.script_body(mut rt, 0u64)
+    let pawn = srv.creature_scripts.bodies[at].object
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    let layout = srv.layout_dino.clone()
+    let shadow = RepState { values: srv.build_dino_props(0u64) }
+    let recv = shadow.values.clone()
+    let pm = PackageMapClient.new()
+    for radius in [500.0f32, 0.0f32] {
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.None), .Float(radius), .Float(0.0f32)]
+        let _ = rt.host.call_native(.Some(pawn), .None, "SetMovementTether", mut args) catch { _ => { assert false; return } }
+        srv.creature_scripts.rt = .Some(move rt)
+        let live = srv.build_dino_props(0u64)
+        let other = srv.build_dino_props(1u64)
+        assert layout.get_by_name(other, "TetherRadius") == .Some(.Float { v: 0.0f32 })
+        let w = BitWriter.new()
+        let _ = layout.send_properties(mut w, live, mut shadow, flags, mut pm, srv.guid_cache) catch { _ => { assert false; return } }
+        let r = BitReader.new(w.buf.len(), w.num_bits) catch { _ => { assert false; return } }
+        let changed = layout.receive_properties(mut r, w.buf.view_of(), mut recv, PackageMapClient.new()) catch { _ => { assert false; return } }
+        assert r.at_end() && changed.contains("TetherHeight") && changed.contains("TetherRadius")
+        assert layout.get_by_name(recv, "TetherHeight") == .Some(.Float { v: radius })
+        assert layout.get_by_name(recv, "TetherRadius") == .Some(.Float { v: radius })
+        let again = BitWriter.new()
+        let count = layout.send_properties(mut again, live, mut shadow, flags, mut pm, srv.guid_cache) catch { _ => { assert false; return } }
+        assert count == 0u64 && again.num_bits == 0u64
+        rt = std.mem.take(mut srv.creature_scripts.rt) ?? { assert false; return }
+    }
+}
+
+test "instance data follows nested reflected members and unresolved references stay pending" {
+    let srv = ArkServer.new("Native", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let rt = ServerBpRuntime.new(false)
+    let id = rt.host.memory.spawn_object("Dino", "PrimalDinoCharacter")
+    let other = rt.host.memory.spawn_object("Other", "Actor")
+    let live = srv.layout_dino.default_values()
+    let before = NetworkGuid.from_u32(6u32)
+    let _ = srv.layout_dino.set_by_name(mut live, "TetherActor", .Object { v: before })
+    rt.host.keep(id, "TetherActor", .WeakObject(.Some(other)))
+    rt.host.keep(id, "SaddleStruct", .Struct { type_name: "SaddleStruct", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "itemId", val: .Struct { type_name: "ItemNetID", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "ItemID1", val: .Int(-1i32) }
+        ] } }
+    ] })
+    rt.host.keep(id, "RiderSocketName", .Name("Seat_2"))
+    srv.apply_native_script(rt, id, srv.layout_dino, mut live)
+    assert srv.layout_dino.get_by_name(live, "TetherActor") == .Some(.Object { v: before })
+    assert srv.layout_dino.get_by_name(live, "SaddleStruct.ItemID1") == .Some(.UInt32 { v: std.u32.MAX })
+    assert srv.layout_dino.get_by_name(live, "RiderSocketName") == .Some(.Name { v: .Dynamic { text: "Seat", number: 3i32 } })
+    rt.host.keep(id, "TetherActor", .WeakObject(.None))
+    srv.apply_native_script(rt, id, srv.layout_dino, mut live)
+    assert srv.layout_dino.get_by_name(live, "TetherActor") == .Some(.Object { v: NetworkGuid.invalid() })
+}
+
+test "the live game state projects arrays atomically and the server clock wins" {
+    let srv = ArkServer.new("State", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let rt = ServerBpRuntime.new(false)
+    let id = rt.host.singleton_game_state
+    rt.host.keep(id, "SupportedSpawnRegions", .Array([.Int(1i32), .Int(3i32)]))
+    rt.host.keep(id, "DayNumber", .Int(-1i32))
+    srv.creature_scripts.rt = .Some(move rt)
+    let vals = srv.layout_gs.default_values()
+    srv.tell_live_game_state(mut vals, 0u64)
+    assert srv.layout_gs.get_by_name(vals, "DayNumber") == .Some(.Int32 { v: srv.day_number })
+    let regions = srv.layout_gs.get_by_name(vals, "SupportedSpawnRegions")
+    assert regions == .Some(.Array { items: [.Int32 { v: 1i32 }, .Int32 { v: 3i32 }] })
+    let .Some(now) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+    now.host.keep(id, "SupportedSpawnRegions", .Array([.Int(2i32), .Float(1.0f32)]))
+    srv.apply_native_script(now, id, srv.layout_gs, mut vals)
+    assert srv.layout_gs.get_by_name(vals, "SupportedSpawnRegions") == regions
+    now.host.keep(id, "SupportedSpawnRegions", .Array([]))
+    srv.apply_native_script(now, id, srv.layout_gs, mut vals)
+    assert srv.layout_gs.get_by_name(vals, "SupportedSpawnRegions") == .Some(.Array { items: [] })
+}
+
+test "nested game data must have every field and a known identity for each reference" {
+    let srv = ArkServer.new("References", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    let rt = ServerBpRuntime.new(false)
+    let id = rt.host.singleton_game_state
+    let class = "PrimalItem_A_C"
+    let package = "/Game/Items/PrimalItem_A"
+    rt.class_packages.insert(ascii_lower_str(class), package.clone())
+    let data: blood_ark_bpvm.Value = .Struct { type_name: "ItemMaxItemQuantityOverride", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "ItemClass", val: .Class(.Some(class.clone())) },
+        blood_ark_bpvm.StructFieldEntry { name: "Quantity", val: .Struct { type_name: "ItemQuantity", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "MaxItemQuantity", val: .Int(37i32) },
+            blood_ark_bpvm.StructFieldEntry { name: "bIgnoreMultiplier", val: .Bool(true) }
+        ] } }
+    ] }
+    rt.host.keep(id, "OverrideItemMaxQuantity", .Array([data.clone()]))
+    let layout = srv.layout_gs.clone()
+    let vals = layout.default_values()
+    srv.apply_native_script(rt, id, layout, mut vals)
+    assert layout.get_by_name(vals, "OverrideItemMaxQuantity") == .Some(.Array { items: [] })
+    let guid = srv.guid_cache.register_static_path("$package.$class", Guid.zero())
+    srv.apply_native_script(rt, id, layout, mut vals)
+    let sent = layout.get_by_name(vals, "OverrideItemMaxQuantity")
+    assert sent == .Some(.Array { items: [.Struct { fields: [.Object { v: guid }, .Int32 { v: 37i32 }, .Bool { v: true }] }] })
+    rt.host.keep(id, "OverrideItemMaxQuantity", .Array([move data, .Struct { type_name: "ItemMaxItemQuantityOverride", fields: [] }]))
+    srv.apply_native_script(rt, id, layout, mut vals)
+    assert layout.get_by_name(vals, "OverrideItemMaxQuantity") == sent
+}
+
+test "a script class default leaves saved values in place and a wrong handle is not a binding" {
+    let srv = ArkServer.new("Defaults", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    let rt = ServerBpRuntime.new(false)
+    let def = blood_ark_bpvm.ClassDef.new("PrimalDinoCharacter", .None)
+    def.defaults.push(blood_ark_bpvm.PropertyEntry { name: "TetherHeight", val: .Float(50.0f32) })
+    rt.host.memory.register_class(move def)
+    let object = rt.host.memory.spawn_object("Creature", "PrimalDinoCharacter")
+    let layout = srv.layout_dino.clone()
+    let vals = layout.default_values()
+    let index = layout.property_index("TetherHeight") ?? { assert false; return }
+    vals[index] = .Float { v: 70.0f32 }
+    srv.apply_native_script(rt, object, layout, mut vals)
+    assert vals[index] == .Float { v: 70.0f32 }
+    rt.host.keep(object, "TetherHeight", .Float(21.0f32))
+    layout.properties[index].handle = 0u16
+    srv.apply_native_script(rt, object, layout, mut vals)
+    assert vals[index] == .Float { v: 70.0f32 }
+}
+
+@tag("game-files")
+test "ground and buff channels read their own live actors and retain initial-only values" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Owner")
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7f000001u32), port: 17778u16 })
+        srv.peers[pi].char_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Survivor")
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        let meat = given(mut srv, ITEM_COOKED_MEAT, 1u32)
+        srv.drop_on_ground(meat, Vec3.new(500.0f32, 600.0f32, 9000.0f32), "Owner")
+        srv.actors.pz[0] = srv.structures.ground[0].z
+        srv.step_thing_scripts()
+        let ground = srv.creature_scripts.things.lookup(srv.structures.ground[0].actor_guid.val) ?? { assert false; return }
+        srv.give_item_buff(0u64, item_kind_from_blueprint_name("PrimalItemConsumable_Soup_EnduroStew_C"))
+        let buffs = srv.replicated_buff_objects(0u64)
+        assert buffs.len() == 1u64
+        let buff = buffs[0].1
+        for up in [true, false] {
+            let rt = std.mem.take(mut srv.creature_scripts.rt) ?? { assert false; return }
+            rt.host.keep(ground, "AssignedToTribeID", .Int(if up { 778i32 } else { 0i32 }))
+            rt.host.keep(buff, "bHasRelatedMission", .Bool(up))
+            rt.host.keep(buff, "bHidden", .Bool(up))
+            srv.creature_scripts.rt = .Some(move rt)
+            srv.replicate_ground_items(pi, 0u64)
+            srv.replicate_observed_actors(pi)
+            assert srv.peers[pi].view.remains.len() == 1u64
+            let dropped = srv.peers[pi].view.remains[0].ch.rep_state.values
+            assert build_dropped_item_layout().get_by_name(dropped, "AssignedToTribeID") == .Some(.Int32 { v: 778i32 })
+            assert srv.peers[pi].view.observed.len() == 1u64
+            let observed = srv.peers[pi].view.observed[0].ch.rep_state.values
+            assert build_primal_buff_layout().get_by_name(observed, "bHasRelatedMission") == .Some(.Bool { v: true })
+            assert build_primal_buff_layout().get_by_name(observed, "bHidden") == .Some(.Bool { v: up })
+        }
+    }
+}
+
+test "the open controller sends its changing view without losing possession" {
+    let srv = ArkServer.new("Controller", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    srv.actors.kind[0] = KIND_PLAYER
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7f000001u32), port: 17778u16 })
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Controller")
+    let pawn = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Pawn")
+    srv.peers[pi].pc_guid = guid
+    srv.peers[pi].pc_channel = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, guid, srv.layout_pc)
+    srv.peers[pi].pc_channel.opened = true
+    assert srv.layout_pc.set_by_name(mut srv.peers[pi].pc_channel.rep_state.values, "Pawn", .Object { v: pawn })
+    let rt = ServerBpRuntime.new(false)
+    let at = srv.script_body(mut rt, 0u64)
+    let id = srv.creature_scripts.bodies[at].controller
+    rt.host.keep(id, "Pawn", .Object(.None))
+    for yaw in [90.0f32, 0.0f32] {
+        rt.host.keep(id, "TargetViewRotation", .Rotator(blood_ark_bpvm.Rotator.new(0.0f32, yaw, 0.0f32)))
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.update_controller_script(pi, 0u64)
+        let sent = srv.peers[pi].pc_channel.rep_state.values
+        assert srv.layout_pc.get_by_name(sent, "Pawn") == .Some(.Object { v: pawn })
+        assert srv.layout_pc.get_by_name(sent, "TargetViewRotation") == .Some(.Rotator { v: Rotator { pitch: 0.0f32, yaw, roll: 0.0f32 } })
+        rt = std.mem.take(mut srv.creature_scripts.rt) ?? { assert false; return }
+    }
+}

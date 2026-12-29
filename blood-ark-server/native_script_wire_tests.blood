@@ -1,0 +1,81 @@
+/// Replay ARK's scalar and scalar-array probes through the script object as
+/// well as the channel. The expected packet still comes only from ARK.
+namespace blood_ark_server
+
+priv fn script_sample(kind: str, name: str, n: i32) -> Option<blood_ark_bpvm.Value> {
+    if kind.starts_with("[") && kind.ends_with("]") {
+        let elem = kind[1u64..kind.len() - 1u64].clone()
+        let one = script_sample(elem, name, 1i32) ?? return .None
+        let two = script_sample(elem, name, 2i32) ?? return .None
+        if n == 0i32 { return .Some(.Array([])) }
+        return .Some(.Array([move one, move two]))
+    }
+    match kind {
+        "Bool" => .Some(.Bool(n != 0i32))
+        "Byte" => .Some(.Byte(n.to_u8()))
+        "Int" | "UInt32" => .Some(.Int(n))
+        "UInt64" => .Some(.Int64(n.to_i64()))
+        "Float" => .Some(.Float(n.to_f32()))
+        "Double" => .Some(.Double(n.to_f64()))
+        "Name" => .Some(.Name(if n == 0i32 { "None" } else { name.clone() }))
+        "Str" => .Some(.Str(if n == 0i32 { "" } else { name.clone() }))
+        "Vector" | "Vector_NetQuantize" => .Some(.Vector(if n == 0i32 { blood_ark_bpvm.Vec3.zero() } else { blood_ark_bpvm.Vec3.new(1.0f32, -2.0f32, 3.0f32) }))
+        "Rotator" | "Rotator_NetQuantize" | "Rotator_NetQuantizeSmartPitch" => .Some(.Rotator(if n == 0i32 { blood_ark_bpvm.Rotator.zero() } else { blood_ark_bpvm.Rotator.new(45.0f32, -90.0f32, 180.0f32) }))
+        _ => .None
+    }
+}
+
+priv fn check_script_wire(srv: ArkServer, mut rt: ServerBpRuntime, layout: RepLayout, c: Vec<str>) -> bool needs { std.sys.Stdio } {
+    let name = c[1].split("::")[1].clone()
+    let commands = native_script_commands(layout.class_name, ascii_lower_str(name))
+    if commands.len() != 1u64 || commands[0].1 != name { return false }
+    let .Some(on) = script_sample(c[4], name, 1i32) else { return false }
+    let off = script_sample(c[4], name, 0i32) ?? { assert false; return false }
+    let id = rt.host.memory.spawn_object(name, layout.class_name)
+    let start = layout.default_values()
+    rt.host.keep(id, name, move off)
+    srv.apply_native_script(rt, id, layout, mut start)
+    let live = layout.default_values()
+    rt.host.keep(id, name, move on)
+    srv.apply_native_script(rt, id, layout, mut live)
+    let recipients = std.num.parse_u64(c[6]) catch { _ => { assert false; return false } }
+    for f in 0..16u64 {
+        let flags = ReplicationFlags { net_owner: (f & 1u64) != 0u64, net_initial: (f & 2u64) != 0u64, net_simulated: (f & 4u64) != 0u64, rep_physics: (f & 8u64) != 0u64 }
+        let pm = PackageMapClient.new()
+        let state = RepState { values: start.clone() }
+        for step in 0..4u64 {
+            let expected = if (recipients & (1u64 << f)) == 0u64 || step % 2u64 == 1u64 { "" } else if step == 0u64 { c[7].clone() } else { c[8].clone() }
+            let w = BitWriter.new()
+            let _ = layout.send_properties(mut w, if step < 2u64 { live } else { start }, mut state, flags, mut pm, srv.guid_cache) catch { _ => { assert false; return false } }
+            if w.num_bits != expected.len() { std.sys.Stdio.eprintln("${c[1]} flags $f step $step sent ${w.num_bits} bits, expected ${expected.len()}") }
+            assert w.num_bits == expected.len()
+            for b in 0..w.num_bits {
+                let bit = (w.buf[b / 8u64] >> (b % 8u64).to_u8()) & 1u8
+                assert expected.byte(b) == '0' + bit
+            }
+        }
+    }
+    true
+}
+
+test "native script writes match the ARK wire for scalar and array updates on every connection" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("stock-answers/replicated.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/replicated.tsv") catch { _ => { assert false; return } } }
+        let srv = ArkServer.new("Script wire", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        let rt = ServerBpRuntime.new(false)
+        let count = 0u64
+        for line in text.lines() {
+            if !line.starts_with("A") { continue }
+            let c = line.split("\t")
+            if c.len() != 9u64 || c[3] != "1" { continue }
+            let layout = match c[0] {
+                "APrimalBuff" => build_primal_buff_layout()
+                "ADroppedItem" => build_dropped_item_layout()
+                _ => find_stock_rep_layout(c[0][1u64..c[0].len()].clone()) ?? continue
+            }
+            if check_script_wire(srv, mut rt, layout, c) { count += 1u64 }
+        }
+        std.sys.Stdio.eprintln("$count native script values, ${count * 64u64} packet comparisons")
+        assert count > 0u64
+    }
+}

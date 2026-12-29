@@ -60,6 +60,23 @@ To regenerate the replies with the private server image, symbols and cooked clas
 cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
 ```
 
+### Native values written by scripts
+
+The server reads live Blueprint objects when it builds the native fields for creatures, survivors, player controllers, equipped weapons, buffs, ground items, world settings and game state. The creature subclasses add their own fields after the base layout. An opening channel reads the latest subclass values even between script ticks. The existing species filter and each channel’s lifetime conditions still decide what the recipient gets. The simulation supplies authoritative fields such as health and movement after the script inputs.
+
+Run these commands with the private server image and symbols available for the generator.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/script_replication.py
+(cd blood-ark-server && blood test native_script_values_tests.blood)
+(cd blood-ark-server && blood test native_script_wire_tests.blood --show-output)
+bash tools/stock-answers.sh replication
+```
+
+The generator runs ARK’s native layout registration and follows each parent’s command range. It writes the table below the marker in `blood-ark-server/native_script_commands.blood`. It resolves embedded struct members by their reflected owner and byte offset, including cases where the wire name omits an intermediate struct. The script reader checks the property name and handle against the receiving layout. Fixed arrays and unsupported custom serializers stay outside this binding. Dynamic arrays require every element, including every member of nested records. An explicitly cleared reference has the invalid network ID. A non-null reference needs a known actor or registered asset ID.
+
+The wire test starts with a script property, builds the live values and compares set, repeat, clear and repeat packets against the scalar and simple array rows in `replicated.tsv` under all 16 connection conditions. Separate tests exercise a movement tether set by the VM, changes on an open controller, member paths, nested arrays, unresolved objects and class defaults. With ARK_DIR pointing at the cooked installation, the tests also check dropped items and active buffs. Run `blood test species_replication_tests.blood` in the same package to check ship changes before and after the next script comparison. This checks how a supplied write reaches the wire. It does not establish which gameplay events produce each write.
+
 ### Class settings that change a replication layout
 
 Run `/var/tmp/stock-answers/venv/bin/python stock-answers/lifetime_questions.py` to rebuild the switch questions. Use `bash tools/stock-answers.sh GetLifetimeReplicatedProps` to compare them. Both steps need the cooked content.

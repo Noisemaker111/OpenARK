@@ -258,17 +258,23 @@ fn ArkServer.buffed_value(srv: ArkServer, ai: u64, name: str, usual: f32) -> f32
     match body_value(rt, body, name) { .Float(v) => v, _ => usual }
 }
 
-/// The buff classes on `ai`, for showing to clients, the oldest first.
-/// @derived ShooterGameServer.pdb APrimalCharacter::Buffs, AActor bReplicates
 pub fn ArkServer.script_buff_packages(srv: ArkServer, ai: u64) -> Vec<str> {
     let out = Vec.new<str>()
+    for (package, _) in srv.replicated_buff_objects(ai) { out.push(package.clone()) }
+    out
+}
+
+/// The buff classes on `ai`, for showing to clients, the oldest first.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Buffs, AActor bReplicates
+fn ArkServer.replicated_buff_objects(srv: ArkServer, ai: u64) -> Vec<(str, blood_ark_bpvm.ObjectId)> {
+    let out = Vec.new<(str, blood_ark_bpvm.ObjectId)>()
     let .Some(body) = srv.buffed_body(ai) else { return out }
     let .Some(rt) = srv.creature_scripts.rt else { return out }
     let on = rt.host.active_buff_actors(body)
     for i in 0..on.len() {
         let class = rt.host.memory.get_class_name(on[i]) ?? ""
         let package = srv.script_buffs.packages.lookup(ascii_lower_str(class)) ?? srv.creature_scripts.package_named(ascii_lower_str(class)) ?? rt.class_packages.lookup(ascii_lower_str(class)) ?? ""
-        if !package.is_empty() && body_value(rt, on[i], "bReplicates").as_bool() { out.push(package) }
+        if !package.is_empty() && body_value(rt, on[i], "bReplicates").as_bool() { out.push((package, on[i])) }
     }
     out
 }

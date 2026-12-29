@@ -1,0 +1,141 @@
+/// Blueprint code and native functions write into the same actor in ARK.
+/// Project the script instance's changes into its native channel before the
+/// simulation supplies movement, status and other authoritative values.
+namespace blood_ark_server
+
+/// A script can name a live actor or a loaded asset. A reference still waiting
+/// for its network identity cannot stand for an explicit null.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject
+priv fn ArkServer.script_net_object(srv: ArkServer, rt: ServerBpRuntime, val: blood_ark_bpvm.Value) -> Option<NetworkGuid> {
+    match val {
+        .Object(.None) | .WeakObject(.None) | .Class(.None) => .Some(NetworkGuid.invalid())
+        .Class(.Some(name)) => {
+            let package = srv.script_package(rt, name)
+            if package.is_empty() { return .None }
+            srv.guid_cache.find_static_path("$package.${class_name_of(package)}")
+        }
+        .Object(.Some(id)) | .WeakObject(.Some(id)) => {
+            if id == rt.host.singleton_game_state && srv.gs_actor_guid.is_valid() { return .Some(srv.gs_actor_guid) }
+            if id == rt.host.singleton_world_settings && srv.ws_actor_guid.is_valid() { return .Some(srv.ws_actor_guid) }
+            if srv.creature_scripts.by_object.lookup(id.id) is .Some(at) {
+                let body = srv.creature_scripts.bodies[at]
+                if body.row >= srv.actors.len() || body.key != srv.script_key(body.row) { return .None }
+            }
+            if srv.speaker(rt, id) is .Some(by) {
+                let guid = srv.speaker_guid(by)
+                return if guid.is_valid() { .Some(guid) } else { .None }
+            }
+            let path = rt.host.get_object_path_name(id)
+            if !path.starts_with("/Game/") || path.starts_with("/Game/PersistentLevel.") { return .None }
+            srv.guid_cache.find_static_path(path)
+        }
+        _ => .None
+    }
+}
+
+/// The wire type comes from the destination command. Never coerce a different
+/// script type into a zero or send part of an unresolved array.
+/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties, UProperty::NetSerializeItem
+fn ArkServer.native_script_value(srv: ArkServer, rt: ServerBpRuntime, val: blood_ark_bpvm.Value, ty: RepPropType) -> Option<RepPropValue> {
+    match (ty, val) {
+        (.PackedFloat, .Float(v)) => .Some(.Float { v })
+        (.BoolWord, .Bool(v)) => .Some(.Bool { v })
+        (.Object | .PackedObject, _) => .Some(.Object { v: srv.script_net_object(rt, val) ?? return .None })
+        (.Byte, .Byte(v)) => .Some(.Byte { v })
+        (.Enum { max_value }, .Byte(v)) => if v.to_u32() < max_value { .Some(.Byte { v }) } else { .None }
+        (.Byte | .Enum { .. }, .Int(v)) => {
+            if v < 0i32 || v > 255i32 { return .None }
+            if ty is .Enum { max_value } && v.to_u32() >= max_value { return .None }
+            .Some(.Byte { v: v.to_u8() })
+        }
+        (.UInt32, .Int(v)) => .Some(.UInt32 { v: v.to_u32() })
+        (.UInt64, .Int64(v)) => .Some(.UInt64 { v: v.to_u64() })
+        (.Name, .Name(text)) => if text.is_empty() || ascii_lower_str(text) == "none" { .Some(ty.default_value()) } else { .Some(.Name { v: numbered_name(text) }) }
+        (.Vector | .QuantizeVector { .. }, .Vector(v)) => .Some(.Vector { v: Vec3.new(v.x, v.y, v.z) })
+        (.RotatorShort | .RotatorBytes | .RotatorSmartPitch, .Rotator(v)) => .Some(.Rotator { v: Rotator { pitch: v.pitch, yaw: v.yaw, roll: v.roll } })
+        (.Struct { kind }, .Struct { .. }) => {
+            let paths = native_array_fields(kind)
+            if kind is .Listed { index } {
+                for p in stock_params(listed_struct_fields(index)) { paths.push(p.name.clone()) }
+            }
+            let types = kind.field_types()
+            if paths.is_empty() || paths.len() != types.len() { return .None }
+            let out = Vec.with_capacity<RepPropValue>(paths.len())
+            for i in 0..paths.len() {
+                let field = native_member(val, paths[i]) ?? return .None
+                let v = srv.native_script_value(rt, field, types[i]) ?? return .None
+                out.push(move v)
+            }
+            .Some(.Struct { fields: move out })
+        }
+        (.DynamicArray { elem }, .Array(items)) => {
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() {
+                let v = srv.native_script_value(rt, items[i], elem.to_prop_type()) ?? return .None
+                out.push(move v)
+            }
+            .Some(.Array { items: move out })
+        }
+        _ => bpvm_to_rep_value(val, ty)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, FRepLayout::CompareProperties
+fn ArkServer.apply_body_script(srv: ArkServer, row: u64, layout: RepLayout, mut vals: Vec<RepPropValue>) {
+    let .Some(rt) = srv.creature_scripts.rt else { return }
+    if row >= srv.actors.len() || row >= srv.gameplay.species_id.len() { return }
+    let .Some(at) = srv.creature_scripts.by_key.lookup(srv.script_key(row)) else { return }
+    let body = srv.creature_scripts.bodies[at]
+    if body.row != row { return }
+    srv.apply_native_script(rt, body.object, layout, mut vals)
+}
+
+/// Require each serialized member. A missing field in a partial script struct
+/// is different from an explicit zero or null.
+fn native_member(val: blood_ark_bpvm.Value, path: str) -> Option<blood_ark_bpvm.Value> {
+    if path.is_empty() { return .Some(val.clone()) }
+    let current = val.clone()
+    for field in path.split(".") {
+        let .Struct { fields, .. } = current else { return .None }
+        let key = ascii_lower_str(field)
+        let found = for i in 0..fields.len() {
+            if ascii_lower_str(fields[i].name) == key { break fields[i].val.clone() }
+        } else { return .None }
+        current = move found
+    }
+    .Some(move current)
+}
+
+/// A changed slot can retain the previous script until the next weapon tick.
+/// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedItemNetInfo
+fn ArkServer.equipped_script(srv: ArkServer, row: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    if row >= srv.inventories.len() { return .None }
+    let id = srv.inventories[row].equipped_item_id ?? return .None
+    let at = srv.weapon_script(row) ?? return .None
+    let w = srv.weapon_scripts.live[at]
+    if w.id == id { .Some(w.object) } else { .None }
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::GetLifetimeReplicatedProps
+fn ArkServer.apply_controller_script(srv: ArkServer, row: u64, mut vals: Vec<RepPropValue>) {
+    let .Some(rt) = srv.creature_scripts.rt else { return }
+    if row >= srv.actors.len() || row >= srv.gameplay.species_id.len() || srv.actors.kind[row] != KIND_PLAYER { return }
+    let .Some(at) = srv.creature_scripts.by_key.lookup(srv.script_key(row)) else { return }
+    let body = srv.creature_scripts.bodies[at]
+    if body.row != row { return }
+    srv.apply_native_script(rt, body.controller, srv.layout_pc, mut vals)
+}
+
+/// Keep possession and identity on the connection that owns them. In
+/// particular, a controller can be looking through a different pawn.
+/// @derived ShooterGameServer.pdb APlayerController::GetLifetimeReplicatedProps TargetViewRotation
+fn ArkServer.update_controller_script(mut srv: ArkServer, pi: u64, row: u64) {
+    let before = srv.peers[pi].pc_channel.rep_state.values.clone()
+    let vals = before.clone()
+    srv.apply_controller_script(row, mut vals)
+    if vals == before { return }
+    for name in ["Role", "RemoteRole", "Pawn", "PlayerState", "TargetingTeam", "CurrentPlayerCharacterLocation"] {
+        if srv.layout_pc.property_index(name) is .Some(i) { vals[i] = before[i].dup() }
+    }
+    srv.send_controller_delta(pi, vals)
+}
