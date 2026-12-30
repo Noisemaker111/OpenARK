@@ -14,6 +14,6 @@
 ## Boundaries & Landing
 
 - **Locked paths:** Never edit scorer, answer, or locked paths listed in `door.json` (the trunk verifier rejects and auto-reverts builder edits).
-- **PR-free linear trunk:** Commit locally in clean batches and run `land` to push directly to `main`. Never open PRs or poll CI; the trunk verifier checks every push and auto-reverts on failure.
+- **PR-free linear trunk:** Batch 5–10 substantial related features/fixes into one cohesive commit before running `land` to push directly to `main`; never `land` after every tiny edit. Never delete `.blood` caches (`rm -rf .blood`) before checks, and never poll `manage_task status` in loops. Never open PRs or poll CI; the trunk verifier checks every push and auto-reverts on failure.
 - **Releases & live server:** Landing to `main` never deploys. Only run `openark ship` or `openark apply` on Jon's explicit word. Live server state is defined in `server.json`; passwords stay off-repo.
 - **User installs & production:** Never modify Jon's Steam install or touch live production servers (`ark-map@TheIsland`) without Jon's call.
