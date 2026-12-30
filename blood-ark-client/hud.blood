@@ -171,6 +171,20 @@ pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar:
 /// @derived UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent (MaxStatusValues, ShooterGame.pdb)
 priv fn hud_new_survivor_most() -> SurvivorStats { ReplicatedPlayerStatus.default_empty().most() }
 
+/// Computes normalized status bar fraction using the lifted `ShooterGame.exe`
+/// `APrimalCharacter::GetPercentStatusValue` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe APrimalCharacter::GetPercentStatusValue
+@budget(max_heap_allocs: 0)
+pub fn hud_percent_status_value(current: f32, max_val: f32) -> f32 {
+    if max_val <= 0.0f32 { return 0.0f32 }
+    let ch = blood_ark_functions.APrimalCharacter {}
+    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {
+        current_status_values_0: current,
+        max_status_values_0: max_val,
+    }
+    ch.get_percent_status_value(0u32, sc)
+}
+
 /// Shows values this client works out itself, until a server tells the real ones.
 /// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
 pub fn HudUiState.show_own_stats(mut st: HudUiState, stats: SurvivorStats) {

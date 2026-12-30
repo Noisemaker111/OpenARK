@@ -85,6 +85,9 @@ test "the clock and the server's values reach the HUD, and stay" {
     drained.stamina = 0.85f32
     assert local.show_own_stats_if_changed(drained)
     assert !local.show_own_stats_if_changed(drained)
+
+    assert std.f32.abs(hud_percent_status_value(57.0f32, 114.0f32) - 0.5f32) < 1.0e-5f32
+    assert std.f32.abs(hud_percent_status_value(50.0f32, 0.0f32)) < 1.0e-5f32
 }
 
 priv fn bt_font() -> UmgFont {

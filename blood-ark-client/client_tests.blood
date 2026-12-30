@@ -251,4 +251,7 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
         1000.0f32,
     )
     assert(!camera_views_equal(cam, cam_moved))
+
+    let shaft_pos = directional_light_shaft_world_pos(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    assert(std.f32.abs(shaft_pos.y + 786432.0f32) < 1.0f32)
 }

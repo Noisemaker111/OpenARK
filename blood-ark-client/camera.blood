@@ -340,6 +340,21 @@ pub fn camera_views_equal(a: Camera, b: Camera) -> bool {
     va.equals(vb)
 }
 
+/// Computes the directional light shaft world position using the lifted `ShooterGame.exe`
+/// `FDirectionalLightSceneProxy::GetLightPositionForLightShafts` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightPositionForLightShafts
+@budget(max_heap_allocs: 0)
+pub fn directional_light_shaft_world_pos(view_origin: math.Vec3, light_dir: math.Vec3) -> math.Vec3 {
+    let proxy = blood_ark_functions.FDirectionalLightSceneProxy {
+        light_shaft_override_direction_x: light_dir.x,
+        light_shaft_override_direction_y: light_dir.y,
+        light_shaft_override_direction_z: light_dir.z,
+    }
+    let orig = blood_ark_functions.FVector { x: view_origin.x, y: view_origin.y, z: view_origin.z }
+    let out = proxy.get_light_position_for_light_shafts(orig)
+    math.Vec3.new(out.x, out.y, out.z)
+}
+
 /// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
 @derive(Copy, Eq, Show)
 pub struct FrustumPlane {

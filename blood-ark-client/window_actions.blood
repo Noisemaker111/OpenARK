@@ -1,6 +1,18 @@
 /// Per-frame player actions in the live window: hotbar selection, build mode entry, and LMB.
 namespace blood_ark_client
 
+/// Clamps bow/spear projectile launch speed via the lifted `ShooterGame.exe`
+/// `APrimalWeaponBow::ServerClampProjectileSpeed` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe APrimalWeaponBow::ServerClampProjectileSpeed
+@budget(max_heap_allocs: 0)
+pub fn bow_clamped_projectile_speed(raw_speed_uu: f32, min_speed_uu: f32, max_speed_uu: f32) -> f32 {
+    let bow = blood_ark_functions.APrimalWeaponBow {
+        minimum_initial_speed: min_speed_uu,
+        maximum_initial_speed: max_speed_uu,
+    }
+    bow.server_clamp_projectile_speed(raw_speed_uu)
+}
+
 /// @derived ShooterGame.exe AShooterCharacter::GetBaseEyeHeight (standing 1.72m -> +64 uu offset)
 @budget(max_heap_allocs: 0)
 pub fn ranged_muzzle_z_offset_uu(eye_height_m: f32) -> f32 {
@@ -150,7 +162,8 @@ fn handle_hotbar_and_fire(
                             let oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
                             let muzzle_dz = ranged_muzzle_z_offset_uu(surv.eye_height)
                             let oz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z + (surv.y - eye.y) * 100.0f32 + muzzle_dz } else { surv.y * 100.0f32 + muzzle_dz }
-                            let sent = sess.send_ranged_fire_rpc(3u8, ox, oy, oz, sy * cp, cy * cp, sp, 3000.0f32, 1i32)
+                            let launch_spd = bow_clamped_projectile_speed(3000.0f32, 600.0f32, 3600.0f32)
+                            let sent = sess.send_ranged_fire_rpc(3u8, ox, oy, oz, sy * cp, cy * cp, sp, launch_spd, 1i32)
                             write_line("ranged_fire: bow/spear weapon='$active_wname' rpc_sent=$sent")
                             close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                         }
@@ -325,4 +338,7 @@ test "ranged_muzzle_z_offset_uu tracks standing, crouching, and prone eye height
     assert std.f32.abs(ranged_muzzle_z_offset_uu(1.72f32) - 64.0f32) < 0.01f32
     assert ranged_muzzle_z_offset_uu(1.05f32) < ranged_muzzle_z_offset_uu(1.72f32)
     assert ranged_muzzle_z_offset_uu(0.52f32) < ranged_muzzle_z_offset_uu(1.05f32)
+    assert std.f32.abs(bow_clamped_projectile_speed(200.0f32, 600.0f32, 3600.0f32) - 600.0f32) < 0.01f32
+    assert std.f32.abs(bow_clamped_projectile_speed(3000.0f32, 600.0f32, 3600.0f32) - 3000.0f32) < 0.01f32
+    assert std.f32.abs(bow_clamped_projectile_speed(9999.0f32, 600.0f32, 3600.0f32) - 3600.0f32) < 0.01f32
 }
