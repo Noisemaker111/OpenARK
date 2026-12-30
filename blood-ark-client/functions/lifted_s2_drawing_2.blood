@@ -1,0 +1,906 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_drawing_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived pure-blood USkinnedMeshComponent::AnimUpdateRateTick
+pub fn u_skinned_mesh_component_anim_update_rate_tick(mut this: Nl_USkinnedMeshComponent, n1_0: Nl_AActor, n13_14: Nl_APawn, mut heard: Heard) {
+    let round1_15: u64 = 0u64
+    let round1_14: u64 = 0u64
+    let round1_6: u64 = 0u64
+    let round1_12: u64 = 0u64
+    let b1 = (this.cached_owner == 0u64)
+    let b2 = (n1_0.instigator == 0u64)
+    let b3 = (n13_14.controller == 0u64)
+    let b4 = ((n1_0.instigator != 0u64) && (n13_14.controller != 0u64))
+    let b5 = heard.is_a(n13_14.controller, "APlayerController")
+    let b6 = (b2 || b3)
+    let b7 = !b5
+    let b8 = (b4 && b7)
+    let b9 = (b6 || b8)
+    let b10 = ((b4 && b5) || b9)
+    let b11 = (n1_0.root_component == 0u64)
+    let b12 = (b11 || (round1_15.to_u8() == 0u8))
+    let b13 = (b10 && !b12)
+    let b14 = (b6 || b7)
+    let b15 = ((b13 && (!b6 && b5)) || ((b13 && b14) && (round1_14.to_u8() != (if b14 { 0u8 } else { 1u8 }))))
+    let b16 = ((b10 && b12) || b15)
+    let v17 = (if b9 { 4u32 } else { 1u32 })
+    let b18 = (v17.to_i32() < 1i32)
+    let b19 = !b9
+    let v20 = (if b11 { 0u32 } else { round1_6.to_u32() })
+    let b21 = std.f32.is_nan(std.f32.from_bits(v20))
+    let b22 = (b21 || (std.f32.from_bits(v20) <= std.f32.from_bits(0x3ecccccdu32)))
+    let v23 = (if (b21 || (std.f32.from_bits(v20) <= std.f32.from_bits(0x3e4ccccdu32))) { 1u8 } else { 0u8 }).to_u32().wrapping_add(2u32)
+    let b24 = (!b22 || ((v23 & 0x1u32) != 0u32))
+    let v25 = (if b22 { (v23 >> 1u32) } else { 0u32 })
+    let v26 = ((if b24 { 1u8 } else { 0u8 }).to_u32() | (v25 << 1u32))
+    let b27 = (v26.to_i32() < 1i32)
+    let b28 = (b27 || b24)
+    let b29 = (if b16 { (b15 || (b18 || b19)) } else { b28 })
+    let v30 = (if b16 { (if b15 { 0u8 } else { (if b18 { 0u8 } else { (if b9 { 2u8 } else { 0u8 }) }) }) } else { (if b27 { 0u8 } else { (if b22 { ((v23 >> 1u32).to_u8() & 0x7fu8) } else { 0u8 }) }) })
+    let v31 = ((if (if b1 { ((this.anim_update_rate_params_update_rate.to_u8() & 0x1u8) != 0u8) } else { b29 }) { 1u8 } else { 0u8 }).to_u32() | ((if b1 { (this.anim_update_rate_params_update_rate.to_u8() >> 1u8) } else { v30 }).to_u32() << 1u32) | ((if b1 { this.anim_update_rate_params_update_rate.to_u8() } else { (if b16 { 0u8 } else { (if b27 { 0u8 } else { (if b22 { (v23 >> 8u32).to_u8() } else { 0u8 }) }) }) }).to_u32() << 8u32) | ((if b1 { this.anim_update_rate_params_update_rate.to_u8() } else { (if b16 { 0u8 } else { (if b27 { 0u8 } else { (if b22 { (v23 >> 16u32).to_u8() } else { 0u8 }) }) }) }).to_u32() << 16u32) | ((if b1 { this.anim_update_rate_params_update_rate.to_u8() } else { (if b16 { 0u8 } else { (if b27 { 0u8 } else { (if b22 { (v23 >> 24u32).to_u8() } else { 0u8 }) }) }) }).to_u32() << 24u32))
+    let v32 = (if b18 { 1u32 } else { v17 })
+    let v33 = ark_signed_divide(4i32.to_i64(), v32.to_i32().to_i64()).to_i32().to_u32().wrapping_mul(v32)
+    let b34 = (v33.to_i32() < 1i32)
+    let v35 = ((if b28 { 1u8 } else { 0u8 }).to_u32() | ((if b27 { 0u32 } else { v25 }) << 1u32))
+    let v36 = ark_signed_divide(v26.to_i32().to_i64(), v35.to_i32().to_i64()).to_i32().to_u32().wrapping_mul(v35)
+    let b37 = (v36.to_i32() < 1i32)
+    let b38 = (if b16 { (b15 || (b34 || ((v33 & 0x1u32) != 0u32))) } else { (b37 || ((v36 & 0x1u32) != 0u32)) })
+    let v39 = ((if (if b1 { ((this.anim_update_rate_params_evaluation_rate.to_u8() & 0x1u8) != 0u8) } else { b38 }) { 1u8 } else { 0u8 }).to_u32() | ((if b1 { (this.anim_update_rate_params_evaluation_rate.to_u8() >> 1u8) } else { (if b16 { (if b15 { 0u8 } else { (if b34 { 0u8 } else { ((v33 >> 1u32).to_u8() & 0x7fu8) }) }) } else { (if b37 { 0u8 } else { ((v36 >> 1u32).to_u8() & 0x7fu8) }) }) }).to_u32() << 1u32) | ((if b1 { this.anim_update_rate_params_evaluation_rate.to_u8() } else { (if b16 { (if b15 { 0u8 } else { (if b34 { 0u8 } else { (v33 >> 8u32).to_u8() }) }) } else { (if b37 { 0u8 } else { (v36 >> 8u32).to_u8() }) }) }).to_u32() << 8u32) | ((if b1 { this.anim_update_rate_params_evaluation_rate.to_u8() } else { (if b16 { (if b15 { 0u8 } else { (if b34 { 0u8 } else { (v33 >> 16u32).to_u8() }) }) } else { (if b37 { 0u8 } else { (v36 >> 16u32).to_u8() }) }) }).to_u32() << 16u32) | ((if b1 { this.anim_update_rate_params_evaluation_rate.to_u8() } else { (if b16 { (if b15 { 0u8 } else { (if b34 { 0u8 } else { (v33 >> 24u32).to_u8() }) }) } else { (if b37 { 0u8 } else { (v36 >> 24u32).to_u8() }) }) }).to_u32() << 24u32))
+    let b40 = (n1_0.anim_update_rate_shift_tag == 0u32)
+    let v41 = (if b40 { 1u8 } else { this.specialized_internal_octree_id_0_element_index.to_u8() })
+    let v42 = (if b40 { 0u8 } else { this.specialized_internal_octree_id_0_element_index.to_u8() })
+    let v43 = (if b40 { 0u8 } else { this.specialized_internal_octree_id_0_element_index.to_u8() })
+    let v44 = (if b40 { 0u8 } else { this.specialized_internal_octree_id_0_element_index.to_u8() })
+    let v45 = (ark_umulh(0x8080808080808081u64, this.f_0x4b70e08) >> 7u64).to_u32().wrapping_add(((v41.to_u64() | (v42.to_u64() << 8u64) | (v43.to_u64() << 16u64) | (v44.to_u64() << 24u64)).wrapping_mul(0x80808081u64) >> 39u64).to_u32()).wrapping_mul(255u32)
+    let v46 = this.f_0x4b70e08.to_u32().wrapping_sub(v45).wrapping_add((v41.to_u32() | (v42.to_u32() << 8u32) | (v43.to_u32() << 16u32) | (v44.to_u32() << 24u32)))
+    let v47 = ark_remainder(v46.to_u64(), ((if b29 { 1u8 } else { 0u8 }).to_u32() | (v30.to_u32() << 1u32) | ((if b16 { 0u32 } else { (if b27 { 0u32 } else { (if b22 { (v23 >> 8u32) } else { 0u32 }) }) }) << 8u32)).to_u64()).to_u32()
+    let v48 = ark_remainder(v46.to_u64(), ((if b38 { 1u8 } else { 0u8 }).to_u32() | ((if b16 { (if b15 { 0u32 } else { (if b34 { 0u32 } else { (v33 >> 1u32) }) }) } else { (if b37 { 0u32 } else { (v36 >> 1u32) }) }) << 1u32)).to_u64()).to_u32()
+    let b49 = (this.cached_owner != 0u64)
+    let v50 = round1_12
+    let b51 = (b49 && !(b11 || (v50 == 0u64)))
+    if heard.on && (b49) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b49) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b49) {
+        heard.call(">USkinnedMeshComponent::AnimUpdateRateSetParams(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, 24))},${heard.thing(ark_place(4, 32))},${heard.thing(ark_place(4, 16))})")
+    }
+    if heard.on && ((b49 && (b9 && b8))) {
+        heard.call(">Cast<APlayerController%3e(${heard.thing(n13_14.controller)})")
+    }
+    if heard.on && ((b49 && b19)) {
+        heard.call(">Cast<APlayerController%3e(${heard.thing(n13_14.controller)})")
+    }
+    if heard.on && (b49) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b49) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on && (b51) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b51) {
+        heard.call(">FMalloc::Free(${(if b11 { 0u64 } else { v50 })})")
+    }
+    this.anim_update_rate_params_update_rate = v31.to_i32()
+    this.anim_update_rate_params_evaluation_rate = v39.to_i32()
+    this.anim_update_rate_params_b_interpolate_skipped_frames = (if b1 { (((if this.anim_update_rate_params_b_interpolate_skipped_frames { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { !b16 })
+    this.anim_update_rate_params_b_skip_update = (if b1 { (((if this.anim_update_rate_params_b_skip_update { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (v47 != 0u32) })
+    this.anim_update_rate_params_b_skip_evaluation = (if b1 { (((if this.anim_update_rate_params_b_skip_evaluation { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (v48 != 0u32) })
+}
+
+/// @derived pure-blood USkinnedMeshComponent::GetDetailedInfoInternal
+pub fn u_skinned_mesh_component_get_detailed_info_internal(this: Nl_USkinnedMeshComponent, arg1: u64, n1_0: Nl_USkeletalMesh, n13_1: Nl_UObjectBaseUtility, n15_3: Nl_UObject, mut heard: Heard) -> u64 {
+    let b1 = (this.skeletal_mesh == 0u64)
+    let b2 = (this.skeletal_mesh != 0u64)
+    let b3 = (n1_0.outer != 0u64)
+    let v4 = ark_place(5, 0)
+    let b5 = (n13_1.class == v4)
+    let b6 = (b3 && (n13_1.class != v4))
+    let b7 = (n15_3.class == v4)
+    let b8 = (b2 && ((b6 && b7) || ((b3 && b5) || (b6 && (n15_3.class != v4)))))
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${32u64})")
+    }
+    if heard.on && (b2) {
+        heard.call(">USkeletalMesh::GetDetailedInfoInternal(${heard.thing(this.skeletal_mesh)})")
+    }
+    if heard.on && (b2) {
+        heard.call(">UObjectBaseUtility::GetPathName(${heard.thing(this.skeletal_mesh)},${heard.thing(0u64)},${heard.thing(ark_place(4, -24))})")
+    }
+    if heard.on && (b8) {
+        heard.call(">UObjectBaseUtility::GetPathName(${heard.thing(n1_0.outer)},${heard.thing(0u64)},${heard.thing(ark_place(4, -24))})")
+    }
+    if heard.on && (b8) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
+    }
+    arg1
+}
+
+/// @derived pure-blood USkinnedMeshComponent::OnUnregister
+pub fn u_skinned_mesh_component_on_unregister(mut this: Nl_USkinnedMeshComponent, n1_4: Nl_UWorld, e_21_84: Nl_FProxyMeshContainer, n22_85: Nl_TLinkedList_UPrimitiveComponent, n23_87: Nl_UPrimitiveComponent, n24_101: Nl_UWorld, n24_139: Nl_USceneComponent, n24_151: Nl_AActor, n28_152: Nl_USceneComponent, world: Nl_UWorld, arr_131_u32: Vec<u32>, arr_3675_i32: Vec<i32>, arr_3821_u64: Vec<u64>, mut heard: Heard) {
+    let b1 = (this.world == 0u64)
+    let b2 = (b1 || (n1_4.scene == 0u64))
+    let b3 = (b2 && this.b_use_internal_octree)
+    let b4 = (this.world != 0u64)
+    let b5 = (b3 && b4)
+    let b6 = (n1_4.internal_primitive_octree == 0u64)
+    let b7 = (this.internal_octree_id_node == 0u64)
+    let b8 = (this.specialized_internal_octree_id_0_node == 0u64)
+    let b9 = (this.specialized_internal_octree_id_1_node == 0u64)
+    let b10 = (this.specialized_internal_octree_id_2_node == 0u64)
+    let b11 = (this.specialized_internal_octree_id_3_node == 0u64)
+    let b12 = (this.specialized_internal_octree_id_4_node == 0u64)
+    let b13 = (this.specialized_internal_octree_id_5_node == 0u64)
+    let b14 = (this.specialized_internal_octree_id_6_node == 0u64)
+    let b15 = (this.specialized_internal_octree_id_7_node == 0u64)
+    let b16 = (this.specialized_internal_octree_id_8_node == 0u64)
+    let b17 = (this.specialized_internal_octree_id_9_node == 0u64)
+    let b18 = (this.specialized_internal_octree_id_10_node == 0u64)
+    let b19 = (this.specialized_internal_octree_id_11_node == 0u64)
+    let b20 = (this.specialized_internal_octree_id_12_node == 0u64)
+    let b21 = (this.specialized_internal_octree_id_13_node == 0u64)
+    let b22 = (this.specialized_internal_octree_id_14_node == 0u64)
+    let b23 = (this.specialized_internal_octree_id_15_node == 0u64)
+    let b24 = (this.specialized_internal_octree_id_16_node == 0u64)
+    let b25 = (this.specialized_internal_octree_id_17_node == 0u64)
+    let b26 = (this.specialized_internal_octree_id_18_node == 0u64)
+    let b27 = (n1_4.internal_primitive_octree != 0u64)
+    let b28 = (((((b2 && !this.b_use_internal_octree) || (b3 && b1)) || b5) && (this.proxy_mesh_id != 0u32)) && b4)
+    let v29 = (this.proxy_mesh_id.to_i32().to_i64().to_u64() & n1_4.linked_proxy_meshes_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())
+    let v30 = (if (n1_4.linked_proxy_meshes_pairs_hash_secondary_data_data == 0u64) { (arr_131_u32.get_cloned(((v29 & 0x3fffffffffffffffu64) << 2u64).wrapping_add(936u64)) ?? 0u32) } else { (arr_3675_i32.get_cloned(v29) ?? 0i32).to_u32() })
+    let v31 = n1_4.linked_proxy_meshes_pairs_elements_data_data.wrapping_add(((v30.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64).wrapping_add(((v30.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64) << 1u64)) << 3u64))
+    let b32 = ((((b28 && (n1_4.linked_proxy_meshes_pairs_hash_size != 0i32)) && (v30 != 0xffffffffu32)) && (v31 != 0u64)) && (v31 != 0xfffffffffffffff8u64))
+    let b33 = (b32 && !this.b_is_proxy_mesh_parent)
+    let b34 = (e_21_84.linked_proxy_meshes == 0u64)
+    let b35 = (e_21_84.linked_proxy_meshes != 0u64)
+    let b36 = (b33 && b35)
+    let b37 = (n22_85.next_link == 0u64)
+    let b38 = (b36 && b37)
+    let b39 = (((b32 && this.b_is_proxy_mesh_parent) || (b36 && (n22_85.next_link != 0u64))) || b38)
+    let b40 = (b39 && b34)
+    let b41 = ((b33 && b34) || b40)
+    let b42 = ((b39 && b35) || b41)
+    let b43 = !(((n23_87.object_flags & 0x100u32) != 0u32) || ((n23_87.object_flags & 0x4000u32) != 0u32))
+    let b44 = (b38 && (n23_87.b_is_proxy_mesh_parent && b43))
+    let b45 = (b38 && (n23_87.b_is_proxy_mesh_parent && (b43 && n23_87.b_render_state_created)))
+    let b46 = (n23_87.b_registered && (n24_101.scene != 0u64))
+    let b47 = (b38 && (n23_87.b_is_proxy_mesh_parent && (b43 && b46)))
+    let b48 = (b42 && (b41 && (b40 && b47)))
+    let b49 = (!n23_87.b_use_attach_parent_bound || (n23_87.attach_parent == 0u64))
+    let b50 = (b38 && (n23_87.b_is_proxy_mesh_parent && (b43 && (b46 && b49))))
+    let v51 = n22_85.element.wrapping_add(280u64)
+    let b52 = (((std.f64.is_nan((if b49 { n23_87.component_to_world_translation_x } else { n24_139.bounds_origin_x }).to_f64()) || std.f64.is_nan((if b49 { n23_87.component_to_world_translation_y } else { n24_139.bounds_origin_y }).to_f64())) || std.f64.is_nan((if b49 { n23_87.component_to_world_translation_z } else { n24_139.bounds_origin_z }).to_f64())) || std.f64.is_nan((if b49 { std.f32.from_bits(this.f_0x4be4348.to_u32()) } else { n24_139.bounds_box_extent_x }).to_f64()))
+    let b53 = ((b52 || std.f64.is_nan((if b49 { std.f32.from_bits((this.f_0x4be4348 >> 32u64).to_u32()) } else { n24_139.bounds_box_extent_y }).to_f64())) || std.f64.is_nan((if b49 { std.f32.from_bits(0x0u32) } else { n24_139.bounds_box_extent_z }).to_f64()))
+    let b54 = (n23_87.cached_owner == 0u64)
+    let b55 = (n23_87.cached_owner != 0u64)
+    let b56 = (b43 && (b46 && (((b53 && b55) && (n24_151.root_component != 0u64)) && n28_152.b_requires_custom_location)))
+    let b57 = (b38 && (n23_87.b_is_proxy_mesh_parent && b56))
+    let b58 = ((-1i32) < n23_87.detail_mode.to_u32().to_i32())
+    let b59 = (!n23_87.b_hidden_in_game && n23_87.b_visible)
+    let b60 = ((n23_87.b_hidden_in_game || !n23_87.b_visible) || (b55 && n24_151.b_hidden))
+    let b61 = (((b59 && b54) || ((b59 && b55) && !n24_151.b_hidden)) || b60)
+    let v62 = world.world_type.wrapping_add(255u8)
+    let b63 = ((v62 & 0x1u8) != 0u8)
+    let b64 = ((v62 >> 2u8) == 0u8)
+    let b65 = (!b58 && ((b61 && (b63 || ((v62 >> 2u8) != 0u8))) || ((b61 && (!b63 && b64)) && b60)))
+    let b66 = (b65 && !n23_87.b_cast_hidden_shadow)
+    let b67 = (b58 || b66)
+    let b68 = (b38 && (n23_87.b_is_proxy_mesh_parent && (b43 && (b46 && (b67 && b66)))))
+    let b69 = (b42 && (b41 && (b40 && b68)))
+    let b70 = (b38 && (n23_87.b_is_proxy_mesh_parent && (b43 && (b46 && !b67))))
+    let b71 = (b42 && (b41 && (b40 && b70)))
+    let b72 = (b42 && b41)
+    let b73 = !b41
+    let b74 = (b42 && (b73 && b47))
+    let b75 = (b42 && (b73 && b68))
+    let b76 = (b42 && (b73 && b70))
+    if heard.on && (this.b_free_space_bases_on_unregister) {
+        heard.call(">USkinnedMeshComponent::DeallocateTransformData(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((this.b_free_space_bases_on_unregister && (this.cached_owner != 0u64))) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
+    }
+    if heard.on { heard.call(">UPrimitiveComponent::OnUnregister(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && (b5) {
+        heard.call(">UWorld::RemoveFromInternalOctree(${heard.thing(this.world)},${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b5 && (b27 && (this.internal_octree_id_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_primitive_octree},${ark_place(4, -136)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_0_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_0},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_1_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_1},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_2_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_2},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_3_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_3},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_4_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_4},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_5_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_5},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_6_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_6},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_7_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_7},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_8_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_8},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_9_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_9},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_10_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_10},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_11_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_11},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_12_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_12},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_13_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_13},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_14_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_14},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_15_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_15},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_16_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_16},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_17_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_17},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b5 && (b27 && (this.specialized_internal_octree_id_18_node != 0u64)))) {
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${n1_4.internal_specialized_primitive_octree_18},${ark_place(4, -120)})")
+    }
+    if heard.on && ((b42 && (b41 && (b40 && b44)))) {
+        heard.call(">UActorComponent::RecreateRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && ((b42 && (b41 && (b40 && b45)))) {
+        heard.call(">UPrimitiveComponent::DestroyRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UPrimitiveComponent::CreateRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UActorComponent::CreateRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b48) {
+        heard.call(">USceneComponent::UpdateBounds(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && ((b42 && (b41 && (b40 && b50)))) {
+        heard.call(">folded%5bULandscapeGizmoRenderComponent::CalcBounds/USceneComponent::CalcBounds%5d(${heard.thing(n22_85.element)},${heard.thing(ark_place(4, -264))})")
+    }
+    if heard.on && (b48) {
+        heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(v51)})")
+    }
+    if heard.on && ((b42 && (b41 && (b40 && b57)))) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n24_151.root_component)})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UPrimitiveComponent::ShouldComponentAddToScene(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b69) {
+        heard.call(">USceneComponent::ShouldRender(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b69) {
+        heard.call(">USceneComponent::IsVisible(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b71) {
+        heard.call(">USceneComponent::ShouldRender(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b71) {
+        heard.call(">USceneComponent::IsVisible(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b72) {
+        heard.call(">folded%5bTSet<TPair<int%2cEOS_EpicAccountIdDetails * __ptr64%3e%2cTDefaultMapKeyFuncs<int%2cEOS_EpicAccountIdDetails * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::Remove/+17%5d()")
+    }
+    if heard.on && (b72) {
+        heard.call(">folded%5bTSet<TPair<EOS_EpicAccountIdDetails * __ptr64%2cint%3e%2cTDefaultMapKeyFuncs<EOS_EpicAccountIdDetails * __ptr64%2cint%2c0%3e%2cFDefaultSetAllocator%3e::Remove/+106%5d()")
+    }
+    if heard.on && (b72) {
+        heard.call(">TSparseArray<TSetElement<TPair<FName,TBaseDelegate_RetVal_NoParams<IModuleInterface * __ptr64> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${this.world.wrapping_add(880u64)},${v30.to_u64()})")
+    }
+    if heard.on && (b72) {
+        heard.call(">operator delete(${(arr_3821_u64.get_cloned(v30.to_i32().to_i64().to_u64()) ?? 0u64)})")
+    }
+    if heard.on && ((b42 && (b73 && b44))) {
+        heard.call(">UActorComponent::RecreateRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && ((b42 && (b73 && b45))) {
+        heard.call(">UPrimitiveComponent::DestroyRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b74) {
+        heard.call(">UPrimitiveComponent::CreateRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b74) {
+        heard.call(">UActorComponent::CreateRenderState_Concurrent(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b74) {
+        heard.call(">USceneComponent::UpdateBounds(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && ((b42 && (b73 && b50))) {
+        heard.call(">folded%5bULandscapeGizmoRenderComponent::CalcBounds/USceneComponent::CalcBounds%5d(${heard.thing(n22_85.element)},${heard.thing(ark_place(4, -264))})")
+    }
+    if heard.on && (b74) {
+        heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(v51)})")
+    }
+    if heard.on && ((b42 && (b73 && b57))) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n24_151.root_component)})")
+    }
+    if heard.on && (b74) {
+        heard.call(">UPrimitiveComponent::ShouldComponentAddToScene(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b75) {
+        heard.call(">USceneComponent::ShouldRender(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b75) {
+        heard.call(">USceneComponent::IsVisible(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b76) {
+        heard.call(">USceneComponent::ShouldRender(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (b76) {
+        heard.call(">USceneComponent::IsVisible(${heard.thing(n22_85.element)})")
+    }
+    if heard.on && (this.b_can_ever_affect_navigation) {
+        heard.call(">UNavigationSystem::OnComponentUnregistered(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (this.b_can_ever_affect_navigation) {
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${ark_place(1, 0)},${this.f_0x4bfbcc8})")
+    }
+    this.b_registered = false
+    this.b_cast_volumetric_translucent_shadow = (if b5 { this.b_cast_volumetric_translucent_shadow } else { ((this.f_0x204 & 0x1u8) != 0u8) })
+    this.b_cast_far_shadow = (if b5 { this.b_cast_far_shadow } else { ((this.f_0x204 & 0x2u8) != 0u8) })
+    this.b_cast_inset_shadow = (if b5 { this.b_cast_inset_shadow } else { ((this.f_0x204 & 0x4u8) != 0u8) })
+    this.b_cast_hidden_shadow = (if b5 { this.b_cast_hidden_shadow } else { ((this.f_0x204 & 0x8u8) != 0u8) })
+    this.b_cast_shadow_as_two_sided = (if b5 { this.b_cast_shadow_as_two_sided } else { ((this.f_0x204 & 0x10u8) != 0u8) })
+    this.b_light_as_if_static = (if b5 { this.b_light_as_if_static } else { ((this.f_0x204 & 0x20u8) != 0u8) })
+    this.b_light_attachments_as_group = (if b5 { this.b_light_attachments_as_group } else { ((this.f_0x204 & 0x40u8) != 0u8) })
+    this.b_use_internal_octree = (if b5 { this.b_use_internal_octree } else { ((this.f_0x204 & 0x80u8) != 0u8) })
+    this.b_use_internal_octree_on_client = (if b5 { this.b_use_internal_octree_on_client } else { ((this.f_0x205 & 0x1u8) != 0u8) })
+    this.b_registered_internal_octree = ((!b3 || b1) && ((this.f_0x205 & 0x2u8) != 0u8))
+    this.internal_octree_id_node = ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 56u64))
+    this.internal_octree_id_element_index = ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_0_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_0_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_0_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_0_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_0_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_0_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_1_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_node.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_1_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_1_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_1_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_1_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_1_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { (if b9 { this.specialized_internal_octree_id_1_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_1_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_2_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_node.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_2_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_2_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_2_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_2_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_2_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { (if b10 { this.specialized_internal_octree_id_2_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_2_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_3_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_node.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_3_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_3_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_3_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_3_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_3_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { (if b11 { this.specialized_internal_octree_id_3_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_3_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_4_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_node.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_4_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_4_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_4_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_4_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_4_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { (if b12 { this.specialized_internal_octree_id_4_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_4_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_5_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_node.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_5_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_5_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_5_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_5_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_5_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { (if b13 { this.specialized_internal_octree_id_5_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_5_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_6_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_node.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_6_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_6_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_6_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_6_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_6_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { (if b14 { this.specialized_internal_octree_id_6_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_6_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_7_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_node.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_7_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_7_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_7_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_7_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_7_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { (if b15 { this.specialized_internal_octree_id_7_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_7_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_8_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_node.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_8_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_8_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_8_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_8_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_8_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { (if b16 { this.specialized_internal_octree_id_8_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_8_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_9_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_node.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_9_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_9_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_9_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_9_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_9_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { (if b17 { this.specialized_internal_octree_id_9_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_9_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_10_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_node.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_10_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_10_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_10_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_10_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_10_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { (if b18 { this.specialized_internal_octree_id_10_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_10_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_11_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_node.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_11_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_11_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_11_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_11_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_11_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { (if b19 { this.specialized_internal_octree_id_11_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_11_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_12_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_node.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_12_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_12_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_12_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_12_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_12_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { (if b20 { this.specialized_internal_octree_id_12_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_12_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_13_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_node.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_13_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_13_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_13_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_13_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_13_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { (if b21 { this.specialized_internal_octree_id_13_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_13_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_14_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_node.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_14_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_14_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_14_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_14_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_14_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { (if b22 { this.specialized_internal_octree_id_14_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_14_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_15_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_node.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_15_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_15_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_15_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_15_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_15_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { (if b23 { this.specialized_internal_octree_id_15_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_15_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_16_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_node.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_16_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_16_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_16_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_16_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_16_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { (if b24 { this.specialized_internal_octree_id_16_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_16_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_17_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_node.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_17_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_17_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_17_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_17_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_17_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { (if b25 { this.specialized_internal_octree_id_17_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_17_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.specialized_internal_octree_id_18_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_node.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_18_node.to_u8() }).to_u64() << 56u64))
+    this.specialized_internal_octree_id_18_element_index = ((if b5 { (if b6 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_18_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_18_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_18_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { (if b26 { this.specialized_internal_octree_id_18_element_index.to_u8() } else { 255u8 }) }) } else { this.specialized_internal_octree_id_18_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.replacement_primitive_weak_ptr_object_index = (-1i32)
+    this.replacement_primitive_weak_ptr_object_serial_number = 0i32
+    this.replacement_primitive_tag_at_last_test = 0i32
+    this.replacement_primitive_object_id_guid_a = 0u32
+    this.replacement_primitive_object_id_guid_b = 0u32
+    this.replacement_primitive_object_id_guid_c = 0u32
+    this.replacement_primitive_object_id_guid_d = 0u32
+    this.proxy_mesh_link_next_link = 0u64
+    this.proxy_mesh_link_prev_link = 0u64
+    this.sk_link_next_link = 0u64
+    this.sk_link_prev_link = 0u64
+}
+
+/// @derived pure-blood USkinnedMeshComponent::UpdateOverlaps
+pub fn u_skinned_mesh_component_update_overlaps(this: Nl_USkinnedMeshComponent, arg1: u64, arg2: u64, n1_2: Nl_AActor, world: Nl_UWorld, mut heard: Heard) {
+    let b1 = !(0i32 < this.scoped_movement_stack_count)
+    let b2 = (this.cached_owner == 0u64)
+    let b3 = (this.cached_owner != 0u64)
+    let b4 = ((b1 && b2) || ((b1 && b3) && !n1_2.b_pending_kill_pending))
+    let b5 = (b4 && this.b_update_child_overlaps)
+    let b6 = !((this.object_flags & 0x4000u32) != 0u32)
+    let b7 = (b6 && !this.b_generate_overlap_events)
+    let b8 = ((b6 && this.b_generate_overlap_events) || (b7 && this.b_force_overlap_events))
+    let b9 = ((b7 && !this.b_force_overlap_events) || b8)
+    let b10 = (this.b_should_update_physics_volume && (b9 && b8))
+    let v11 = (arg2 & 0xffu64)
+    let b12 = (this.b_should_update_physics_volume && b9)
+    let b13 = (b5 && b12)
+    let b14 = (this.b_should_update_physics_volume && (b9 && b3))
+    let b15 = (b5 && b14)
+    let v16 = (ark_place(4, -360) & 0xffffffffu64).wrapping_mul(12u64)
+    let b17 = heard.is_a(ark_place(1, 0), "UPrimitiveComponent")
+    let b18 = !b17
+    let b19 = (world.physics_scene == 0u64)
+    let b20 = (world.physics_scene != 0u64)
+    let b21 = (b18 && b20)
+    let b22 = (this.b_should_update_physics_volume && (b9 && (b21 && this.b_requires_custom_location)))
+    let b23 = (this.b_should_update_physics_volume && (b9 && b21))
+    let b24 = (b5 && b23)
+    let b25 = (b17 || b19)
+    let b26 = (b18 && b19)
+    let b27 = (this.b_should_update_physics_volume && (b9 && (b25 && (b26 && this.b_requires_custom_location))))
+    let b28 = (this.b_should_update_physics_volume && (b9 && (b25 && b26)))
+    let b29 = (b5 && b28)
+    let b30 = (b17 || b20)
+    let b31 = (this.b_should_update_physics_volume && (b9 && (b25 && b30)))
+    let b32 = (b5 && b31)
+    let b33 = (this.b_should_update_physics_volume && (b9 && (b25 && (b30 && this.b_requires_custom_location))))
+    let v34 = (if b17 { ark_place(1, 0) } else { 0u64 })
+    let b35 = (b2 || (ark_place(4, -360).to_u32() == 0u32))
+    let v36 = (if b35 { (if b21 { ark_place(4, -472) } else { (if b26 { (if this.b_requires_custom_location { 0x14473fcc8u64 } else { (if b2 { 1u64 } else { 12u64 }) }) } else { ark_place(4, -496) }) }) } else { 12u64 })
+    let b37 = (this.b_should_update_physics_volume && (b9 && (b35 && b3)))
+    let b38 = (b5 && b37)
+    let v39 = (if b35 { (if b2 { 0u64 } else { ark_place(6, 0) }) } else { 0u64 })
+    let b40 = !b5
+    let b41 = (b4 && !this.b_update_child_overlaps)
+    let b42 = (b40 && (b41 && b12))
+    let b43 = (b40 && (b41 && b14))
+    let b44 = (b40 && (b41 && b23))
+    let b45 = (b40 && (b41 && b28))
+    let b46 = (b40 && (b41 && b31))
+    let b47 = (b40 && (b41 && b37))
+    if heard.on { heard.call(">USceneComponent::UpdateOverlaps(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})") }
+    if heard.on && ((b5 && this.b_should_update_physics_volume)) {
+        heard.call(">UPrimitiveComponent::UpdatePhysicsVolume(${heard.thing(ark_place(1, 0))},${if ((arg2 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((b5 && b10)) {
+        heard.call(">UPrimitiveComponent::GetCollisionEnabled(${ark_place(1, 0)},${v11})")
+    }
+    if heard.on && (b13) {
+        heard.call(">USceneComponent::UpdatePhysicsVolume(${heard.thing(ark_place(1, 0))},${if ((arg2 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+146%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(4, -344))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -304))})")
+    }
+    if heard.on && (b15) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(ark_place(4, -360))},${ark_place(4, -400)},${ark_place(4, -480)},${heard.thing(1u64)})")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTArray<FNameScalarPair%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+6%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v16})")
+    }
+    if heard.on && (b15) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Add(${heard.thing(ark_place(4, -344))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b15) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(4, -344))},${0u64})")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(4, -344))},${0u64},${1u64},${12u64})")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+4%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Num/+29%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${ark_place(4, -360)},${1u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bCast<UPrimitiveComponent const %3e/+2%5d()")
+    }
+    if heard.on && ((b5 && b22)) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b24) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b24) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b24) {
+        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(ark_place(4, -272))},${0x144b1f2f0u64},${heard.thing(ark_place(4, -416))})")
+    }
+    if heard.on && (b24) {
+        heard.call(">GeomOverlapMulti_PhysX<0>(${ark_place(16, 0)},${ark_place(4, -272)})")
+    }
+    if heard.on && ((b5 && b27)) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b29) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b29) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b32) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -496))})")
+    }
+    if heard.on && ((b5 && b33)) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b32) {
+        heard.call(">FRotator::Quaternion(${heard.thing(ark_place(4, -416))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">UPrimitiveComponent::ComponentOverlapMultiImpl(${v34},${ark_place(4, -472)})")
+    }
+    if heard.on && (b13) {
+        heard.call(">USceneComponent::SetPhysicsVolume(${ark_place(1, 0)},${world.default_physics_volume})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FComponentQueryParams::~FComponentQueryParams(${heard.thing(ark_place(4, -384))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FCollisionQueryParams::~FCollisionQueryParams(${heard.thing(ark_place(4, -384))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -304))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<FRotator%2cTSizedDefaultAllocator<32%3e %3e::Empty/+5%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(4, -344))},${0u64})")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(4, -344))},${0u64},${0u64},${v36})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e/+17%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+23%5d()")
+    }
+    if heard.on && (b38) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b38) {
+        heard.call(">FMalloc::Free(${v39})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
+    }
+    if heard.on && ((b40 && (b41 && this.b_should_update_physics_volume))) {
+        heard.call(">UPrimitiveComponent::UpdatePhysicsVolume(${heard.thing(ark_place(1, 0))},${if ((arg2 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((b40 && (b41 && b10))) {
+        heard.call(">UPrimitiveComponent::GetCollisionEnabled(${ark_place(1, 0)},${v11})")
+    }
+    if heard.on && (b42) {
+        heard.call(">USceneComponent::UpdatePhysicsVolume(${heard.thing(ark_place(1, 0))},${if ((arg2 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+146%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(4, -344))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -304))})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(ark_place(4, -360))},${ark_place(4, -400)},${ark_place(4, -480)},${heard.thing(1u64)})")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTArray<FNameScalarPair%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+6%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v16})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Add(${heard.thing(ark_place(4, -344))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(4, -344))},${0u64})")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(4, -344))},${0u64},${1u64},${12u64})")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+4%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Num/+29%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${ark_place(4, -360)},${1u64})")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bCast<UPrimitiveComponent const %3e/+2%5d()")
+    }
+    if heard.on && ((b40 && (b41 && b22))) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b44) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b44) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b44) {
+        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(ark_place(4, -272))},${0x144b1f2f0u64},${heard.thing(ark_place(4, -416))})")
+    }
+    if heard.on && (b44) {
+        heard.call(">GeomOverlapMulti_PhysX<0>(${ark_place(16, 0)},${ark_place(4, -272)})")
+    }
+    if heard.on && ((b40 && (b41 && b27))) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b46) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -496))})")
+    }
+    if heard.on && ((b40 && (b41 && b33))) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b46) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b46) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b46) {
+        heard.call(">FRotator::Quaternion(${heard.thing(ark_place(4, -416))})")
+    }
+    if heard.on && (b46) {
+        heard.call(">UPrimitiveComponent::ComponentOverlapMultiImpl(${v34},${ark_place(4, -472)})")
+    }
+    if heard.on && (b42) {
+        heard.call(">USceneComponent::SetPhysicsVolume(${ark_place(1, 0)},${world.default_physics_volume})")
+    }
+    if heard.on && (b42) {
+        heard.call(">FComponentQueryParams::~FComponentQueryParams(${heard.thing(ark_place(4, -384))})")
+    }
+    if heard.on && (b42) {
+        heard.call(">FCollisionQueryParams::~FCollisionQueryParams(${heard.thing(ark_place(4, -384))})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -304))})")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<FRotator%2cTSizedDefaultAllocator<32%3e %3e::Empty/+5%5d()")
+    }
+    if heard.on && (b43) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(4, -344))},${0u64})")
+    }
+    if heard.on && (b43) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(4, -344))},${0u64},${0u64},${v36})")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e/+17%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+23%5d()")
+    }
+    if heard.on && (b47) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b47) {
+        heard.call(">FMalloc::Free(${v39})")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
+    }
+    if heard.on && (b42) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
+    }
+}
+
+/// @derived pure-blood USplineMeshComponent::CreatePhysicsState
+pub fn u_spline_mesh_component_create_physics_state(mut this: Nl_USplineMeshComponent, arg1: u64, n1_1: Nl_UBodySetup, mut heard: Heard) {
+    let b1 = (this.static_mesh == 0u64)
+    let b2 = (this.body_setup == 0u64)
+    if heard.on { heard.call(">UPrimitiveComponent::CreatePhysicsState(${ark_place(1, 0)},${(if b1 { (if b2 { arg1 } else { (if ((n1_1.object_flags & 0x80u32) != 0u32) { 0x14474c7e0u64 } else { arg1 }) }) } else { arg1 })})") }
+    this.body_setup = ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 8u64) | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 16u64) | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 24u64) | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 32u64) | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 40u64) | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 48u64) | ((if b1 { (if b2 { this.body_setup.to_u8() } else { 0u8 }) } else { this.body_setup.to_u8() }).to_u64() << 56u64))
+}
+
+/// @derived pure-blood UStaticMeshComponent::AllocateStaticLightingMesh
+pub fn u_static_mesh_component_allocate_static_lighting_mesh(this: Nl_UStaticMeshComponent, arg1: u64, arg2: u64, e_16_10: Nl_FStaticMeshLODResources, heap0: Nl_FStaticMeshStaticLightingMesh, n14_7: Nl_FStaticMeshRenderData, arr_406: Nl_FStaticMeshLODResources, n1_3: Nl_UStaticMesh, arr_406_u64: Vec<u64>, mut heard: Heard) -> u64 {
+    let round1_2: u64 = 0u64
+    let round0_2: u64 = 0u64
+    let v1 = this.static_mesh.wrapping_add(64u64)
+    let v2 = (arr_406_u64.get_cloned(arg1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64)
+    let b3 = (0i32 < e_16_10.sections_count)
+    if heard.on { heard.call(">operator new(${400u64})") }
+    if heard.on { heard.call(">FStaticMeshStaticLightingMesh::FStaticMeshStaticLightingMesh(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(1, 0))},${arg1},${heard.thing(arg2)})") }
+    if heard.on { heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v1)})") }
+    if heard.on { heard.call(">folded%5bTIndirectArray<FAttachedInstanced%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+5%5d()") }
+    if heard.on { heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v1)})") }
+    if heard.on { heard.call(">folded%5bTIndirectArray<FAttachedInstanced%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+5%5d()") }
+    if heard.on { heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v1)})") }
+    if heard.on { heard.call(">folded%5bTIndirectArray<FAttachedInstanced%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+5%5d()") }
+    if heard.on { heard.call(">FStaticMeshLODResources::GetNumTriangles(${heard.thing(v2)})") }
+    if heard.on { heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v1)})") }
+    if heard.on { heard.call(">folded%5bTIndirectArray<FAttachedInstanced%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+5%5d()") }
+    if heard.on { heard.call(">FStaticMeshLODResources::GetNumTriangles(${heard.thing(v2)})") }
+    if heard.on { heard.call(">FStaticLightingMesh::FStaticLightingMesh(${heard.thing(ark_place(6, 0))},${(if b3 { round1_2.to_u32() } else { 0u32 }).to_u64()},${(if b3 { round0_2.to_u32() } else { 0u32 }).to_u64()},${e_16_10.vertex_buffer_num_vertices.to_u64()})") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.relevant_lights_data},${((n14_7.lod_resources_array_count.to_u8().to_u64() << 3u64) | (n14_7.lod_resources_array_data.to_u8().to_u64() << 11u64) | (arr_406.value.to_u8().to_u64() << 19u64) | (e_16_10.vertex_buffer_num_vertices.to_u8().to_u64() << 27u64))})") }
+    if heard.on { heard.call(">memcpy(${heap0.relevant_lights_data},${(std.f32.to_bits(this.bounds_origin_x).to_u8().to_u64() | (std.f32.to_bits(this.bounds_origin_z).to_u8().to_u64() << 8u64) | (std.f32.to_bits(this.bounds_origin_y).to_u8().to_u64() << 16u64) | (this.static_mesh.to_u8().to_u64() << 24u64) | (std.f32.to_bits(this.bounds_box_extent_z).to_u8().to_u64() << 32u64) | (std.f32.to_bits(this.bounds_box_extent_x).to_u8().to_u64() << 40u64) | (std.f32.to_bits(this.bounds_box_extent_y).to_u8().to_u64() << 48u64) | (n1_3.render_data_reference.to_u8().to_u64() << 56u64))},${(((n14_7.lod_resources_array_count.to_u8().to_u32() | (n14_7.lod_resources_array_data.to_u8().to_u32() << 8u32) | (arr_406.value.to_u8().to_u32() << 16u32) | (e_16_10.vertex_buffer_num_vertices.to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})") }
+    if heard.on { heard.call(">TScopedPointer<FStaticMeshRenderData%3e::operator-%3e(${heard.thing(v1)})") }
+    if heard.on { heard.call(">folded%5bTIndirectArray<FAttachedInstanced%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+5%5d()") }
+    if heard.on { heard.call(">UPrimitiveComponent::GetRenderMatrix(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">FStaticMeshStaticLightingMesh::SetLocalToWorld(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(4, -184))})") }
+    if heard.on { heard.call(">FMatrix::InverseFast(${heard.thing(ark_place(6, 240))})") }
+    if heard.on { heard.call(">FMatrix::Determinant(${heard.thing(ark_place(6, 240))})") }
+    ark_place(6, 0)
+}
+
+/// @derived pure-blood UStaticMeshComponent::GetComponentInstanceData
+pub fn u_static_mesh_component_get_component_instance_data(this: Nl_UStaticMeshComponent, arg1: u64, heap0: Nl_FStaticMeshComponentInstanceData, n1_2: Nl_AActor, mut heard: Heard) -> u64 {
+    let round6_8: u64 = 0u64
+    let b1 = (this.b_has_cached_static_lighting && (this.cached_owner != 0u64))
+    let b2 = (0i32 < this.lod_data_count)
+    let v3 = round6_8
+    let b4 = ((((b2 && !(((if this.b_has_cached_static_lighting { 1u8 } else { 0u8 }) & 0x1u8) != 0u8)) && (((if this.b_has_cached_static_lighting { 1u8 } else { 0u8 }) >> 1u8) == 0u8)) && (this.name.to_u8() == 0u8)) && (this.cached_owner.to_u8() == 0u8))
+    let b5 = (!(if b2 { (v3 == 0u64) } else { !this.b_has_cached_static_lighting }) && (b4 && (n1_2.serialized_components_count.to_u8().to_i8() == 0i8)))
+    let b6 = ((((heap0.source_component_type_serialized_index.to_u8().to_i8() == 1i8) && (this.static_mesh.to_u8() == 0u8)) && (std.f32.to_bits(this.component_to_world_rotation_x).to_u8() == 0u8)) && (std.f32.to_bits(this.component_to_world_rotation_y).to_u8() == 0u8))
+    let b7 = (b5 && b6)
+    let v8 = (std.f32.to_bits(this.component_to_world_rotation_z).to_u8().to_u64() | (std.f32.to_bits(this.component_to_world_rotation_w).to_u8().to_u64() << 8u64) | (std.f32.to_bits(this.component_to_world_translation_x).to_u8().to_u64() << 16u64) | (std.f32.to_bits(this.component_to_world_translation_y).to_u8().to_u64() << 24u64) | (std.f32.to_bits(this.component_to_world_translation_z).to_u8().to_u64() << 32u64) | (std.f32.to_bits(this.component_to_world_translation_w).to_u8().to_u64() << 40u64) | (std.f32.to_bits(this.component_to_world_scale3_d_x).to_u8().to_u64() << 48u64) | (std.f32.to_bits(this.component_to_world_scale3_d_y).to_u8().to_u64() << 56u64))
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">operator new(${160u64})")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">FStaticMeshComponentInstanceData::FStaticMeshComponentInstanceData(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">FComponentInstanceDataBase::FComponentInstanceDataBase(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">operator new(${24u64})")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">SharedPointerInternals::EnableSharedFromThis()")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.cached_static_lighting_irrelevant_lights_data},${(this.irrelevant_lights_count.to_u32().to_u64() << 4u64)})")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">memcpy(${heap0.cached_static_lighting_irrelevant_lights_data},${this.irrelevant_lights_data},${((this.irrelevant_lights_count.to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64)})")
+    }
+    if heard.on && (this.b_has_cached_static_lighting) {
+        heard.call(">TArray<TRefCountPtr<FLightMap%3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(6, 112))},${this.lod_data_count.to_u32().to_u64()})")
+    }
+    if heard.on && ((this.b_has_cached_static_lighting && (heap0.cached_static_lighting_lod_data_light_map_room != this.lod_data_count))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.cached_static_lighting_lod_data_light_map_data},${(this.lod_data_count.to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b7) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v8})")
+    }
+    if heard.on && (b7) {
+        heard.call(">operator delete(${(if b2 { v3 } else { (if this.b_has_cached_static_lighting { ark_place(6, 0) } else { 0u64 }) })})")
+    }
+    if heard.on && ((!b7 && (b5 && !b6))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v8})")
+    }
+    arg1
+}

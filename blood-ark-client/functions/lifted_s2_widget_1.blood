@@ -1,0 +1,1448 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_widget_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived pure-blood UCustomCanvasWidget::DrawWidget#2
+pub fn u_custom_canvas_widget_draw_widget_2(mut this: Nl_UCustomCanvasWidget, arg1: u64, arg3_obj: Nl_FLinearColor, arg1_obj: Nl_FCanvas, arg2_obj: Nl_FVector2D, n2_14: Nl_FCanvas_FTransformEntry, obj_0: Nl_UCanvas, mut heard: Heard) {
+    let v1 = ark_place(5, 0)
+    let b2 = (this.f_0x4b850d8 == 0xffffffffffffffffu64)
+    let b3 = (this.f_0x4b850d8 != 0xffffffffffffffffu64)
+    let v4 = (if b2 { 0u64 } else { this.f_0x4b850d8 })
+    let b5 = (arg1_obj.transform_stack_room.to_u32().wrapping_sub(arg1_obj.transform_stack_count.to_u32()) == 0u32)
+    let v6 = arg1_obj.transform_stack_count.to_u32().wrapping_add(1u32)
+    let v7 = v6.wrapping_sub(arg1_obj.transform_stack_count.to_u32())
+    let v8 = ((arg1_obj.transform_stack_count.to_i64().to_u64() & 0xfffffffffffffffu64).wrapping_add(((arg1_obj.transform_stack_count.to_i64().to_u64() & 0x3ffffffffffffffu64) << 2u64)) << 4u64)
+    let v9 = ((if b5 { ark_place(6, 0).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_9).to_u8() }).to_u64() | ((if b5 { (ark_place(6, 0) >> 8u64).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_10).to_u8() }).to_u64() << 8u64) | ((if b5 { (ark_place(6, 0) >> 16u64).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_11).to_u8() }).to_u64() << 16u64) | ((if b5 { (ark_place(6, 0) >> 24u64).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_12).to_u8() }).to_u64() << 24u64) | ((if b5 { (ark_place(6, 0) >> 32u64).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_13).to_u8() }).to_u64() << 32u64) | ((if b5 { (ark_place(6, 0) >> 40u64).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_14).to_u8() }).to_u64() << 40u64) | ((if b5 { (ark_place(6, 0) >> 48u64).to_u8() } else { std.f32.to_bits(n2_14.matrix_m_15).to_u8() }).to_u64() << 48u64) | ((if b5 { (ark_place(6, 0) >> 56u64).to_u8() } else { arg1_obj.transform_stack_room.to_u8() }).to_u64() << 56u64))
+    let v10 = v7.wrapping_add(0xffffffffu32)
+    let v11 = (if b5 { v6.to_u8() } else { (if obj_0.b_no_smooth { 1u8 } else { 0u8 }) })
+    let v12 = (if b5 { (v6 >> 8u32).to_u8() } else { obj_0.size_x.to_u8() })
+    let v13 = (if b5 { (v6 >> 16u32).to_u8() } else { obj_0.size_y.to_u8() })
+    let v14 = (if b5 { (v6 >> 24u32).to_u8() } else { this.outer.to_u8() })
+    let v15 = (v11.to_u32() | (v12.to_u32() << 8u32) | (v13.to_u32() << 16u32) | (v14.to_u32() << 24u32))
+    let v16 = v15.wrapping_sub(arg1_obj.transform_stack_count.to_u32())
+    let b17 = !(((v16.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64).wrapping_add(((v16.to_i32().to_i64().to_u64() & 0x3ffffffffffffffu64) << 2u64)) << 4u64) < 16384u64)
+    let b18 = (b17 || (arg1_obj.transform_stack_count.wrapping_add(((arg1_obj.transform_stack_count.to_u32() & 0x7fffffffu32) << 1u32).to_i32()) < v15.to_i32().wrapping_add(v15.to_i32())))
+    let b19 = (64i32 < v16.to_i32())
+    let b20 = (arg1_obj.transform_stack_count == 0i32)
+    let b21 = ((b18 && b19) || ((b18 && !b19) && b20))
+    let b22 = (b20 || ((arg1_obj.transform_stack_count.to_u32() & 0x80000000u32) != 0u32))
+    let b23 = (b21 && !b22)
+    let v24 = ark_umulh(0xcccccccccccccccdu64, v8)
+    let b25 = (b21 && b22)
+    let v26 = (if b23 { (v24 >> 6u64).to_u8() } else { (if b25 { arg1_obj.transform_stack_count.to_u32().to_u8() } else { v11 }) })
+    let v27 = (if b23 { (v24 >> 14u64).to_u8() } else { (if b25 { (arg1_obj.transform_stack_count.to_u32() >> 8u32).to_u8() } else { v12 }) })
+    let v28 = (if b23 { (v24 >> 22u64).to_u8() } else { (if b25 { (arg1_obj.transform_stack_count.to_u32() >> 16u32).to_u8() } else { v13 }) })
+    let v29 = (if b23 { (v24 >> 30u64).to_u8() } else { (if b25 { (arg1_obj.transform_stack_count.to_u32() >> 24u32).to_u8() } else { v14 }) })
+    if heard.on { heard.call(">UCustomCanvasWidget::GetTintColor(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -40))})") }
+    if heard.on { heard.call(">DoGetCanvasByName()") }
+    if heard.on { heard.call(">folded%5bTSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+146%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${0x144c024a0u64},${if false { "T" } else { "F" }},${0u64})") }
+    if heard.on { heard.call(">folded%5bTSet<TPair<FName%2cFFoliageMeshInfo * __ptr64%3e%2cTDefaultMapKeyFuncs<FName%2cFFoliageMeshInfo * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+5%5d()") }
+    if heard.on { heard.call(">GetTransientPackage()") }
+    if heard.on { heard.call(">StaticFindObject(${heard.thing(v1)},${heard.thing(this.f_0x4b850d8)},${0x14473fcc8u64},${if false { "T" } else { "F" }})") }
+    if heard.on && (b3) {
+        heard.call(">ResolveName(${heard.thing(ark_place(4, -560))},${heard.thing(ark_place(4, -632))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x14411526cu64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">ConstructorHelpers::StripObjectClass(${heard.thing(ark_place(4, -632))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(ark_place(4, -632))},${heard.thing(ark_place(4, -952))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">FString::ReplaceInline(${ark_place(4, -632)},${0x144115414u64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
+    }
+    if heard.on { heard.call(">StaticFindObjectFast(${heard.thing(v1)},${heard.thing(v4)},${heard.name(0x100000000u64)},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">StaticFindObjectFastInternal(${heard.thing(v1)},${heard.thing(v4)},${heard.name(0x100000000u64)},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">StaticFindObjectFastInternalThreadSafe(${0x144c0bb80u64},${v1})") }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">GetTransientPackage()") }
+    if heard.on { heard.call(">NewNamedObject<UCanvas%3e(${heard.thing(this.f_0x4b850d8)},${heard.name(0x100000000u64)},${0u64},${heard.thing(0u64)})") }
+    if heard.on { heard.call(">ConstructObject<UCanvas%3e(${heard.thing(v1)},${heard.thing(this.f_0x4b850d8)},${heard.name(0x100000000u64)},${0u64})") }
+    if heard.on { heard.call(">StaticConstructObject(${v1},${this.f_0x4b850d8})") }
+    if heard.on { heard.call(">folded%5bTMapBase<FName%2cFFoliageMeshInfo * __ptr64%2c0%2cFDefaultSetAllocator%2cTDefaultMapKeyFuncs<FName%2cFFoliageMeshInfo * __ptr64%2c0%3e %3e::Emplace<FName const & __ptr64%2cFFoliageMeshInfo * __ptr64 const & __ptr64%3e/+5%5d()") }
+    if heard.on { heard.call(">folded%5bTSet<TPair<FName%2cFFoliageMeshInfo * __ptr64%3e%2cTDefaultMapKeyFuncs<FName%2cFFoliageMeshInfo * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<TPairInitializer<FName const & __ptr64%2cFFoliageMeshInfo * __ptr64 const & __ptr64%3e %3e/+5%5d()") }
+    if heard.on { heard.call(">folded%5bTSparseArray<TSetElement<FString%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+37%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<FVert%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<24%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized%5d(${0x144c02490u64},${1u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${24u64})") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Add(${0x144c024a0u64},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${0x144c024a0u64},${0u64})") }
+    if heard.on { heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${0x144c024a0u64},${0u64},${1u64},${24u64})") }
+    if heard.on { heard.call(">folded%5bTSparseArray<TSetElement<FString%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+40%5d()") }
+    if heard.on { heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()") }
+    if heard.on { heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()") }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">folded%5bTSet<TPair<FName%2cFFoliageMeshInfo * __ptr64%3e%2cTDefaultMapKeyFuncs<FName%2cFFoliageMeshInfo * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+5%5d()") }
+    if heard.on { heard.call(">folded%5bTSet<TPair<FName%2cFFoliageMeshInfo * __ptr64%3e%2cTDefaultMapKeyFuncs<FName%2cFFoliageMeshInfo * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+5%5d()") }
+    if heard.on { heard.call(">TSet<TPair<FName,UCanvas * __ptr64>,TDefaultMapKeyFuncs<FName,UCanvas * __ptr64,0>,FDefaultSetAllocator>::Rehash(${0x144c02490u64},${1u64})") }
+    if heard.on && (this.b_override_screen_canvas_projection) {
+        heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
+    }
+    if heard.on { heard.call(">FCanvas::PushAbsoluteTransform(${heard.thing(arg1)},${heard.thing(ark_place(4, -104))})") }
+    if heard.on { heard.call(">FCrc::MemCrc_DEPRECATED(${heard.thing(ark_place(4, -520))},${64u64},${0u64})") }
+    if heard.on && (b5) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.transform_stack_data},${v6.to_u64().wrapping_mul(80u64)})")
+    }
+    if heard.on { heard.call(">UCanvas::Init(${heard.thing(ark_place(16, 0))},${ark_whole_32_32((arg1_obj.view_rect_max_x.wrapping_sub(arg1_obj.view_rect_min_x).to_f32() / arg2_obj.x)).to_u32().to_u64()},${ark_whole_32_32((arg1_obj.view_rect_max_y.wrapping_sub(arg1_obj.view_rect_min_y).to_f32() / arg2_obj.y)).to_u32().to_u64()},${heard.thing(0u64)})") }
+    if heard.on { heard.call(">UCanvas::Reset(${heard.thing(ark_place(16, 0))},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">folded%5bAMissionType::BPOnMissionDroppedItemPickedUp_Implementation/+15%5d()") }
+    if heard.on { heard.call(">FCanvas::PopTransform(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">folded%5bTArray<FCanvas::FTransformEntry%2cTSizedDefaultAllocator<32%3e %3e::RemoveAt/+3%5d()") }
+    if heard.on && ((v7 != 1u32)) {
+        heard.call(">memmove(${v8.wrapping_add(v9)},${((v6.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64).wrapping_add(((v6.to_i32().to_i64().to_u64() & 0x3ffffffffffffffu64) << 2u64)) << 4u64).wrapping_add(v9)},${((v10.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64).wrapping_add(((v10.to_i32().to_i64().to_u64() & 0x3ffffffffffffffu64) << 2u64)) << 4u64)})")
+    }
+    if heard.on && (!((((v26 == v11) && (v27 == v12)) && (v28 == v13)) && (v29 == v14))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v9},${(v26.to_u64() | (v27.to_u64() << 8u64) | (v28.to_u64() << 16u64) | (v29.to_u64() << 24u64)).wrapping_mul(80u64)})")
+    }
+    this.current_parent_tint_color_and_opacity_r = arg3_obj.r
+    this.current_parent_tint_color_and_opacity_g = arg3_obj.g
+    this.current_parent_tint_color_and_opacity_b = arg3_obj.b
+    this.current_parent_tint_color_and_opacity_a = (if this.b_ignore_parent_alpha { std.f32.from_bits(0x3f800000u32) } else { arg3_obj.a })
+    this.original_parent_tint_color_r = arg3_obj.r
+    this.original_parent_tint_color_g = arg3_obj.g
+    this.original_parent_tint_color_b = arg3_obj.b
+    this.original_parent_tint_color_a = arg3_obj.a
+}
+
+/// @derived pure-blood UDataListPanel::SynchronizeProperties
+pub fn u_data_list_panel_synchronize_properties(this: Nl_UDataListPanel, arg2: u64, arg3: u64, n1_0: Nl_SScrollBox, n13_5: Nl_SScrollPanel, mut heard: Heard) {
+    let b1 = (this.my_scroll_box_object == 0u64)
+    let b2 = (n1_0.scroll_panel_object == 0u64)
+    let v3 = (if b2 { 658u64 } else { (if b1 { 658u64 } else { (if b2 { 658u64 } else { (if b1 { 658u64 } else { (if b2 { 658u64 } else { (if b1 { 658u64 } else { arg2 }) }) }) }) }) })
+    let v4 = (if b2 { 658u64 } else { (if b1 { 658u64 } else { (if b2 { 658u64 } else { (if b1 { 658u64 } else { (if b2 { 658u64 } else { (if b1 { 658u64 } else { v3 }) }) }) }) }) })
+    let v5 = (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { arg3 }) }) }) }) }) })
+    let v6 = (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { v5 }) }) }) }) }) })
+    let v7 = (this.list_widget_offsets_count.to_u32().to_u64() << 2u64)
+    let v8 = ((this.list_widget_offsets_count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)
+    if heard.on { heard.call(">UScrollBox::SynchronizeProperties(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">SScrollBox::SetOrientation(${heard.thing(this.my_scroll_box_object)},${this.orientation.to_u64()})") }
+    if heard.on { heard.call(">SScrollBox::SetOnSortRenderOrderSlotsCallback(${heard.thing(this.my_scroll_box_object)},${heard.thing((if this.b_bring_hovered_items_to_top { 0x1401dab40u64 } else { 0u64 }))},${heard.thing((if b1 { 658u64 } else { (if b2 { 658u64 } else { (if b1 { 658u64 } else { v4 }) }) }))},${heard.thing((if b1 { 0x14473fcc8u64 } else { (if b2 { 0x14473fcc8u64 } else { (if b1 { 0x14473fcc8u64 } else { v6 }) }) }))})") }
+    if heard.on { heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v7})") }
+    if heard.on { heard.call(">memcpy(${ark_place(6, 0)},${this.list_widget_offsets_data},${v8})") }
+    if heard.on { heard.call(">SScrollBox::SetWidgetOffsets(${heard.thing(this.my_scroll_box_object)},${ark_place(4, -24)})") }
+    if heard.on { heard.call(">folded%5bTArray<FColor%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+3%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${n1_0.widget_offsets_data},${v7})") }
+    if heard.on { heard.call(">memcpy(${ark_place(6, 0)},${ark_place(6, 0)},${v8})") }
+    if heard.on { heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::TArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+4%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v7})") }
+    if heard.on { heard.call(">memcpy(${ark_place(6, 0)},${ark_place(6, 0)},${v8})") }
+    if heard.on { heard.call(">folded%5bTArray<FColor%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+3%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${n13_5.widget_offsets_data},${v7})") }
+    if heard.on { heard.call(">memcpy(${ark_place(6, 0)},${ark_place(6, 0)},${v8})") }
+    if heard.on { heard.call(">folded%5bTArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e::~TArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e/+20%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d()") }
+    if heard.on { heard.call(">folded%5bEOSFree/+5%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">folded%5bTArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e::~TArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e/+20%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d()") }
+    if heard.on { heard.call(">folded%5bEOSFree/+5%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+}
+
+/// @derived pure-blood UEditableText::HandleOnTextChanged
+pub fn u_editable_text_handle_on_text_changed(this: Nl_UEditableText, mut heard: Heard) {
+    let b1 = (0i32 < this.on_text_changed_invocation_list_count)
+    let b2 = (4u32 < this.on_text_changed_invocation_list_count.to_u32())
+    let b3 = (b1 && b2)
+    if heard.on { heard.call(">FText::FText(${heard.thing(ark_place(4, -56))})") }
+    if heard.on { heard.call(">operator new(${16u64})") }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">SharedPointerInternals::EnableSharedFromThis()") }
+    if heard.on { heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(ark_place(1, 1192))},${heard.thing(ark_place(4, -56))})") }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::CopyToEmpty<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -200))},${heard.thing(ark_place(1, 1192))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<TScriptDelegate<FWeakObjectPtr%3e %3e::ResizeAllocation(${heard.thing(ark_place(4, -200))},${0u64},${this.on_text_changed_invocation_list_count.to_u32().to_u64()},${16u64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(this.on_text_changed_invocation_list_count.to_u32().to_u64() << 4u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::~TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e(${heard.thing(ark_place(4, -200))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::DebugGet(${heard.thing(ark_place(4, -200))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b3) {
+        heard.call(">FMalloc::Free(${(if b2 { ark_place(6, 0) } else { 0u64 })})")
+    }
+}
+
+/// @derived pure-blood UEditableTextBox::HandleOnTextChanged
+pub fn u_editable_text_box_handle_on_text_changed(this: Nl_UEditableTextBox, mut heard: Heard) {
+    let b1 = (0i32 < this.on_text_changed_invocation_list_count)
+    let b2 = (4u32 < this.on_text_changed_invocation_list_count.to_u32())
+    let b3 = (b1 && b2)
+    if heard.on { heard.call(">FText::FText(${heard.thing(ark_place(4, -56))})") }
+    if heard.on { heard.call(">operator new(${16u64})") }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">SharedPointerInternals::EnableSharedFromThis()") }
+    if heard.on { heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(ark_place(1, 1920))},${heard.thing(ark_place(4, -56))})") }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::CopyToEmpty<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -200))},${heard.thing(ark_place(1, 1920))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<TScriptDelegate<FWeakObjectPtr%3e %3e::ResizeAllocation(${heard.thing(ark_place(4, -200))},${0u64},${this.on_text_changed_invocation_list_count.to_u32().to_u64()},${16u64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(this.on_text_changed_invocation_list_count.to_u32().to_u64() << 4u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::~TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e(${heard.thing(ark_place(4, -200))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::DebugGet(${heard.thing(ark_place(4, -200))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b3) {
+        heard.call(">FMalloc::Free(${(if b2 { ark_place(6, 0) } else { 0u64 })})")
+    }
+}
+
+/// @derived pure-blood UMenuAnchor::OnSlotAdded
+pub fn u_menu_anchor_on_slot_added(this: Nl_UMenuAnchor, arg1_obj: Nl_UPanelSlot, n16_3: Nl_Void, mut heard: Heard) {
+    let v1 = n16_3.value.wrapping_add(8u64)
+    let b2 = (arg1_obj.content == 0u64)
+    let v3 = ((if b2 { this.object_flags.to_u8() } else { this.object_flags.to_u8() }).to_u64() | ((if b2 { this.object_flags.to_u8() } else { this.object_flags.to_u8() }).to_u64() << 8u64) | ((if b2 { this.object_flags.to_u8() } else { this.object_flags.to_u8() }).to_u64() << 16u64) | ((if b2 { this.object_flags.to_u8() } else { this.object_flags.to_u8() }).to_u64() << 24u64) | ((if b2 { this.internal_index.to_u8() } else { this.internal_index.to_u8() }).to_u64() << 32u64) | ((if b2 { this.internal_index.to_u8() } else { this.internal_index.to_u8() }).to_u64() << 40u64) | ((if b2 { this.internal_index.to_u8() } else { this.internal_index.to_u8() }).to_u64() << 48u64) | ((if b2 { this.internal_index.to_u8() } else { this.internal_index.to_u8() }).to_u64() << 56u64))
+    let v4 = (this.object_flags.to_u8().to_u64() | (this.object_flags.to_u8().to_u64() << 8u64) | (this.object_flags.to_u8().to_u64() << 16u64) | (this.object_flags.to_u8().to_u64() << 24u64) | (this.internal_index.to_u8().to_u64() << 32u64) | (this.internal_index.to_u8().to_u64() << 40u64) | (this.internal_index.to_u8().to_u64() << 48u64) | (this.internal_index.to_u8().to_u64() << 56u64))
+    let v5 = (this.object_flags.to_u8().to_u64() | (this.object_flags.to_u8().to_u64() << 8u64) | (this.object_flags.to_u8().to_u64() << 16u64) | (this.object_flags.to_u8().to_u64() << 24u64) | (this.internal_index.to_u8().to_u64() << 32u64) | (this.internal_index.to_u8().to_u64() << 40u64) | (this.internal_index.to_u8().to_u64() << 48u64) | (this.internal_index.to_u8().to_u64() << 56u64))
+    if heard.on { heard.call(">UWidget::TakeWidget(${arg1_obj.content},${ark_place(4, -24)})") }
+    if heard.on { heard.call(">SMenuAnchor::SetContent(${heard.thing(this.my_menu_anchor_object)},${ark_place(4, -40)})") }
+    if heard.on { heard.call(">folded%5b??$$?0UFLinearColor@@@?$$TAttribute@UFLinearColor@@@@QEAA@AEBUFLinearColor@@@Z/+3%5d()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">TSlotBase<FSimpleSlot%3e::operator[](${heard.thing(v1)},${heard.thing(ark_place(4, -40))})") }
+    if heard.on { heard.call(">FSlotBase::AttachWidget(${v1},${ark_place(4, -40)})") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v3})") }
+    if heard.on { heard.call(">operator delete()") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v3})") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v4})") }
+    if heard.on { heard.call(">operator delete()") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v4})") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v5})") }
+    if heard.on { heard.call(">operator delete()") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v5})") }
+}
+
+/// @derived pure-blood UMultiLineEditableText::RebuildWidget
+pub fn u_multi_line_editable_text_rebuild_widget(this: Nl_UMultiLineEditableText, mut heard: Heard) -> u64 {
+    let round0_0: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let round3_0: u64 = 0u64
+    let round2_0: u64 = 0u64
+    let b1 = (this.f_0x4bf2dc8 == 0u64)
+    let v2 = (if b1 { ark_place(6, 0) } else { this.f_0x4bf2dc8 })
+    let v3 = (this.font_font_name & 0xffffffffu64)
+    let v4 = (if (if b1 { ((this.font_font_name.to_u8() & 0x1u8) != 0u8) } else { ((this.font_font_name.to_u8() & 0x1u8) != 0u8) }) { round0_0.to_u32() } else { round1_0.to_u32() })
+    let v5 = (if b1 { ark_place(6, 0).to_u8() } else { this.f_0x4bf2dc8.to_u8() })
+    let v6 = (if b1 { (ark_place(6, 0) >> 8u64).to_u8() } else { this.f_0x4bf2dc9 })
+    let v7 = (if b1 { (ark_place(6, 0) >> 16u64).to_u8() } else { this.f_0x4bf2dca })
+    let v8 = (if b1 { (ark_place(6, 0) >> 24u64).to_u8() } else { this.f_0x4bf2dcb })
+    let v9 = (if b1 { (ark_place(6, 0) >> 32u64).to_u8() } else { this.f_0x4bf2dcc })
+    let v10 = (if b1 { (ark_place(6, 0) >> 40u64).to_u8() } else { this.f_0x4bf2dcd })
+    let b11 = ((((((v5 == 0u8) && (v6 == 0u8)) && (v7 == 0u8)) && (v8 == 0u8)) && (v9 == 0u8)) && (v10 == 0u8))
+    let v12 = (if b1 { (ark_place(6, 0) >> 48u64).to_u8() } else { this.f_0x4bf2dce })
+    let v13 = (if b1 { (ark_place(6, 0) >> 56u64).to_u8() } else { this.f_0x4bf2dcf })
+    let b14 = ((b11 && (v12 == 0u8)) && (v13 == 0u8))
+    let v15 = (if (if b14 { !((this.font_font_name.to_u8() & 0x1u8) != 0u8) } else { !(if b1 { ((this.font_font_name.to_u8() & 0x1u8) != 0u8) } else { ((this.font_font_name.to_u8() & 0x1u8) != 0u8) }) }) { round3_0.to_u32() } else { round2_0.to_u32() })
+    if heard.on { heard.call(">FName::GetNames()") }
+    if heard.on && (b1) {
+        heard.call(">operator new(${2056u64})")
+    }
+    if heard.on { heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::operator[](${heard.thing(v2)},${v3})") }
+    if heard.on { heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::GetItemPtr(${heard.thing(v2)},${v3})") }
+    if heard.on && ((v4 != 0xfffffffau32)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v4.wrapping_add(6u32).to_u64() << 1u64)})")
+    }
+    if heard.on { heard.call(">FPaths::GameContentDir()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${18u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${18u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${18u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::FileExists(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::FileExists(${0x144c0b188u64},${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::NormalizeFilename(${0x144c0b188u64},${heard.thing(ark_place(4, -992))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1104))},${9u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${18u64})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1104)},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1120))},${7u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${14u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1088))},${3u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${18u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -992))})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -1280))},${heard.thing(ark_place(4, -1248))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -1264))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1264)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -1264))})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -992))},${heard.thing(ark_place(4, -1184))})") }
+    if heard.on { heard.call(">FPaths::IsRelative(${heard.thing(ark_place(4, -1104))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${18u64})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -992)},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -992))})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FName::GetNames()") }
+    if heard.on && (b14) {
+        heard.call(">operator new(${2056u64})")
+    }
+    if heard.on { heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::operator[](${heard.thing((if b14 { ark_place(6, 0) } else { (v5.to_u64() | (v6.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v8.to_u64() << 24u64) | (v9.to_u64() << 32u64) | (v10.to_u64() << 40u64) | (v12.to_u64() << 48u64) | (v13.to_u64() << 56u64)) }))},${v3})") }
+    if heard.on { heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::GetItemPtr(${heard.thing(((if b14 { ark_place(6, 0).to_u8() } else { v5 }).to_u64() | ((if b14 { (ark_place(6, 0) >> 8u64).to_u8() } else { v6 }).to_u64() << 8u64) | ((if b14 { (ark_place(6, 0) >> 16u64).to_u8() } else { v7 }).to_u64() << 16u64) | ((if b14 { (ark_place(6, 0) >> 24u64).to_u8() } else { v8 }).to_u64() << 24u64) | ((if b14 { (ark_place(6, 0) >> 32u64).to_u8() } else { v9 }).to_u64() << 32u64) | ((if b14 { (ark_place(6, 0) >> 40u64).to_u8() } else { v10 }).to_u64() << 40u64) | ((if b14 { (ark_place(6, 0) >> 48u64).to_u8() } else { v12 }).to_u64() << 48u64) | ((if b14 { (ark_place(6, 0) >> 56u64).to_u8() } else { v13 }).to_u64() << 56u64)))},${v3})") }
+    if heard.on && ((v15 != 0xfffffffau32)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v15.wrapping_add(6u32).to_u64() << 1u64)})")
+    }
+    if heard.on { heard.call(">FPaths::EngineContentDir()") }
+    if heard.on { heard.call(">FGenericPlatformMisc::EngineDir()") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1096))},${17u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -1224))},${heard.thing(ark_place(4, -1192))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -1208))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1208)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -1208))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${50u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::DirectoryExists(${0x144c0b188u64},${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::NormalizeDirectory(${0x144c0b188u64},${heard.thing(ark_place(4, -1192))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1304))},${25u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(ark_place(4, -1304))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1304)},${0x1440f4814u64})") }
+    if heard.on { heard.call(">FString::EndsWith(${heard.thing(ark_place(4, -1304))},${0x1440f47dcu64},${1u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1320))},${23u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${46u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1288))},${3u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${50u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -1192))})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -1480))},${heard.thing(ark_place(4, -1448))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -1464))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1464)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -1464))})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -1192))},${heard.thing(ark_place(4, -1384))})") }
+    if heard.on { heard.call(">FPaths::IsRelative(${heard.thing(ark_place(4, -1304))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1192)},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -1192))})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1112))},${20u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${56u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::DirectoryExists(${0x144c0b188u64},${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::NormalizeDirectory(${0x144c0b188u64},${heard.thing(ark_place(4, -1192))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1304))},${28u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})") }
+    if heard.on { heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(ark_place(4, -1304))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1304)},${0x1440f4814u64})") }
+    if heard.on { heard.call(">FString::EndsWith(${heard.thing(ark_place(4, -1304))},${0x1440f47dcu64},${1u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1320))},${26u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${52u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1288))},${3u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${56u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -1192))})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -1480))},${heard.thing(ark_place(4, -1448))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -1464))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1464)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -1464))})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -1192))},${heard.thing(ark_place(4, -1384))})") }
+    if heard.on { heard.call(">FPaths::IsRelative(${heard.thing(ark_place(4, -1304))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -1192)},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -1192))})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4c07460},${34u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -984))},${17u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${50u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -736))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0M@?$$TAttribute@M@@QEAA@AEBM@Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${heard.thing(ark_place(4, -872))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0V?$$TEnumAsByte@W4Type@ETextJustify@@@@@?$$TAttribute@W4Type@ETextJustify@@@@QEAA@AEBV?$$TEnumAsByte@W4Type@ETextJustify@@@@@Z/TAttribute<enum ETextJustify::Type%3e::TAttribute<enum ETextJustify::Type%3e<TEnumAsByte<enum ETextJustify::Type%3e %3e%5d(${heard.thing(ark_place(4, -848))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UFSlateFontInfo@@@?$$TAttribute@UFSlateFontInfo@@@@QEAA@AEBUFSlateFontInfo@@@Z/TAttribute<FSlateFontInfo%3e::TAttribute<FSlateFontInfo%3e<FSlateFontInfo%3e%5d(${heard.thing(ark_place(4, -712))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">SMultiLineEditableText::FArguments::FArguments(${heard.thing(ark_place(4, -664))})") }
+    if heard.on { heard.call(">folded%5bTSlateBaseNamedArgs<SAnimTest%3e::TSlateBaseNamedArgs<SAnimTest%3e/+163%5d()") }
+    if heard.on { heard.call(">TAttribute<FText%3e::TAttribute<FText%3e(${heard.thing(ark_place(4, -664))})") }
+    if heard.on { heard.call(">FText::FText(${heard.thing(ark_place(4, -664))})") }
+    if heard.on { heard.call(">operator new(${16u64})") }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">SharedPointerInternals::EnableSharedFromThis()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5bTOptional<EMouseCursor::Type%3e::TOptional<EMouseCursor::Type%3e/+5%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0U?$$TOptional@W4Type@EMouseCursor@@@@@?$$TAttribute@U?$$TOptional@W4Type@EMouseCursor@@@@@@QEAA@AEBU?$$TOptional@W4Type@EMouseCursor@@@@@Z/TAttribute<TOptional<enum EMouseCursor::Type%3e %3e::TAttribute<TOptional<enum EMouseCursor::Type%3e %3e<TOptional<enum EMouseCursor::Type%3e %3e%5d(${heard.thing(ark_place(4, -592))})") }
+    if heard.on { heard.call(">folded%5bTOptional<EMouseCursor::Type%3e::TOptional<EMouseCursor::Type%3e/TOptional<enum EMouseCursor::Type%3e::TOptional<enum EMouseCursor::Type%3e%5d(${heard.thing(ark_place(4, -592))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5bTOptional<EMouseCursor::Type%3e::Reset/+9%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -568))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UEVisibility@@@?$$TAttribute@UEVisibility@@@@QEAA@AEBUEVisibility@@@Z/+3%5d()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">TAttribute<TOptional<FTransform2D%3e %3e::TAttribute<TOptional<FTransform2D%3e %3e(${heard.thing(ark_place(4, -520))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UFVector2D@@@?$$TAttribute@UFVector2D@@@@QEAA@AEBUFVector2D@@@Z/TAttribute<FVector2D%3e::TAttribute<FVector2D%3e<FVector2D%3e%5d(${heard.thing(ark_place(4, -472))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">TAttribute<FText%3e::TAttribute<FText%3e(${heard.thing(ark_place(4, -424))})") }
+    if heard.on { heard.call(">FText::FText(${heard.thing(ark_place(4, -424))})") }
+    if heard.on { heard.call(">operator new(${16u64})") }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">SharedPointerInternals::EnableSharedFromThis()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0M@?$$TAttribute@M@@QEAA@AEBM@Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${heard.thing(ark_place(4, -352))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -328))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">ISlateStyle::GetWidgetStyle<FTextBlockStyle%3e(${heard.thing(this.f_0x4ba7e10)},${heard.name(0x100000000u64)},${heard.thing(0u64)})") }
+    if heard.on { heard.call(">ISlateStyle::Join(${heard.name(ark_place(4, -1064))},${0x100000000u64})") }
+    0x14482ef10u64
+}
+
+/// @derived pure-blood UScaleBoxSlot::ReleaseSlateResources
+pub fn u_scale_box_slot_release_slate_resources(mut this: Nl_UScaleBoxSlot, n1_1: Nl_SharedPointerInternals_FReferenceControllerState, mut heard: Heard) {
+    let b1 = (this.scale_box_shared_reference_count_reference_controller == 0u64)
+    let b2 = (n1_1.shared_reference_count == 1i32)
+    let b3 = (n1_1.shared_reference_count != 1i32)
+    let b4 = (n1_1.weak_reference_count == 1i32)
+    let b5 = (n1_1.weak_reference_count != 1i32)
+    let b6 = ((b1 || b3) || b5)
+    let b7 = (this.scale_box_shared_reference_count_reference_controller != 0u64)
+    let b8 = (b7 && b2)
+    let b9 = (b8 && b5)
+    let b10 = (b7 && b3)
+    let b11 = (b8 && b4)
+    if heard.on && ((this.content != 0u64)) {
+        heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
+    }
+    if heard.on && ((b6 && b9)) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${n1_1.object})")
+    }
+    if heard.on && (b11) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${n1_1.object})")
+    }
+    if heard.on && (b11) {
+        heard.call(">operator delete(${this.scale_box_shared_reference_count_reference_controller})")
+    }
+    this.scale_box_object = 0u64
+    this.scale_box_shared_reference_count_reference_controller = ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 8u64) | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 16u64) | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 24u64) | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 32u64) | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 40u64) | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 48u64) | ((if b6 { (if b9 { 0u8 } else { (if b10 { 0u8 } else { this.scale_box_shared_reference_count_reference_controller.to_u8() }) }) } else { 0u8 }).to_u64() << 56u64))
+}
+
+/// @derived pure-blood USlider::RebuildWidget
+pub fn u_slider_rebuild_widget(this: Nl_USlider, mut heard: Heard) -> u64 {
+    let v1 = this.internal_index.to_u32().to_u64()
+    if heard.on { heard.call(">operator new(${32u64})") }
+    if heard.on { heard.call(">folded%5bIBaseDelegateInstance_FourParams<void%2cbool const %2cint const %2cTSharedPtr<FUniqueNetId%2c0%3e%2cFOnlineSessionSearchResult const & __ptr64%3e::IBaseDelegateInstance_FourParams<void%2cbool const %2cint const %2cTSharedPtr<FUniqueNetId%2c0%3e%2cFOnlineSessionSearchResult const & __ptr64%3e/+27%5d()") }
+    if heard.on { heard.call(">IDelegateInstance::IDelegateInstance(${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FUObjectArray::AllocateSerialNumber(${0x144762340u64},${v1})") }
+    if heard.on { heard.call(">folded%5bTBaseDelegate_FourParams<void%2cbool const %2cint const %2cTSharedPtr<FUniqueNetId%2c0%3e%2cFOnlineSessionSearchResult const & __ptr64%3e::TBaseDelegate_FourParams<void%2cbool const %2cint const %2cTSharedPtr<FUniqueNetId%2c0%3e%2cFOnlineSessionSearchResult const & __ptr64%3e/+36%5d()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">operator new(${32u64})") }
+    if heard.on { heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(32u64)},${v1})") }
+    if heard.on { heard.call(">operator new(${32u64})") }
+    if heard.on { heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(32u64)},${v1})") }
+    if heard.on { heard.call(">SSlider::FArguments::FArguments(${heard.thing(ark_place(4, -536))})") }
+    if heard.on { heard.call(">folded%5bTSlateBaseNamedArgs<SAnimTest%3e::TSlateBaseNamedArgs<SAnimTest%3e/+163%5d()") }
+    if heard.on { heard.call(">TAttribute<FText%3e::TAttribute<FText%3e(${heard.thing(ark_place(4, -536))})") }
+    if heard.on { heard.call(">FText::FText(${heard.thing(ark_place(4, -536))})") }
+    if heard.on { heard.call(">operator new(${16u64})") }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">SharedPointerInternals::EnableSharedFromThis()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5bTOptional<EMouseCursor::Type%3e::TOptional<EMouseCursor::Type%3e/+5%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0U?$$TOptional@W4Type@EMouseCursor@@@@@?$$TAttribute@U?$$TOptional@W4Type@EMouseCursor@@@@@@QEAA@AEBU?$$TOptional@W4Type@EMouseCursor@@@@@Z/TAttribute<TOptional<enum EMouseCursor::Type%3e %3e::TAttribute<TOptional<enum EMouseCursor::Type%3e %3e<TOptional<enum EMouseCursor::Type%3e %3e%5d(${heard.thing(ark_place(4, -464))})") }
+    if heard.on { heard.call(">folded%5bTOptional<EMouseCursor::Type%3e::TOptional<EMouseCursor::Type%3e/TOptional<enum EMouseCursor::Type%3e::TOptional<enum EMouseCursor::Type%3e%5d(${heard.thing(ark_place(4, -464))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5bTOptional<EMouseCursor::Type%3e::Reset/+9%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -440))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UEVisibility@@@?$$TAttribute@UEVisibility@@@@QEAA@AEBUEVisibility@@@Z/+3%5d()") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">TAttribute<TOptional<FTransform2D%3e %3e::TAttribute<TOptional<FTransform2D%3e %3e(${heard.thing(ark_place(4, -392))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UFVector2D@@@?$$TAttribute@UFVector2D@@@@QEAA@AEBUFVector2D@@@Z/TAttribute<FVector2D%3e::TAttribute<FVector2D%3e<FVector2D%3e%5d(${heard.thing(ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -296))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -272))})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UFLinearColor@@@?$$TAttribute@UFSlateColor@@@@QEAA@AEBUFLinearColor@@@Z/TAttribute<FSlateColor%3e::TAttribute<FSlateColor%3e<FLinearColor%3e%5d(${heard.thing(ark_place(4, -240))})") }
+    if heard.on { heard.call(">FSlateColor::FSlateColor(${heard.thing(ark_place(4, -240))},${0x144b1f310u64})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">folded%5b??$$?0UFLinearColor@@@?$$TAttribute@UFSlateColor@@@@QEAA@AEBUFLinearColor@@@Z/TAttribute<FSlateColor%3e::TAttribute<FSlateColor%3e<FLinearColor%3e%5d(${heard.thing(ark_place(4, -184))})") }
+    if heard.on { heard.call(">FSlateColor::FSlateColor(${heard.thing(ark_place(4, -184))},${0x144b1f310u64})") }
+    if heard.on { heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()") }
+    if heard.on { heard.call(">ISlateStyle::GetWidgetStyle<FSliderStyle%3e(${heard.thing(this.f_0x4ba7e10)},${heard.name(0x100000000u64)},${heard.thing(0u64)})") }
+    if heard.on { heard.call(">ISlateStyle::Join(${heard.name(ark_place(4, -744))},${0x100000000u64})") }
+    ark_place(4, -744)
+}
+
+/// @derived pure-blood USpinBox::HandleOnEndSliderMovement
+pub fn u_spin_box_handle_on_end_slider_movement(this: Nl_USpinBox, mut heard: Heard) {
+    let b1 = !this.b_design_time
+    let b2 = (0i32 < this.on_end_slider_movement_invocation_list_count)
+    let b3 = (b1 && b2)
+    let b4 = (4u32 < this.on_end_slider_movement_invocation_list_count.to_u32())
+    let b5 = (b1 && (b2 && b4))
+    if heard.on && (b1) {
+        heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(ark_place(1, 1208))},${heard.thing(ark_place(4, 8))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
+    }
+    if heard.on && (b3) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::CopyToEmpty<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -152))},${heard.thing(ark_place(1, 1208))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<TScriptDelegate<FWeakObjectPtr%3e %3e::ResizeAllocation(${heard.thing(ark_place(4, -152))},${0u64},${this.on_end_slider_movement_invocation_list_count.to_u32().to_u64()},${16u64})")
+    }
+    if heard.on && (b5) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(this.on_end_slider_movement_invocation_list_count.to_u32().to_u64() << 4u64)})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::~TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e(${heard.thing(ark_place(4, -152))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::DebugGet(${heard.thing(ark_place(4, -152))})")
+    }
+    if heard.on && (b5) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b5) {
+        heard.call(">FMalloc::Free(${(if b4 { ark_place(6, 0) } else { 0u64 })})")
+    }
+}
+
+/// @derived pure-blood UStructureStatWidget::SynchronizeProperties
+pub fn u_structure_stat_widget_synchronize_properties(mut this: Nl_UStructureStatWidget, mut heard: Heard) {
+    if heard.on { heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.stat_bar_name)})") }
+    if heard.on { heard.call(">Cast<UProgressBar%3e(${heard.thing(0u64)})") }
+    if heard.on { heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.stat_text_block_name)})") }
+    if heard.on { heard.call(">Cast<UTextBlock%3e(${heard.thing(0u64)})") }
+    if heard.on { heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.stat_value_block_name)})") }
+    if heard.on { heard.call(">Cast<UTextBlock%3e(${heard.thing(0u64)})") }
+    if heard.on { heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.stat_image_name)})") }
+    if heard.on { heard.call(">Cast<UImage%3e(${heard.thing(0u64)})") }
+    this.stat_bar = 0u64
+    this.stat_text_block = 0u64
+    this.stat_value_block = 0u64
+    this.stat_image = 0u64
+}
+
+/// @derived pure-blood UTextBlock::SetShadowOffset
+pub fn u_text_block_set_shadow_offset(mut this: Nl_UTextBlock, arg1: u64, mut heard: Heard) {
+    let b1 = (this.my_text_block_object != 0u64)
+    if heard.on && (b1) {
+        heard.call(">folded%5b??$$?0UFVector2D@@@?$$TAttribute@UFVector2D@@@@QEAA@AEBUFVector2D@@@Z/TAttribute<FVector2D%3e::TAttribute<FVector2D%3e<FVector2D%3e%5d(${heard.thing(ark_place(4, -40))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
+    }
+    this.shadow_offset_x = std.f32.from_bits(arg1.to_u32())
+    this.shadow_offset_y = std.f32.from_bits((arg1 >> 32u64).to_u32())
+}
+
+/// @derived pure-blood UUserWidget::OnDragEnter
+pub fn u_user_widget_on_drag_enter(this: Nl_UUserWidget, arg3: u64, arg2_obj: Nl_FPointerEvent, n3_15: Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator, arg1_obj: Nl_FGeometry, n3_33: Nl_SharedPointerInternals_FReferenceControllerState, mut heard: Heard) {
+    let b1 = (arg2_obj.pressed_buttons != 0x144ba7db0u64)
+    let v2 = n3_15.elements_data_count.to_u32().wrapping_sub(n3_15.elements_num_free_indices.to_u32())
+    let v3 = v2.to_u64()
+    let b4 = (v2 == 0u32)
+    let b5 = (v2 != 0u32)
+    let b6 = (b1 && b5)
+    let v7 = v2.wrapping_add(31u32)
+    let v8 = v7.wrapping_add(((if ((v7 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v9 = (((v8 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let b10 = (4u32 < v9)
+    let b11 = (this.f_0x4ba7dd0 == 0u64)
+    let b12 = (b10 && (this.f_0x4ba7dd0 != 0u64))
+    let b13 = ((!b10 && b11) || b12)
+    let v14 = (v9.to_u64() << 2u64)
+    let b15 = (b10 && b11)
+    let v16 = ((v8 >> 5u32) & 0xffffffu32)
+    let v17 = (((v8 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let v18 = (if b12 { ark_place(6, 0).to_u8() } else { this.f_0x4ba7dd0.to_u8() })
+    let b19 = ((((v18 == 0u8) && ((if b12 { (ark_place(6, 0) >> 8u64).to_u8() } else { this.f_0x4ba7dd1 }) == 0u8)) && ((if b12 { (ark_place(6, 0) >> 16u64).to_u8() } else { this.f_0x4ba7dd2 }) == 0u8)) && ((if b12 { (ark_place(6, 0) >> 24u64).to_u8() } else { this.f_0x4ba7dd3 }) == 0u8))
+    let v20 = (if b12 { (ark_place(6, 0) >> 40u64).to_u8() } else { this.f_0x4ba7dd5 })
+    let v21 = (if b12 { (ark_place(6, 0) >> 48u64).to_u8() } else { this.f_0x4ba7dd6 })
+    let b22 = (((b19 && ((if b12 { (ark_place(6, 0) >> 32u64).to_u8() } else { this.f_0x4ba7dd4 }) == 0u8)) && (v20 == 0u8)) && (v21 == 0u8))
+    let v23 = (if b12 { (ark_place(6, 0) >> 56u64).to_u8() } else { this.f_0x4ba7dd7 })
+    let b24 = !b15
+    let b25 = ((((b24 || (ark_place(6, 0).to_u8() == 0u8)) && (b24 || ((ark_place(6, 0) >> 8u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 16u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 24u64).to_u8() == 0u8)))
+    let b26 = (((b25 && (b24 || ((ark_place(6, 0) >> 32u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 40u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 48u64).to_u8() == 0u8)))
+    let b27 = (if b13 { (b22 && (v23 == 0u8)) } else { (b26 && (b24 || ((ark_place(6, 0) >> 56u64).to_u8() == 0u8))) })
+    let b28 = !b27
+    let b29 = (this.f_0x4ba6af0 == 0u64)
+    let v30 = (std.f32.to_bits(arg1_obj.size_x).to_u8().to_u32() | (std.f32.to_bits(arg1_obj.size_y).to_u8().to_u32() << 8u32) | (std.f32.to_bits(arg1_obj.scale).to_u8().to_u32() << 16u32) | (std.f32.to_bits(arg1_obj.absolute_position_x).to_u8().to_u32() << 24u32)).wrapping_add(1u32)
+    let b31 = ((((v30.to_u8() == 1u8) && ((v30 >> 8u32).to_u8() == 0u8)) && ((v30 >> 16u32).to_u8() == 0u8)) && ((v30 >> 24u32).to_u8() == 0u8))
+    let b32 = ((this.f_0x4ba6af0 != 0u64) && b31)
+    let b33 = ((((std.f32.to_bits(arg1_obj.absolute_position_y).to_u8() == 1u8) && (std.f32.to_bits(arg1_obj.position_x).to_u8() == 0u8)) && (std.f32.to_bits(arg1_obj.position_y).to_u8() == 0u8)) && (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_0).to_u8() == 0u8))
+    let b34 = (b32 && b33)
+    let v35 = (std.f32.to_bits(arg1_obj.accumulated_render_transform_trans_y).to_u8().to_u64() | (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_1).to_u8().to_u64() << 8u64) | (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_2).to_u8().to_u64() << 16u64) | (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_3).to_u8().to_u64() << 24u64) | (std.f32.to_bits(arg1_obj.accumulated_render_transform_trans_x).to_u8().to_u64() << 32u64) | (std.f32.to_bits(arg2_obj.screen_space_position_x).to_u8().to_u64() << 40u64) | (std.f32.to_bits(arg2_obj.screen_space_position_y).to_u8().to_u64() << 48u64) | (arg2_obj.pressed_buttons.to_u8().to_u64() << 56u64))
+    let b36 = !b33
+    let b37 = (((((b29 || !b31) || b36) || b34) && (arg2_obj.effecting_button_key_details_shared_reference_count_reference_controller != 0u64)) && (n3_33.shared_reference_count == 1i32))
+    let b38 = (n3_33.weak_reference_count == 1i32)
+    let b39 = (b37 && b38)
+    if heard.on { heard.call(">FPointerEvent::FPointerEvent(${heard.thing(ark_place(4, -192))})") }
+    if heard.on { heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::operator%3d(${0x144ba7db0u64},${heard.thing(arg2_obj.pressed_buttons)})") }
+    if heard.on && (b1) {
+        heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::Empty(${0x144ba7db0u64},${v3})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSparseArray<TSetElement<FKey%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty(${0x144ba7db0u64},${v3})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -784))},${0x144ba7dc0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<FBoneModifier%2cTSizedDefaultAllocator<32%3e %3e::Empty/+4%5d()")
+    }
+    if heard.on && (b6) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7db0},${(v2.to_u64() << 5u64)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${0x144ba7dc0u64},${0u64})")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${0x144ba7dc0u64},${0u64},${v9.to_u64()},${(if b4 { arg3 } else { 32u64 })})")
+    }
+    if heard.on && ((b1 && (b5 && (b13 && b12)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7dd0},${v14})")
+    }
+    if heard.on && ((b1 && (b5 && (!b13 && b15)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7dd0},${v14})")
+    }
+    if heard.on && ((b1 && (b5 && !((v16 == 0u32) && (v17 == 0u8))))) {
+        heard.call(">memset()")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${0x144ba7db0u64},${v3},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && ((b1 && (0i32 < v2.to_i32()))) {
+        heard.call(">TSet<FKey,DefaultKeyFuncs<FKey,0>,FDefaultSetAllocator>::Rehash(${0x144ba7db0u64},${(if (v2 < 4u32) { v2 } else { ark_remainder(v2.to_u64(), 2u32.to_u64()).to_u32() }).to_u64()})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -368))},${heard.thing(arg2_obj.pressed_buttons.wrapping_add(16u64))})")
+    }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4bb98c0})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -248)})") }
+    if heard.on && (b34) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v35})")
+    }
+    if heard.on && (b34) {
+        heard.call(">operator delete(${this.f_0x4ba6af0})")
+    }
+    if heard.on && ((!b34 && (b32 && b36))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v35})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${n3_33.object})")
+    }
+    if heard.on && (b39) {
+        heard.call(">operator delete(${arg2_obj.effecting_button_key_details_shared_reference_count_reference_controller})")
+    }
+    if heard.on && ((!b39 && (b37 && (n3_33.weak_reference_count != 1i32)))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${n3_33.object})")
+    }
+}
+
+/// @derived pure-blood UUserWidget::OnKeyChar
+pub fn u_user_widget_on_key_char(this: Nl_UUserWidget, arg1: u64, arg3: u64, mut heard: Heard) -> u64 {
+    if heard.on { heard.call(">FEventReply::FEventReply(${heard.thing(ark_place(4, -216))},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FReply::FReply(${heard.thing(ark_place(4, -216))},${heard.thing(ark_place(4, -712))})") }
+    if heard.on { heard.call(">FReply::~FReply(${heard.thing(ark_place(4, -712))})") }
+    if heard.on { heard.call(">FInputEvent::operator%3d(${heard.thing(ark_place(4, -256))},${heard.thing(arg3)})") }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4bb98f0})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -312)})") }
+    if heard.on { heard.call(">FReply::FReply(${heard.thing(arg1)},${heard.thing(ark_place(4, -216))})") }
+    if heard.on { heard.call(">FReply::~FReply(${heard.thing(ark_place(4, -216))})") }
+    arg1
+}
+
+/// @derived pure-blood UUserWidget::OnMouseEnter
+pub fn u_user_widget_on_mouse_enter(this: Nl_UUserWidget, arg3: u64, arg2_obj: Nl_FPointerEvent, n3_15: Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator, arg1_obj: Nl_FGeometry, mut heard: Heard) {
+    let b1 = (arg2_obj.pressed_buttons != 0x144ba7db0u64)
+    let v2 = n3_15.elements_data_count.to_u32().wrapping_sub(n3_15.elements_num_free_indices.to_u32())
+    let v3 = v2.to_u64()
+    let b4 = (v2 == 0u32)
+    let b5 = (v2 != 0u32)
+    let b6 = (b1 && b5)
+    let v7 = v2.wrapping_add(31u32)
+    let v8 = v7.wrapping_add(((if ((v7 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v9 = (((v8 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let b10 = (4u32 < v9)
+    let b11 = (this.f_0x4ba7dd0 == 0u64)
+    let b12 = (b10 && (this.f_0x4ba7dd0 != 0u64))
+    let b13 = ((!b10 && b11) || b12)
+    let v14 = (v9.to_u64() << 2u64)
+    let b15 = (b10 && b11)
+    let v16 = ((v8 >> 5u32) & 0xffffffu32)
+    let v17 = (((v8 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let v18 = (if b12 { ark_place(6, 0).to_u8() } else { this.f_0x4ba7dd0.to_u8() })
+    let b19 = ((((v18 == 0u8) && ((if b12 { (ark_place(6, 0) >> 8u64).to_u8() } else { this.f_0x4ba7dd1 }) == 0u8)) && ((if b12 { (ark_place(6, 0) >> 16u64).to_u8() } else { this.f_0x4ba7dd2 }) == 0u8)) && ((if b12 { (ark_place(6, 0) >> 24u64).to_u8() } else { this.f_0x4ba7dd3 }) == 0u8))
+    let v20 = (if b12 { (ark_place(6, 0) >> 40u64).to_u8() } else { this.f_0x4ba7dd5 })
+    let v21 = (if b12 { (ark_place(6, 0) >> 48u64).to_u8() } else { this.f_0x4ba7dd6 })
+    let b22 = (((b19 && ((if b12 { (ark_place(6, 0) >> 32u64).to_u8() } else { this.f_0x4ba7dd4 }) == 0u8)) && (v20 == 0u8)) && (v21 == 0u8))
+    let v23 = (if b12 { (ark_place(6, 0) >> 56u64).to_u8() } else { this.f_0x4ba7dd7 })
+    let b24 = !b15
+    let b25 = ((((b24 || (ark_place(6, 0).to_u8() == 0u8)) && (b24 || ((ark_place(6, 0) >> 8u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 16u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 24u64).to_u8() == 0u8)))
+    let b26 = (((b25 && (b24 || ((ark_place(6, 0) >> 32u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 40u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 48u64).to_u8() == 0u8)))
+    let b27 = (if b13 { (b22 && (v23 == 0u8)) } else { (b26 && (b24 || ((ark_place(6, 0) >> 56u64).to_u8() == 0u8))) })
+    let b28 = !b27
+    let v29 = (std.f32.to_bits(arg1_obj.size_x).to_u8().to_u32() | (std.f32.to_bits(arg1_obj.size_y).to_u8().to_u32() << 8u32) | (std.f32.to_bits(arg1_obj.scale).to_u8().to_u32() << 16u32) | (std.f32.to_bits(arg1_obj.absolute_position_x).to_u8().to_u32() << 24u32)).wrapping_add(1u32)
+    let b30 = ((this.f_0x4ba6af0 != 0u64) && ((((v29.to_u8() == 1u8) && ((v29 >> 8u32).to_u8() == 0u8)) && ((v29 >> 16u32).to_u8() == 0u8)) && ((v29 >> 24u32).to_u8() == 0u8)))
+    let b31 = ((((std.f32.to_bits(arg1_obj.absolute_position_y).to_u8() == 1u8) && (std.f32.to_bits(arg1_obj.position_x).to_u8() == 0u8)) && (std.f32.to_bits(arg1_obj.position_y).to_u8() == 0u8)) && (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_0).to_u8() == 0u8))
+    let b32 = (b30 && b31)
+    let v33 = (std.f32.to_bits(arg1_obj.accumulated_render_transform_trans_y).to_u8().to_u64() | (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_1).to_u8().to_u64() << 8u64) | (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_2).to_u8().to_u64() << 16u64) | (std.f32.to_bits(arg1_obj.accumulated_render_transform_m_m_3).to_u8().to_u64() << 24u64) | (std.f32.to_bits(arg1_obj.accumulated_render_transform_trans_x).to_u8().to_u64() << 32u64) | (std.f32.to_bits(arg2_obj.screen_space_position_x).to_u8().to_u64() << 40u64) | (std.f32.to_bits(arg2_obj.screen_space_position_y).to_u8().to_u64() << 48u64) | (arg2_obj.pressed_buttons.to_u8().to_u64() << 56u64))
+    if heard.on { heard.call(">FPointerEvent::FPointerEvent(${heard.thing(ark_place(4, -160))})") }
+    if heard.on { heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::operator%3d(${0x144ba7db0u64},${heard.thing(arg2_obj.pressed_buttons)})") }
+    if heard.on && (b1) {
+        heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::Empty(${0x144ba7db0u64},${v3})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSparseArray<TSetElement<FKey%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty(${0x144ba7db0u64},${v3})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -752))},${0x144ba7dc0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<FBoneModifier%2cTSizedDefaultAllocator<32%3e %3e::Empty/+4%5d()")
+    }
+    if heard.on && (b6) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7db0},${(v2.to_u64() << 5u64)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${0x144ba7dc0u64},${0u64})")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${0x144ba7dc0u64},${0u64},${v9.to_u64()},${(if b4 { arg3 } else { 32u64 })})")
+    }
+    if heard.on && ((b1 && (b5 && (b13 && b12)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7dd0},${v14})")
+    }
+    if heard.on && ((b1 && (b5 && (!b13 && b15)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7dd0},${v14})")
+    }
+    if heard.on && ((b1 && (b5 && !((v16 == 0u32) && (v17 == 0u8))))) {
+        heard.call(">memset()")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${0x144ba7db0u64},${v3},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && ((b1 && (0i32 < v2.to_i32()))) {
+        heard.call(">TSet<FKey,DefaultKeyFuncs<FKey,0>,FDefaultSetAllocator>::Rehash(${0x144ba7db0u64},${(if (v2 < 4u32) { v2 } else { ark_remainder(v2.to_u64(), 2u32.to_u64()).to_u32() }).to_u64()})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -336))},${heard.thing(arg2_obj.pressed_buttons.wrapping_add(16u64))})")
+    }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4bb9928})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -216)})") }
+    if heard.on && (b32) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v33})")
+    }
+    if heard.on && (b32) {
+        heard.call(">operator delete(${this.f_0x4ba6af0})")
+    }
+    if heard.on && ((!b32 && (b30 && !b31))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v33})")
+    }
+}
+
+/// @derived pure-blood UUserWidget::OnTouchMoved
+pub fn u_user_widget_on_touch_moved(this: Nl_UUserWidget, arg1: u64, arg3_obj: Nl_FPointerEvent, n4_15: Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator, arg2_obj: Nl_FGeometry, mut heard: Heard) -> u64 {
+    let b1 = (arg3_obj.pressed_buttons != 0x144ba7db0u64)
+    let v2 = n4_15.elements_data_count.to_u32().wrapping_sub(n4_15.elements_num_free_indices.to_u32())
+    let v3 = v2.to_u64()
+    let b4 = (v2 == 0u32)
+    let b5 = (v2 != 0u32)
+    let b6 = (b1 && b5)
+    let v7 = v2.wrapping_add(31u32)
+    let v8 = v7.wrapping_add(((if ((v7 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v9 = (((v8 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let b10 = (4u32 < v9)
+    let b11 = (this.f_0x4ba7dd0 == 0u64)
+    let b12 = (b10 && (this.f_0x4ba7dd0 != 0u64))
+    let b13 = ((!b10 && b11) || b12)
+    let v14 = (v9.to_u64() << 2u64)
+    let b15 = (b10 && b11)
+    let v16 = ((v8 >> 5u32) & 0xffffffu32)
+    let v17 = (((v8 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let v18 = (if b12 { ark_place(6, 0).to_u8() } else { this.f_0x4ba7dd0.to_u8() })
+    let b19 = ((((v18 == 0u8) && ((if b12 { (ark_place(6, 0) >> 8u64).to_u8() } else { this.f_0x4ba7dd1 }) == 0u8)) && ((if b12 { (ark_place(6, 0) >> 16u64).to_u8() } else { this.f_0x4ba7dd2 }) == 0u8)) && ((if b12 { (ark_place(6, 0) >> 24u64).to_u8() } else { this.f_0x4ba7dd3 }) == 0u8))
+    let v20 = (if b12 { (ark_place(6, 0) >> 40u64).to_u8() } else { this.f_0x4ba7dd5 })
+    let v21 = (if b12 { (ark_place(6, 0) >> 48u64).to_u8() } else { this.f_0x4ba7dd6 })
+    let b22 = (((b19 && ((if b12 { (ark_place(6, 0) >> 32u64).to_u8() } else { this.f_0x4ba7dd4 }) == 0u8)) && (v20 == 0u8)) && (v21 == 0u8))
+    let v23 = (if b12 { (ark_place(6, 0) >> 56u64).to_u8() } else { this.f_0x4ba7dd7 })
+    let b24 = !b15
+    let b25 = ((((b24 || (ark_place(6, 0).to_u8() == 0u8)) && (b24 || ((ark_place(6, 0) >> 8u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 16u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 24u64).to_u8() == 0u8)))
+    let b26 = (((b25 && (b24 || ((ark_place(6, 0) >> 32u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 40u64).to_u8() == 0u8))) && (b24 || ((ark_place(6, 0) >> 48u64).to_u8() == 0u8)))
+    let b27 = (if b13 { (b22 && (v23 == 0u8)) } else { (b26 && (b24 || ((ark_place(6, 0) >> 56u64).to_u8() == 0u8))) })
+    let b28 = !b27
+    let v29 = (std.f32.to_bits(arg2_obj.size_x).to_u8().to_u32() | (std.f32.to_bits(arg2_obj.size_y).to_u8().to_u32() << 8u32) | (std.f32.to_bits(arg2_obj.scale).to_u8().to_u32() << 16u32) | (std.f32.to_bits(arg2_obj.absolute_position_x).to_u8().to_u32() << 24u32)).wrapping_add(1u32)
+    let b30 = ((this.f_0x4ba6af0 != 0u64) && ((((v29.to_u8() == 1u8) && ((v29 >> 8u32).to_u8() == 0u8)) && ((v29 >> 16u32).to_u8() == 0u8)) && ((v29 >> 24u32).to_u8() == 0u8)))
+    let b31 = ((((std.f32.to_bits(arg2_obj.absolute_position_y).to_u8() == 1u8) && (std.f32.to_bits(arg2_obj.position_x).to_u8() == 0u8)) && (std.f32.to_bits(arg2_obj.position_y).to_u8() == 0u8)) && (std.f32.to_bits(arg2_obj.accumulated_render_transform_m_m_0).to_u8() == 0u8))
+    let b32 = (b30 && b31)
+    let v33 = (std.f32.to_bits(arg2_obj.accumulated_render_transform_trans_y).to_u8().to_u64() | (std.f32.to_bits(arg2_obj.accumulated_render_transform_m_m_1).to_u8().to_u64() << 8u64) | (std.f32.to_bits(arg2_obj.accumulated_render_transform_m_m_2).to_u8().to_u64() << 16u64) | (std.f32.to_bits(arg2_obj.accumulated_render_transform_m_m_3).to_u8().to_u64() << 24u64) | (std.f32.to_bits(arg2_obj.accumulated_render_transform_trans_x).to_u8().to_u64() << 32u64) | (std.f32.to_bits(arg3_obj.screen_space_position_x).to_u8().to_u64() << 40u64) | (std.f32.to_bits(arg3_obj.screen_space_position_y).to_u8().to_u64() << 48u64) | (arg3_obj.pressed_buttons.to_u8().to_u64() << 56u64))
+    if heard.on { heard.call(">FPointerEvent::FPointerEvent(${heard.thing(ark_place(4, -336))})") }
+    if heard.on { heard.call(">FEventReply::FEventReply(${heard.thing(ark_place(4, -216))},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FReply::FReply(${heard.thing(ark_place(4, -216))},${heard.thing(ark_place(4, -792))})") }
+    if heard.on { heard.call(">FReply::~FReply(${heard.thing(ark_place(4, -792))})") }
+    if heard.on { heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::operator%3d(${0x144ba7db0u64},${heard.thing(arg3_obj.pressed_buttons)})") }
+    if heard.on && (b1) {
+        heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::Empty(${0x144ba7db0u64},${v3})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSparseArray<TSetElement<FKey%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty(${0x144ba7db0u64},${v3})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -928))},${0x144ba7dc0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<FBoneModifier%2cTSizedDefaultAllocator<32%3e %3e::Empty/+4%5d()")
+    }
+    if heard.on && (b6) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7db0},${(v2.to_u64() << 5u64)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${0x144ba7dc0u64},${0u64})")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${0x144ba7dc0u64},${0u64},${v9.to_u64()},${(if b4 { ark_place(4, -792) } else { 32u64 })})")
+    }
+    if heard.on && ((b1 && (b5 && (b13 && b12)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7dd0},${v14})")
+    }
+    if heard.on && ((b1 && (b5 && (!b13 && b15)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4ba7dd0},${v14})")
+    }
+    if heard.on && ((b1 && (b5 && !((v16 == 0u32) && (v17 == 0u8))))) {
+        heard.call(">memset()")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSet<FKey%2cDefaultKeyFuncs<FKey%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${0x144ba7db0u64},${v3},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && ((b1 && (0i32 < v2.to_i32()))) {
+        heard.call(">TSet<FKey,DefaultKeyFuncs<FKey,0>,FDefaultSetAllocator>::Rehash(${0x144ba7db0u64},${(if (v2 < 4u32) { v2 } else { ark_remainder(v2.to_u64(), 2u32.to_u64()).to_u32() }).to_u64()})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -512))},${heard.thing(arg3_obj.pressed_buttons.wrapping_add(16u64))})")
+    }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4bb9970})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -392)})") }
+    if heard.on { heard.call(">FReply::FReply(${heard.thing(arg1)},${heard.thing(ark_place(4, -216))})") }
+    if heard.on { heard.call(">FReply::~FReply(${heard.thing(ark_place(4, -216))})") }
+    if heard.on && (b32) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v33})")
+    }
+    if heard.on && (b32) {
+        heard.call(">operator delete(${this.f_0x4ba6af0})")
+    }
+    if heard.on && ((!b32 && (b30 && !b31))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v33})")
+    }
+    arg1
+}
+
+/// @derived pure-blood UUserWidget::SetPlayerContext
+pub fn u_user_widget_set_player_context(mut this: Nl_UUserWidget, heard: Heard) {
+    this.player_context_local_player_object_index = (this.f_0x0.to_u32() | (this.f_0x1.to_u32() << 8u32) | (this.f_0x2.to_u32() << 16u32) | (this.f_0x3.to_u32() << 24u32)).to_i32()
+    this.player_context_local_player_object_serial_number = (this.f_0x4.to_u32() | (this.f_0x5.to_u32() << 8u32) | (this.f_0x6.to_u32() << 16u32) | (this.f_0x7.to_u32() << 24u32)).to_i32()
+}
+
+/// @derived pure-blood UWidget::CanNavigateToDifferentPanelRecursive
+pub fn u_widget_can_navigate_to_different_panel_recursive(this: Nl_UWidget, heard: Heard) -> bool {
+    ((this.class == 0u64) || ((this.f_0x19a & 0x1u8) != 0u8))
+}
+
+/// @derived pure-blood UWidget::SetClipChildren
+pub fn u_widget_set_clip_children(this: Nl_UWidget, n1_1: Nl_SharedPointerInternals_FReferenceControllerState, mut heard: Heard) {
+    let b1 = (((this.my_widget_object != 0u64) && (this.my_widget_weak_reference_count_reference_controller != 0u64)) && (0i32 < n1_1.shared_reference_count))
+    if heard.on && (b1) {
+        heard.call(">folded%5b??$$?0_N@?$$TAttribute@_N@@QEAA@AEB_N@Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${heard.thing(ark_place(4, -40))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -48))},${heard.thing(ark_place(1, 360))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.my_widget_weak_reference_count_reference_controller)})")
+    }
+}
+
+/// @derived pure-blood UWidget::SetVisibility
+pub fn u_widget_set_visibility(mut this: Nl_UWidget, n1_2: Nl_SharedPointerInternals_FReferenceControllerState, n1_4: Nl_SharedPointerInternals_FReferenceControllerState, mut heard: Heard) {
+    let b1 = (this.visiblity != this.visiblity)
+    let b2 = (this.my_gc_widget_object == 0u64)
+    let b3 = (b1 && (this.my_gc_widget_object != 0u64))
+    let b4 = (this.my_gc_widget_weak_reference_count_reference_controller == 0u64)
+    let b5 = (b3 && (this.my_gc_widget_weak_reference_count_reference_controller != 0u64))
+    let b6 = (0i32 < n1_2.shared_reference_count)
+    let b7 = (b3 && b4)
+    let b8 = !b6
+    let b9 = (b5 && b8)
+    let b10 = (((b1 && b2) || b7) || b9)
+    let b11 = (n1_4.shared_reference_count == 0i32)
+    let b12 = (this.my_widget_weak_reference_count_reference_controller == 0u64)
+    let b13 = (b11 || b12)
+    let b14 = !b13
+    let b15 = (b10 && b14)
+    let b16 = (b10 && b13)
+    let b17 = (((b5 && b6) || b15) || b16)
+    let b18 = (b2 || b4)
+    let b19 = (b18 || b8)
+    let b20 = (b19 && b13)
+    let b21 = (b19 && b14)
+    let b22 = (b20 || ((if b21 { this.my_widget_object } else { this.my_gc_widget_object }) == 0u64))
+    let b23 = (b17 && !b22)
+    let b24 = (this.visiblity == 0u8)
+    let b25 = (b23 && (this.visiblity != 0u8))
+    let b26 = (this.visiblity == 1u8)
+    let b27 = (b25 && (this.visiblity != 1u8))
+    let b28 = (this.visiblity == 2u8)
+    let b29 = (b27 && (this.visiblity != 2u8))
+    let b30 = (this.visiblity == 3u8)
+    let b31 = (b29 && (this.visiblity != 3u8))
+    let b32 = (this.visiblity == 4u8)
+    let b33 = (((((b31 && b32) || (b29 && b30)) || (b27 && b28)) || (b25 && b26)) || ((b23 && b24) || (b31 && (this.visiblity != 4u8))))
+    let b34 = ((b17 && b22) || b33)
+    let b35 = (b20 || (((!b18 && b6) || b13) && b4))
+    let b36 = (b34 && !b35)
+    let b37 = ((b2 || b7) || b9)
+    let v38 = n1_4.shared_reference_count.to_u32().wrapping_add(1u32)
+    let b39 = (((((if b11 { this.visiblity } else { v38.to_u8() }) == 1u8) && ((if b11 { this.my_gc_widget_object.to_u8() } else { (v38 >> 8u32).to_u8() }) == 0u8)) && ((if b11 { this.my_gc_widget_weak_reference_count_reference_controller.to_u8() } else { (v38 >> 16u32).to_u8() }) == 0u8)) && ((if b11 { n1_2.shared_reference_count.to_u8() } else { (v38 >> 24u32).to_u8() }) == 0u8))
+    let v40 = n1_2.shared_reference_count.to_u32().wrapping_add(1u32)
+    let b41 = (((((if b15 { this.visiblity } else { v40.to_u8() }) == 1u8) && ((if b15 { this.my_gc_widget_object.to_u8() } else { (v40 >> 8u32).to_u8() }) == 0u8)) && ((if b15 { this.my_gc_widget_weak_reference_count_reference_controller.to_u8() } else { (v40 >> 16u32).to_u8() }) == 0u8)) && ((if b15 { n1_2.shared_reference_count.to_u8() } else { (v40 >> 24u32).to_u8() }) == 0u8))
+    let b42 = (if b21 { (if b37 { b39 } else { ((((this.visiblity == 1u8) && (this.my_gc_widget_object.to_u8() == 0u8)) && (this.my_gc_widget_weak_reference_count_reference_controller.to_u8() == 0u8)) && (n1_2.shared_reference_count.to_u8().to_i8() == 0i8)) }) } else { (if (b37 && b13) { ((((this.visiblity == 1u8) && (this.my_gc_widget_object.to_u8() == 0u8)) && (this.my_gc_widget_weak_reference_count_reference_controller.to_u8() == 0u8)) && (n1_2.shared_reference_count.to_u8().to_i8() == 0i8)) } else { b41 }) })
+    let b43 = (b36 && b42)
+    let b44 = ((if b21 { n1_4.weak_reference_count.to_u32() } else { n1_2.weak_reference_count.to_u32() }) == 1u32)
+    let b45 = (b43 && ((if b21 { n1_4.weak_reference_count.to_u32() } else { n1_2.weak_reference_count.to_u32() }) != 1u32))
+    let b46 = (b43 && b44)
+    let b47 = ((((b34 && b35) || (b36 && !b42)) || b45) || b46)
+    let b48 = (this.my_widget_weak_reference_count_reference_controller != 0u64)
+    let b49 = (b48 && b11)
+    let b50 = (n1_4.shared_reference_count != 0i32)
+    let b51 = ((b12 || b50) && (b48 && b50))
+    let b52 = !b16
+    let b53 = (b47 && (b52 && (!b10 || b13)))
+    let b54 = (b47 && b33)
+    let b55 = (b47 && b46)
+    let v56 = (if b20 { n1_4.object } else { (if b21 { n1_4.object } else { n1_2.object }) })
+    let v57 = (if b49 { 0u64 } else { this.my_widget_weak_reference_count_reference_controller })
+    if heard.on && ((b47 && b16)) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -48))},${heard.thing(ark_place(1, 360))})")
+    }
+    if heard.on && ((b47 && (b16 && b49))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && ((b47 && (b16 && b51))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && ((b47 && (b52 && b15))) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -48))},${heard.thing(ark_place(1, 360))})")
+    }
+    if heard.on && ((b47 && (b52 && (b15 && b49)))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && ((b47 && (b52 && (b15 && b51)))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && (b53) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -48))},${heard.thing(ark_place(1, 376))})")
+    }
+    if heard.on && (b53) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.my_gc_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && (b54) {
+        heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
+    }
+    if heard.on && (b54) {
+        heard.call(">folded%5b??$$?0UEVisibility@@@?$$TAttribute@UEVisibility@@@@QEAA@AEBUEVisibility@@@Z/+3%5d()")
+    }
+    if heard.on && (b54) {
+        heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
+    }
+    if heard.on && (b54) {
+        heard.call(">SWidget::SetVisibility(${heard.thing((if b16 { 0u64 } else { (if b15 { this.my_widget_object } else { this.my_gc_widget_object }) }))},${ark_place(4, -40)})")
+    }
+    if heard.on && (b55) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v56})")
+    }
+    if heard.on && (b55) {
+        heard.call(">operator delete(${(if b16 { v57 } else { (if b15 { v57 } else { this.my_gc_widget_weak_reference_count_reference_controller }) })})")
+    }
+    if heard.on && ((b47 && (!b46 && b45))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v56})")
+    }
+    this.visiblity = (if b47 { this.visiblity } else { this.visiblity })
+}
+
+/// @derived pure-blood UWidgetBlueprintLibrary::CaptureMouse
+pub fn u_widget_blueprint_library_capture_mouse(mut this: Nl_UWidgetBlueprintLibrary, arg1: u64, arg2: u64, arg1_obj: Nl_FEventReply, n3_3: Nl_SharedPointerInternals_FReferenceControllerState, arg2_obj: Nl_UWidget, n2_6: Nl_SharedPointerInternals_FReferenceControllerState, n3_1: Nl_SharedPointerInternals_FReferenceControllerState, n2_14: Nl_SharedPointerInternals_FReferenceControllerState, n2_17: Nl_SharedPointerInternals_FReferenceControllerState, n2_19: Nl_SharedPointerInternals_FReferenceControllerState, n2_21: Nl_SharedPointerInternals_FReferenceControllerState, n2_23: Nl_SharedPointerInternals_FReferenceControllerState, n2_52: Nl_SharedPointerInternals_FReferenceControllerState, n2_27: Nl_SharedPointerInternals_FReferenceControllerState, mut heard: Heard) -> u64 {
+    let b1 = (arg2 != 0u64)
+    let b2 = (arg2_obj.my_gc_widget_object == 0u64)
+    let b3 = (b1 && (arg2_obj.my_gc_widget_object != 0u64))
+    let b4 = (arg2_obj.my_gc_widget_weak_reference_count_reference_controller == 0u64)
+    let b5 = (b3 && (arg2_obj.my_gc_widget_weak_reference_count_reference_controller != 0u64))
+    let b6 = (0i32 < n3_1.shared_reference_count)
+    let b7 = !b6
+    let b8 = (((b1 && b2) || (b3 && b4)) || (b5 && b7))
+    let b9 = (n3_3.shared_reference_count == 0i32)
+    let b10 = (arg2_obj.my_widget_weak_reference_count_reference_controller == 0u64)
+    let b11 = (b9 || b10)
+    let b12 = !b11
+    let b13 = (b8 && b12)
+    let b14 = (b8 && b11)
+    let b15 = (((b5 && b6) || b13) || b14)
+    let b16 = (b2 || b4)
+    let b17 = (b16 || b7)
+    let b18 = (b17 && b11)
+    let b19 = (b18 || (((!b16 && b6) || b11) && b4))
+    let b20 = !b19
+    let b21 = (b15 && b20)
+    let b22 = (b17 && b12)
+    let b23 = (arg2_obj.my_widget_object == 0u64)
+    let b24 = (arg2_obj.my_widget_weak_reference_count_reference_controller != 0u64)
+    let b25 = (n3_3.shared_reference_count != 0i32)
+    let b26 = (b24 && b25)
+    let v27 = n3_3.shared_reference_count.to_u32().wrapping_add(1u32)
+    let v28 = (if b9 { arg2_obj.my_gc_widget_object.to_u8() } else { v27.to_u8() })
+    let v29 = (if b9 { arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() } else { (v27 >> 8u32).to_u8() })
+    let v30 = (if b9 { n3_1.shared_reference_count.to_u8() } else { (v27 >> 16u32).to_u8() })
+    let v31 = (if b9 { arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() } else { (v27 >> 24u32).to_u8() })
+    let b32 = ((((v28 == 1u8) && (v29 == 0u8)) && (v30 == 0u8)) && (v31 == 0u8))
+    let b33 = ((((arg2_obj.my_gc_widget_object.to_u8() == 1u8) && (arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() == 0u8)) && (n3_1.shared_reference_count.to_u8().to_i8() == 0i8)) && (arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() == 0u8))
+    let b34 = (if b26 { b32 } else { b33 })
+    let b35 = (arg1.wrapping_add(32u64) == ark_place(4, -104))
+    let b36 = (b24 && b9)
+    let v37 = (if b36 { 0u64 } else { arg2_obj.my_widget_weak_reference_count_reference_controller })
+    let b38 = ((if b18 { v37 } else { (if b22 { arg2_obj.my_widget_weak_reference_count_reference_controller } else { arg2_obj.my_gc_widget_weak_reference_count_reference_controller }) }) == arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller)
+    let b39 = ((arg1.wrapping_add(32u64) != ark_place(4, -104)) && ((if b18 { v37 } else { (if b22 { arg2_obj.my_widget_weak_reference_count_reference_controller } else { arg2_obj.my_gc_widget_weak_reference_count_reference_controller }) }) != arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller))
+    let b40 = (arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller == 0u64)
+    let b41 = (b39 && (arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller != 0u64))
+    let b42 = (n2_6.shared_reference_count == 1i32)
+    let b43 = (b41 && b42)
+    let b44 = (n2_6.weak_reference_count == 1i32)
+    let b45 = (b43 && (n2_6.weak_reference_count != 1i32))
+    let b46 = (b35 || b38)
+    let b47 = (b46 && b19)
+    let b48 = (b46 && b20)
+    let v49 = (if b36 { v28 } else { (if b26 { v28 } else { arg2_obj.my_gc_widget_object.to_u8() }) })
+    let v50 = (if b14 { v49 } else { (if b13 { v49 } else { arg2_obj.my_gc_widget_object.to_u8() }) })
+    let v51 = n3_1.shared_reference_count.to_u32().wrapping_add(1u32)
+    let v52 = (if b13 { arg2_obj.my_gc_widget_object.to_u8() } else { v51.to_u8() })
+    let v53 = (if b14 { arg2_obj.my_gc_widget_object.to_u8() } else { v52 })
+    let v54 = (if b36 { v29 } else { (if b26 { v29 } else { arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() }) })
+    let v55 = (if b14 { v54 } else { (if b13 { v54 } else { arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() }) })
+    let v56 = (if b13 { arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() } else { (v51 >> 8u32).to_u8() })
+    let v57 = (if b14 { arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() } else { v56 })
+    let v58 = (if b36 { v30 } else { (if b26 { v30 } else { n3_1.shared_reference_count.to_u8() }) })
+    let v59 = (if b14 { v58 } else { (if b13 { v58 } else { n3_1.shared_reference_count.to_u8() }) })
+    let v60 = (if b13 { n3_1.shared_reference_count.to_u8() } else { (v51 >> 16u32).to_u8() })
+    let v61 = (if b14 { n3_1.shared_reference_count.to_u8() } else { v60 })
+    let v62 = (if b36 { v31 } else { (if b26 { v31 } else { arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() }) })
+    let v63 = (if b14 { v62 } else { (if b13 { v62 } else { arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() }) })
+    let v64 = (if b13 { arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() } else { (v51 >> 24u32).to_u8() })
+    let v65 = (if b14 { arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() } else { v64 })
+    let v66 = ((if b18 { v50 } else { (if b22 { v50 } else { v53 }) }).to_u32() | ((if b18 { v55 } else { (if b22 { v55 } else { v57 }) }).to_u32() << 8u32) | ((if b18 { v59 } else { (if b22 { v59 } else { v61 }) }).to_u32() << 16u32) | ((if b18 { v63 } else { (if b22 { v63 } else { v65 }) }).to_u32() << 24u32)).wrapping_add(1u32)
+    let v67 = v66.to_u8()
+    let v68 = (if b19 { v50 } else { (if b18 { v67 } else { (if b22 { v67 } else { v50 }) }) })
+    let v69 = (if b19 { v53 } else { (if b18 { v53 } else { (if b22 { v53 } else { v67 }) }) })
+    let v70 = (v66 >> 8u32).to_u8()
+    let v71 = (if b19 { v55 } else { (if b18 { v70 } else { (if b22 { v70 } else { v55 }) }) })
+    let v72 = (if b19 { v57 } else { (if b18 { v57 } else { (if b22 { v57 } else { v70 }) }) })
+    let v73 = (v66 >> 16u32).to_u8()
+    let v74 = (if b19 { v59 } else { (if b18 { v73 } else { (if b22 { v73 } else { v59 }) }) })
+    let v75 = (if b19 { v61 } else { (if b18 { v61 } else { (if b22 { v61 } else { v73 }) }) })
+    let v76 = (v66 >> 24u32).to_u8()
+    let v77 = (if b19 { v63 } else { (if b18 { v76 } else { (if b22 { v76 } else { v63 }) }) })
+    let v78 = (if b19 { v65 } else { (if b18 { v65 } else { (if b22 { v65 } else { v76 }) }) })
+    let v79 = ((if b18 { v68 } else { (if b22 { v68 } else { v69 }) }).to_u32() | ((if b18 { v71 } else { (if b22 { v71 } else { v72 }) }).to_u32() << 8u32) | ((if b18 { v74 } else { (if b22 { v74 } else { v75 }) }).to_u32() << 16u32) | ((if b18 { v77 } else { (if b22 { v77 } else { v78 }) }).to_u32() << 24u32)).wrapping_add(1u32)
+    let v80 = v79.to_u8()
+    let v81 = (v79 >> 8u32).to_u8()
+    let v82 = (v79 >> 16u32).to_u8()
+    let v83 = (v79 >> 24u32).to_u8()
+    let b84 = ((((v80 == 1u8) && (v81 == 0u8)) && (v82 == 0u8)) && (v83 == 0u8))
+    let b85 = !b84
+    let b86 = (b48 && b85)
+    let b87 = (((((b39 && b40) || (b41 && (n2_6.shared_reference_count != 1i32))) || b45) || b47) || b86)
+    let b88 = (b48 && b84)
+    let v89 = (if b22 { n3_3.weak_reference_count.to_u32() } else { n3_1.weak_reference_count.to_u32() })
+    let b90 = (v89 == 1u32)
+    let b91 = (v89 != 1u32)
+    let b92 = (b88 && b91)
+    let b93 = (b43 && b44)
+    let b94 = (b88 && b90)
+    let b95 = (b93 || b94)
+    let b96 = ((b87 || b92) || b95)
+    let b97 = (b46 && b84)
+    let b98 = (b97 && (n3_3.weak_reference_count == 1i32))
+    let b99 = (b93 || b98)
+    let v100 = (if b19 { v50 } else { (if b18 { v80 } else { (if b22 { v80 } else { v68 }) }) })
+    let v101 = (if b19 { v53 } else { (if b18 { v69 } else { (if b22 { v69 } else { v80 }) }) })
+    let v102 = (if b19 { v55 } else { (if b18 { v81 } else { (if b22 { v81 } else { v71 }) }) })
+    let v103 = (if b19 { v57 } else { (if b18 { v72 } else { (if b22 { v72 } else { v81 }) }) })
+    let v104 = (if b19 { v59 } else { (if b18 { v82 } else { (if b22 { v82 } else { v74 }) }) })
+    let v105 = (if b19 { v61 } else { (if b18 { v75 } else { (if b22 { v75 } else { v82 }) }) })
+    let v106 = (if b19 { v63 } else { (if b18 { v83 } else { (if b22 { v83 } else { v77 }) }) })
+    let v107 = (if b19 { v65 } else { (if b18 { v78 } else { (if b22 { v78 } else { v83 }) }) })
+    let v108 = ((if b18 { v100 } else { (if b22 { v100 } else { v101 }) }).to_u32() | ((if b18 { v102 } else { (if b22 { v102 } else { v103 }) }).to_u32() << 8u32) | ((if b18 { v104 } else { (if b22 { v104 } else { v105 }) }).to_u32() << 16u32) | ((if b18 { v106 } else { (if b22 { v106 } else { v107 }) }).to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let v109 = v108.to_u8()
+    let v110 = (v108 >> 8u32).to_u8()
+    let v111 = (v108 >> 16u32).to_u8()
+    let v112 = (v108 >> 24u32).to_u8()
+    let b113 = ((((v109 == 1u8) && (v110 == 0u8)) && (v111 == 0u8)) && (v112 == 0u8))
+    let b114 = (b97 && b91)
+    let b115 = (b46 && b85)
+    let b116 = (if b36 { b32 } else { b34 })
+    let b117 = (if b14 { b116 } else { (if b13 { b116 } else { b33 }) })
+    let b118 = ((((v67 == 1u8) && (v70 == 0u8)) && (v73 == 0u8)) && (v76 == 0u8))
+    let b119 = (if b22 { b84 } else { (if b19 { b117 } else { (if b18 { b118 } else { (if b22 { b118 } else { b117 }) }) }) })
+    let b120 = (if b99 { (if b98 { b113 } else { b84 }) } else { (if b114 { b113 } else { (if b115 { b113 } else { b119 }) }) })
+    let v121 = (if b18 { n3_3.weak_reference_count.to_u32() } else { v89 }).wrapping_add(0xffffffffu32)
+    let v122 = v121.to_u8()
+    let v123 = (if b22 { v122 } else { n3_3.shared_reference_count.to_u8() })
+    let v124 = (v121 >> 8u32).to_u8()
+    let v125 = (if b22 { v124 } else { arg2_obj.my_widget_object.to_u8() })
+    let v126 = (v121 >> 16u32).to_u8()
+    let v127 = (if b22 { v126 } else { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() })
+    let v128 = (v121 >> 24u32).to_u8()
+    let v129 = (if b22 { v128 } else { n2_6.shared_reference_count.to_u8() })
+    let b130 = ((((v123 == 1u8) && (v125 == 0u8)) && (v127 == 0u8)) && (v129 == 0u8))
+    let b131 = ((((n3_3.shared_reference_count.to_u8().to_i8() == 1i8) && (arg2_obj.my_widget_object.to_u8() == 0u8)) && (arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() == 0u8)) && (n2_6.shared_reference_count.to_u8().to_i8() == 0i8))
+    let b132 = (if b99 { (if b98 { b130 } else { b131 }) } else { (if b114 { b130 } else { b131 }) })
+    let b133 = ((b96 && b120) && b132)
+    let v134 = (if b18 { v109 } else { (if b22 { v109 } else { v100 }) })
+    let v135 = (if b95 { (if b94 { v134 } else { v100 }) } else { (if b92 { v134 } else { (if b86 { v134 } else { v100 }) }) })
+    let v136 = (if b18 { v101 } else { (if b22 { v101 } else { v109 }) })
+    let v137 = (if b18 { v110 } else { (if b22 { v110 } else { v102 }) })
+    let v138 = (if b95 { (if b94 { v137 } else { v102 }) } else { (if b92 { v137 } else { (if b86 { v137 } else { v102 }) }) })
+    let v139 = (if b18 { v103 } else { (if b22 { v103 } else { v110 }) })
+    let v140 = (if b18 { v111 } else { (if b22 { v111 } else { v104 }) })
+    let v141 = (if b95 { (if b94 { v140 } else { v104 }) } else { (if b92 { v140 } else { (if b86 { v140 } else { v104 }) }) })
+    let v142 = (if b18 { v105 } else { (if b22 { v105 } else { v111 }) })
+    let v143 = (if b18 { v112 } else { (if b22 { v112 } else { v106 }) })
+    let v144 = (if b95 { (if b94 { v143 } else { v106 }) } else { (if b92 { v143 } else { (if b86 { v143 } else { v106 }) }) })
+    let v145 = (if b18 { v107 } else { (if b22 { v107 } else { v112 }) })
+    let v146 = ((if b18 { v135 } else { (if b22 { v135 } else { (if b95 { (if b94 { v136 } else { v101 }) } else { (if b92 { v136 } else { (if b86 { v136 } else { v101 }) }) }) }) }).to_u32() | ((if b18 { v138 } else { (if b22 { v138 } else { (if b95 { (if b94 { v139 } else { v103 }) } else { (if b92 { v139 } else { (if b86 { v139 } else { v103 }) }) }) }) }).to_u32() << 8u32) | ((if b18 { v141 } else { (if b22 { v141 } else { (if b95 { (if b94 { v142 } else { v105 }) } else { (if b92 { v142 } else { (if b86 { v142 } else { v105 }) }) }) }) }).to_u32() << 16u32) | ((if b18 { v144 } else { (if b22 { v144 } else { (if b95 { (if b94 { v145 } else { v107 }) } else { (if b92 { v145 } else { (if b86 { v145 } else { v107 }) }) }) }) }).to_u32() << 24u32))
+    let v147 = v146.wrapping_add(0xffffffffu32)
+    let b148 = ((((v147.to_u8() == 1u8) && ((v147 >> 8u32).to_u8() == 0u8)) && ((v147 >> 16u32).to_u8() == 0u8)) && ((v147 >> 24u32).to_u8() == 0u8))
+    let b149 = (b96 && b20)
+    let b150 = (b97 && (n3_1.weak_reference_count == 1i32))
+    let b151 = (b93 || b150)
+    let b152 = (if b14 { ((((arg2_obj.my_gc_widget_object.to_u8() == 1u8) && (arg2_obj.my_gc_widget_weak_reference_count_reference_controller.to_u8() == 0u8)) && (n3_1.shared_reference_count.to_u8().to_i8() == 0i8)) && (arg2_obj.my_widget_weak_reference_count_reference_controller.to_u8() == 0u8)) } else { ((((v52 == 1u8) && (v56 == 0u8)) && (v60 == 0u8)) && (v64 == 0u8)) })
+    let b153 = (if b19 { b152 } else { (if b18 { b152 } else { (if b22 { b152 } else { b118 }) }) })
+    let b154 = (if b22 { b153 } else { b84 })
+    let b155 = (if b151 { (if b150 { b113 } else { b84 }) } else { (if b114 { b113 } else { (if b115 { b113 } else { b154 }) }) })
+    let b156 = (if b22 { b120 } else { b155 })
+    let b157 = (b149 && b156)
+    let v158 = (if b22 { n3_3.shared_reference_count.to_u8() } else { v122 })
+    let v159 = (if b22 { arg2_obj.my_widget_object.to_u8() } else { v124 })
+    let v160 = (if b22 { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() } else { v126 })
+    let v161 = (if b22 { n2_6.shared_reference_count.to_u8() } else { v128 })
+    let b162 = ((((v158 == 1u8) && (v159 == 0u8)) && (v160 == 0u8)) && (v161 == 0u8))
+    let b163 = ((((n3_3.shared_reference_count.to_u8().to_i8() == 1i8) && (arg2_obj.my_widget_object.to_u8() == 0u8)) && (arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() == 0u8)) && (n2_6.shared_reference_count.to_u8().to_i8() == 0i8))
+    let b164 = (if b151 { (if b150 { b162 } else { b163 }) } else { (if b114 { b162 } else { b163 }) })
+    let b165 = (if b22 { b132 } else { b164 })
+    let b166 = (b157 && !b165)
+    let b167 = (b149 && !b156)
+    let b168 = (if b19 { b117 } else { (if b18 { b84 } else { b119 }) })
+    let b169 = (if b18 { b113 } else { (if b22 { b113 } else { b168 }) })
+    let b170 = (if b95 { (if b94 { b169 } else { b168 }) } else { (if b92 { b169 } else { (if b86 { b169 } else { b168 }) }) })
+    let b171 = ((b96 && b155) && b164)
+    let b172 = (if b19 { b152 } else { (if b18 { b153 } else { b154 }) })
+    let b173 = (if b18 { b172 } else { (if b22 { b172 } else { b113 }) })
+    let b174 = (if b95 { (if b94 { b173 } else { b172 }) } else { (if b92 { b173 } else { (if b86 { b173 } else { b172 }) }) })
+    let b175 = (if b22 { (if b23 { (if b8 { b34 } else { b33 }) } else { (if b133 { b148 } else { (if b166 { b148 } else { (if b167 { (if b22 { b148 } else { b170 }) } else { b170 }) }) }) }) } else { (if b2 { b152 } else { (if b171 { b148 } else { (if b166 { b148 } else { (if b167 { (if b22 { b174 } else { b148 }) } else { b174 }) }) }) }) })
+    let b176 = (b21 && b175)
+    let v177 = (if b18 { v122 } else { v123 })
+    let v178 = (if b95 { (if b94 { v177 } else { n3_3.shared_reference_count.to_u8() }) } else { (if b92 { v177 } else { n3_3.shared_reference_count.to_u8() }) })
+    let v179 = (if b18 { n3_3.shared_reference_count.to_u8() } else { v158 })
+    let v180 = (if b18 { v124 } else { v125 })
+    let v181 = (if b95 { (if b94 { v180 } else { arg2_obj.my_widget_object.to_u8() }) } else { (if b92 { v180 } else { arg2_obj.my_widget_object.to_u8() }) })
+    let v182 = (if b18 { arg2_obj.my_widget_object.to_u8() } else { v159 })
+    let v183 = (if b18 { v126 } else { v127 })
+    let v184 = (if b95 { (if b94 { v183 } else { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() }) } else { (if b92 { v183 } else { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() }) })
+    let v185 = (if b18 { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() } else { v160 })
+    let v186 = (if b18 { v128 } else { v129 })
+    let v187 = (if b95 { (if b94 { v186 } else { n2_6.shared_reference_count.to_u8() }) } else { (if b92 { v186 } else { n2_6.shared_reference_count.to_u8() }) })
+    let v188 = (if b18 { n2_6.shared_reference_count.to_u8() } else { v161 })
+    let v189 = ((if b18 { v178 } else { (if b22 { v178 } else { (if b95 { (if b94 { v179 } else { n3_3.shared_reference_count.to_u8() }) } else { (if b92 { v179 } else { n3_3.shared_reference_count.to_u8() }) }) }) }).to_u32() | ((if b18 { v181 } else { (if b22 { v181 } else { (if b95 { (if b94 { v182 } else { arg2_obj.my_widget_object.to_u8() }) } else { (if b92 { v182 } else { arg2_obj.my_widget_object.to_u8() }) }) }) }).to_u32() << 8u32) | ((if b18 { v184 } else { (if b22 { v184 } else { (if b95 { (if b94 { v185 } else { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() }) } else { (if b92 { v185 } else { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller.to_u8() }) }) }) }).to_u32() << 16u32) | ((if b18 { v187 } else { (if b22 { v187 } else { (if b95 { (if b94 { v188 } else { n2_6.shared_reference_count.to_u8() }) } else { (if b92 { v188 } else { n2_6.shared_reference_count.to_u8() }) }) }) }).to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let b190 = ((((v189.to_u8() == 1u8) && ((v189 >> 8u32).to_u8() == 0u8)) && ((v189 >> 16u32).to_u8() == 0u8)) && ((v189 >> 24u32).to_u8() == 0u8))
+    let b191 = (if b18 { ((((v122 == 1u8) && (v124 == 0u8)) && (v126 == 0u8)) && (v128 == 0u8)) } else { b130 })
+    let b192 = (if b18 { b163 } else { b162 })
+    let b193 = (if b22 { (if b23 { b131 } else { (if b133 { b190 } else { (if b166 { b190 } else { (if b95 { (if b94 { b191 } else { b131 }) } else { (if b92 { b191 } else { b131 }) }) }) }) }) } else { (if b2 { b163 } else { (if b171 { b190 } else { (if b166 { b190 } else { (if b95 { (if b94 { b192 } else { b163 }) } else { (if b92 { b192 } else { b163 }) }) }) }) }) })
+    let b194 = (b176 && !b193)
+    let b195 = (b176 && b193)
+    let b196 = ((((b15 && b19) || (b21 && !b175)) || b194) || b195)
+    let v197 = arg2.wrapping_add(360u64)
+    let b198 = ((b10 || b25) && b26)
+    let b199 = !b14
+    let b200 = (b196 && (b199 && (!b8 || b11)))
+    let b201 = !(b18 || ((if b22 { arg2_obj.my_widget_object } else { arg2_obj.my_gc_widget_object }) == 0u64))
+    let b202 = (b196 && b201)
+    let v203 = (if b18 { n3_3.object } else { (if b22 { n3_3.object } else { n3_1.object }) })
+    let v204 = (if b14 { v37 } else { (if b13 { v37 } else { arg2_obj.my_gc_widget_weak_reference_count_reference_controller }) })
+    let b205 = !b95
+    let b206 = (b205 && ((!b88 || b90) && (((!b46 || b19) || b84) && (!b47 && b45))))
+    let b207 = (b157 && b165)
+    let b208 = (b196 && (b201 && b207))
+    let b209 = (b196 && b195)
+    if heard.on && ((b196 && b14)) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -32))},${heard.thing(v197)})")
+    }
+    if heard.on && ((b196 && (b14 && b36))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(arg2_obj.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && ((b196 && (b14 && b198))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(arg2_obj.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && ((b196 && (b199 && b13))) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -32))},${heard.thing(v197)})")
+    }
+    if heard.on && ((b196 && (b199 && (b13 && b36)))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(arg2_obj.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && ((b196 && (b199 && (b13 && b198)))) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(arg2_obj.my_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && (b200) {
+        heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(4, -32))},${heard.thing(arg2.wrapping_add(376u64))})")
+    }
+    if heard.on && (b200) {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(arg2_obj.my_gc_widget_weak_reference_count_reference_controller)})")
+    }
+    if heard.on && (b202) {
+        heard.call(">FReply::CaptureMouse(${heard.thing(arg1)},${ark_place(4, -24)})")
+    }
+    if heard.on && ((b196 && (b201 && (b95 && b94)))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v203})")
+    }
+    if heard.on && ((b196 && (b201 && (b95 && !b94)))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${n2_6.object})")
+    }
+    if heard.on && ((b196 && (b201 && b95))) {
+        heard.call(">operator delete(${(if b94 { v204 } else { arg1_obj.native_reply_mouse_captor_shared_reference_count_reference_controller })})")
+    }
+    if heard.on && ((b196 && (b201 && (b205 && b92)))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v203})")
+    }
+    if heard.on && ((b196 && (b201 && b206))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${n2_6.object})")
+    }
+    if heard.on && (b208) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v203})")
+    }
+    if heard.on && (b208) {
+        heard.call(">operator delete(${v204})")
+    }
+    if heard.on && ((b196 && (b201 && (!b207 && b166)))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v203})")
+    }
+    if heard.on && (b202) {
+        heard.call(">FReply::operator%3d(${heard.thing(arg1)},${heard.thing(arg1)})")
+    }
+    if heard.on && (b209) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v203})")
+    }
+    if heard.on && (b209) {
+        heard.call(">operator delete(${v204})")
+    }
+    if heard.on && ((b196 && (!b195 && b194))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v203})")
+    }
+    if heard.on { heard.call(">FReply::FReply(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})") }
+    this.object_flags = ((if arg1_obj.native_reply_requested_mouse_pos_b_is_set { arg1_obj.native_reply_requested_mouse_pos_value_padding_pad_4 } else { n2_6.object.to_u8() }).to_u32() | ((if arg1_obj.native_reply_requested_mouse_pos_b_is_set { arg1_obj.native_reply_requested_mouse_pos_value_padding_pad_5 } else { n2_6.weak_reference_count.to_u8() }).to_u32() << 8u32) | ((if arg1_obj.native_reply_requested_mouse_pos_b_is_set { arg1_obj.native_reply_requested_mouse_pos_value_padding_pad_6 } else { n3_3.object.to_u8() }).to_u32() << 16u32) | ((if arg1_obj.native_reply_requested_mouse_pos_b_is_set { arg1_obj.native_reply_requested_mouse_pos_value_padding_pad_7 } else { n3_1.object.to_u8() }).to_u32() << 24u32))
+    ark_place(1, 0)
+}
+
+/// @derived pure-blood UWidgetBlueprintLibrary::MakeBrushFromMaterial
+pub fn u_widget_blueprint_library_make_brush_from_material(mut this: Nl_UWidgetBlueprintLibrary, arg1: u64, arg2: u64, arg3: u64, n16_0: Nl_FNameEntry, mut heard: Heard) -> u64 {
+    let round0_0: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let b1 = (arg1 == 0u64)
+    let b2 = (this.f_0x4bf2dc8 == 0u64)
+    let v3 = (if b2 { ark_place(6, 0) } else { this.f_0x4bf2dc8 })
+    let v4 = (if ((n16_0.index.to_u8() & 0x1u8) != 0u8) { round0_0.to_u32() } else { round1_0.to_u32() })
+    if heard.on && (b1) {
+        heard.call(">FSlateNoResource::FSlateNoResource(${heard.thing(ark_place(4, -136))},${heard.thing(arg1)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FSlateBrush::FSlateBrush(${heard.thing(ark_place(4, -136))},${0u64},${heard.name(0u64)},${heard.thing(ark_place(4, -200))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -328))},${10u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${20u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FName::GetNames()")
+    }
+    if heard.on && ((b1 && b2)) {
+        heard.call(">operator new(${2056u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::operator[](${heard.thing(v3)},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::GetItemPtr(${heard.thing(v3)},${0u64})")
+    }
+    if heard.on && ((b1 && (v4 != 0xfffffffau32))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v4.wrapping_add(6u32).to_u64() << 1u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FMalloc::Free(${ark_place(6, 0)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FSlateBrush::FSlateBrush(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -136))})")
+    }
+    this.internal_index = 0i32
+    this.class = 0u64
+    ark_place(1, 0)
+}
+
+/// @derived pure-blood UWidgetSwitcher::OnSlotAdded
+pub fn u_widget_switcher_on_slot_added(this: Nl_UWidgetSwitcher, arg1: u64, arg1_obj: Nl_UPanelSlot, arg1_obj_u_widget_switcher_slot: Nl_UWidgetSwitcherSlot, n1_0: Nl_SWidgetSwitcher, n1_1: Nl_SharedPointerInternals_FReferenceControllerState, mut heard: Heard) {
+    let b1 = (this.my_widget_switcher_object != 0u64)
+    let b2 = (arg1_obj_u_widget_switcher_slot.content == 0u64)
+    let v3 = (std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_top).to_u8().to_u64() | (std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_right).to_u8().to_u64() << 8u64) | (std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_bottom).to_u8().to_u64() << 16u64) | (n1_0.all_children_array_data.to_u8().to_u64() << 24u64) | (n1_0.all_children_array_room.to_u8().to_u64() << 32u64) | (n1_0.all_children_array_count.to_u8().to_u64() << 40u64) | (n1_1.object.to_u8().to_u64() << 48u64) | (n1_1.weak_reference_count.to_u8().to_u64() << 56u64))
+    let v4 = ((if b2 { std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_top).to_u8() } else { std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_top).to_u8() }).to_u64() | ((if b2 { std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_right).to_u8() } else { std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_right).to_u8() }).to_u64() << 8u64) | ((if b2 { std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_bottom).to_u8() } else { std.f32.to_bits(arg1_obj_u_widget_switcher_slot.padding_bottom).to_u8() }).to_u64() << 16u64) | ((if b2 { n1_0.all_children_array_data.to_u8() } else { n1_0.all_children_array_data.to_u8() }).to_u64() << 24u64) | ((if b2 { n1_0.all_children_array_room.to_u8() } else { n1_0.all_children_array_room.to_u8() }).to_u64() << 32u64) | ((if b2 { n1_0.all_children_array_count.to_u8() } else { n1_0.all_children_array_count.to_u8() }).to_u64() << 40u64) | ((if b2 { n1_1.object.to_u8() } else { n1_1.object.to_u8() }).to_u64() << 48u64) | ((if b2 { n1_1.weak_reference_count.to_u8() } else { n1_1.weak_reference_count.to_u8() }).to_u64() << 56u64))
+    if heard.on && (b1) {
+        heard.call(">Cast<UWidgetSwitcherSlot%3e(${heard.thing(arg1)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UWidgetSwitcherSlot::BuildSlot(${heard.thing((if ((arg1 == 0u64) || (arg1_obj.class == 0u64)) { 0u64 } else { arg1 }))},${ark_place(4, -24)})")
+    }
+    if heard.on && ((b1 && (arg1_obj_u_widget_switcher_slot.content != 0u64))) {
+        heard.call(">UWidget::TakeWidget(${arg1_obj_u_widget_switcher_slot.content},${ark_place(4, -168)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5b??$$?0UFLinearColor@@@?$$TAttribute@UFLinearColor@@@@QEAA@AEBUFLinearColor@@@Z/+3%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">SWidgetSwitcher::AddSlot(${heard.thing(this.my_widget_switcher_object)},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">operator new(${64u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TAttribute<FMargin%3e::TAttribute<FMargin%3e(${heard.thing(ark_place(6, 32))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTPanelChildren<FSimpleSlot%3e::Add/+6%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()")
+    }
+    if heard.on && ((b1 && (n1_0.all_children_array_room.to_u32().wrapping_sub(n1_0.all_children_array_count.to_u32()) == 0u32))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${n1_0.all_children_array_data},${(this.my_widget_switcher_object.to_u32().wrapping_add(528u32).to_u64() << 3u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FSlotBase::AttachWidget(${ark_place(6, 0)},${(if b2 { ark_place(4, -184) } else { 0u64 })})")
+    }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v3})") }
+    if heard.on { heard.call(">operator delete()") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v3})") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v4})") }
+    if heard.on { heard.call(">operator delete()") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${v4})") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${n1_1.object})") }
+    if heard.on { heard.call(">operator delete(${this.my_widget_switcher_shared_reference_count_reference_controller})") }
+    if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${n1_1.object})") }
+}
+
+/// @derived pure-blood UWidgetTree::GetAllWidgets
+pub fn u_widget_tree_get_all_widgets(this: Nl_UWidgetTree, arg1: u64, n1_0: Nl_UPanelWidget, n15_2: Nl_UPanelSlot, n17_3: Nl_UPanelSlot, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()") }
+    if heard.on && (((this.internal_index.to_u8().to_u32() | (this.internal_index.to_u8().to_u32() << 8u32) | (this.internal_index.to_u8().to_u32() << 16u32) | (this.internal_index.to_u8().to_u32() << 24u32)).wrapping_sub((this.object_flags.to_u8().to_u32() | (this.object_flags.to_u8().to_u32() << 8u32) | (this.object_flags.to_u8().to_u32() << 16u32) | (this.object_flags.to_u8().to_u32() << 24u32))) == 0u32)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${(this.root_widget.to_u8().to_u64() | (n1_0.slots_count.to_u8().to_u64() << 8u64) | (n1_0.slots_data.to_u8().to_u64() << 16u64) | (n15_2.value.to_u8().to_u64() << 24u64) | (n17_3.content.to_u8().to_u64() << 32u64) | (this.f_0x5.to_u64() << 40u64) | (this.f_0x6.to_u64() << 48u64) | (this.f_0x7.to_u64() << 56u64))},${((arg1 & 0x1fffffffffffffffu64) << 3u64)})")
+    }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">UWidgetTree::GetChildWidgets(${heard.thing(ark_place(1, 0))},${heard.thing(this.root_widget)},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">Cast<UPanelWidget%3e(${heard.thing(this.root_widget)})") }
+}

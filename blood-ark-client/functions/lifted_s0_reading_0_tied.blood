@@ -1,0 +1,575 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_reading_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_reading_0_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterGameState::Serialize" => {
+            let this = Nl_AShooterGameState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_UClass {}
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = Nl_UObject {}
+            let n13_5 = Nl_UObject {}
+            let n13_18 = Nl_UStruct {}
+            a_shooter_game_state_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_5, n13_18, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("-")
+        }
+        "FAutomationTestBase::AddError" => {
+            let this = Nl_FAutomationTestBase { b_suppress_logs: f.bool(["this.bSuppressLogs"]), execution_info_errors_data: f.thing(["this.ExecutionInfo.Errors#data"]), execution_info_errors_room: f.number(["this.ExecutionInfo.Errors#max"]).to_i32(), execution_info_errors_count: f.number(["this.ExecutionInfo.Errors#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            f_automation_test_base_add_error(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.ExecutionInfo.Errors#data"], f.heard.thing(this.execution_info_errors_data))
+            f.put(["this.ExecutionInfo.Errors#num"], "${this.execution_info_errors_count}")
+            f.put(["this.ExecutionInfo.Errors#max"], "${this.execution_info_errors_room}")
+            f.give("-")
+        }
+        "FChunkCacheWorker::RequestChunk" => {
+            let this = Nl_FChunkCacheWorker { request_queue_count: f.number(["this.RequestQueue#num"]).to_i32(), request_queue_room: f.number(["this.RequestQueue#max"]).to_i32(), request_queue_data: f.number(["this.RequestQueue#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = f_chunk_cache_worker_request_chunk(mut this, arg1, mut f.heard)
+            f.put(["this.RequestQueue#data"], f.heard.thing(this.request_queue_data))
+            f.put(["this.RequestQueue#num"], "${this.request_queue_count}")
+            f.put(["this.RequestQueue#max"], "${this.request_queue_room}")
+            f.give(f.heard.thing(given))
+        }
+        "FCustomVersionContainer::SetVersion" => {
+            let this = Nl_FCustomVersionContainer { versions_data: f.thing(["this.Versions#data"]), versions_count: f.number(["this.Versions#num"]).to_i32(), versions_room: f.number(["this.Versions#max"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = Nl_FGuid { b: f.number(["arg0.B"]).to_u32(), c: f.number(["arg0.C"]).to_u32(), d: f.number(["arg0.D"]).to_u32(), a: f.number(["arg0.A"]).to_u32() }
+            let arg3_obj = Nl_FString { data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32(), room: f.number(["arg2#max"]).to_i32() }
+            let n1_5 = Nl_FCustomVersion {}
+            let arr_727_u64: Vec<u64> = []
+            let arr_860_u64: Vec<u64> = []
+            f_custom_version_container_set_version(mut this, arg1, arg3, arg1_obj, arg3_obj, n1_5, arr_727_u64, arr_860_u64, mut f.heard)
+            f.put(["this.Versions#data"], f.heard.thing(this.versions_data))
+            f.put(["this.Versions#num"], "${this.versions_count}")
+            f.put(["this.Versions#max"], "${this.versions_room}")
+            f.give("-")
+        }
+        "FDuplicateDataWriter::Serialize" => {
+            let this = Nl_FDuplicateDataWriter { offset: f.number(["this.Offset"]).to_i64(), object_data: f.thing(["this.ObjectData"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = Nl_TArray_unsigned_char_TSizedDefaultAllocator_32 {}
+            f_duplicate_data_writer_serialize(mut this, arg1, arg2, n1_0, mut f.heard)
+            f.put(["this.Offset"], "${this.offset}")
+            f.give("-")
+        }
+        "FGenericPlatformProcess::GetModulesDirectory" => {
+            let this = Nl_FGenericPlatformProcess {  }
+            let given = f_generic_platform_process_get_modules_directory(this, mut f.heard)
+            f.give("${given}")
+        }
+        "FLazyObjectPtr::PossiblySerializeObjectGuid" => {
+            let this = Nl_FLazyObjectPtr { object_id_guid_c: f.number(["this.ObjectID.Guid.C"]).to_u32(), object_id_guid_b: f.number(["this.ObjectID.Guid.B"]).to_u32(), tag_at_last_test: f.number(["this.TagAtLastTest"]).to_i32(), object_id_guid_a: f.number(["this.ObjectID.Guid.A"]).to_u32() }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = Nl_FArchive {}
+            f_lazy_object_ptr_possibly_serialize_object_guid(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FMaterialResource::GetAdditionalIncludes" => {
+            let this = Nl_FMaterialResource { material: f.thing(["this.Material"]) }
+            let arg1 = f.number(["arg0"])
+            let given = f_material_resource_get_additional_includes(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FObjectInfo::Serialize" => {
+            let this = Nl_FObjectInfo { asset: f.thing(["this.Asset"]), actor_to_spawn: f.thing(["this.ActorToSpawn"]), height_offset: f.f32(["this.HeightOffset"]), radius: f.f32(["this.Radius"]), b_align_to_ground_normal: f.bool(["this.bAlignToGroundNormal"]), minimum_probability: f.f32(["this.MinimumProbability"]), maximum_scale: f.f32(["this.MaximumScale"]), minimum_scale: f.f32(["this.MinimumScale"]), b_random_yaw: f.bool(["this.bRandomYaw"]), b_scale_by_foliage_settings: f.bool(["this.bScaleByFoliageSettings"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = Nl_UObjectBaseUtility {}
+            let n13_1 = Nl_UClass {}
+            let n13_3 = Nl_UObjectBaseUtility {}
+            let n18_5 = Nl_UObject {}
+            let n1_10 = Nl_UClass {}
+            let n98_11 = Nl_UClass {}
+            let n98_13 = Nl_UObjectBaseUtility {}
+            let n102_15 = Nl_UObject {}
+            let arr_414_u32: Vec<u32> = []
+            let arr_414_u64: Vec<u64> = []
+            let arr_1108_u32: Vec<u32> = []
+            let arr_10737_u32: Vec<u32> = []
+            let arr_1108_u64: Vec<u64> = []
+            let arr_10737_u64: Vec<u64> = []
+            f_object_info_serialize(mut this, arg1, arg1_obj, n1_0, n13_1, n13_3, n18_5, n1_10, n98_11, n98_13, n102_15, arr_414_u32, arr_414_u64, arr_1108_u32, arr_10737_u32, arr_1108_u64, arr_10737_u64, mut f.heard)
+            f.put(["this.Asset"], f.heard.thing(this.asset))
+            f.put(["this.ActorToSpawn"], f.heard.thing(this.actor_to_spawn))
+            f.put(["this.HeightOffset"], f.heard.f32(this.height_offset))
+            f.put(["this.Radius"], f.heard.f32(this.radius))
+            f.put(["this.MinimumProbability"], f.heard.f32(this.minimum_probability))
+            f.put(["this.MinimumScale"], f.heard.f32(this.minimum_scale))
+            f.put(["this.MaximumScale"], f.heard.f32(this.maximum_scale))
+            f.put(["this.bAlignToGroundNormal"], if this.b_align_to_ground_normal { "T" } else { "F" })
+            f.put(["this.bRandomYaw"], if this.b_random_yaw { "T" } else { "F" })
+            f.put(["this.bScaleByFoliageSettings"], if this.b_scale_by_foliage_settings { "T" } else { "F" })
+            f.give("-")
+        }
+        "FOutputDeviceRedirector::IsRedirectingTo" => {
+            let this = Nl_FOutputDeviceRedirector { output_devices_data: f.thing(["this.OutputDevices#data"]), output_devices_count: f.number(["this.OutputDevices#num"]).to_i32() }
+            let given = f_output_device_redirector_is_redirecting_to(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPackageName::GetLongPackagePath" => {
+            let this = Nl_FPackageName {  }
+            let arg1_obj = Nl_FString {}
+            let given = f_package_name_get_long_package_path(this, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "FPackageName::IsShortPackageName#1" => {
+            let this = Nl_FPackageName { count: f.number(["this#num"]).to_i32() }
+            let given = f_package_name_is_short_package_name_1(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPackageName::IsShortPackageName#2" => {
+            let this = Nl_FPackageName {  }
+            let given = f_package_name_is_short_package_name_2(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPakReaderPolicy<FPakSimpleEncryption>::Serialize" => {
+            let this = Nl_FPakReaderPolicy_FPakSimpleEncryption {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            f_pak_reader_policy_f_pak_simple_encryption_serialize(this, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "FPaths::ChangeExtension" => {
+            let this = Nl_FPaths {  }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = Nl_FString {}
+            let given = f_paths_change_extension(this, arg1, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "FPluginManager::ConfigureEnabledPlugins" => {
+            let this = Nl_FPluginManager { b_have_configured_enabled_plugins: f.bool(["this.bHaveConfiguredEnabledPlugins"]), b_have_all_required_plugins: f.bool(["this.bHaveAllRequiredPlugins"]), content_folders_count: f.number(["this.ContentFolders#num"]).to_i32(), content_folders_room: f.number(["this.ContentFolders#max"]).to_i32(), content_folders_data: f.number(["this.ContentFolders#data"]) }
+            let given = f_plugin_manager_configure_enabled_plugins(mut this, mut f.heard)
+            f.put(["this.ContentFolders#data"], f.heard.thing(this.content_folders_data))
+            f.put(["this.ContentFolders#num"], "${this.content_folders_count}")
+            f.put(["this.ContentFolders#max"], "${this.content_folders_room}")
+            f.put(["this.bHaveConfiguredEnabledPlugins"], if this.b_have_configured_enabled_plugins { "T" } else { "F" })
+            f.put(["this.bHaveAllRequiredPlugins"], if this.b_have_all_required_plugins { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPostProcessBloomUpPS_ES2::Serialize" => {
+            let this = Nl_FPostProcessBloomUpPS_ES2 { postprocess_parameter_bilinear_texture_sampler0_base_index: f.number(["this.PostprocessParameter.BilinearTextureSampler0.BaseIndex"]).to_u16(), postprocess_parameter_bilinear_texture_sampler0_num_resources: f.number(["this.PostprocessParameter.BilinearTextureSampler0.NumResources"]).to_u16(), postprocess_parameter_bilinear_texture_sampler1_base_index: f.number(["this.PostprocessParameter.BilinearTextureSampler1.BaseIndex"]).to_u16(), postprocess_parameter_bilinear_texture_sampler1_num_resources: f.number(["this.PostprocessParameter.BilinearTextureSampler1.NumResources"]).to_u16(), postprocess_parameter_viewport_size_base_index: f.number(["this.PostprocessParameter.ViewportSize.BaseIndex"]).to_u16(), postprocess_parameter_viewport_size_num_bytes: f.number(["this.PostprocessParameter.ViewportSize.NumBytes"]).to_u16(), postprocess_parameter_viewport_size_buffer_index: f.number(["this.PostprocessParameter.ViewportSize.BufferIndex"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_base_index: f.number(["this.PostprocessParameter.ScreenPosToPixel.BaseIndex"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_num_bytes: f.number(["this.PostprocessParameter.ScreenPosToPixel.NumBytes"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_buffer_index: f.number(["this.PostprocessParameter.ScreenPosToPixel.BufferIndex"]).to_u16(), postprocess_parameter_viewport_rect_base_index: f.number(["this.PostprocessParameter.ViewportRect.BaseIndex"]).to_u16(), postprocess_parameter_viewport_rect_num_bytes: f.number(["this.PostprocessParameter.ViewportRect.NumBytes"]).to_u16(), postprocess_parameter_viewport_rect_buffer_index: f.number(["this.PostprocessParameter.ViewportRect.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BufferIndex"]).to_u16(), tint_a_base_index: f.number(["this.TintA.BaseIndex"]).to_u16(), tint_a_num_bytes: f.number(["this.TintA.NumBytes"]).to_u16(), tint_a_buffer_index: f.number(["this.TintA.BufferIndex"]).to_u16(), tint_b_base_index: f.number(["this.TintB.BaseIndex"]).to_u16(), tint_b_num_bytes: f.number(["this.TintB.NumBytes"]).to_u16(), tint_b_buffer_index: f.number(["this.TintB.BufferIndex"]).to_u16() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FArchive { ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let given = f_post_process_bloom_up_ps_es2_serialize(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.PostprocessParameter.ViewportSize.BufferIndex"], "${this.postprocess_parameter_viewport_size_buffer_index}")
+            f.put(["this.PostprocessParameter.ViewportSize.BaseIndex"], "${this.postprocess_parameter_viewport_size_base_index}")
+            f.put(["this.PostprocessParameter.ViewportSize.NumBytes"], "${this.postprocess_parameter_viewport_size_num_bytes}")
+            f.put(["this.PostprocessParameter.ViewportRect.BufferIndex"], "${this.postprocess_parameter_viewport_rect_buffer_index}")
+            f.put(["this.PostprocessParameter.ViewportRect.BaseIndex"], "${this.postprocess_parameter_viewport_rect_base_index}")
+            f.put(["this.PostprocessParameter.ViewportRect.NumBytes"], "${this.postprocess_parameter_viewport_rect_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.0.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_0_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.1.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_1_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.2.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_2_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.3.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_3_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.4.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_4_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.5.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_5_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.6.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_6_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.0.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_0_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.1.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_1_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.2.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_2_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.3.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_3_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.4.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_4_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.5.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_5_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.6.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_6_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.0.NumResources"], "${this.postprocess_parameter_postprocess_input_new_0_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.1.NumResources"], "${this.postprocess_parameter_postprocess_input_new_1_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.2.NumResources"], "${this.postprocess_parameter_postprocess_input_new_2_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.3.NumResources"], "${this.postprocess_parameter_postprocess_input_new_3_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.4.NumResources"], "${this.postprocess_parameter_postprocess_input_new_4_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.5.NumResources"], "${this.postprocess_parameter_postprocess_input_new_5_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.6.NumResources"], "${this.postprocess_parameter_postprocess_input_new_6_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_0_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.0.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_0_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_1_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.1.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_1_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_2_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.2.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_2_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_3_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.3.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_3_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_4_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.4.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_4_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_5_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.5.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_5_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_6_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.6.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_6_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_0_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_0_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_0_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_1_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_1_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_1_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_2_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_2_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_2_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_3_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_3_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_3_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_4_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_4_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_4_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_5_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_5_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_5_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_6_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_6_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_6_num_bytes}")
+            f.put(["this.PostprocessParameter.ScreenPosToPixel.BufferIndex"], "${this.postprocess_parameter_screen_pos_to_pixel_buffer_index}")
+            f.put(["this.PostprocessParameter.ScreenPosToPixel.BaseIndex"], "${this.postprocess_parameter_screen_pos_to_pixel_base_index}")
+            f.put(["this.PostprocessParameter.ScreenPosToPixel.NumBytes"], "${this.postprocess_parameter_screen_pos_to_pixel_num_bytes}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler0.BaseIndex"], "${this.postprocess_parameter_bilinear_texture_sampler0_base_index}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler0.NumResources"], "${this.postprocess_parameter_bilinear_texture_sampler0_num_resources}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler1.BaseIndex"], "${this.postprocess_parameter_bilinear_texture_sampler1_base_index}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler1.NumResources"], "${this.postprocess_parameter_bilinear_texture_sampler1_num_resources}")
+            f.put(["this.TintA.BufferIndex"], "${this.tint_a_buffer_index}")
+            f.put(["this.TintA.BaseIndex"], "${this.tint_a_base_index}")
+            f.put(["this.TintA.NumBytes"], "${this.tint_a_num_bytes}")
+            f.put(["this.TintB.BufferIndex"], "${this.tint_b_buffer_index}")
+            f.put(["this.TintB.BaseIndex"], "${this.tint_b_base_index}")
+            f.put(["this.TintB.NumBytes"], "${this.tint_b_num_bytes}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPostProcessTonemapPS_ES2<1>::Serialize" => {
+            let this = Nl_FPostProcessTonemapPS_ES2_1 { postprocess_parameter_bilinear_texture_sampler0_base_index: f.number(["this.PostprocessParameter.BilinearTextureSampler0.BaseIndex"]).to_u16(), postprocess_parameter_bilinear_texture_sampler0_num_resources: f.number(["this.PostprocessParameter.BilinearTextureSampler0.NumResources"]).to_u16(), postprocess_parameter_bilinear_texture_sampler1_base_index: f.number(["this.PostprocessParameter.BilinearTextureSampler1.BaseIndex"]).to_u16(), postprocess_parameter_bilinear_texture_sampler1_num_resources: f.number(["this.PostprocessParameter.BilinearTextureSampler1.NumResources"]).to_u16(), postprocess_parameter_viewport_size_base_index: f.number(["this.PostprocessParameter.ViewportSize.BaseIndex"]).to_u16(), postprocess_parameter_viewport_size_num_bytes: f.number(["this.PostprocessParameter.ViewportSize.NumBytes"]).to_u16(), postprocess_parameter_viewport_size_buffer_index: f.number(["this.PostprocessParameter.ViewportSize.BufferIndex"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_base_index: f.number(["this.PostprocessParameter.ScreenPosToPixel.BaseIndex"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_num_bytes: f.number(["this.PostprocessParameter.ScreenPosToPixel.NumBytes"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_buffer_index: f.number(["this.PostprocessParameter.ScreenPosToPixel.BufferIndex"]).to_u16(), postprocess_parameter_viewport_rect_base_index: f.number(["this.PostprocessParameter.ViewportRect.BaseIndex"]).to_u16(), postprocess_parameter_viewport_rect_num_bytes: f.number(["this.PostprocessParameter.ViewportRect.NumBytes"]).to_u16(), postprocess_parameter_viewport_rect_buffer_index: f.number(["this.PostprocessParameter.ViewportRect.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BufferIndex"]).to_u16(), color_scale0_base_index: f.number(["this.ColorScale0.BaseIndex"]).to_u16(), color_scale0_num_bytes: f.number(["this.ColorScale0.NumBytes"]).to_u16(), color_scale0_buffer_index: f.number(["this.ColorScale0.BufferIndex"]).to_u16(), color_scale1_base_index: f.number(["this.ColorScale1.BaseIndex"]).to_u16(), color_scale1_num_bytes: f.number(["this.ColorScale1.NumBytes"]).to_u16(), color_scale1_buffer_index: f.number(["this.ColorScale1.BufferIndex"]).to_u16(), inverse_gamma_base_index: f.number(["this.InverseGamma.BaseIndex"]).to_u16(), inverse_gamma_num_bytes: f.number(["this.InverseGamma.NumBytes"]).to_u16(), inverse_gamma_buffer_index: f.number(["this.InverseGamma.BufferIndex"]).to_u16(), tex_scale_base_index: f.number(["this.TexScale.BaseIndex"]).to_u16(), tex_scale_num_bytes: f.number(["this.TexScale.NumBytes"]).to_u16(), tex_scale_buffer_index: f.number(["this.TexScale.BufferIndex"]).to_u16(), grain_scale_bias_jitter_base_index: f.number(["this.GrainScaleBiasJitter.BaseIndex"]).to_u16(), grain_scale_bias_jitter_num_bytes: f.number(["this.GrainScaleBiasJitter.NumBytes"]).to_u16(), grain_scale_bias_jitter_buffer_index: f.number(["this.GrainScaleBiasJitter.BufferIndex"]).to_u16(), vignette_color_intensity_base_index: f.number(["this.VignetteColorIntensity.BaseIndex"]).to_u16(), vignette_color_intensity_num_bytes: f.number(["this.VignetteColorIntensity.NumBytes"]).to_u16(), vignette_color_intensity_buffer_index: f.number(["this.VignetteColorIntensity.BufferIndex"]).to_u16(), color_matrix_r_color_curve_cd1_base_index: f.number(["this.ColorMatrixR_ColorCurveCd1.BaseIndex"]).to_u16(), color_matrix_r_color_curve_cd1_num_bytes: f.number(["this.ColorMatrixR_ColorCurveCd1.NumBytes"]).to_u16(), color_matrix_r_color_curve_cd1_buffer_index: f.number(["this.ColorMatrixR_ColorCurveCd1.BufferIndex"]).to_u16(), color_matrix_g_color_curve_cd3_cm3_base_index: f.number(["this.ColorMatrixG_ColorCurveCd3Cm3.BaseIndex"]).to_u16(), color_matrix_g_color_curve_cd3_cm3_num_bytes: f.number(["this.ColorMatrixG_ColorCurveCd3Cm3.NumBytes"]).to_u16(), color_matrix_g_color_curve_cd3_cm3_buffer_index: f.number(["this.ColorMatrixG_ColorCurveCd3Cm3.BufferIndex"]).to_u16(), color_matrix_b_color_curve_cm2_base_index: f.number(["this.ColorMatrixB_ColorCurveCm2.BaseIndex"]).to_u16(), color_matrix_b_color_curve_cm2_num_bytes: f.number(["this.ColorMatrixB_ColorCurveCm2.NumBytes"]).to_u16(), color_matrix_b_color_curve_cm2_buffer_index: f.number(["this.ColorMatrixB_ColorCurveCm2.BufferIndex"]).to_u16(), color_curve_cm0_cd0_cd2_ch0_cm1_ch3_base_index: f.number(["this.ColorCurve_Cm0Cd0_Cd2_Ch0Cm1_Ch3.BaseIndex"]).to_u16(), color_curve_cm0_cd0_cd2_ch0_cm1_ch3_num_bytes: f.number(["this.ColorCurve_Cm0Cd0_Cd2_Ch0Cm1_Ch3.NumBytes"]).to_u16(), color_curve_cm0_cd0_cd2_ch0_cm1_ch3_buffer_index: f.number(["this.ColorCurve_Cm0Cd0_Cd2_Ch0Cm1_Ch3.BufferIndex"]).to_u16(), color_curve_ch1_ch2_base_index: f.number(["this.ColorCurve_Ch1_Ch2.BaseIndex"]).to_u16(), color_curve_ch1_ch2_num_bytes: f.number(["this.ColorCurve_Ch1_Ch2.NumBytes"]).to_u16(), color_curve_ch1_ch2_buffer_index: f.number(["this.ColorCurve_Ch1_Ch2.BufferIndex"]).to_u16(), color_shadow_luma_base_index: f.number(["this.ColorShadow_Luma.BaseIndex"]).to_u16(), color_shadow_luma_num_bytes: f.number(["this.ColorShadow_Luma.NumBytes"]).to_u16(), color_shadow_luma_buffer_index: f.number(["this.ColorShadow_Luma.BufferIndex"]).to_u16(), color_shadow_tint1_base_index: f.number(["this.ColorShadow_Tint1.BaseIndex"]).to_u16(), color_shadow_tint1_num_bytes: f.number(["this.ColorShadow_Tint1.NumBytes"]).to_u16(), color_shadow_tint1_buffer_index: f.number(["this.ColorShadow_Tint1.BufferIndex"]).to_u16(), color_shadow_tint2_base_index: f.number(["this.ColorShadow_Tint2.BaseIndex"]).to_u16(), color_shadow_tint2_num_bytes: f.number(["this.ColorShadow_Tint2.NumBytes"]).to_u16(), color_shadow_tint2_buffer_index: f.number(["this.ColorShadow_Tint2.BufferIndex"]).to_u16(), overlay_color_base_index: f.number(["this.OverlayColor.BaseIndex"]).to_u16(), overlay_color_num_bytes: f.number(["this.OverlayColor.NumBytes"]).to_u16(), overlay_color_buffer_index: f.number(["this.OverlayColor.BufferIndex"]).to_u16() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FArchive { ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let given = f_post_process_tonemap_ps_es2_1_serialize(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.PostprocessParameter.ViewportSize.BufferIndex"], "${this.postprocess_parameter_viewport_size_buffer_index}")
+            f.put(["this.PostprocessParameter.ViewportSize.BaseIndex"], "${this.postprocess_parameter_viewport_size_base_index}")
+            f.put(["this.PostprocessParameter.ViewportSize.NumBytes"], "${this.postprocess_parameter_viewport_size_num_bytes}")
+            f.put(["this.PostprocessParameter.ViewportRect.BufferIndex"], "${this.postprocess_parameter_viewport_rect_buffer_index}")
+            f.put(["this.PostprocessParameter.ViewportRect.BaseIndex"], "${this.postprocess_parameter_viewport_rect_base_index}")
+            f.put(["this.PostprocessParameter.ViewportRect.NumBytes"], "${this.postprocess_parameter_viewport_rect_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.0.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_0_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.1.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_1_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.2.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_2_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.3.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_3_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.4.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_4_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.5.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_5_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameter.6.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_6_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.0.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_0_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.1.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_1_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.2.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_2_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.3.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_3_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.4.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_4_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.5.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_5_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputParameterSampler.6.NumResources"], "${this.postprocess_parameter_postprocess_input_parameter_sampler_6_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.0.NumResources"], "${this.postprocess_parameter_postprocess_input_new_0_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.1.NumResources"], "${this.postprocess_parameter_postprocess_input_new_1_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.2.NumResources"], "${this.postprocess_parameter_postprocess_input_new_2_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.3.NumResources"], "${this.postprocess_parameter_postprocess_input_new_3_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.4.NumResources"], "${this.postprocess_parameter_postprocess_input_new_4_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.5.NumResources"], "${this.postprocess_parameter_postprocess_input_new_5_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_new_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputNew.6.NumResources"], "${this.postprocess_parameter_postprocess_input_new_6_num_resources}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_0_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_0_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.0.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_0_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_1_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_1_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.1.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_1_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_2_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_2_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.2.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_2_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_3_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_3_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.3.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_3_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_4_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_4_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.4.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_4_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_5_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_5_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.5.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_5_num_bytes}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BufferIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_6_buffer_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BaseIndex"], "${this.postprocess_parameter_postprocess_input_size_parameter_6_base_index}")
+            f.put(["this.PostprocessParameter.PostprocessInputSizeParameter.6.NumBytes"], "${this.postprocess_parameter_postprocess_input_size_parameter_6_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_0_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_0_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_0_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_1_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_1_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_1_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_2_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_2_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_2_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_3_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_3_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_3_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_4_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_4_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_4_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_5_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_5_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_5_num_bytes}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BufferIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_6_buffer_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BaseIndex"], "${this.postprocess_parameter_post_process_input_min_max_parameter_6_base_index}")
+            f.put(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.NumBytes"], "${this.postprocess_parameter_post_process_input_min_max_parameter_6_num_bytes}")
+            f.put(["this.PostprocessParameter.ScreenPosToPixel.BufferIndex"], "${this.postprocess_parameter_screen_pos_to_pixel_buffer_index}")
+            f.put(["this.PostprocessParameter.ScreenPosToPixel.BaseIndex"], "${this.postprocess_parameter_screen_pos_to_pixel_base_index}")
+            f.put(["this.PostprocessParameter.ScreenPosToPixel.NumBytes"], "${this.postprocess_parameter_screen_pos_to_pixel_num_bytes}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler0.BaseIndex"], "${this.postprocess_parameter_bilinear_texture_sampler0_base_index}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler0.NumResources"], "${this.postprocess_parameter_bilinear_texture_sampler0_num_resources}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler1.BaseIndex"], "${this.postprocess_parameter_bilinear_texture_sampler1_base_index}")
+            f.put(["this.PostprocessParameter.BilinearTextureSampler1.NumResources"], "${this.postprocess_parameter_bilinear_texture_sampler1_num_resources}")
+            f.put(["this.ColorScale0.BufferIndex"], "${this.color_scale0_buffer_index}")
+            f.put(["this.ColorScale0.BaseIndex"], "${this.color_scale0_base_index}")
+            f.put(["this.ColorScale0.NumBytes"], "${this.color_scale0_num_bytes}")
+            f.put(["this.ColorScale1.BufferIndex"], "${this.color_scale1_buffer_index}")
+            f.put(["this.ColorScale1.BaseIndex"], "${this.color_scale1_base_index}")
+            f.put(["this.ColorScale1.NumBytes"], "${this.color_scale1_num_bytes}")
+            f.put(["this.TexScale.BufferIndex"], "${this.tex_scale_buffer_index}")
+            f.put(["this.TexScale.BaseIndex"], "${this.tex_scale_base_index}")
+            f.put(["this.TexScale.NumBytes"], "${this.tex_scale_num_bytes}")
+            f.put(["this.GrainScaleBiasJitter.BufferIndex"], "${this.grain_scale_bias_jitter_buffer_index}")
+            f.put(["this.GrainScaleBiasJitter.BaseIndex"], "${this.grain_scale_bias_jitter_base_index}")
+            f.put(["this.GrainScaleBiasJitter.NumBytes"], "${this.grain_scale_bias_jitter_num_bytes}")
+            f.put(["this.InverseGamma.BufferIndex"], "${this.inverse_gamma_buffer_index}")
+            f.put(["this.InverseGamma.BaseIndex"], "${this.inverse_gamma_base_index}")
+            f.put(["this.InverseGamma.NumBytes"], "${this.inverse_gamma_num_bytes}")
+            f.put(["this.VignetteColorIntensity.BufferIndex"], "${this.vignette_color_intensity_buffer_index}")
+            f.put(["this.VignetteColorIntensity.BaseIndex"], "${this.vignette_color_intensity_base_index}")
+            f.put(["this.VignetteColorIntensity.NumBytes"], "${this.vignette_color_intensity_num_bytes}")
+            f.put(["this.ColorMatrixR_ColorCurveCd1.BufferIndex"], "${this.color_matrix_r_color_curve_cd1_buffer_index}")
+            f.put(["this.ColorMatrixR_ColorCurveCd1.BaseIndex"], "${this.color_matrix_r_color_curve_cd1_base_index}")
+            f.put(["this.ColorMatrixR_ColorCurveCd1.NumBytes"], "${this.color_matrix_r_color_curve_cd1_num_bytes}")
+            f.put(["this.ColorMatrixG_ColorCurveCd3Cm3.BufferIndex"], "${this.color_matrix_g_color_curve_cd3_cm3_buffer_index}")
+            f.put(["this.ColorMatrixG_ColorCurveCd3Cm3.BaseIndex"], "${this.color_matrix_g_color_curve_cd3_cm3_base_index}")
+            f.put(["this.ColorMatrixG_ColorCurveCd3Cm3.NumBytes"], "${this.color_matrix_g_color_curve_cd3_cm3_num_bytes}")
+            f.put(["this.ColorMatrixB_ColorCurveCm2.BufferIndex"], "${this.color_matrix_b_color_curve_cm2_buffer_index}")
+            f.put(["this.ColorMatrixB_ColorCurveCm2.BaseIndex"], "${this.color_matrix_b_color_curve_cm2_base_index}")
+            f.put(["this.ColorMatrixB_ColorCurveCm2.NumBytes"], "${this.color_matrix_b_color_curve_cm2_num_bytes}")
+            f.put(["this.ColorCurve_Cm0Cd0_Cd2_Ch0Cm1_Ch3.BufferIndex"], "${this.color_curve_cm0_cd0_cd2_ch0_cm1_ch3_buffer_index}")
+            f.put(["this.ColorCurve_Cm0Cd0_Cd2_Ch0Cm1_Ch3.BaseIndex"], "${this.color_curve_cm0_cd0_cd2_ch0_cm1_ch3_base_index}")
+            f.put(["this.ColorCurve_Cm0Cd0_Cd2_Ch0Cm1_Ch3.NumBytes"], "${this.color_curve_cm0_cd0_cd2_ch0_cm1_ch3_num_bytes}")
+            f.put(["this.ColorCurve_Ch1_Ch2.BufferIndex"], "${this.color_curve_ch1_ch2_buffer_index}")
+            f.put(["this.ColorCurve_Ch1_Ch2.BaseIndex"], "${this.color_curve_ch1_ch2_base_index}")
+            f.put(["this.ColorCurve_Ch1_Ch2.NumBytes"], "${this.color_curve_ch1_ch2_num_bytes}")
+            f.put(["this.ColorShadow_Luma.BufferIndex"], "${this.color_shadow_luma_buffer_index}")
+            f.put(["this.ColorShadow_Luma.BaseIndex"], "${this.color_shadow_luma_base_index}")
+            f.put(["this.ColorShadow_Luma.NumBytes"], "${this.color_shadow_luma_num_bytes}")
+            f.put(["this.ColorShadow_Tint1.BufferIndex"], "${this.color_shadow_tint1_buffer_index}")
+            f.put(["this.ColorShadow_Tint1.BaseIndex"], "${this.color_shadow_tint1_base_index}")
+            f.put(["this.ColorShadow_Tint1.NumBytes"], "${this.color_shadow_tint1_num_bytes}")
+            f.put(["this.ColorShadow_Tint2.BufferIndex"], "${this.color_shadow_tint2_buffer_index}")
+            f.put(["this.ColorShadow_Tint2.BaseIndex"], "${this.color_shadow_tint2_base_index}")
+            f.put(["this.ColorShadow_Tint2.NumBytes"], "${this.color_shadow_tint2_num_bytes}")
+            f.put(["this.OverlayColor.BufferIndex"], "${this.overlay_color_buffer_index}")
+            f.put(["this.OverlayColor.BaseIndex"], "${this.overlay_color_base_index}")
+            f.put(["this.OverlayColor.NumBytes"], "${this.overlay_color_num_bytes}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "FProjectManager::GetDefaultEnabledPlugins" => {
+            let this = Nl_FProjectManager {  }
+            f_project_manager_get_default_enabled_plugins(this, mut f.heard)
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<2,1>::Serialize" => {
+            let this = Nl_FRuntimeMeshSectionInternal_2_1 { position_vertex_buffer_count: f.number(["this.PositionVertexBuffer#num"]).to_i32(), position_vertex_buffer_data: f.thing(["this.PositionVertexBuffer#data"]), position_vertex_buffer_room: f.number(["this.PositionVertexBuffer#max"]).to_i32(), index_buffer_count: f.number(["this.IndexBuffer#num"]).to_i32(), index_buffer_data: f.thing(["this.IndexBuffer#data"]), local_bounding_box_min_x: f.f32(["this.LocalBoundingBox.Min.X"]), local_bounding_box_min_y: f.f32(["this.LocalBoundingBox.Min.Y"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32(), collision_enabled: f.bool(["this.CollisionEnabled"]), update_frequency: f.number(["this.UpdateFrequency"]).to_u8(), b_is_visible: f.bool(["this.bIsVisible"]), vertex_buffer_room: f.number(["this.VertexBuffer#max"]).to_i32(), vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), local_bounding_box_min_z: f.f32(["this.LocalBoundingBox.Min.Z"]), local_bounding_box_max_x: f.f32(["this.LocalBoundingBox.Max.X"]), local_bounding_box_max_y: f.f32(["this.LocalBoundingBox.Max.Y"]), local_bounding_box_max_z: f.f32(["this.LocalBoundingBox.Max.Z"]), index_buffer_room: f.number(["this.IndexBuffer#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), b_custom_versions_are_reset: f.bool(["arg0*.bCustomVersionsAreReset"]), custom_version_container: f.thing(["arg0*.CustomVersionContainer"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n2_2 = Nl_FCustomVersionContainer {}
+            let n14_3 = Nl_FCustomVersion {}
+            f_runtime_mesh_section_internal_2_1_serialize(this, arg1, arg2, arg1_obj, n2_2, n14_3, mut f.heard)
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<4,1>::Serialize" => {
+            let this = Nl_FRuntimeMeshSectionInternal_4_1 { position_vertex_buffer_count: f.number(["this.PositionVertexBuffer#num"]).to_i32(), position_vertex_buffer_data: f.thing(["this.PositionVertexBuffer#data"]), position_vertex_buffer_room: f.number(["this.PositionVertexBuffer#max"]).to_i32(), index_buffer_count: f.number(["this.IndexBuffer#num"]).to_i32(), index_buffer_data: f.thing(["this.IndexBuffer#data"]), local_bounding_box_min_x: f.f32(["this.LocalBoundingBox.Min.X"]), local_bounding_box_min_y: f.f32(["this.LocalBoundingBox.Min.Y"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32(), collision_enabled: f.bool(["this.CollisionEnabled"]), update_frequency: f.number(["this.UpdateFrequency"]).to_u8(), b_is_visible: f.bool(["this.bIsVisible"]), vertex_buffer_room: f.number(["this.VertexBuffer#max"]).to_i32(), vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), local_bounding_box_min_z: f.f32(["this.LocalBoundingBox.Min.Z"]), local_bounding_box_max_x: f.f32(["this.LocalBoundingBox.Max.X"]), local_bounding_box_max_y: f.f32(["this.LocalBoundingBox.Max.Y"]), local_bounding_box_max_z: f.f32(["this.LocalBoundingBox.Max.Z"]), index_buffer_room: f.number(["this.IndexBuffer#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), b_custom_versions_are_reset: f.bool(["arg0*.bCustomVersionsAreReset"]), custom_version_container: f.thing(["arg0*.CustomVersionContainer"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n2_2 = Nl_FCustomVersionContainer {}
+            let n14_3 = Nl_FCustomVersion {}
+            f_runtime_mesh_section_internal_4_1_serialize(this, arg1, arg2, arg1_obj, n2_2, n14_3, mut f.heard)
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<6,1>::Serialize" => {
+            let this = Nl_FRuntimeMeshSectionInternal_6_1 { position_vertex_buffer_count: f.number(["this.PositionVertexBuffer#num"]).to_i32(), position_vertex_buffer_data: f.thing(["this.PositionVertexBuffer#data"]), position_vertex_buffer_room: f.number(["this.PositionVertexBuffer#max"]).to_i32(), index_buffer_count: f.number(["this.IndexBuffer#num"]).to_i32(), index_buffer_data: f.thing(["this.IndexBuffer#data"]), local_bounding_box_min_x: f.f32(["this.LocalBoundingBox.Min.X"]), local_bounding_box_min_y: f.f32(["this.LocalBoundingBox.Min.Y"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32(), collision_enabled: f.bool(["this.CollisionEnabled"]), update_frequency: f.number(["this.UpdateFrequency"]).to_u8(), b_is_visible: f.bool(["this.bIsVisible"]), vertex_buffer_room: f.number(["this.VertexBuffer#max"]).to_i32(), vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), local_bounding_box_min_z: f.f32(["this.LocalBoundingBox.Min.Z"]), local_bounding_box_max_x: f.f32(["this.LocalBoundingBox.Max.X"]), local_bounding_box_max_y: f.f32(["this.LocalBoundingBox.Max.Y"]), local_bounding_box_max_z: f.f32(["this.LocalBoundingBox.Max.Z"]), index_buffer_room: f.number(["this.IndexBuffer#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), b_custom_versions_are_reset: f.bool(["arg0*.bCustomVersionsAreReset"]), custom_version_container: f.thing(["arg0*.CustomVersionContainer"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n2_2 = Nl_FCustomVersionContainer {}
+            let n14_3 = Nl_FCustomVersion {}
+            f_runtime_mesh_section_internal_6_1_serialize(this, arg1, arg2, arg1_obj, n2_2, n14_3, mut f.heard)
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<8,1>::Serialize" => {
+            let this = Nl_FRuntimeMeshSectionInternal_8_1 { position_vertex_buffer_count: f.number(["this.PositionVertexBuffer#num"]).to_i32(), position_vertex_buffer_data: f.thing(["this.PositionVertexBuffer#data"]), position_vertex_buffer_room: f.number(["this.PositionVertexBuffer#max"]).to_i32(), index_buffer_count: f.number(["this.IndexBuffer#num"]).to_i32(), index_buffer_data: f.thing(["this.IndexBuffer#data"]), local_bounding_box_min_x: f.f32(["this.LocalBoundingBox.Min.X"]), local_bounding_box_min_y: f.f32(["this.LocalBoundingBox.Min.Y"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32(), collision_enabled: f.bool(["this.CollisionEnabled"]), update_frequency: f.number(["this.UpdateFrequency"]).to_u8(), b_is_visible: f.bool(["this.bIsVisible"]), vertex_buffer_room: f.number(["this.VertexBuffer#max"]).to_i32(), vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), local_bounding_box_min_z: f.f32(["this.LocalBoundingBox.Min.Z"]), local_bounding_box_max_x: f.f32(["this.LocalBoundingBox.Max.X"]), local_bounding_box_max_y: f.f32(["this.LocalBoundingBox.Max.Y"]), local_bounding_box_max_z: f.f32(["this.LocalBoundingBox.Max.Z"]), index_buffer_room: f.number(["this.IndexBuffer#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), b_custom_versions_are_reset: f.bool(["arg0*.bCustomVersionsAreReset"]), custom_version_container: f.thing(["arg0*.CustomVersionContainer"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n2_2 = Nl_FCustomVersionContainer {}
+            let n14_3 = Nl_FCustomVersion {}
+            f_runtime_mesh_section_internal_8_1_serialize(this, arg1, arg2, arg1_obj, n2_2, n14_3, mut f.heard)
+            f.give("-")
+        }
+        "FRuntimeMeshSectionProxy<FRuntimeMeshVertex<1,1,1>,1>::CreateMeshBatch" => {
+            let this = Nl_FRuntimeMeshSectionProxy_FRuntimeMeshVertex_1_1_1_1 {  }
+            f_runtime_mesh_section_proxy_f_runtime_mesh_vertex_1_1_1_1_create_mesh_batch(this, mut f.heard)
+            f.give("-")
+        }
+        "FSignedArchiveReader::PrecacheChunks" => {
+            let this = Nl_FSignedArchiveReader { extra_data_archives_myfirst: f.number(["this.ExtraDataArchives._Myfirst"]), pak_offset: f.number(["this.PakOffset"]).to_i64(), signature_size: f.number(["this.SignatureSize"]).to_i64(), last_cached_chunk_chunk_index: f.number(["this.LastCachedChunk.ChunkIndex"]).to_i32(), chunk_count: f.number(["this.ChunkCount"]).to_i32(), size_on_disk: f.number(["this.SizeOnDisk"]).to_i64(), signature_checker: f.thing(["this.SignatureChecker"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_5 = Nl_FChunkCacheWorker {}
+            f_signed_archive_reader_precache_chunks(this, arg2, n1_5, mut f.heard)
+            f.give("-")
+        }
+        "FSkeletalMeshVertexColorBuffer::AllocateData" => {
+            let this = Nl_FSkeletalMeshVertexColorBuffer { vertex_data: f.thing(["this.VertexData"]) }
+            f_skeletal_mesh_vertex_color_buffer_allocate_data(mut this, mut f.heard)
+            f.put(["this.VertexData"], f.heard.thing(this.vertex_data))
+            f.give("-")
+        }
+        "FStreamingManagerCollection::Tick" => {
+            let this = Nl_FStreamingManagerCollection { disable_resource_streaming_count: f.number(["this.DisableResourceStreamingCount"]).to_i32(), num_iterations: f.number(["this.NumIterations"]).to_i32() }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            f_streaming_manager_collection_tick(mut this, arg2, xmm1, mut f.heard)
+            f.put(["this.NumIterations"], "${this.num_iterations}")
+            f.give("-")
+        }
+        "FStreamingManagerTexture::AddTextureStreamingHandler" => {
+            let this = Nl_FStreamingManagerTexture { texture_streaming_handlers_count: f.number(["this.TextureStreamingHandlers#num"]).to_i32(), texture_streaming_handlers_room: f.number(["this.TextureStreamingHandlers#max"]).to_i32(), texture_streaming_handlers_data: f.number(["this.TextureStreamingHandlers#data"]), async_work: f.thing(["this.AsyncWork"]), thread_settings_num_streamed_mips_0: f.number(["this.ThreadSettings.NumStreamedMips.0"]).to_i32(), thread_settings_num_streamed_mips_1: f.number(["this.ThreadSettings.NumStreamedMips.1"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_FAsyncTask_FAsyncTextureStreaming {}
+            let n13_3 = Nl_FStreamingManagerTexture {}
+            f_streaming_manager_texture_add_texture_streaming_handler(mut this, arg1, n1_0, n13_3, mut f.heard)
+            f.put(["this.TextureStreamingHandlers#data"], f.heard.thing(this.texture_streaming_handlers_data))
+            f.put(["this.TextureStreamingHandlers#num"], "${this.texture_streaming_handlers_count}")
+            f.put(["this.TextureStreamingHandlers#max"], "${this.texture_streaming_handlers_room}")
+            f.give("-")
+        }
+        "FStreamingManagerTexture::DropWantedMips" => {
+            let this = Nl_FStreamingManagerTexture { async_work: f.thing(["this.AsyncWork"]) }
+            f_streaming_manager_texture_drop_wanted_mips(this, mut f.heard)
+            f.give("-")
+        }
+        "FStreamingManagerTexture::NotifyTimedPrimitiveAttached" => {
+            let this = Nl_FStreamingManagerTexture {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UPrimitiveComponent { b_registered: f.bool(["arg0*.bRegistered"]) }
+            f_streaming_manager_texture_notify_timed_primitive_attached(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FStreamingManagerTexture::StreamTexturesUnlimited" => {
+            let this = Nl_FStreamingManagerTexture {  }
+            f_streaming_manager_texture_stream_textures_unlimited(this, f.heard)
+            f.give("-")
+        }
+        "FStreamingTexture::GetSize" => {
+            let this = Nl_FStreamingTexture {  }
+            let arg1 = f.number(["arg0"])
+            let arr_3_u32: Vec<u32> = []
+            let given = f_streaming_texture_get_size(this, arg1, arr_3_u32, f.heard)
+            f.give("${given}")
+        }
+        "FText::ShouldGatherForLocalization" => {
+            let this = Nl_FText { history_object: f.thing(["this.History.Object"]), flags: f.number(["this.Flags"]).to_i32(), display_string_object: f.thing(["this.DisplayString.Object"]), display_string_shared_reference_count_reference_controller: f.thing(["this.DisplayString.SharedReferenceCount.ReferenceController"]) }
+            let n1_1 = Nl_FString {}
+            let n1_2 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_text_should_gather_for_localization(this, n1_1, n1_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTileMesh::InitRHI" => {
+            let this = Nl_FTileMesh { mesh_element_elements_allocator_instance_secondary_data_data: f.thing(["this.MeshElement.Elements.AllocatorInstance.SecondaryData.Data"]), mesh_element_elements_allocator_instance_inline_data_0_padding_pad: f.number(["this.MeshElement.Elements.AllocatorInstance.InlineData.0.Padding.Pad"]), mesh_element_b_disable_backface_culling: f.bool(["this.MeshElement.bDisableBackfaceCulling"]), mesh_element_cast_shadow: f.bool(["this.MeshElement.CastShadow"]), mesh_element_b_wireframe: f.bool(["this.MeshElement.bWireframe"]), mesh_element_b_use_as_occluder: f.bool(["this.MeshElement.bUseAsOccluder"]), mesh_element_b_ignore_equal_masked_z: f.bool(["this.MeshElement.bIgnoreEqualMaskedZ"]), mesh_element_b_can_apply_view_mode_overrides: f.bool(["this.MeshElement.bCanApplyViewModeOverrides"]), mesh_element_b_use_wireframe_selection_coloring: f.bool(["this.MeshElement.bUseWireframeSelectionColoring"]), mesh_element_b_use_selection_outline: f.bool(["this.MeshElement.bUseSelectionOutline"]), mesh_element_b_selectable: f.bool(["this.MeshElement.bSelectable"]) }
+            f_tile_mesh_init_rhi(mut this, mut f.heard)
+            f.put(["this.MeshElement.DynamicVertexStride"], "${this.mesh_element_dynamic_vertex_stride}")
+            f.put(["this.MeshElement.UseDynamicData"], if this.mesh_element_use_dynamic_data { "T" } else { "F" })
+            f.put(["this.MeshElement.ReverseCulling"], if this.mesh_element_reverse_culling { "T" } else { "F" })
+            f.put(["this.MeshElement.Type"], "${this.mesh_element_type}")
+            f.put(["this.MeshElement.DepthPriorityGroup"], "${this.mesh_element_depth_priority_group}")
+            f.put(["this.MeshElement.VertexFactory"], f.heard.thing(this.mesh_element_vertex_factory))
+            f.give("-")
+        }
+        "FUniqueNetIdSteamOrEOS::ToHumanReadableString" => {
+            let this = Nl_FUniqueNetIdSteamOrEOS { b_is_eos: f.bool(["this.bIsEOS"]), original_eos_net_string_count: f.number(["this.OriginalEOSNetString#num"]).to_i32(), original_eos_net_string_data: f.thing(["this.OriginalEOSNetString#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = f_unique_net_id_steam_or_eos_to_human_readable_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FVectorFieldStaticResourceBulkDataInterface::GetResourceBulkData" => {
+            let this = Nl_FVectorFieldStaticResourceBulkDataInterface { bulk_data: f.thing(["this.BulkData"]) }
+            let given = f_vector_field_static_resource_bulk_data_interface_get_resource_bulk_data(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAssetClassProperty::Serialize" => {
+            let this = Nl_UAssetClassProperty { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), array_dim: f.number(["this.ArrayDim"]).to_i32(), property_flags: f.number(["this.PropertyFlags"]), offset_internal: f.number(["this.Offset_Internal"]).to_i32(), destructor_link_next: f.number(["this.DestructorLinkNext"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), meta_class: f.thing(["this.MetaClass"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_UClass {}
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32() }
+            let n13_45 = Nl_UProperty {}
+            let n51_55 = Nl_UObject {}
+            let n13_54 = Nl_UProperty {}
+            let n1_0 = Nl_UObject {}
+            let n13_5 = Nl_UObject {}
+            let n13_18 = Nl_UStruct {}
+            let n18_19 = Nl_UClass {}
+            u_asset_class_property_serialize(mut this, arg1, n1_1, arg1_obj, n13_45, n51_55, n13_54, n1_0, n13_5, n13_18, n18_19, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.ArrayDim"], "${this.array_dim}")
+            f.put(["this.PropertyFlags"], "${this.property_flags}")
+            f.put(["this.Offset_Internal"], "${this.offset_internal}")
+            f.put(["this.DestructorLinkNext"], f.heard.thing(this.destructor_link_next))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

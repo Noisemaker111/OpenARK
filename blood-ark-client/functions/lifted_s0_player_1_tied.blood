@@ -1,0 +1,267 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_player_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_player_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalWeaponGrapplingHook::PlayReloadAnimation" => {
+            let this = Nl_APrimalWeaponGrapplingHook { my_pawn: f.thing(["this.MyPawn"]), last_time_with_grap_hook: f.f64(["this.LastTimeWithGrapHook"]), reload_anim_pawn3_p: f.thing(["this.ReloadAnim.Pawn3P"]), partial_reload_anim_pawn3_p: f.thing(["this.PartialReloadAnim.Pawn3P"]), b_reload_anim_force_tick_pose_on_server: f.bool(["this.bReloadAnimForceTickPoseOnServer"]), weapon_config_b_force_reload_duration: f.bool(["this.WeaponConfig.bForceReloadDuration"]), weapon_config_no_anim_reload_duration: f.f32(["this.WeaponConfig.NoAnimReloadDuration"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), b_hide_fpv_mesh: f.bool(["this.bHideFPVMesh"]), fire_finish_sound: f.number(["this.FireFinishSound"]), alt_fire_sound: f.number(["this.AltFireSound"]), stasis_check_component: f.number(["this.StasisCheckComponent"]) }
+            let world = Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), net_driver: f.thing(["world.NetDriver"]) }
+            let n1_34 = Nl_AShooterCharacter {}
+            let n15_54 = Nl_USkeletalMeshComponent {}
+            let n1_47 = Nl_UAnimMontage {}
+            let n1_48 = Nl_UAnimMontage {}
+            let n14_149 = Nl_UNetDriver {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let e_85_4294967295 = Nl_FWorldContext {}
+            let n91_0 = Nl_UNetDriver {}
+            let n48_0 = Nl_UNetDriver {}
+            let n50_0 = Nl_UNetDriver {}
+            let arr_4275_u64: Vec<u64> = []
+            let arr_4469_u64: Vec<u64> = []
+            let arr_35688_u64: Vec<u64> = []
+            let given = a_primal_weapon_grappling_hook_play_reload_animation(this, world, n1_34, n15_54, n1_47, n1_48, n14_149, engine, e_85_4294967295, n91_0, n48_0, n50_0, arr_4275_u64, arr_4469_u64, arr_35688_u64, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalWeaponGrenade::ServerClampProjectileSpeed" => {
+            let this = Nl_APrimalWeaponGrenade { projectile_class_class: f.thing(["this.ProjectileClass.Class"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let given = a_primal_weapon_grenade_server_clamp_projectile_speed(this, xmm1, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterCharacter::CanFire" => {
+            let this = Nl_AShooterCharacter { controller: f.thing(["this.Controller"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_is_dragging: f.bool(["this.bIsDragging"]), last_fired_grap_hook: f.thing(["this.LastFiredGrapHook"]), dragged_character: f.thing(["this.DraggedCharacter"]), role: f.number(["this.Role"]).to_u8(), b_can_run: f.bool(["this.bCanRun"]), b_wants_to_run: f.bool(["this.bWantsToRun"]), b_is_crafting: f.bool(["this.bIsCrafting"]), b_allow_running_while_swimming: f.bool(["this.bAllowRunningWhileSwimming"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), last_is_inside_vaccum_sealed_cube: f.bool(["this.LastIsInsideVaccumSealedCube"]), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_current_frame_anim_prevent_input: f.bool(["this.bCurrentFrameAnimPreventInput"]), on_destroyed_invocation_list_room: f.number(["this.OnDestroyed.InvocationList#max"]).to_i32(), on_targeting_team_changed_invocation_list_count: f.number(["this.OnTargetingTeamChanged.InvocationList#num"]).to_i32(), on_targeting_team_changed_invocation_list_room: f.number(["this.OnTargetingTeamChanged.InvocationList#max"]).to_i32(), layers_room: f.number(["this.Layers#max"]).to_i32(), anim_update_rate_shift_tag: f.number(["this.AnimUpdateRateShiftTag"]).to_u32(), anim_update_rate_frame_count: f.number(["this.AnimUpdateRateFrameCount"]).to_u32(), last_hit_by: f.number(["this.LastHitBy"]), b_is_targeting: f.bool(["this.bIsTargeting"]), current_weapon: f.thing(["this.CurrentWeapon"]), b_is_riding: f.bool(["this.bIsRiding"]), b_is_running_check_ignore_velocity: f.bool(["this.bIsRunningCheckIgnoreVelocity"]), b_is_crouched: f.bool(["this.bIsCrouched"]), b_is_prone: f.bool(["this.bIsProne"]), root_component: f.thing(["this.RootComponent"]), b_remote_running: f.bool(["this.bRemoteRunning"]), b_is_climbing: f.bool(["this.bIsClimbing"]), last_running_time: f.f64(["this.LastRunningTime"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), b_use_health_damage_material_overlay: f.bool(["this.bUseHealthDamageMaterialOverlay"]), b_is_blinking: f.bool(["this.bIsBlinking"]), b_sleeped_water_ragdoll: f.bool(["this.bSleepedWaterRagdoll"]), b_can_be_torpid: f.bool(["this.bCanBeTorpid"]), b_debug_ik: f.bool(["this.bDebugIK"]), b_debug_ik_show_trace_names: f.bool(["this.bDebugIK_ShowTraceNames"]) }
+            let n1_0 = Nl_AShooterPlayerController {}
+            let n14_8 = Nl_APrimalCharacter {}
+            let n1_70 = Nl_USkeletalMeshComponent {}
+            let world = Nl_UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_81 = Nl_APrimalProjectileGrapplingHook {}
+            let n20_83 = Nl_USceneComponent {}
+            let n1_120 = Nl_UCharacterMovementComponent {}
+            let n1_124 = Nl_AShooterWeapon {}
+            let n1_221 = Nl_USceneComponent {}
+            let arr_2653_u8: Vec<u8> = []
+            let given = a_shooter_character_can_fire(this, n1_0, n14_8, n1_70, world, n1_81, n20_83, n1_120, n1_124, n1_221, arr_2653_u8, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterCharacter::UpdateTransponders" => {
+            let this = Nl_AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
+            a_shooter_character_update_transponders(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnArkTributeAllClustersInventoryItemsLoaded" => {
+            let this = Nl_AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_UPrimalLocalProfile {}
+            let world = Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n17_2 = Nl_AShooterGameMode {}
+            a_shooter_player_controller_on_ark_tribute_all_clusters_inventory_items_loaded(this, arg1, n1_0, world, n17_2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnExtendedInfoRelease" => {
+            let this = Nl_AShooterPlayerController { b_short_connect_time_out: f.bool(["this.bShortConnectTimeOut"]), b_show_extended_info_key: f.bool(["this.bShowExtendedInfoKey"]), b_is_ansel_active: f.bool(["this.bIsAnselActive"]), b_force_spawned_notification: f.bool(["this.bForceSpawnedNotification"]) }
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_3 = Nl_UShooterGameUserSettings {}
+            let n14_2 = Nl_UShooterGameUserSettings {}
+            let obj_3_u_game_user_settings = Nl_UGameUserSettings {}
+            a_shooter_player_controller_on_extended_info_release(mut this, engine, obj_3, n14_2, obj_3_u_game_user_settings, mut f.heard)
+            f.put(["this.bShowExtendedInfoKey"], if this.b_show_extended_info_key { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::OnPermaAttachConfirmationDialogClosed" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_shooter_player_controller_on_perma_attach_confirmation_dialog_closed(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnReleaseItemSlot<6>" => {
+            let this = Nl_AShooterPlayerController { pawn: f.thing(["this.Pawn"]), used_item_slot_6: f.number(["this.UsedItemSlot.6"]).to_u8() }
+            a_shooter_player_controller_on_release_item_slot_6(mut this, mut f.heard)
+            f.put(["this.HeldItemSlot.6"], "${this.held_item_slot_6}")
+            f.put(["this.UsedItemSlot.6"], "${this.used_item_slot_6}")
+            f.give("-")
+        }
+        "AShooterPlayerController::OnStartTargeting" => {
+            let this = Nl_AShooterPlayerController { pawn: f.thing(["this.Pawn"]), b_is_gamepad_active: f.bool(["this.bIsGamepadActive"]), character: f.thing(["this.Character"]), structure_placer: f.thing(["this.StructurePlacer"]), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), pause_menu_ui_template_class: f.number(["this.PauseMenuUITemplate.Class"]), ark_tribute_item_net_info_custom_item_description_data: f.number(["this.ARKTributeItemNetInfo.CustomItemDescription#data"]), ark_tribute_item_net_info_custom_item_description_count: f.number(["this.ARKTributeItemNetInfo.CustomItemDescription#num"]).to_i32() }
+            let n1_0 = Nl_APawn {}
+            let n1_6 = Nl_APrimalStructurePlacer {}
+            let n1_3 = Nl_APrimalCharacter {}
+            let n22_10 = Nl_AStaticMeshActor {}
+            a_shooter_player_controller_on_start_targeting(this, n1_0, n1_6, n1_3, n22_10, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseHeldTimer" => {
+            let this = Nl_AShooterPlayerController { pawn: f.thing(["this.Pawn"]), max_use_distance: f.f32(["this.MaxUseDistance"]), max_use_check_radius: f.f32(["this.MaxUseCheckRadius"]) }
+            let n1_0 = Nl_APrimalCharacter {}
+            let n13_5 = Nl_USceneComponent {}
+            let n17_29 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics {}
+            let n18_42 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_45 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_48 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_51 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_54 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_57 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_60 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n18_63 = Nl_TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode {}
+            let n27_76 = Nl_FOctreeElementSimple {}
+            a_shooter_player_controller_on_use_held_timer(mut this, n1_0, n13_5, n17_29, n18_42, n18_45, n18_48, n18_51, n18_54, n18_57, n18_60, n18_63, n27_76, mut f.heard)
+            f.put(["this.LastHeldUseActor.ObjectIndex"], "${this.last_held_use_actor_object_index}")
+            f.put(["this.LastHeldUseActor.ObjectSerialNumber"], "${this.last_held_use_actor_object_serial_number}")
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<7>" => {
+            let this = Nl_AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_7: f.number(["this.HeldItemSlot.7"]).to_u8(), held_item_slot_time_7: f.f64(["this.HeldItemSlotTime.7"]), used_item_slot_7: f.number(["this.UsedItemSlot.7"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_3 = Nl_UShooterGameUserSettings {}
+            let n15_2 = Nl_UShooterGameUserSettings {}
+            let obj_3_u_game_user_settings = Nl_UGameUserSettings {}
+            let obj_7 = Nl_UGameUserSettings {}
+            let obj_7_u_shooter_game_user_settings = Nl_UShooterGameUserSettings {}
+            let n15_400 = Nl_UShooterGameUserSettings {}
+            let obj_11 = Nl_UGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_7(mut this, world, engine, obj_3, n15_2, obj_3_u_game_user_settings, obj_7, obj_7_u_shooter_game_user_settings, n15_400, obj_11, mut f.heard)
+            f.put(["this.HeldItemSlot.7"], "${this.held_item_slot_7}")
+            f.put(["this.UsedItemSlot.7"], "${this.used_item_slot_7}")
+            f.put(["this.HeldItemSlotTime.7"], f.heard.f64(this.held_item_slot_time_7))
+            f.give("-")
+        }
+        "AShooterPlayerController::SetGamma2" => {
+            let this = Nl_AShooterPlayerController { original_creation_time: f.f64(["this.OriginalCreationTime"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]), player: f.thing(["this.Player"]), b_is_admin: f.bool(["this.bIsAdmin"]) }
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_3 = Nl_UGameUserSettings {}
+            let obj_7 = Nl_UGameUserSettings {}
+            let world = Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            a_shooter_player_controller_set_gamma2(this, engine, obj_3, obj_7, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ToggleHud" => {
+            let this = Nl_AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let n1_0 = Nl_AShooterHUD {}
+            let n13_23 = Nl_APlayerController {}
+            a_shooter_player_controller_toggle_hud(this, n1_0, n13_23, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::DetachMeshFromPawn" => {
+            let this = Nl_AShooterWeapon { mesh1_p_object: f.thing(["this.Mesh1P.Object"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]) }
+            a_shooter_weapon_detach_mesh_from_pawn(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::GetAdjustedAim" => {
+            let this = Nl_AShooterWeapon { instigator: f.thing(["this.Instigator"]), b_use_bp_override_aim_direction: f.bool(["this.bUseBPOverrideAimDirection"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_APawn {}
+            let n13_1 = Nl_AShooterPlayerController {}
+            let n15_2 = Nl_AShooterPlayerCameraManager {}
+            let n15_13 = Nl_APlayerController {}
+            let n15_18 = Nl_USceneComponent {}
+            let n18_48 = Nl_USceneComponent {}
+            let n18_44 = Nl_AShooterPlayerCameraManager {}
+            let n1_82 = Nl_AShooterCharacter {}
+            let given = a_shooter_weapon_get_adjusted_aim(this, arg1, n1_0, n13_1, n15_2, n15_13, n15_18, n18_48, n18_44, n1_82, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::LoadedFromSaveGame" => {
+            let this = Nl_AShooterWeapon { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), associated_item_net_info_item_archetype_class: f.number(["this.AssociatedItemNetInfo.ItemArchetype.Class"]), associated_item_net_info_item_id_item_id1: f.number(["this.AssociatedItemNetInfo.ItemID.ItemID1"]).to_u32(), associated_item_net_info_item_id_item_id2: f.number(["this.AssociatedItemNetInfo.ItemID.ItemID2"]).to_u32(), associated_item_net_info_item_quantity: f.number(["this.AssociatedItemNetInfo.ItemQuantity"]).to_u32(), associated_item_net_info_custom_item_id: f.number(["this.AssociatedItemNetInfo.CustomItemID"]).to_i32(), associated_item_net_info_slot_index: f.number(["this.AssociatedItemNetInfo.SlotIndex"]).to_i32(), associated_item_net_info_creation_time: f.f64(["this.AssociatedItemNetInfo.CreationTime"]), associated_item_net_info_custom_item_name_data: f.number(["this.AssociatedItemNetInfo.CustomItemName#data"]), associated_item_net_info_custom_item_name_count: f.number(["this.AssociatedItemNetInfo.CustomItemName#num"]).to_i32(), associated_item_net_info_custom_item_name_room: f.number(["this.AssociatedItemNetInfo.CustomItemName#max"]).to_i32(), associated_item_net_info_custom_item_description_data: f.number(["this.AssociatedItemNetInfo.CustomItemDescription#data"]), associated_item_net_info_custom_item_description_count: f.number(["this.AssociatedItemNetInfo.CustomItemDescription#num"]).to_i32(), associated_item_net_info_custom_item_description_room: f.number(["this.AssociatedItemNetInfo.CustomItemDescription#max"]).to_i32(), associated_item_net_info_upload_earliest_valid_time: f.f64(["this.AssociatedItemNetInfo.UploadEarliestValidTime"]), associated_item_net_info_steam_user_item_id_data: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#data"]), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_next_craft_completion_time: f.f64(["this.AssociatedItemNetInfo.NextCraftCompletionTime"]), associated_item_net_info_crafting_skill: f.f32(["this.AssociatedItemNetInfo.CraftingSkill"]), associated_item_net_info_crafted_skill_bonus: f.f32(["this.AssociatedItemNetInfo.CraftedSkillBonus"]), associated_item_net_info_crafter_character_name_data: f.number(["this.AssociatedItemNetInfo.CrafterCharacterName#data"]), associated_item_net_info_crafter_character_name_count: f.number(["this.AssociatedItemNetInfo.CrafterCharacterName#num"]).to_i32(), associated_item_net_info_crafter_character_name_room: f.number(["this.AssociatedItemNetInfo.CrafterCharacterName#max"]).to_i32(), associated_item_net_info_crafter_tribe_name_data: f.number(["this.AssociatedItemNetInfo.CrafterTribeName#data"]), associated_item_net_info_crafter_tribe_name_count: f.number(["this.AssociatedItemNetInfo.CrafterTribeName#num"]).to_i32(), associated_item_net_info_crafter_tribe_name_room: f.number(["this.AssociatedItemNetInfo.CrafterTribeName#max"]).to_i32(), associated_item_net_info_weapon_clip_ammo: f.number(["this.AssociatedItemNetInfo.WeaponClipAmmo"]).to_u32(), associated_item_net_info_item_durability: f.f32(["this.AssociatedItemNetInfo.ItemDurability"]), associated_item_net_info_item_rating: f.f32(["this.AssociatedItemNetInfo.ItemRating"]), associated_item_net_info_expiration_time_utc: f.number(["this.AssociatedItemNetInfo.ExpirationTimeUTC"]).to_u32(), associated_item_net_info_item_quality_index: f.number(["this.AssociatedItemNetInfo.ItemQualityIndex"]).to_u8(), associated_item_net_info_item_custom_class_class: f.number(["this.AssociatedItemNetInfo.ItemCustomClass.Class"]), associated_item_net_info_item_stat_values_0: f.number(["this.AssociatedItemNetInfo.ItemStatValues.0"]).to_u16(), associated_item_net_info_item_stat_values_1: f.number(["this.AssociatedItemNetInfo.ItemStatValues.1"]).to_u16(), associated_item_net_info_item_stat_values_2: f.number(["this.AssociatedItemNetInfo.ItemStatValues.2"]).to_u16(), associated_item_net_info_item_stat_values_3: f.number(["this.AssociatedItemNetInfo.ItemStatValues.3"]).to_u16(), associated_item_net_info_item_stat_values_4: f.number(["this.AssociatedItemNetInfo.ItemStatValues.4"]).to_u16(), associated_item_net_info_item_stat_values_5: f.number(["this.AssociatedItemNetInfo.ItemStatValues.5"]).to_u16(), associated_item_net_info_item_stat_values_6: f.number(["this.AssociatedItemNetInfo.ItemStatValues.6"]).to_u16(), associated_item_net_info_item_stat_values_7: f.number(["this.AssociatedItemNetInfo.ItemStatValues.7"]).to_u16(), associated_item_net_info_item_color_id_0: f.number(["this.AssociatedItemNetInfo.ItemColorID.0"]).to_i16(), associated_item_net_info_item_color_id_1: f.number(["this.AssociatedItemNetInfo.ItemColorID.1"]).to_i16(), associated_item_net_info_item_color_id_2: f.number(["this.AssociatedItemNetInfo.ItemColorID.2"]).to_i16(), associated_item_net_info_item_color_id_3: f.number(["this.AssociatedItemNetInfo.ItemColorID.3"]).to_i16(), associated_item_net_info_item_color_id_4: f.number(["this.AssociatedItemNetInfo.ItemColorID.4"]).to_i16(), associated_item_net_info_item_color_id_5: f.number(["this.AssociatedItemNetInfo.ItemColorID.5"]).to_i16(), associated_item_net_info_item_skin_template_class: f.number(["this.AssociatedItemNetInfo.ItemSkinTemplate.Class"]), associated_item_net_info_custom_item_datas_data: f.number(["this.AssociatedItemNetInfo.CustomItemDatas#data"]), associated_item_net_info_custom_item_datas_count: f.number(["this.AssociatedItemNetInfo.CustomItemDatas#num"]).to_i32(), associated_item_net_info_custom_item_datas_room: f.number(["this.AssociatedItemNetInfo.CustomItemDatas#max"]).to_i32(), associated_item_net_info_custom_item_colors_data: f.number(["this.AssociatedItemNetInfo.CustomItemColors#data"]), associated_item_net_info_custom_item_colors_count: f.number(["this.AssociatedItemNetInfo.CustomItemColors#num"]).to_i32(), associated_item_net_info_custom_item_colors_room: f.number(["this.AssociatedItemNetInfo.CustomItemColors#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), associated_item_net_info_custom_resource_requirements_count: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#num"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_next_spoiling_time: f.f64(["this.AssociatedItemNetInfo.NextSpoilingTime"]), associated_item_net_info_last_spoiling_time: f.f64(["this.AssociatedItemNetInfo.LastSpoilingTime"]), associated_item_net_info_owner_player_data_id: f.number(["this.AssociatedItemNetInfo.OwnerPlayerDataId"]), associated_item_net_info_last_owner_player_object_index: f.number(["this.AssociatedItemNetInfo.LastOwnerPlayer.ObjectIndex"]).to_i32(), associated_item_net_info_last_owner_player_object_serial_number: f.number(["this.AssociatedItemNetInfo.LastOwnerPlayer.ObjectSerialNumber"]).to_i32(), associated_item_net_info_last_auto_durability_decrease_time: f.f64(["this.AssociatedItemNetInfo.LastAutoDurabilityDecreaseTime"]), associated_item_net_info_item_stat_clamps_multiplier: f.f32(["this.AssociatedItemNetInfo.ItemStatClampsMultiplier"]), associated_item_net_info_original_item_drop_location_x: f.f32(["this.AssociatedItemNetInfo.OriginalItemDropLocation.X"]), associated_item_net_info_original_item_drop_location_y: f.f32(["this.AssociatedItemNetInfo.OriginalItemDropLocation.Y"]), associated_item_net_info_original_item_drop_location_z: f.f32(["this.AssociatedItemNetInfo.OriginalItemDropLocation.Z"]), associated_item_net_info_pre_skin_item_color_id_0: f.number(["this.AssociatedItemNetInfo.PreSkinItemColorID.0"]).to_i16(), associated_item_net_info_pre_skin_item_color_id_1: f.number(["this.AssociatedItemNetInfo.PreSkinItemColorID.1"]).to_i16(), associated_item_net_info_pre_skin_item_color_id_2: f.number(["this.AssociatedItemNetInfo.PreSkinItemColorID.2"]).to_i16(), associated_item_net_info_pre_skin_item_color_id_3: f.number(["this.AssociatedItemNetInfo.PreSkinItemColorID.3"]).to_i16(), associated_item_net_info_pre_skin_item_color_id_4: f.number(["this.AssociatedItemNetInfo.PreSkinItemColorID.4"]).to_i16(), associated_item_net_info_pre_skin_item_color_id_5: f.number(["this.AssociatedItemNetInfo.PreSkinItemColorID.5"]).to_i16(), associated_item_net_info_egg_number_of_level_up_points_applied_0: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.0"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_1: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.1"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_2: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.2"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_3: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.3"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_4: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.4"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_5: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.5"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_6: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.6"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_7: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.7"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_8: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.8"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_9: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.9"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_10: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.10"]).to_u8(), associated_item_net_info_egg_number_of_level_up_points_applied_11: f.number(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.11"]).to_u8(), associated_item_net_info_egg_tamed_ineffectiveness_modifier: f.f32(["this.AssociatedItemNetInfo.EggTamedIneffectivenessModifier"]), associated_item_net_info_egg_color_set_indices_0: f.number(["this.AssociatedItemNetInfo.EggColorSetIndices.0"]).to_u8(), associated_item_net_info_egg_color_set_indices_1: f.number(["this.AssociatedItemNetInfo.EggColorSetIndices.1"]).to_u8(), associated_item_net_info_egg_color_set_indices_2: f.number(["this.AssociatedItemNetInfo.EggColorSetIndices.2"]).to_u8(), associated_item_net_info_egg_color_set_indices_3: f.number(["this.AssociatedItemNetInfo.EggColorSetIndices.3"]).to_u8(), associated_item_net_info_egg_color_set_indices_4: f.number(["this.AssociatedItemNetInfo.EggColorSetIndices.4"]).to_u8(), associated_item_net_info_egg_color_set_indices_5: f.number(["this.AssociatedItemNetInfo.EggColorSetIndices.5"]).to_u8(), associated_item_net_info_egg_gender_override: f.number(["this.AssociatedItemNetInfo.EggGenderOverride"]).to_i32(), associated_item_net_info_item_version: f.number(["this.AssociatedItemNetInfo.ItemVersion"]).to_u8(), associated_item_net_info_cluster_spoiling_time_utc: f.f64(["this.AssociatedItemNetInfo.ClusterSpoilingTimeUTC"]), associated_item_net_info_egg_dino_ancestors_data: f.number(["this.AssociatedItemNetInfo.EggDinoAncestors#data"]), associated_item_net_info_egg_dino_ancestors_count: f.number(["this.AssociatedItemNetInfo.EggDinoAncestors#num"]).to_i32(), associated_item_net_info_egg_dino_ancestors_room: f.number(["this.AssociatedItemNetInfo.EggDinoAncestors#max"]).to_i32(), associated_item_net_info_egg_dino_ancestors_male_data: f.number(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#data"]), associated_item_net_info_egg_dino_ancestors_male_count: f.number(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#num"]).to_i32(), associated_item_net_info_egg_dino_ancestors_male_room: f.number(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#max"]).to_i32(), associated_item_net_info_egg_random_mutations_female: f.number(["this.AssociatedItemNetInfo.EggRandomMutationsFemale"]).to_i32(), associated_item_net_info_egg_random_mutations_male: f.number(["this.AssociatedItemNetInfo.EggRandomMutationsMale"]).to_i32(), associated_item_net_info_item_profile_version: f.number(["this.AssociatedItemNetInfo.ItemProfileVersion"]).to_u8(), associated_item_net_info_b_net_info_from_client: f.bool(["this.AssociatedItemNetInfo.bNetInfoFromClient"]) }
+            let n1_0 = Nl_UPrimalItem {}
+            a_shooter_weapon_loaded_from_save_game(mut this, n1_0, mut f.heard)
+            f.put(["this.AssociatedItemNetInfo.ItemArchetype.Class"], f.heard.thing(this.associated_item_net_info_item_archetype_class))
+            f.put(["this.AssociatedItemNetInfo.ItemID.ItemID1"], "${this.associated_item_net_info_item_id_item_id1}")
+            f.put(["this.AssociatedItemNetInfo.ItemID.ItemID2"], "${this.associated_item_net_info_item_id_item_id2}")
+            f.put(["this.AssociatedItemNetInfo.ItemQuantity"], "${this.associated_item_net_info_item_quantity}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemID"], "${this.associated_item_net_info_custom_item_id}")
+            f.put(["this.AssociatedItemNetInfo.SlotIndex"], "${this.associated_item_net_info_slot_index}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemName#data"], f.heard.thing(this.associated_item_net_info_custom_item_name_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemName#num"], "${this.associated_item_net_info_custom_item_name_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemName#max"], "${this.associated_item_net_info_custom_item_name_room}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemDescription#data"], f.heard.thing(this.associated_item_net_info_custom_item_description_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemDescription#num"], "${this.associated_item_net_info_custom_item_description_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemDescription#max"], "${this.associated_item_net_info_custom_item_description_room}")
+            f.put(["this.AssociatedItemNetInfo.UploadEarliestValidTime"], f.heard.f64(this.associated_item_net_info_upload_earliest_valid_time))
+            f.put(["this.AssociatedItemNetInfo.SteamUserItemID#data"], f.heard.thing(this.associated_item_net_info_steam_user_item_id_data))
+            f.put(["this.AssociatedItemNetInfo.SteamUserItemID#num"], "${this.associated_item_net_info_steam_user_item_id_count}")
+            f.put(["this.AssociatedItemNetInfo.SteamUserItemID#max"], "${this.associated_item_net_info_steam_user_item_id_room}")
+            f.put(["this.AssociatedItemNetInfo.bIsBlueprint"], if this.associated_item_net_info_b_is_blueprint { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsEngram"], if this.associated_item_net_info_b_is_engram { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsCustomRecipe"], if this.associated_item_net_info_b_is_custom_recipe { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsFoodRecipe"], if this.associated_item_net_info_b_is_food_recipe { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsRepairing"], if this.associated_item_net_info_b_is_repairing { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bAllowRemovalFromInventory"], if this.associated_item_net_info_b_allow_removal_from_inventory { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bHideFromInventoryDisplay"], if this.associated_item_net_info_b_hide_from_inventory_display { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bAllowRemovalFromSteamInventory"], if this.associated_item_net_info_b_allow_removal_from_steam_inventory { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bFromSteamInventory"], if this.associated_item_net_info_b_from_steam_inventory { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsFromAllClustersInventory"], if this.associated_item_net_info_b_is_from_all_clusters_inventory { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bForcePreventGrinding"], if this.associated_item_net_info_b_force_prevent_grinding { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsEquipped"], if this.associated_item_net_info_b_is_equipped { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsSlot"], if this.associated_item_net_info_b_is_slot { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.bIsInitialItem"], if this.associated_item_net_info_b_is_initial_item { "T" } else { "F" })
+            f.put(["this.AssociatedItemNetInfo.CraftQueue"], "${this.associated_item_net_info_craft_queue}")
+            f.put(["this.AssociatedItemNetInfo.NextCraftCompletionTime"], f.heard.f64(this.associated_item_net_info_next_craft_completion_time))
+            f.put(["this.AssociatedItemNetInfo.CraftingSkill"], f.heard.f32(this.associated_item_net_info_crafting_skill))
+            f.put(["this.AssociatedItemNetInfo.CraftedSkillBonus"], f.heard.f32(this.associated_item_net_info_crafted_skill_bonus))
+            f.put(["this.AssociatedItemNetInfo.CrafterCharacterName#data"], f.heard.thing(this.associated_item_net_info_crafter_character_name_data))
+            f.put(["this.AssociatedItemNetInfo.CrafterCharacterName#num"], "${this.associated_item_net_info_crafter_character_name_count}")
+            f.put(["this.AssociatedItemNetInfo.CrafterCharacterName#max"], "${this.associated_item_net_info_crafter_character_name_room}")
+            f.put(["this.AssociatedItemNetInfo.CrafterTribeName#data"], f.heard.thing(this.associated_item_net_info_crafter_tribe_name_data))
+            f.put(["this.AssociatedItemNetInfo.CrafterTribeName#num"], "${this.associated_item_net_info_crafter_tribe_name_count}")
+            f.put(["this.AssociatedItemNetInfo.CrafterTribeName#max"], "${this.associated_item_net_info_crafter_tribe_name_room}")
+            f.put(["this.AssociatedItemNetInfo.WeaponClipAmmo"], "${this.associated_item_net_info_weapon_clip_ammo}")
+            f.put(["this.AssociatedItemNetInfo.ItemDurability"], f.heard.f32(this.associated_item_net_info_item_durability))
+            f.put(["this.AssociatedItemNetInfo.ItemRating"], f.heard.f32(this.associated_item_net_info_item_rating))
+            f.put(["this.AssociatedItemNetInfo.ExpirationTimeUTC"], "${this.associated_item_net_info_expiration_time_utc}")
+            f.put(["this.AssociatedItemNetInfo.ItemQualityIndex"], "${this.associated_item_net_info_item_quality_index}")
+            f.put(["this.AssociatedItemNetInfo.ItemCustomClass.Class"], f.heard.thing(this.associated_item_net_info_item_custom_class_class))
+            f.put(["this.AssociatedItemNetInfo.ItemSkinTemplate.Class"], f.heard.thing(this.associated_item_net_info_item_skin_template_class))
+            f.put(["this.AssociatedItemNetInfo.CustomItemDatas#data"], f.heard.thing(this.associated_item_net_info_custom_item_datas_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemDatas#num"], "${this.associated_item_net_info_custom_item_datas_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemDatas#max"], "${this.associated_item_net_info_custom_item_datas_room}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemColors#data"], f.heard.thing(this.associated_item_net_info_custom_item_colors_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemColors#num"], "${this.associated_item_net_info_custom_item_colors_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemColors#max"], "${this.associated_item_net_info_custom_item_colors_room}")
+            f.put(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"], f.heard.thing(this.associated_item_net_info_custom_resource_requirements_data))
+            f.put(["this.AssociatedItemNetInfo.CustomResourceRequirements#num"], "${this.associated_item_net_info_custom_resource_requirements_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"], "${this.associated_item_net_info_custom_resource_requirements_room}")
+            f.put(["this.AssociatedItemNetInfo.NextSpoilingTime"], f.heard.f64(this.associated_item_net_info_next_spoiling_time))
+            f.put(["this.AssociatedItemNetInfo.LastSpoilingTime"], f.heard.f64(this.associated_item_net_info_last_spoiling_time))
+            f.put(["this.AssociatedItemNetInfo.OwnerPlayerDataId"], "${this.associated_item_net_info_owner_player_data_id}")
+            f.put(["this.AssociatedItemNetInfo.LastOwnerPlayer.ObjectIndex"], "${this.associated_item_net_info_last_owner_player_object_index}")
+            f.put(["this.AssociatedItemNetInfo.LastOwnerPlayer.ObjectSerialNumber"], "${this.associated_item_net_info_last_owner_player_object_serial_number}")
+            f.put(["this.AssociatedItemNetInfo.LastAutoDurabilityDecreaseTime"], f.heard.f64(this.associated_item_net_info_last_auto_durability_decrease_time))
+            f.put(["this.AssociatedItemNetInfo.ItemStatClampsMultiplier"], f.heard.f32(this.associated_item_net_info_item_stat_clamps_multiplier))
+            f.put(["this.AssociatedItemNetInfo.OriginalItemDropLocation.X"], f.heard.f32(this.associated_item_net_info_original_item_drop_location_x))
+            f.put(["this.AssociatedItemNetInfo.OriginalItemDropLocation.Y"], f.heard.f32(this.associated_item_net_info_original_item_drop_location_y))
+            f.put(["this.AssociatedItemNetInfo.OriginalItemDropLocation.Z"], f.heard.f32(this.associated_item_net_info_original_item_drop_location_z))
+            f.put(["this.AssociatedItemNetInfo.PreSkinItemColorID.0"], "${this.associated_item_net_info_pre_skin_item_color_id_0}")
+            f.put(["this.AssociatedItemNetInfo.PreSkinItemColorID.1"], "${this.associated_item_net_info_pre_skin_item_color_id_1}")
+            f.put(["this.AssociatedItemNetInfo.PreSkinItemColorID.2"], "${this.associated_item_net_info_pre_skin_item_color_id_2}")
+            f.put(["this.AssociatedItemNetInfo.PreSkinItemColorID.3"], "${this.associated_item_net_info_pre_skin_item_color_id_3}")
+            f.put(["this.AssociatedItemNetInfo.PreSkinItemColorID.4"], "${this.associated_item_net_info_pre_skin_item_color_id_4}")
+            f.put(["this.AssociatedItemNetInfo.PreSkinItemColorID.5"], "${this.associated_item_net_info_pre_skin_item_color_id_5}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.0"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_0}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.1"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_1}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.2"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_2}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.3"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_3}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.4"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_4}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.5"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_5}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.6"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_6}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.7"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_7}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.8"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_8}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.9"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_9}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.10"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_10}")
+            f.put(["this.AssociatedItemNetInfo.EggNumberOfLevelUpPointsApplied.11"], "${this.associated_item_net_info_egg_number_of_level_up_points_applied_11}")
+            f.put(["this.AssociatedItemNetInfo.ItemVersion"], "${this.associated_item_net_info_item_version}")
+            f.put(["this.AssociatedItemNetInfo.ClusterSpoilingTimeUTC"], f.heard.f64(this.associated_item_net_info_cluster_spoiling_time_utc))
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestors#data"], f.heard.thing(this.associated_item_net_info_egg_dino_ancestors_data))
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestors#num"], "${this.associated_item_net_info_egg_dino_ancestors_count}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestors#max"], "${this.associated_item_net_info_egg_dino_ancestors_room}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#data"], f.heard.thing(this.associated_item_net_info_egg_dino_ancestors_male_data))
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#num"], "${this.associated_item_net_info_egg_dino_ancestors_male_count}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#max"], "${this.associated_item_net_info_egg_dino_ancestors_male_room}")
+            f.put(["this.AssociatedItemNetInfo.bNetInfoFromClient"], if this.associated_item_net_info_b_net_info_from_client { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

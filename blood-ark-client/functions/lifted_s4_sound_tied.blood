@@ -1,0 +1,345 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_sound".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_sound_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FActiveSound::GetFloatParameter" => {
+            let this = Nl_FActiveSound { instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = Nl_FAudioComponentParam {}
+            let given = f_active_sound_get_float_parameter(this, arg1, n1_1, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FActiveSound::Stop" => {
+            let this = Nl_FActiveSound { wave_instances_pairs_elements_data_room: f.number(["this.WaveInstances.Pairs.Elements.Data#max"]).to_i32(), wave_instances_pairs_elements_data_data: f.number(["this.WaveInstances.Pairs.Elements.Data#data"]), wave_instances_pairs_elements_allocation_flags_max_bits: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), wave_instances_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), sound_node_offset_map_pairs_hash_size: f.number(["this.SoundNodeOffsetMap.Pairs.HashSize"]).to_i32(), sound_node_offset_map_pairs_elements_data_count: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.Data#num"]).to_i32(), sound_node_offset_map_pairs_elements_data_room: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.Data#max"]).to_i32(), sound_node_offset_map_pairs_elements_data_data: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.Data#data"]), sound_node_offset_map_pairs_elements_first_free_index: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.FirstFreeIndex"]).to_i32(), sound_node_offset_map_pairs_elements_num_free_indices: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.NumFreeIndices"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_num_bits: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_max_bits: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), wave_instances_pairs_hash_size: f.number(["this.WaveInstances.Pairs.HashSize"]).to_i32(), wave_instances_pairs_elements_allocation_flags_num_bits: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), wave_instances_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), wave_instances_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), wave_instances_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), wave_instances_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.WaveInstances.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), instance_parameters_data: f.thing(["this.InstanceParameters#data"]), sound_node_data_data: f.thing(["this.SoundNodeData#data"]), sound_node_offset_map_pairs_hash_secondary_data_data: f.thing(["this.SoundNodeOffsetMap.Pairs.Hash.SecondaryData.Data"]), wave_instances_pairs_hash_secondary_data_data: f.thing(["this.WaveInstances.Pairs.Hash.SecondaryData.Data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FAudioDevice { active_sounds_count: f.number(["arg0*.ActiveSounds#num"]).to_i32(), active_sounds_data: f.thing(["arg0*.ActiveSounds#data"]), active_sounds_room: f.number(["arg0*.ActiveSounds#max"]).to_i32() }
+            let n1_3 = Nl_Unsigned_int {}
+            f_active_sound_stop(mut this, arg1, arg1_obj, n1_3, mut f.heard)
+            f.put(["this.WaveInstances.Pairs.Elements.Data#data"], f.heard.thing(this.wave_instances_pairs_elements_data_data))
+            f.put(["this.WaveInstances.Pairs.Elements.Data#num"], "${this.wave_instances_pairs_elements_data_count}")
+            f.put(["this.WaveInstances.Pairs.Elements.Data#max"], "${this.wave_instances_pairs_elements_data_room}")
+            f.put(["this.WaveInstances.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.wave_instances_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WaveInstances.Pairs.Elements.AllocationFlags.NumBits"], "${this.wave_instances_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WaveInstances.Pairs.Elements.AllocationFlags.MaxBits"], "${this.wave_instances_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WaveInstances.Pairs.Elements.FirstFreeIndex"], "${this.wave_instances_pairs_elements_first_free_index}")
+            f.put(["this.WaveInstances.Pairs.Elements.NumFreeIndices"], "${this.wave_instances_pairs_elements_num_free_indices}")
+            f.put(["this.WaveInstances.Pairs.HashSize"], "${this.wave_instances_pairs_hash_size}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.Data#data"], f.heard.thing(this.sound_node_offset_map_pairs_elements_data_data))
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.Data#num"], "${this.sound_node_offset_map_pairs_elements_data_count}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.Data#max"], "${this.sound_node_offset_map_pairs_elements_data_room}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.sound_node_offset_map_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.NumBits"], "${this.sound_node_offset_map_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.MaxBits"], "${this.sound_node_offset_map_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.FirstFreeIndex"], "${this.sound_node_offset_map_pairs_elements_first_free_index}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.Elements.NumFreeIndices"], "${this.sound_node_offset_map_pairs_elements_num_free_indices}")
+            f.put(["this.SoundNodeOffsetMap.Pairs.HashSize"], "${this.sound_node_offset_map_pairs_hash_size}")
+            f.give("-")
+        }
+        "FAsyncTask<FAsyncAudioDecompressWorker>::FinishThreadedWork" => {
+            let this = Nl_FAsyncTask_FAsyncAudioDecompressWorker {  }
+            f_async_task_f_async_audio_decompress_worker_finish_threaded_work(this, f.heard)
+            f.give("-")
+        }
+        "FAttenuationSettings::PostSerialize" => {
+            let this = Nl_FAttenuationSettings { distance_type_deprecated: f.number(["this.DistanceType_DEPRECATED"]).to_u8(), radius_max_deprecated: f.f32(["this.RadiusMax_DEPRECATED"]), radius_min_deprecated: f.f32(["this.RadiusMin_DEPRECATED"]), falloff_distance: f.f32(["this.FalloffDistance"]), attenuation_shape: f.number(["this.AttenuationShape"]).to_u8(), attenuation_shape_extents_x: f.f32(["this.AttenuationShapeExtents.X"]), attenuation_shape_extents_y: f.f32(["this.AttenuationShapeExtents.Y"]), attenuation_shape_extents_z: f.f32(["this.AttenuationShapeExtents.Z"]) }
+            let arg1_obj = Nl_FArchive { ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32() }
+            f_attenuation_settings_post_serialize(mut this, arg1_obj, f.heard)
+            f.put(["this.AttenuationShape"], "${this.attenuation_shape}")
+            f.put(["this.AttenuationShapeExtents.X"], f.heard.f32(this.attenuation_shape_extents_x))
+            f.put(["this.AttenuationShapeExtents.Y"], f.heard.f32(this.attenuation_shape_extents_y))
+            f.put(["this.AttenuationShapeExtents.Z"], f.heard.f32(this.attenuation_shape_extents_z))
+            f.put(["this.FalloffDistance"], f.heard.f32(this.falloff_distance))
+            f.give("-")
+        }
+        "FAudioDevice::CreateComponent" => {
+            let this = Nl_FAudioDevice { attenuation_settings: f.thing(["this.AttenuationSettings"]), outer: f.thing(["this.Outer"]), buffers_count: f.number(["this.Buffers#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let engine = Nl_UEngine { b_use_sound: f.bool(["engine.bUseSound"]), audio_device: f.thing(["engine.AudioDevice"]) }
+            let arg2_obj = Nl_AActor {}
+            let arg5 = f.number(["arg5"])
+            let arg6 = f.number(["arg6"])
+            let arg6_obj = Nl_USoundAttenuation {}
+            let n1_14 = Nl_USoundAttenuation {}
+            let n13_1 = Nl_FAudioDevice {}
+            let obj_0 = Nl_UAudioComponent {}
+            let n20_65 = Nl_UObjectBaseUtility {}
+            let n24_67 = Nl_UObject {}
+            let arg1_obj = Nl_UWorld {}
+            let n2_70 = Nl_UNetDriver {}
+            let n34_74 = Nl_UClass {}
+            let n1_79 = Nl_UObjectBaseUtility {}
+            let n36_81 = Nl_UObject {}
+            let n26_86 = Nl_UObject {}
+            let n20_73 = Nl_AActor {}
+            let given = f_audio_device_create_component(this, arg1, arg2, engine, arg2_obj, arg5, arg6, arg6_obj, n1_14, n13_1, obj_0, n20_65, n24_67, arg1_obj, n2_70, n34_74, n1_79, n36_81, n26_86, n20_73, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FAudioDevice::FreeResource" => {
+            let this = Nl_FAudioDevice { wave_buffer_map_pairs_hash_size: f.number(["this.WaveBufferMap.Pairs.HashSize"]).to_i32(), wave_buffer_map_pairs_hash_secondary_data_data: f.thing(["this.WaveBufferMap.Pairs.Hash.SecondaryData.Data"]), wave_buffer_map_pairs_elements_data_data: f.thing(["this.WaveBufferMap.Pairs.Elements.Data#data"]), buffers_data: f.thing(["this.Buffers#data"]), buffers_room: f.number(["this.Buffers#max"]).to_i32(), buffers_count: f.number(["this.Buffers#num"]).to_i32(), sources_count: f.number(["this.Sources#num"]).to_i32() }
+            let arg1_obj = Nl_USoundWave { resource_id: f.number(["arg0*.ResourceID"]).to_i32() }
+            let n1_12 = Nl_FSoundSource {}
+            let n18_13 = Nl_FSoundSource {}
+            let e_15_6 = Nl_FSoundBuffer {}
+            let engine = Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n21_16 = Nl_FAudioDevice {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_74_i32: Vec<i32> = []
+            let arr_127_u64: Vec<u64> = []
+            let arr_676_u32: Vec<u32> = []
+            let arr_704_i32: Vec<i32> = []
+            f_audio_device_free_resource(mut this, arg1_obj, n1_12, n18_13, e_15_6, engine, n21_16, arr_3_u32, arr_74_i32, arr_127_u64, arr_676_u32, arr_704_i32, mut f.heard)
+            f.put(["this.Buffers#num"], "${this.buffers_count}")
+            f.give("-")
+        }
+        "FAudioDevice::InvalidateCachedInteriorVolumes" => {
+            let this = Nl_FAudioDevice {  }
+            f_audio_device_invalidate_cached_interior_volumes(this, f.heard)
+            f.give("-")
+        }
+        "FAudioDevice::RecursiveApplyAdjuster" => {
+            let this = Nl_FAudioDevice { sound_classes_pairs_hash_size: f.number(["this.SoundClasses.Pairs.HashSize"]).to_i32(), sound_classes_pairs_hash_secondary_data_data: f.thing(["this.SoundClasses.Pairs.Hash.SecondaryData.Data"]), sound_classes_pairs_elements_data_data: f.thing(["this.SoundClasses.Pairs.Elements.Data#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let arr_3_u32: Vec<u32> = []
+            let arr_105_u32: Vec<u32> = []
+            f_audio_device_recursive_apply_adjuster(this, arg2, arr_3_u32, arr_105_u32, mut f.heard)
+            f.give("-")
+        }
+        "FAudioDevice::StopAllSounds" => {
+            let this = Nl_FAudioDevice {  }
+            f_audio_device_stop_all_sounds(this, f.heard)
+            f.give("-")
+        }
+        "FAudioDevice::UpdateHighestPriorityReverb" => {
+            let this = Nl_FAudioDevice {  }
+            f_audio_device_update_highest_priority_reverb(this, f.heard)
+            f.give("-")
+        }
+        "FMulticastDelegateBase<FWeakObjectPtr>::IsBound" => {
+            let this = Nl_FMulticastDelegateBase_FWeakObjectPtr {  }
+            let given = f_multicast_delegate_base_f_weak_object_ptr_is_bound(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FOpusAudioInfo::ReadCompressedInfo" => {
+            let this = Nl_FOpusAudioInfo {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = f_opus_audio_info_read_compressed_info(mut this, arg1, arg2, f.heard)
+            f.put(["this.SrcBufferData"], f.heard.thing(this.src_buffer_data))
+            f.put(["this.SrcBufferDataSize"], "${this.src_buffer_data_size}")
+            f.put(["this.SrcBufferOffset"], "${this.src_buffer_offset}")
+            f.put(["this.CurrentSampleCount"], "${this.current_sample_count}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSoundBuffer::GetSoundClassName" => {
+            let this = Nl_FSoundBuffer {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = f_sound_buffer_get_sound_class_name(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "FXAudio2Device::GetRuntimeFormat" => {
+            let this = Nl_FXAudio2Device {  }
+            let arg1 = f.thing(["arg0"])
+            let given = fx_audio2_device_get_runtime_format(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FXAudio2SoundBuffer::CreateProceduralBuffer" => {
+            let this = Nl_FXAudio2SoundBuffer {  }
+            let given = fx_audio2_sound_buffer_create_procedural_buffer(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FXAudio2SoundSource::SubmitPCMRTBuffers" => {
+            let this = Nl_FXAudio2SoundSource { b_buffers_to_flush: f.bool(["this.bBuffersToFlush"]), b_loop_callback: f.bool(["this.bLoopCallback"]) }
+            let n1_0 = Nl_FSoundBuffer {}
+            fx_audio2_sound_source_submit_pcmrt_buffers(mut this, n1_0, mut f.heard)
+            f.put(["this.CurrentBuffer"], "${this.current_buffer}")
+            f.put(["this.XAudio2Buffers.0.Flags"], "${this.x_audio2_buffers_0_flags}")
+            f.put(["this.XAudio2Buffers.0.AudioBytes"], "${this.x_audio2_buffers_0_audio_bytes}")
+            f.put(["this.XAudio2Buffers.0.pAudioData"], f.heard.thing(this.x_audio2_buffers_0_p_audio_data))
+            f.put(["this.XAudio2Buffers.0.PlayBegin"], "${this.x_audio2_buffers_0_play_begin}")
+            f.put(["this.XAudio2Buffers.0.PlayLength"], "${this.x_audio2_buffers_0_play_length}")
+            f.put(["this.XAudio2Buffers.0.LoopBegin"], "${this.x_audio2_buffers_0_loop_begin}")
+            f.put(["this.XAudio2Buffers.0.LoopLength"], "${this.x_audio2_buffers_0_loop_length}")
+            f.put(["this.XAudio2Buffers.0.LoopCount"], "${this.x_audio2_buffers_0_loop_count}")
+            f.put(["this.XAudio2Buffers.0.pContext"], f.heard.thing(this.x_audio2_buffers_0_p_context))
+            f.put(["this.XAudio2Buffers.1.Flags"], "${this.x_audio2_buffers_1_flags}")
+            f.put(["this.XAudio2Buffers.1.AudioBytes"], "${this.x_audio2_buffers_1_audio_bytes}")
+            f.put(["this.XAudio2Buffers.1.pAudioData"], f.heard.thing(this.x_audio2_buffers_1_p_audio_data))
+            f.put(["this.XAudio2Buffers.1.PlayBegin"], "${this.x_audio2_buffers_1_play_begin}")
+            f.put(["this.XAudio2Buffers.1.PlayLength"], "${this.x_audio2_buffers_1_play_length}")
+            f.put(["this.XAudio2Buffers.1.LoopBegin"], "${this.x_audio2_buffers_1_loop_begin}")
+            f.put(["this.XAudio2Buffers.1.LoopLength"], "${this.x_audio2_buffers_1_loop_length}")
+            f.put(["this.XAudio2Buffers.1.LoopCount"], "${this.x_audio2_buffers_1_loop_count}")
+            f.put(["this.XAudio2Buffers.1.pContext"], f.heard.thing(this.x_audio2_buffers_1_p_context))
+            f.put(["this.XAudio2Buffers.2.Flags"], "${this.x_audio2_buffers_2_flags}")
+            f.put(["this.XAudio2Buffers.2.AudioBytes"], "${this.x_audio2_buffers_2_audio_bytes}")
+            f.put(["this.XAudio2Buffers.2.pAudioData"], f.heard.thing(this.x_audio2_buffers_2_p_audio_data))
+            f.put(["this.XAudio2Buffers.2.PlayBegin"], "${this.x_audio2_buffers_2_play_begin}")
+            f.put(["this.XAudio2Buffers.2.PlayLength"], "${this.x_audio2_buffers_2_play_length}")
+            f.put(["this.XAudio2Buffers.2.LoopBegin"], "${this.x_audio2_buffers_2_loop_begin}")
+            f.put(["this.XAudio2Buffers.2.LoopLength"], "${this.x_audio2_buffers_2_loop_length}")
+            f.put(["this.XAudio2Buffers.2.LoopCount"], "${this.x_audio2_buffers_2_loop_count}")
+            f.put(["this.XAudio2Buffers.2.pContext"], f.heard.thing(this.x_audio2_buffers_2_p_context))
+            f.put(["this.bResourcesNeedFreeing"], if this.b_resources_need_freeing { "T" } else { "F" })
+            f.give("-")
+        }
+        "UAudioComponent::AdjustAttenuation" => {
+            let this = Nl_UAudioComponent { b_auto_play_deprecated: f.bool(["this.bAutoPlay_DEPRECATED"]), b_auto_destroy: f.bool(["this.bAutoDestroy"]), b_stop_when_owner_destroyed: f.bool(["this.bStopWhenOwnerDestroyed"]), b_should_remain_active_if_dropped: f.bool(["this.bShouldRemainActiveIfDropped"]), b_allow_spatialization: f.bool(["this.bAllowSpatialization"]), b_is_ui_sound: f.bool(["this.bIsUISound"]), b_is_ambient: f.bool(["this.bIsAmbient"]) }
+            let arg1_obj = Nl_FAttenuationSettings { b_attenuate: f.bool(["arg0*.bAttenuate"]), b_spatialize: f.bool(["arg0*.bSpatialize"]), b_attenuate_with_lpf: f.bool(["arg0*.bAttenuateWithLPF"]), distance_algorithm: f.number(["arg0*.DistanceAlgorithm"]).to_u8(), distance_type_deprecated: f.number(["arg0*.DistanceType_DEPRECATED"]).to_u8(), attenuation_shape: f.number(["arg0*.AttenuationShape"]).to_u8(), d_b_attenuation_at_max: f.f32(["arg0*.dBAttenuationAtMax"]), omni_radius: f.f32(["arg0*.OmniRadius"]), radius_min_deprecated: f.f32(["arg0*.RadiusMin_DEPRECATED"]), radius_max_deprecated: f.f32(["arg0*.RadiusMax_DEPRECATED"]), attenuation_shape_extents_x: f.f32(["arg0*.AttenuationShapeExtents.X"]), attenuation_shape_extents_y: f.f32(["arg0*.AttenuationShapeExtents.Y"]), attenuation_shape_extents_z: f.f32(["arg0*.AttenuationShapeExtents.Z"]), cone_offset: f.f32(["arg0*.ConeOffset"]), falloff_distance: f.f32(["arg0*.FalloffDistance"]), lpf_radius_min: f.f32(["arg0*.LPFRadiusMin"]), lpf_radius_max: f.f32(["arg0*.LPFRadiusMax"]) }
+            let engine = Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n13_28 = Nl_FAudioDevice {}
+            u_audio_component_adjust_attenuation(mut this, arg1_obj, engine, n13_28, mut f.heard)
+            f.put(["this.bOverrideAttenuation"], if this.b_override_attenuation { "T" } else { "F" })
+            f.put(["this.AttenuationOverrides.bAttenuate"], if this.attenuation_overrides_b_attenuate { "T" } else { "F" })
+            f.put(["this.AttenuationOverrides.bSpatialize"], if this.attenuation_overrides_b_spatialize { "T" } else { "F" })
+            f.put(["this.AttenuationOverrides.bAttenuateWithLPF"], if this.attenuation_overrides_b_attenuate_with_lpf { "T" } else { "F" })
+            f.put(["this.AttenuationOverrides.DistanceAlgorithm"], "${this.attenuation_overrides_distance_algorithm}")
+            f.put(["this.AttenuationOverrides.DistanceType_DEPRECATED"], "${this.attenuation_overrides_distance_type_deprecated}")
+            f.put(["this.AttenuationOverrides.AttenuationShape"], "${this.attenuation_overrides_attenuation_shape}")
+            f.put(["this.AttenuationOverrides.dBAttenuationAtMax"], f.heard.f32(this.attenuation_overrides_d_b_attenuation_at_max))
+            f.put(["this.AttenuationOverrides.OmniRadius"], f.heard.f32(this.attenuation_overrides_omni_radius))
+            f.put(["this.AttenuationOverrides.RadiusMin_DEPRECATED"], f.heard.f32(this.attenuation_overrides_radius_min_deprecated))
+            f.put(["this.AttenuationOverrides.RadiusMax_DEPRECATED"], f.heard.f32(this.attenuation_overrides_radius_max_deprecated))
+            f.put(["this.AttenuationOverrides.AttenuationShapeExtents.X"], f.heard.f32(this.attenuation_overrides_attenuation_shape_extents_x))
+            f.put(["this.AttenuationOverrides.AttenuationShapeExtents.Y"], f.heard.f32(this.attenuation_overrides_attenuation_shape_extents_y))
+            f.put(["this.AttenuationOverrides.AttenuationShapeExtents.Z"], f.heard.f32(this.attenuation_overrides_attenuation_shape_extents_z))
+            f.put(["this.AttenuationOverrides.ConeOffset"], f.heard.f32(this.attenuation_overrides_cone_offset))
+            f.put(["this.AttenuationOverrides.FalloffDistance"], f.heard.f32(this.attenuation_overrides_falloff_distance))
+            f.put(["this.AttenuationOverrides.LPFRadiusMin"], f.heard.f32(this.attenuation_overrides_lpf_radius_min))
+            f.put(["this.AttenuationOverrides.LPFRadiusMax"], f.heard.f32(this.attenuation_overrides_lpf_radius_max))
+            f.give("-")
+        }
+        "UAudioComponent::GetDetailedInfoInternal" => {
+            let this = Nl_UAudioComponent { sound: f.thing(["this.Sound"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_USoundBase {}
+            let n13_1 = Nl_UObjectBaseUtility {}
+            let n14_3 = Nl_UObject {}
+            let given = u_audio_component_get_detailed_info_internal(this, arg1, n1_0, n13_1, n14_3, mut f.heard)
+            f.give("${given}")
+        }
+        "UAudioComponent::SetIntParameter" => {
+            let this = Nl_UAudioComponent { b_is_active: f.bool(["this.bIsActive"]), instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["this.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.number(["this.InstanceParameters#data"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let engine = Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n21_23 = Nl_FAudioDevice {}
+            let n1_1 = Nl_FAudioComponentParam {}
+            let lvar_0_8 = Nl_FActiveSound {}
+            let n26_30 = Nl_FAudioComponentParam {}
+            u_audio_component_set_int_parameter(mut this, arg1, arg2, engine, n21_23, n1_1, lvar_0_8, n26_30, mut f.heard)
+            f.put(["this.InstanceParameters#data"], f.heard.thing(this.instance_parameters_data))
+            f.put(["this.InstanceParameters#num"], "${this.instance_parameters_count}")
+            f.put(["this.InstanceParameters#max"], "${this.instance_parameters_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FAudioEQEffect>::Construct" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FAudioEQEffect {  }
+            u_script_struct_t_cpp_struct_ops_f_audio_eq_effect_construct(this, f.heard)
+            f.give("-")
+        }
+        "USoundCue::ConstructSoundNode<USoundNodeRandom>" => {
+            let this = Nl_USoundCue {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_sound_cue_construct_sound_node_u_sound_node_random(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "USoundCue::GetVolumeMultiplier" => {
+            let this = Nl_USoundCue { volume_multiplier: f.f32(["this.VolumeMultiplier"]) }
+            let given = u_sound_cue_get_volume_multiplier(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "USoundNode::CreateStartingConnectors" => {
+            let this = Nl_USoundNode { child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32(), child_nodes_room: f.number(["this.ChildNodes#max"]).to_i32(), child_nodes_data: f.number(["this.ChildNodes#data"]) }
+            u_sound_node_create_starting_connectors(mut this, mut f.heard)
+            f.put(["this.ChildNodes#data"], f.heard.thing(this.child_nodes_data))
+            f.put(["this.ChildNodes#num"], "${this.child_nodes_count}")
+            f.put(["this.ChildNodes#max"], "${this.child_nodes_room}")
+            f.give("-")
+        }
+        "USoundNodeAttenuation::ParseNodes" => {
+            let this = Nl_USoundNodeAttenuation { b_override_attenuation: f.bool(["this.bOverrideAttenuation"]), attenuation_settings: f.thing(["this.AttenuationSettings"]), attenuation_overrides_b_attenuate: f.bool(["this.AttenuationOverrides.bAttenuate"]), attenuation_overrides_attenuation_shape: f.number(["this.AttenuationOverrides.AttenuationShape"]).to_u8(), attenuation_overrides_distance_algorithm: f.number(["this.AttenuationOverrides.DistanceAlgorithm"]).to_u8(), attenuation_overrides_attenuation_shape_extents_x: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.X"]), attenuation_overrides_falloff_distance: f.f32(["this.AttenuationOverrides.FalloffDistance"]), attenuation_overrides_d_b_attenuation_at_max: f.f32(["this.AttenuationOverrides.dBAttenuationAtMax"]), attenuation_overrides_attenuation_shape_extents_y: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.Y"]), attenuation_overrides_attenuation_shape_extents_z: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.Z"]), attenuation_overrides_cone_offset: f.f32(["this.AttenuationOverrides.ConeOffset"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = Nl_FSoundParseParameters {}
+            let arg3_obj = Nl_FActiveSound { b_allow_spatialization: f.bool(["arg2*.bAllowSpatialization"]) }
+            let n1_11 = Nl_USoundAttenuation {}
+            let n2_39 = Nl_FListener {}
+            u_sound_node_attenuation_parse_nodes(this, arg1, arg2, arg3, arg4, arg4_obj, arg3_obj, n1_11, n2_39, mut f.heard)
+            f.give("-")
+        }
+        "USoundNodeConcatenator::ParseNodes" => {
+            let this = Nl_USoundNodeConcatenator { child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = Nl_FActiveSound { sound_node_offset_map_pairs_hash_size: f.number(["arg2*.SoundNodeOffsetMap.Pairs.HashSize"]).to_i32(), sound_node_offset_map_pairs_hash_secondary_data_data: f.thing(["arg2*.SoundNodeOffsetMap.Pairs.Hash.SecondaryData.Data"]), sound_node_offset_map_pairs_elements_data_data: f.thing(["arg2*.SoundNodeOffsetMap.Pairs.Elements.Data#data"]), sound_node_data_room: f.number(["arg2*.SoundNodeData#max"]).to_i32(), sound_node_data_count: f.number(["arg2*.SoundNodeData#num"]).to_i32(), sound_node_data_data: f.thing(["arg2*.SoundNodeData#data"]), sound_node_offset_map_pairs_elements_num_free_indices: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.NumFreeIndices"]).to_i32(), sound_node_offset_map_pairs_elements_data_room: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.Data#max"]).to_i32(), sound_node_offset_map_pairs_elements_data_count: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.Data#num"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_max_bits: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_num_bits: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["arg2*.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), sound_node_offset_map_pairs_elements_first_free_index: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.FirstFreeIndex"]).to_i32() }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = Nl_FSoundParseParameters {}
+            let e_34_45 = Nl_USoundNode {}
+            let n36_49 = Nl_UObjectBaseUtility {}
+            let n37_52 = Nl_UObjectBaseUtility {}
+            let n41_54 = Nl_UObject {}
+            let arr_6_u32: Vec<u32> = []
+            let arr_206_i32: Vec<i32> = []
+            let arr_268_u32: Vec<u32> = []
+            let arr_490_u32: Vec<u32> = []
+            let arr_586_u32: Vec<u32> = []
+            let arr_6096_u64: Vec<u64> = []
+            u_sound_node_concatenator_parse_nodes(this, arg1, arg2, arg3, arg3_obj, arg4, arg4_obj, e_34_45, n36_49, n37_52, n41_54, arr_6_u32, arr_206_i32, arr_268_u32, arr_490_u32, arr_586_u32, arr_6096_u64, mut f.heard)
+            f.give("-")
+        }
+        "USoundNodeDistanceCrossFade::InsertChildNode" => {
+            let this = Nl_USoundNodeDistanceCrossFade { child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32(), child_nodes_room: f.number(["this.ChildNodes#max"]).to_i32(), child_nodes_data: f.number(["this.ChildNodes#data"]), cross_fade_input_count: f.number(["this.CrossFadeInput#num"]).to_i32(), cross_fade_input_room: f.number(["this.CrossFadeInput#max"]).to_i32(), cross_fade_input_data: f.number(["this.CrossFadeInput#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_sound_node_distance_cross_fade_insert_child_node(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.ChildNodes#data"], f.heard.thing(this.child_nodes_data))
+            f.put(["this.ChildNodes#num"], "${this.child_nodes_count}")
+            f.put(["this.ChildNodes#max"], "${this.child_nodes_room}")
+            f.put(["this.CrossFadeInput#data"], f.heard.thing(this.cross_fade_input_data))
+            f.put(["this.CrossFadeInput#num"], "${this.cross_fade_input_count}")
+            f.put(["this.CrossFadeInput#max"], "${this.cross_fade_input_room}")
+            f.give("-")
+        }
+        "USoundNodeLooping::GetDuration" => {
+            let this = Nl_USoundNodeLooping {  }
+            let given = u_sound_node_looping_get_duration(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "USoundNodeSwitch::ParseNodes" => {
+            let this = Nl_USoundNodeSwitch { int_parameter_name: f.number(["this.IntParameterName"]), child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = Nl_FActiveSound { instance_parameters_count: f.number(["arg2*.InstanceParameters#num"]).to_i32() }
+            let n3_2 = Nl_FAudioComponentParam {}
+            let e_14_7 = Nl_USoundNode {}
+            let n15_8 = Nl_UObjectBaseUtility {}
+            let n16_11 = Nl_UObjectBaseUtility {}
+            let n21_13 = Nl_UObject {}
+            let arr_386_u64: Vec<u64> = []
+            u_sound_node_switch_parse_nodes(this, arg1, arg2, arg3, arg3_obj, n3_2, e_14_7, n15_8, n16_11, n21_13, arr_386_u64, mut f.heard)
+            f.give("-")
+        }
+        "USoundWave::GetDesc" => {
+            let this = Nl_USoundWave { num_channels: f.number(["this.NumChannels"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = u_sound_wave_get_desc(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "USoundWave::IsLocalizedResource" => {
+            let this = Nl_USoundWave { subtitles_count: f.number(["this.Subtitles#num"]).to_i32() }
+            let given = u_sound_wave_is_localized_resource(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

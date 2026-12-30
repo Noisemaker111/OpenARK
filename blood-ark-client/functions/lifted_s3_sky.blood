@@ -1,0 +1,887 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived pure-blood ADayCycleManager::BPAllowSpawningRift_Implementation
+pub fn a_day_cycle_manager_bp_allow_spawning_rift_implementation(this: Nl_ADayCycleManager, arg1_obj: Nl_APrimalRift, mut heard: Heard) -> bool {
+    let b1 = (arg1_obj.rift_type != 0u8)
+    let v2 = ark_place(5, 0)
+    if heard.on && (b1) {
+        heard.call(">ADayCycleManager::IsGreaterRiftActive(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TActorIterator<ARiftSpawningVolume%3e::TActorIterator<ARiftSpawningVolume%3e(${heard.thing(ark_place(4, -168))},${heard.thing(ark_place(16, 0))},${v2})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(v2)},${heard.thing(v2)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FActorIteratorBase::FActorIteratorBase(${ark_place(4, -168)},${ark_place(16, 0)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TActorIteratorBase<FActorFilter%2cFDefaultLevelFilter%3e::operator++(${heard.thing(ark_place(4, -168))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFActorIteratorBase::~FActorIteratorBase/TActorIteratorBase<FActorFilter%2cFTickableLevelFilter%3e::~TActorIteratorBase<FActorFilter%2cFTickableLevelFilter%3e%5d(${heard.thing(ark_place(4, -168))})")
+    }
+    if heard.on { heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance()") }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    true
+}
+
+/// @derived pure-blood ADayCycleManager::GetWindAtLocation
+pub fn a_day_cycle_manager_get_wind_at_location(this: Nl_ADayCycleManager, arg2: u64, arg2_obj: Nl_APrimalCharacter, n3_0: Nl_ABiomeZoneVolume, world: Nl_UWorld, mut heard: Heard) -> f32 {
+    let b1 = (this.f_0xfd4 == 0u8)
+    let b2 = (arg2 == 0u64)
+    let b3 = (b2 || (arg2_obj.my_biome_zone_volume == 0u64))
+    let b4 = (std.f32.is_nan(n3_0.absolute_wind_override) || (std.f32.from_bits(0xc9742400u32) == n3_0.absolute_wind_override))
+    let b5 = std.f32.is_nan(n3_0.max_multiplier)
+    let b6 = (std.f32.is_nan(n3_0.pre_offset_wind_multiplier) || b5)
+    let b7 = (n3_0.pre_offset_wind_multiplier <= n3_0.max_multiplier)
+    let b8 = (b4 && (!b6 && !b7))
+    let b9 = ((b4 && (b6 || b7)) || b8)
+    let v10 = std.f32.to_bits((((if b8 { n3_0.max_multiplier } else { n3_0.pre_offset_wind_multiplier }) * std.f32.pow(this.base_wind, n3_0.pre_offset_wind_exponent)) + n3_0.pre_offset_wind_addition))
+    let b11 = std.f32.is_nan(std.f32.from_bits(v10))
+    let b12 = ((b11 || std.f32.is_nan(n3_0.above_wind_offset_threshold)) || (std.f32.from_bits(v10) <= n3_0.above_wind_offset_threshold))
+    let b13 = (b9 && !b12)
+    let b14 = (std.f32.is_nan(n3_0.above_wind_offset_multiplier) || b5)
+    let b15 = (n3_0.above_wind_offset_multiplier <= n3_0.max_multiplier)
+    let b16 = (b13 && (!b14 && !b15))
+    let b17 = (b9 && b12)
+    let b18 = (b11 || std.f32.is_nan(n3_0.below_wind_offset_threshold))
+    let b19 = (std.f32.from_bits(v10) < n3_0.below_wind_offset_threshold)
+    let b20 = (b17 && (!b18 && !b19))
+    let b21 = (b17 && (b18 || b19))
+    let b22 = (std.f32.is_nan(n3_0.below_wind_offset_multiplier) || b5)
+    let b23 = (n3_0.below_wind_offset_multiplier <= n3_0.max_multiplier)
+    let b24 = (b21 && (!b22 && !b23))
+    let b25 = ((b21 && (b22 || b23)) || b24)
+    let b26 = ((((b13 && (b14 || b15)) || b16) || b20) || b25)
+    let b27 = (std.f32.is_nan(n3_0.final_wind_multiplier) || b5)
+    let b28 = (n3_0.final_wind_multiplier <= n3_0.max_multiplier)
+    let b29 = (b26 && (!b27 && !b28))
+    let v30 = (if b25 { std.f32.to_bits((n3_0.below_wind_offset_threshold - ((if b24 { n3_0.max_multiplier } else { n3_0.below_wind_offset_multiplier }) * std.f32.pow((n3_0.below_wind_offset_threshold - std.f32.from_bits(v10)), n3_0.below_wind_offset_exponent)))) } else { (if b20 { v10 } else { std.f32.to_bits((n3_0.above_wind_offset_threshold + ((if b16 { n3_0.max_multiplier } else { n3_0.above_wind_offset_multiplier }) * std.f32.pow((std.f32.from_bits(v10) - n3_0.above_wind_offset_threshold), n3_0.above_wind_offset_exponent)))) }) })
+    let b31 = (this.f_0xfd4 != 0u8)
+    let b32 = !b3
+    let b33 = (b2 && (world.physics_scene != 0u64))
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">UVictoryCore::OverlappingActors(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(4, -136))})")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FAggroEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/+7%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<AActor * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+146%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(4, -464))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b2) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -424))})")
+    }
+    if heard.on && (b33) {
+        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(ark_place(4, -392))},${0x144b1f2f0u64},${heard.thing(ark_place(4, -524))})")
+    }
+    if heard.on && (b33) {
+        heard.call(">GeomOverlapMulti_PhysX<0>(${ark_place(16, 0)},${ark_place(4, -392)})")
+    }
+    if heard.on && (b2) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -424))})")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FRotator%2cTSizedDefaultAllocator<32%3e %3e::Empty/+5%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e/+17%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FBoneDamageAdjuster%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+23%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
+    }
+    if heard.on { heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && ((b1 && b32)) {
+        heard.call(">ABiomeZoneVolume::GetBiomeWind(${heard.thing((if b2 { 0u64 } else { arg2_obj.my_biome_zone_volume }))},${heard.f32(this.base_wind)})")
+    }
+    (if b1 { (if b3 { this.base_wind } else { (if ((b26 && (b27 || b28)) || b29) { (((if b29 { n3_0.max_multiplier } else { n3_0.final_wind_multiplier }) * std.f32.pow(std.f32.from_bits(v30), n3_0.final_wind_exponent)) + n3_0.final_wind_addition) } else { n3_0.absolute_wind_override }) }) } else { (if ((b31 && b3) || ((b31 && b32) && n3_0.b_is_outside)) { this.base_wind } else { std.f32.from_bits(0x0u32) }) })
+}
+
+/// @derived pure-blood AMatineeActor::UpdateStreamingForCameraCuts
+pub fn a_matinee_actor_update_streaming_for_camera_cuts(this: Nl_AMatineeActor, arg3: u64, xmm1: u64, xmm2: u64, world: Nl_UWorld, n1_15: Nl_FCameraCutInfo, heap1: Nl_FAudioStreamingManager, heap0: Nl_FStreamingManagerCollection, mut heard: Heard) {
+    let v1 = world.world_type.wrapping_add(255u8)
+    let b2 = ((((!((v1 & 0x1u8) != 0u8) && ((v1 >> 2u8) == 0u8)) && this.b_is_playing) && !this.b_reverse_playback) && !this.b_looping)
+    let b3 = (0i32 < this.camera_cuts_count)
+    let v4 = std.f32.to_bits((n1_15.time_stamp - std.f32.from_bits(xmm1.to_u32())))
+    let b5 = !(std.f32.is_nan(std.f32.from_bits(v4)) || (std.f32.from_bits(v4) <= std.f32.from_bits(0x0u32)))
+    let b6 = (std.f32.from_bits(v4) < std.f32.from_bits(0x41200000u32))
+    let b7 = (1i32 < this.camera_cuts_count)
+    let b8 = !b7
+    let b9 = (!b6 || b8)
+    let b10 = (b6 && b8)
+    let b11 = (b2 && (b3 && (b5 && (b9 && b10))))
+    let b12 = (this.f_0x4b8d500 == 0u64)
+    let b13 = (b2 && (b3 && (b5 && (b9 && (b10 && b12)))))
+    let v14 = this.f_0x4b8d500.to_u32().wrapping_add(72u32).to_u64()
+    let b15 = (heap1.streaming_sound_waves_pairs_elements_allocation_flags_max_bits == 0i32)
+    let b16 = (heap1.streaming_sound_waves_pairs_elements_allocation_flags_max_bits != 0i32)
+    let b17 = (b12 && b16)
+    let b18 = (b2 && (b3 && (b5 && (b9 && (b10 && b17)))))
+    let v19 = heap1.streaming_sound_waves_pairs_elements_allocation_flags_max_bits.to_u32().wrapping_add(31u32)
+    let v20 = v19.wrapping_add(((if ((v19 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v21 = (((v20 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let v22 = v21.to_u64()
+    let b23 = (4u32 < v21)
+    let b24 = (heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data == 0u64)
+    let b25 = (b23 && (heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data != 0u64))
+    let b26 = ((!b23 && b24) || b25)
+    let b27 = (b12 && (b16 && (b26 && b25)))
+    let v28 = (v21.to_u64() << 2u64)
+    let b29 = (b23 && b24)
+    let b30 = (b12 && (b16 && (!b26 && b29)))
+    let v31 = ((v20 >> 5u32) & 0xffffffu32)
+    let v32 = (((v20 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let b33 = (b12 && (b16 && !((v31 == 0u32) && (v32 == 0u8))))
+    let v34 = (if b24 { ark_place(6, 32) } else { heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data })
+    let v35 = (((v31 | (v32.to_u32() << 24u32)).to_i32().to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)
+    let b36 = (heap1.wave_requests_pairs_elements_allocation_flags_max_bits != 0i32)
+    let b37 = (b12 && b36)
+    let b38 = (b2 && (b3 && (b5 && (b9 && (b10 && b37)))))
+    let v39 = heap1.wave_requests_pairs_elements_allocation_flags_max_bits.to_u32().wrapping_add(31u32)
+    let v40 = v39.wrapping_add(((if ((v39 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v41 = (((v40 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let v42 = v41.to_u64()
+    let v43 = (if b15 { arg3 } else { (if b26 { (if b25 { 4u64 } else { arg3 }) } else { (if b29 { 4u64 } else { 0u64 }) }) })
+    let b44 = (4u32 < v41)
+    let b45 = (heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data == 0u64)
+    let b46 = (b44 && (heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data != 0u64))
+    let b47 = ((!b44 && b45) || b46)
+    let b48 = (b12 && (b36 && (b47 && b46)))
+    let v49 = (v41.to_u64() << 2u64)
+    let b50 = (b12 && (b36 && (!b47 && (b44 && b45))))
+    let v51 = ((v40 >> 5u32) & 0xffffffu32)
+    let v52 = (((v40 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let b53 = (b12 && (b36 && !((v51 == 0u32) && (v52 == 0u8))))
+    let v54 = (if b45 { ark_place(6, 128) } else { heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data })
+    let v55 = (((v51 | (v52.to_u32() << 24u32)).to_i32().to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)
+    let b56 = (heap0.streaming_managers_room.to_u32().wrapping_sub(heap0.streaming_managers_count.to_u32()) == 0u32)
+    let b57 = (b12 && b56)
+    let b58 = (b2 && (b3 && (b5 && (b9 && (b10 && b57)))))
+    let v59 = heap0.streaming_managers_count.to_u32().wrapping_add(1u32)
+    let v60 = (v59.to_u64() << 3u64)
+    let v61 = ((if (if b12 { (if b56 { ((heap0.streaming_managers_data & 0x1u64) != 0u64) } else { ((v59 & 0x1u32) != 0u32) }) } else { b3 }) { 1u8 } else { 0u8 }).to_u64() | ((if b12 { (if b56 { ((heap0.streaming_managers_data >> 1u64).to_u32() & 0x7fffffffu32) } else { (v59 >> 1u32) }) } else { 0u32 }).to_u64() << 1u64) | ((if b12 { (if b56 { (heap0.streaming_managers_data >> 32u64).to_u32() } else { 0u32 }) } else { 0u32 }).to_u64() << 32u64))
+    let b62 = (b6 && b7)
+    let b63 = (b2 && (b3 && (b5 && b62)))
+    let b64 = (b2 && (b3 && (b5 && (b62 && b12))))
+    let b65 = (b2 && (b3 && (b5 && (b62 && b17))))
+    let b66 = (b2 && (b3 && (b5 && (b62 && b37))))
+    let b67 = (b2 && (b3 && (b5 && (b62 && b57))))
+    if heard.on && (b11) {
+        heard.call(">IStreamingManager::Get()")
+    }
+    if heard.on && (b13) {
+        heard.call(">operator new(${v14})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FStreamingManagerCollection::FStreamingManagerCollection(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FParse::Param(${0x144b74fa0u64},${0x14443bc58u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(${ark_place(6, 0)},${0x14443bc01u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">operator new(${192u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FAudioStreamingManager::FAudioStreamingManager(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(6, 32))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(6, 32))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b18) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(6, 32))},${0u64})")
+    }
+    if heard.on && (b18) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(6, 32))},${0u64},${v22},${arg3})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b9 && (b10 && b27)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data},${v28})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b9 && (b10 && b30)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data},${v28})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b9 && (b10 && b33)))))) {
+        heard.call(">memset(${v34},${0u8},${v35})")
+    }
+    if heard.on && (b13) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(6, 72))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b13) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(6, 128))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(6, 128))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b38) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(6, 128))},${0u64})")
+    }
+    if heard.on && (b38) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(6, 128))},${0u64},${v42},${v43})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b9 && (b10 && b48)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data},${v49})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b9 && (b10 && b50)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data},${v49})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b9 && (b10 && b53)))))) {
+        heard.call(">memset(${v54},${0u8},${v55})")
+    }
+    if heard.on && (b13) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(6, 168))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FStreamingManagerCollection::AddStreamingManager(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b58) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.streaming_managers_data},${v60})")
+    }
+    if heard.on && (b13) {
+        heard.call(">operator new(${120u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FStreamingManagerMesh::FStreamingManagerMesh(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">operator new(${56u64})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FQueuedWork::FQueuedWork(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b13) {
+        heard.call(">FStreamingManagerCollection::AddStreamingManager(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b58) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.streaming_managers_data},${v60})")
+    }
+    if heard.on && (b11) {
+        heard.call(">IStreamingManager::AddViewSlaveLocation(${heard.thing(v61)},${heard.thing(this.camera_cuts_data)},${heard.f32(std.f32.from_bits(xmm2.to_u32()))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b11) {
+        heard.call(">TConsoleVariableData<float%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbad00)})")
+    }
+    if heard.on && (b11) {
+        heard.call(">IsInGameThread()")
+    }
+    if heard.on && (b11) {
+        heard.call(">operator new<IStreamingManager::FSlaveLocation%2cTSizedDefaultAllocator<32%3e %3e(${this.f_0x4bbad00},${heard.thing(this.camera_cuts_data)})")
+    }
+    if heard.on && (b11) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4bbacb0},${24u64})")
+    }
+    if heard.on && (b63) {
+        heard.call(">IStreamingManager::Get()")
+    }
+    if heard.on && (b64) {
+        heard.call(">operator new(${v14})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FStreamingManagerCollection::FStreamingManagerCollection(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FParse::Param(${0x144b74fa0u64},${0x14443bc58u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded(${ark_place(6, 0)},${0x14443bc01u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">operator new(${192u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FAudioStreamingManager::FAudioStreamingManager(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b64) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b64) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b64) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(6, 32))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(6, 32))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b65) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(6, 32))},${0u64})")
+    }
+    if heard.on && (b65) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(6, 32))},${0u64},${v22},${arg3})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b62 && b27))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data},${v28})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b62 && b30))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.streaming_sound_waves_pairs_elements_allocation_flags_secondary_data_data},${v28})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b62 && b33))))) {
+        heard.call(">memset(${v34},${0u8},${v35})")
+    }
+    if heard.on && (b64) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(6, 72))})")
+    }
+    if heard.on && (b64) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b64) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b64) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(6, 128))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(6, 128))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b66) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(6, 128))},${0u64})")
+    }
+    if heard.on && (b66) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(6, 128))},${0u64},${v42},${v43})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b62 && b48))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data},${v49})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b62 && b50))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap1.wave_requests_pairs_elements_allocation_flags_secondary_data_data},${v49})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b62 && b53))))) {
+        heard.call(">memset(${v54},${0u8},${v55})")
+    }
+    if heard.on && (b64) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(6, 168))})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FStreamingManagerCollection::AddStreamingManager(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b67) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.streaming_managers_data},${v60})")
+    }
+    if heard.on && (b64) {
+        heard.call(">operator new(${120u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FStreamingManagerMesh::FStreamingManagerMesh(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b64) {
+        heard.call(">operator new(${56u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FQueuedWork::FQueuedWork(${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b64) {
+        heard.call(">FStreamingManagerCollection::AddStreamingManager(${heard.thing(ark_place(6, 0))},${heard.thing(ark_place(6, 0))})")
+    }
+    if heard.on && (b67) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap0.streaming_managers_data},${v60})")
+    }
+    if heard.on && (b63) {
+        heard.call(">IStreamingManager::AddViewSlaveLocation(${heard.thing(v61)},${heard.thing(this.camera_cuts_data)},${heard.f32(std.f32.from_bits(xmm2.to_u32()))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b63) {
+        heard.call(">TConsoleVariableData<float%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbad00)})")
+    }
+    if heard.on && (b63) {
+        heard.call(">IsInGameThread()")
+    }
+    if heard.on && (b63) {
+        heard.call(">operator new<IStreamingManager::FSlaveLocation%2cTSizedDefaultAllocator<32%3e %3e(${this.f_0x4bbad00},${heard.thing(this.camera_cuts_data)})")
+    }
+    if heard.on && (b63) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4bbacb0},${24u64})")
+    }
+}
+
+/// @derived pure-blood ATrueSkySequenceActor::PostInitializeComponents
+pub fn a_true_sky_sequence_actor_post_initialize_components(this: Nl_ATrueSkySequenceActor, arg1: u64, engine: Nl_UEngine, world: Nl_UWorld, e_21_4294967295: Nl_FWorldContext, e_22_4294967295: Nl_FWorldContext, n33_0: Nl_UNetDriver, n35_0: Nl_UNetDriver, n14_1: Nl_UNetDriver, arr_340_u64: Vec<u64>, arr_549_u64: Vec<u64>, mut heard: Heard) {
+    let b1 = ((this.net_driver_name.to_u32() != 282u32) || ((this.net_driver_name >> 32u64).to_u32() != 0u32))
+    let b2 = (engine.world_list_array_room.to_u32().wrapping_sub(engine.world_list_array_count.to_u32()) == 0u32)
+    let v3 = engine.world_list_array_count.to_i64().to_u64()
+    let v4 = (if b2 { (arr_340_u64.get_cloned(v3) ?? 0u64) } else { (arr_549_u64.get_cloned(v3) ?? 0u64) })
+    let b5 = (v4 == 0u64)
+    let b6 = (v4 != 0u64)
+    let b7 = (b1 && b6)
+    let v8 = (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() | (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() << 8u64) | (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() << 16u64) | (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() << 24u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 32u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 40u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 48u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 56u64)).wrapping_add(112u64)
+    let b9 = (b1 && (b6 && (v4.wrapping_add(248u64) != v8)))
+    let v10 = ((this.f_0x78.to_u64() << 1u64) | (this.f_0x79.to_u64() << 9u64) | (this.f_0x7a.to_u64() << 17u64) | (this.f_0x7b.to_u64() << 25u64))
+    let v11 = (this.primary_actor_tick_target.to_u8().to_u64() | (this.primary_actor_tick_target.to_u8().to_u64() << 8u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 16u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 24u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 32u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 40u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 48u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 56u64))
+    let v12 = (this.f_0x78.to_u32() | (this.f_0x79.to_u32() << 8u32) | (this.f_0x7a.to_u32() << 16u32) | (this.f_0x7b.to_u32() << 24u32)).to_i32().to_i64().to_u64()
+    let v13 = v12.wrapping_add(v12)
+    let b14 = (b1 && (b6 && (v4.wrapping_add(344u64) != v8)))
+    let b15 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b16 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b17 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b18 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b19 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b20 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b21 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b22 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b23 = (engine.world_list_array_room.to_u32().wrapping_sub(engine.world_list_array_count.to_u32()) != 0u32)
+    let b24 = (if b2 { (if b5 { (((b15 && b16) && b17) && b18) } else { ((((b2 || b15) && (b2 || b16)) && (b2 || b17)) && (b2 || b18)) }) } else { (if b5 { (((b19 && b20) && b21) && b22) } else { ((((b23 || b19) && (b23 || b20)) && (b23 || b21)) && (b23 || b22)) }) })
+    let b25 = (b24 || (if b2 { (if b5 { ((this.targeting_team.to_u8() & 0x80u8) != 0u8) } else { (b23 && ((this.targeting_team.to_u8() & 0x80u8) != 0u8)) }) } else { (if b5 { ((this.targeting_team.to_u8() & 0x80u8) != 0u8) } else { (b2 && ((this.targeting_team.to_u8() & 0x80u8) != 0u8)) }) }))
+    let v26 = (if b2 { this.net_driver_name.to_u8() } else { this.net_driver_name.to_u8() })
+    let v27 = (if b2 { world.net_driver.to_u8() } else { world.net_driver.to_u8() })
+    let v28 = (if b2 { engine.world_list_array_count.to_u8() } else { engine.world_list_array_count.to_u8() })
+    let v29 = (if b2 { engine.world_list_array_data.to_u8() } else { engine.world_list_array_data.to_u8() })
+    let v30 = (if b2 { engine.world_list_array_room.to_u8() } else { engine.world_list_array_room.to_u8() })
+    let b31 = (((((b25 || (v26 == 0u8)) && (b25 || (v27 == 0u8))) && (b25 || (v28 == 0u8))) && (b25 || (v29 == 0u8))) && (b25 || (v30 == 0u8)))
+    let v32 = (if b2 { e_21_4294967295.last_url_protocol_data.to_u8() } else { e_21_4294967295.last_url_protocol_data.to_u8() })
+    let v33 = (if b2 { e_22_4294967295.last_url_protocol_data.to_u8() } else { e_22_4294967295.last_url_protocol_data.to_u8() })
+    let v34 = (if b2 { e_21_4294967295.last_url_host_data.to_u8() } else { e_21_4294967295.last_url_host_data.to_u8() })
+    let b35 = (((((world.net_driver.to_u8() == 0u8) && ((world.net_driver >> 8u64).to_u8() == 0u8)) && ((world.net_driver >> 16u64).to_u8() == 0u8)) && ((world.net_driver >> 24u64).to_u8() == 0u8)) && ((world.net_driver >> 32u64).to_u8() == 0u8))
+    let b36 = (if b1 { (((b31 && (b25 || (v32 == 0u8))) && (b25 || (v33 == 0u8))) && (b25 || (v34 == 0u8))) } else { (((b35 && ((world.net_driver >> 40u64).to_u8() == 0u8)) && ((world.net_driver >> 48u64).to_u8() == 0u8)) && ((world.net_driver >> 56u64).to_u8() == 0u8)) })
+    let b37 = (b36 || !(if b1 { ((if b2 { n33_0.server_connection } else { n35_0.server_connection }) == 0u64) } else { (n14_1.server_connection == 0u64) }))
+    let b38 = std.f32.is_nan(this.min_simple_cloud_shadowing)
+    let b39 = (this.min_simple_cloud_shadowing < std.f32.from_bits(0x0u32))
+    let b40 = (b37 && (!b38 && !b39))
+    let b41 = (this.min_simple_cloud_shadowing < std.f32.from_bits(0x3f800000u32))
+    let b42 = (((b37 && (b38 || b39)) || (b40 && b41)) || (b40 && !b41))
+    let b43 = std.f32.is_nan(this.max_simple_cloud_shadowing)
+    let b44 = (this.max_simple_cloud_shadowing < std.f32.from_bits(0x0u32))
+    let b45 = (b42 && (!b43 && !b44))
+    let b46 = (this.max_simple_cloud_shadowing < std.f32.from_bits(0x3f800000u32))
+    let b47 = (((b42 && (b43 || b44)) || (b45 && b46)) || (b45 && !b46))
+    let b48 = std.f32.is_nan(this.min_simple_cloud_shadowing_distance)
+    let b49 = (this.min_simple_cloud_shadowing_distance < std.f32.from_bits(0x0u32))
+    let b50 = (b47 && (!b48 && !b49))
+    let b51 = (this.min_simple_cloud_shadowing_distance < std.f32.from_bits(0x3f800000u32))
+    let b52 = (((b47 && (b48 || b49)) || (b50 && b51)) || (b50 && !b51))
+    let b53 = (std.f32.is_nan(this.max_simple_cloud_shadowing_distance) || (this.max_simple_cloud_shadowing_distance < std.f32.from_bits(0x0u32)))
+    let b54 = (b52 && !b53)
+    let b55 = (this.max_simple_cloud_shadowing_distance < std.f32.from_bits(0x3f800000u32))
+    let b56 = (((b52 && b53) || (b54 && b55)) || (b54 && !b55))
+    let b57 = (b56 && (ark_place(1, 1144) != 0x144b43140u64))
+    let b58 = (b56 && (ark_place(1, 1160) != 0x144b43150u64))
+    if heard.on { heard.call(">AActor::PostInitializeComponents(${ark_place(1, 0)},${arg1})") }
+    if heard.on { heard.call(">ATrueSkySequenceActor::TransferProperties(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && (b1) {
+        heard.call(">UEngine::FindNamedNetDriver(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))},${heard.name(this.net_driver_name)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UEngine::CreateNewWorldContext(${heard.thing(ark_place(16, 0))},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${ark_place(16, 0)},${heard.thing(ark_place(16, 2344))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FMalloc::Malloc(${616u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()")
+    }
+    if heard.on && ((b1 && b2)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${engine.world_list_array_data},${(ark_place(16, 2344).to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTIndirectArray<FDestructibleChunkInfo%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+11%5d()")
+    }
+    if heard.on && (b7) {
+        heard.call(">FWorldContext::FWorldContext(${heard.thing(v4)})")
+    }
+    if heard.on && (b7) {
+        heard.call(">FURL::FURL(${heard.thing(v4.wrapping_add(208u64))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b7) {
+        heard.call(">UGameMapsSettings::GetGameDefaultMap()")
+    }
+    if heard.on && (b9) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v10})")
+    }
+    if heard.on && (b9) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v11},${v13})")
+    }
+    if heard.on && (b7) {
+        heard.call(">FURL::FURL(${heard.thing(v4.wrapping_add(304u64))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b7) {
+        heard.call(">UGameMapsSettings::GetGameDefaultMap()")
+    }
+    if heard.on && (b14) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v10})")
+    }
+    if heard.on && (b14) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v11},${v13})")
+    }
+    if heard.on && (b7) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b7) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b7) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">FString::Printf__VA(${heard.thing(ark_place(4, -176))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FindNamedNetDriver_Local(${heard.thing((if b5 { 0u64 } else { v4 }).wrapping_add(528u64))})")
+    }
+    if heard.on && (!b36) {
+        heard.call(">UNetDriver::IsServer(${heard.thing(((if b1 { (if b25 { 0u8 } else { v26 }) } else { world.net_driver.to_u8() }).to_u64() | ((if b1 { (if b25 { 0u8 } else { v27 }) } else { (world.net_driver >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b1 { (if b25 { 0u8 } else { v28 }) } else { (world.net_driver >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b1 { (if b25 { 0u8 } else { v29 }) } else { (world.net_driver >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b1 { (if b25 { 0u8 } else { v30 }) } else { (world.net_driver >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b1 { (if b25 { 0u8 } else { v32 }) } else { (world.net_driver >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b1 { (if b25 { 0u8 } else { v33 }) } else { (world.net_driver >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b1 { (if b25 { 0u8 } else { v34 }) } else { (world.net_driver >> 56u64).to_u8() }).to_u64() << 56u64)))})")
+    }
+    if heard.on && (b56) {
+        heard.call(">folded%5bTArray<UTexture2D * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+3%5d()")
+    }
+    if heard.on && (b57) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4b43140},${(this.active_sequences_count.to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b57) {
+        heard.call(">memcpy(${ark_place(6, 0)},${this.active_sequences_data},${((this.active_sequences_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})")
+    }
+    if heard.on && (b56) {
+        heard.call(">folded%5bTArray<FColor%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+3%5d()")
+    }
+    if heard.on && (b58) {
+        heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()")
+    }
+    if heard.on && (b58) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4b43150},${(this.blend_weights_count.to_u32().to_u64() << 2u64)})")
+    }
+    if heard.on && (b58) {
+        heard.call(">memcpy(${ark_place(6, 0)},${this.blend_weights_data},${((this.blend_weights_count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
+    }
+    if heard.on && (b56) {
+        heard.call(">GetMaxSupportedFeatureLevel(${0u64})")
+    }
+}
+
+/// @derived pure-blood FExponentialHeightFogShaderParameters<0>::Bind
+pub fn f_exponential_height_fog_shader_parameters_0_bind(this: Nl_FExponentialHeightFogShaderParameters_0, arg1: u64, mut heard: Heard) {
+    let round0_0: u64 = 0u64
+    let v1 = round0_0.to_u32()
+    let v2 = v1.wrapping_add(1u32)
+    let b3 = (v1 == 0xffffffffu32)
+    let b4 = (v1 != 0xffffffffu32)
+    let v5 = (if b3 { 0u64 } else { ark_place(6, 0) })
+    let v6 = v2.to_i32().to_i64().to_u64()
+    if heard.on { heard.call(">FShaderParameterMap::FindParameterAllocation(${heard.thing(arg1)},${0x14463c508u64},${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 2))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -104))},${20u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FShaderParameterMap::FindParameterAllocation(${heard.thing(arg1)},${0x14463c6d8u64},${heard.thing(ark_place(1, 6))},${heard.thing(ark_place(1, 8))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -104))},${20u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FShaderParameterMap::FindParameterAllocation(${heard.thing(arg1)},${0x14463c1c8u64},${heard.thing(ark_place(1, 12))},${heard.thing(ark_place(1, 14))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -104))},${27u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${54u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FShaderParameterMap::FindParameterAllocation(${heard.thing(arg1)},${0x14463c750u64},${heard.thing(ark_place(1, 18))},${heard.thing(ark_place(1, 20))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -104))},${29u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${58u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FShaderParameterMap::FindParameterAllocation(${heard.thing(arg1)},${0x14463c700u64},${heard.thing(ark_place(1, 24))},${heard.thing(ark_place(1, 26))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -104))},${v2.to_u64()})") }
+    if heard.on && (b4) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v2.to_u64() << 1u64)})")
+    }
+    if heard.on { heard.call(">memcpy(${v5},${0x14463c700u64},${v6.wrapping_add(v6)})") }
+    if heard.on && (b4) {
+        heard.call(">FMalloc::Free(${v5})")
+    }
+}
+
+/// @derived pure-blood FTrueSkyPlugin::InitRenderingInterface
+pub fn f_true_sky_plugin_init_rendering_interface(mut this: Nl_FTrueSkyPlugin, arr_2424_u16: Vec<u16>, arr_2594_u16: Vec<u16>, mut heard: Heard) -> bool {
+    let round0_1: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let round2_0: u64 = 0u64
+    let round3_0: u64 = 0u64
+    let round4_0: u64 = 0u64
+    let v1 = round0_1.to_u32()
+    let v2 = v1.wrapping_add(1u32)
+    let b3 = (v1 == 0xffffffffu32)
+    let v4 = (if b3 { 0u64 } else { ark_place(6, 0) })
+    let v5 = ((v2.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)
+    let v6 = round1_0.to_u32().wrapping_add(2u32).wrapping_add(round2_0.to_u32())
+    let b7 = (v6 == 0u32)
+    let v8 = round3_0.to_u32()
+    let b9 = (v8 == 0u32)
+    let b10 = (v8 != 0u32)
+    let v11 = (if b7 { 0u32 } else { v6 })
+    let v12 = v8.wrapping_add(1u32)
+    let b13 = (v11 < v12)
+    let v14 = (if b7 { 0u64 } else { ark_place(6, 0) })
+    let v15 = (if b13 { ark_place(6, 0) } else { v14 })
+    let v16 = v8.to_i32().to_i64().to_u64()
+    let v17 = (if b9 { 0u32 } else { v12 })
+    let b18 = (1i32 < v17.to_i32())
+    let v19 = v17.to_i32().wrapping_add((-2i32)).to_i64().to_u64()
+    let v20 = (arr_2424_u16.get_cloned(v19) ?? 0u16)
+    let v21 = (if b13 { (arr_2594_u16.get_cloned(v19) ?? 0u16) } else { v20 })
+    let b22 = (!(if b9 { (v20 == 47u16) } else { (v21 == 47u16) }) && !(if b9 { (v20 == 92u16) } else { (v21 == 92u16) }))
+    let v23 = (if b9 { v11 } else { (if b13 { v12 } else { v11 }) })
+    let b24 = (b9 || (v8 == 0xffffffffu32))
+    let v25 = (if b24 { 1u8 } else { 0u8 }).to_u32().wrapping_add(1u32)
+    let b26 = (v23.wrapping_sub(v17) < v25)
+    let v27 = (if b9 { v14 } else { v15 })
+    let v28 = v17.wrapping_add(v25)
+    let v29 = round4_0.to_u32()
+    let b30 = (v29 == 0u32)
+    let b31 = (v29 != 0u32)
+    let v32 = (if b18 { (if b22 { v28 } else { v17 }) } else { v17 })
+    let b33 = (if b18 { (if b22 { (v28 == 0u32) } else { b24 }) } else { b24 })
+    let v34 = (if b33 { 1u8 } else { 0u8 }).to_u32().wrapping_add(v29)
+    let b35 = ((if b18 { (if b22 { (if b26 { v28 } else { v23 }) } else { v23 }) } else { v23 }).wrapping_sub(v32) < v34)
+    let v36 = (if b18 { (if b22 { (if b26 { ark_place(6, 0) } else { v27 }) } else { v27 }) } else { v27 })
+    let v37 = v32.wrapping_add(v34)
+    let v38 = v29.to_i32().to_i64().to_u64()
+    let b39 = (if b30 { b33 } else { (v37 == 0u32) })
+    if heard.on { heard.call(">FPaths::EngineDir()") }
+    if heard.on { heard.call(">FGenericPlatformMisc::EngineDir()") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2040))},${17u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -2168))},${heard.thing(ark_place(4, -2136))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -2152))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2152)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -2152))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${50u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::DirectoryExists(${0x144c0b188u64},${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::NormalizeDirectory(${0x144c0b188u64},${heard.thing(ark_place(4, -2136))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2248))},${25u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(ark_place(4, -2248))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2248)},${0x1440f4814u64})") }
+    if heard.on { heard.call(">FString::EndsWith(${heard.thing(ark_place(4, -2248))},${0x1440f47dcu64},${1u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2264))},${23u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${46u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2232))},${3u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${50u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -2136))})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -2424))},${heard.thing(ark_place(4, -2392))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -2408))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2408)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -2408))})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -2136))},${heard.thing(ark_place(4, -2328))})") }
+    if heard.on { heard.call(">FPaths::IsRelative(${heard.thing(ark_place(4, -2248))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2136)},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -2136))})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2056))},${20u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${56u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::DirectoryExists(${0x144c0b188u64},${heard.thing(ark_place(6, 0))})") }
+    if heard.on { heard.call(">FWindowsPlatformFile::NormalizeDirectory(${0x144c0b188u64},${heard.thing(ark_place(4, -2136))})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2248))},${28u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})") }
+    if heard.on { heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(ark_place(4, -2248))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2248)},${0x1440f4814u64})") }
+    if heard.on { heard.call(">FString::EndsWith(${heard.thing(ark_place(4, -2248))},${0x1440f47dcu64},${1u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2264))},${26u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${52u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2232))},${3u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${ark_place(6, 0)},${56u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -2136))})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::BaseDir()") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(ark_place(4, -2424))},${heard.thing(ark_place(4, -2392))},${0x14410898cu64},${0x144108a84u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -2408))})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2408)},${0x1440f5964u64})") }
+    if heard.on { heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -2408))})") }
+    if heard.on { heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -2136))},${heard.thing(ark_place(4, -2328))})") }
+    if heard.on { heard.call(">FPaths::IsRelative(${heard.thing(ark_place(4, -2248))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${ark_place(4, -2136)},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -2136))})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4c07460},${34u64})") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -968))},${17u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})") }
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on { heard.call(">FPaths::CombineInternal(${heard.thing(ark_place(4, -504))},${heard.thing(ark_place(4, -272))},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${88u64})") }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on { heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1392))},${v2.to_u64()})") }
+    if heard.on && ((v1 != 0xffffffffu32)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v2.to_u64() << 1u64)})")
+    }
+    if heard.on { heard.call(">FGenericPlatformString::Memcpy(${heard.thing(v4)},${0x14473c840u64},${v5})") }
+    if heard.on { heard.call(">memcpy(${v4},${0x14473c840u64},${v5})") }
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on { heard.call(">FPaths::CombineInternal(${heard.thing(ark_place(4, -480))},${heard.thing(ark_place(4, -256))},${2u64})") }
+    if heard.on && ((v6 != 0u32)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v6.to_u64() << 1u64)})")
+    }
+    if heard.on && ((b10 && b13)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v14},${(v12.to_u64() << 1u64)})")
+    }
+    if heard.on && (b10) {
+        heard.call(">memcpy(${v15},${ark_place(6, 0)},${v16.wrapping_add(v16)})")
+    }
+    if heard.on && ((b18 && (b22 && b26))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v27},${(v28.to_u64() << 1u64)})")
+    }
+    if heard.on && ((b31 && b35)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v36},${(v37.to_u64() << 1u64)})")
+    }
+    if heard.on && (b31) {
+        heard.call(">memcpy(${(if b35 { ark_place(6, 0) } else { v36 }).wrapping_add(((v32.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64).wrapping_sub((if !b33 { 1u8 } else { 0u8 }).to_u64()) << 1u64))},${(if b3 { 0x14473fcc8u64 } else { ark_place(6, 0) })},${v38.wrapping_add(v38)})")
+    }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">FPaths::FileExists(${heard.thing(ark_place(4, -1056))})") }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on && (b39) {
+        heard.call(">FFileManagerGeneric::FileExists(${heard.thing(ark_place(6, 0))},${0x14473fcc8u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FWindowsPlatformFile::FileExists(${0x144c0b188u64},${0x14473fcc8u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FWindowsPlatformFile::NormalizeFilename(${0x144c0b188u64},${heard.thing(ark_place(4, -1960))})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FString::ReplaceInline(${ark_place(4, -2072)},${0x1440f47a4u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -2056))},${3u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
+    }
+    if heard.on && (b39) {
+        heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -1960))})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FWindowsPlatformProcess::BaseDir()")
+    }
+    if heard.on && (b39) {
+        heard.call(">GetModuleFileNameW()")
+    }
+    if heard.on && (b39) {
+        heard.call(">FString::Replace(${heard.thing(ark_place(4, -2248))},${heard.thing(ark_place(4, -2216))},${0x14410898cu64},${0x144108a84u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
+    }
+    if heard.on && (b39) {
+        heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(ark_place(4, -2232))})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FString::ReplaceInline(${ark_place(4, -2232)},${0x1440f5964u64})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FString::TrimToNullTerminator(${heard.thing(ark_place(4, -2232))})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(ark_place(4, -1960))},${heard.thing(ark_place(4, -2152))})")
+    }
+    if heard.on && (b39) {
+        heard.call(">FPaths::IsRelative(${heard.thing(ark_place(4, -2072))})")
+    }
+    if heard.on && (b39) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})")
+    }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">FMalloc::Free(${ark_place(6, 0)})") }
+    this.renderer_initialized = true
+    false
+}
+
+/// @derived pure-blood UExponentialHeightFogComponent::SendRenderTransform_Concurrent
+pub fn u_exponential_height_fog_component_send_render_transform_concurrent(this: Nl_UExponentialHeightFogComponent, heard: Heard) {
+}

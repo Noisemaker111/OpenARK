@@ -1,0 +1,216 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_widget_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_widget_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UDataListEntryButton_PrimalItem::DrawItemPart_Weight" => {
+            let this = Nl_UDataListEntryButton_PrimalItem { display_string_font: f.thing(["this.DisplayStringFont"]), my_button_shared_reference_count_reference_controller: f.number(["this.MyButton.SharedReferenceCount.ReferenceController"]), weight_txt_position_x: f.f32(["this.WeightTxtPosition.X"]), font_render_info_b_clip_text: f.bool(["this.fontRenderInfo.bClipText"]), weight_txt_position_y: f.f32(["this.WeightTxtPosition.Y"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let xmm2 = f.number(["xmm2"])
+            let arg1_obj = Nl_UPrimalItem { b_is_abstract_item: f.bool(["arg0*.bIsAbstractItem"]), b_is_engram: f.bool(["arg0*.bIsEngram"]), slot_index: f.number(["arg0*.SlotIndex"]).to_i32(), b_is_blueprint: f.bool(["arg0*.bIsBlueprint"]), my_item_skin: f.thing(["arg0*.MyItemSkin"]), my_map_override_item_skin: f.thing(["arg0*.MyMapOverrideItemSkin"]), item_stat_infos_6_b_requires_submerged: f.bool(["arg0*.ItemStatInfos.6.bRequiresSubmerged"]), item_stat_infos_6_b_prevent_if_submerged: f.bool(["arg0*.ItemStatInfos.6.bPreventIfSubmerged"]), item_stat_values_6: f.number(["arg0*.ItemStatValues.6"]).to_u16(), base_item_weight: f.f32(["arg0*.BaseItemWeight"]), item_stat_infos_6_b_display_as_percent: f.bool(["arg0*.ItemStatInfos.6.bDisplayAsPercent"]), item_stat_infos_6_b_calculate_as_percent: f.bool(["arg0*.ItemStatInfos.6.bCalculateAsPercent"]), item_stat_infos_6_absolute_max_value: f.f32(["arg0*.ItemStatInfos.6.AbsoluteMaxValue"]), item_stat_infos_6_initial_value_constant: f.f32(["arg0*.ItemStatInfos.6.InitialValueConstant"]), item_stat_infos_6_randomizer_range_multiplier: f.f32(["arg0*.ItemStatInfos.6.RandomizerRangeMultiplier"]), item_stat_infos_6_state_modifier_scale: f.f32(["arg0*.ItemStatInfos.6.StateModifierScale"]), item_quantity: f.number(["arg0*.ItemQuantity"]).to_i32(), blueprint_weight: f.f32(["arg0*.BlueprintWeight"]), b_prevent_crafting_resource_at_full_durability: f.bool(["arg0*.bPreventCraftingResourceAtFullDurability"]), b_give_item_when_used_copy_item_stats: f.bool(["arg0*.bGiveItemWhenUsedCopyItemStats"]), b_hide_from_remote_inventory_display: f.bool(["arg0*.bHideFromRemoteInventoryDisplay"]), b_auto_decrease_durability_over_time: f.bool(["arg0*.bAutoDecreaseDurabilityOverTime"]), b_prevent_drag_onto_other_item_if_same_custom_data: f.bool(["arg0*.bPreventDragOntoOtherItemIfSameCustomData"]), b_use_on_item_weapon_remove_clip_ammo: f.bool(["arg0*.bUseOnItemWeaponRemoveClipAmmo"]), b_use_on_item_set_index_as_destination_item_custom_data: f.bool(["arg0*.bUseOnItemSetIndexAsDestinationItemCustomData"]), b_support_drag_onto_other_item: f.bool(["arg0*.bSupportDragOntoOtherItem"]), b_is_item_skin: f.bool(["arg0*.bIsItemSkin"]), b_is_map_override_item_skin: f.bool(["arg0*.bIsMapOverrideItemSkin"]), b_dont_reset_attachment_if_not_updating_item: f.bool(["arg0*.bDontResetAttachmentIfNotUpdatingItem"]), b_item_skin_ignore_skin_icon: f.bool(["arg0*.bItemSkinIgnoreSkinIcon"]), b_pickup_egg_alerts_dinos: f.bool(["arg0*.bPickupEggAlertsDinos"]), b_hide_custom_description: f.bool(["arg0*.bHideCustomDescription"]), b_copy_custom_description_into_spoiled_item: f.bool(["arg0*.bCopyCustomDescriptionIntoSpoiledItem"]) }
+            let n2_66 = Nl_UPrimalItem {}
+            let n2_100 = Nl_UPrimalItem {}
+            let arg3_obj = Nl_UCanvas { clip_x: f.f32(["arg2*.ClipX"]), clip_y: f.f32(["arg2*.ClipY"]), canvas: f.thing(["arg2*.Canvas"]), org_x: f.f32(["arg2*.OrgX"]), org_y: f.f32(["arg2*.OrgY"]) }
+            let engine = Nl_UEngine { small_font: f.thing(["engine.SmallFont"]) }
+            let n20_158 = Nl_UFont {}
+            let n1_157 = Nl_UFont {}
+            let arg5 = f.number(["arg4"])
+            let heap3 = Nl_FTextHistory_Base {}
+            let n49_228 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap9 = Nl_FTextHistory_Base {}
+            let n57_232 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_1276_u32: Vec<u32> = []
+            let arr_1258_u32: Vec<u32> = []
+            let arr_1771_u32: Vec<u32> = []
+            let arr_1772_u32: Vec<u32> = []
+            let arr_1855_u16: Vec<u16> = []
+            let arr_1856_u16: Vec<u16> = []
+            let arr_2034_u8: Vec<u8> = []
+            let arr_2035_u8: Vec<u8> = []
+            let arr_2833_u64: Vec<u64> = []
+            let arr_2834_u64: Vec<u64> = []
+            let arr_2034_i32: Vec<i32> = []
+            let arr_2035_i32: Vec<i32> = []
+            u_data_list_entry_button_primal_item_draw_item_part_weight(this, arg1, arg3, xmm2, arg1_obj, n2_66, n2_100, arg3_obj, engine, n20_158, n1_157, arg5, heap3, n49_228, heap9, n57_232, arr_1276_u32, arr_1258_u32, arr_1771_u32, arr_1772_u32, arr_1855_u16, arr_1856_u16, arr_2034_u8, arr_2035_u8, arr_2833_u64, arr_2834_u64, arr_2034_i32, arr_2035_i32, mut f.heard)
+            f.give("-")
+        }
+        "UDragDropOperation::Drop_Implementation" => {
+            let this = Nl_UDragDropOperation { on_drop_invocation_list_count: f.number(["this.OnDrop.InvocationList#num"]).to_i32() }
+            u_drag_drop_operation_drop_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "UImage::HandleMouseButtonDown" => {
+            let this = Nl_UImage { on_mouse_button_down_event_function_name: f.number(["this.OnMouseButtonDownEvent.FunctionName"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = u_image_handle_mouse_button_down(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMovieSceneBindings::AddBinding" => {
+            let this = Nl_UMovieSceneBindings { bound_objects_count: f.number(["this.BoundObjects#num"]).to_i32(), bound_objects_room: f.number(["this.BoundObjects#max"]).to_i32(), bound_objects_data: f.number(["this.BoundObjects#data"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), root_movie_scene: f.thing(["this.RootMovieScene"]) }
+            let arg1_obj = Nl_FGuid { a: f.number(["arg0*.A"]).to_u32(), b: f.number(["arg0*.B"]).to_u32(), c: f.number(["arg0*.C"]).to_u32(), d: f.number(["arg0*.D"]).to_u32() }
+            let arr_530_u64: Vec<u64> = []
+            let arr_766_u64: Vec<u64> = []
+            let given = u_movie_scene_bindings_add_binding(mut this, arg1_obj, arr_530_u64, arr_766_u64, mut f.heard)
+            f.put(["this.BoundObjects#data"], f.heard.thing(this.bound_objects_data))
+            f.put(["this.BoundObjects#num"], "${this.bound_objects_count}")
+            f.put(["this.BoundObjects#max"], "${this.bound_objects_room}")
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalRichTextBlock::PrimalImageDecorator" => {
+            let this = Nl_UPrimalRichTextBlock { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg2"])
+            let heap1 = Nl_FPrimalImageDecorator {}
+            let given = u_primal_rich_text_block_primal_image_decorator(mut this, arg2, heap1, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.give("${given}")
+        }
+        "USizeBox::ClearHeightOverride" => {
+            let this = Nl_USizeBox { b_override_width_override: f.bool(["this.bOverride_WidthOverride"]), b_override_min_desired_width: f.bool(["this.bOverride_MinDesiredWidth"]), b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), b_override_max_desired_width: f.bool(["this.bOverride_MaxDesiredWidth"]), b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            u_size_box_clear_height_override(mut this, mut f.heard)
+            f.put(["this.bOverride_HeightOverride"], if this.b_override_height_override { "T" } else { "F" })
+            f.give("-")
+        }
+        "USlider::HandleOnMouseCaptureEnd" => {
+            let this = Nl_USlider { on_mouse_capture_end_invocation_list_count: f.number(["this.OnMouseCaptureEnd.InvocationList#num"]).to_i32() }
+            u_slider_handle_on_mouse_capture_end(this, mut f.heard)
+            f.give("-")
+        }
+        "USpinBox::ClearMinSliderValue" => {
+            let this = Nl_USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), b_override_max_value: f.bool(["this.bOverride_MaxValue"]), b_override_max_slider_value: f.bool(["this.bOverride_MaxSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]), widget_style_inactive_fill_brush_b_is_dynamically_loaded: f.bool(["this.WidgetStyle.InactiveFillBrush.bIsDynamicallyLoaded"]) }
+            let n1_4 = Nl_SSpinBox_float {}
+            u_spin_box_clear_min_slider_value(mut this, n1_4, mut f.heard)
+            f.put(["this.bOverride_MinSliderValue"], if this.b_override_min_slider_value { "T" } else { "F" })
+            f.give("-")
+        }
+        "UStatWidget::SynchronizeProperties" => {
+            let this = Nl_UStatWidget { stat_text_block: f.thing(["this.StatTextBlock"]), stat_image: f.thing(["this.StatImage"]), stat_icon: f.thing(["this.StatIcon"]) }
+            let n1_8 = Nl_UImage {}
+            u_stat_widget_synchronize_properties(this, n1_8, mut f.heard)
+            f.give("-")
+        }
+        "UTextBlock::SetFontDrawScalar" => {
+            let this = Nl_UTextBlock {  }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            u_text_block_set_font_draw_scalar(mut this, xmm1, f.heard)
+            f.put(["this.WidgetStyle.Font.FontDrawScalar"], f.heard.f32(this.widget_style_font_font_draw_scalar))
+            f.put(["this.Font.FontDrawScalar"], f.heard.f32(this.font_font_draw_scalar))
+            f.give("-")
+        }
+        "UUMGSequencePlayer::Tick" => {
+            let this = Nl_UUMGSequencePlayer { player_status: f.number(["this.PlayerStatus"]).to_u32(), time_range_upper_bound_value: f.f32(["this.TimeRange.UpperBound.Value"]), time_cursor_position: f.f64(["this.TimeCursorPosition"]), root_movie_scene_instance_object: f.thing(["this.RootMovieSceneInstance.Object"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            uumg_sequence_player_tick(mut this, xmm1, mut f.heard)
+            f.put(["this.TimeCursorPosition"], f.heard.f64(this.time_cursor_position))
+            f.put(["this.PlayerStatus"], "${this.player_status}")
+            f.give("-")
+        }
+        "UUserWidget::GetVisiblity" => {
+            let this = Nl_UUserWidget { full_screen_widget_object: f.thing(["this.FullScreenWidget.Object"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = u_user_widget_get_visiblity(this, arg1, n1_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UUserWidget::OnDragCancelled" => {
+            let this = Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = Nl_FPointerEvent { pressed_buttons: f.thing(["arg0*.PressedButtons"]), screen_space_position_x: f.f32(["arg0*.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg0*.ScreenSpacePosition.Y"]), last_screen_space_position_x: f.f32(["arg0*.LastScreenSpacePosition.X"]), last_screen_space_position_y: f.f32(["arg0*.LastScreenSpacePosition.Y"]), cursor_delta_x: f.f32(["arg0*.CursorDelta.X"]), cursor_delta_y: f.f32(["arg0*.CursorDelta.Y"]), effecting_button_key_name: f.name(["arg0*.EffectingButton.KeyName"]), effecting_button_key_details_object: f.thing(["arg0*.EffectingButton.KeyDetails.Object"]), user_index: f.number(["arg0*.UserIndex"]).to_u32(), pointer_index: f.number(["arg0*.PointerIndex"]).to_u32(), touchpad_index: f.number(["arg0*.TouchpadIndex"]).to_u32() }
+            let n2_2 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            u_user_widget_on_drag_cancelled(this, arg3, arg1_obj, n2_2, mut f.heard)
+            f.give("-")
+        }
+        "UUserWidget::OnDragOver_Implementation" => {
+            let this = Nl_UUserWidget {  }
+            let arg2_obj = Nl_FPointerEvent { effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg1.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n3_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = u_user_widget_on_drag_over_implementation(this, arg2_obj, n3_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUserWidget::OnMouseButtonDown" => {
+            let this = Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]), screen_space_position_x: f.f32(["arg2.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg2.ScreenSpacePosition.Y"]) }
+            let n4_15 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arg2_obj = Nl_FGeometry { size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), scale: f.f32(["arg1*.Scale"]), absolute_position_x: f.f32(["arg1*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg1*.AbsolutePosition.Y"]), position_x: f.f32(["arg1*.Position.X"]), position_y: f.f32(["arg1*.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg1*.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_trans_y: f.f32(["arg1*.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_m_m_1: f.f32(["arg1*.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg1*.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg1*.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg1*.AccumulatedRenderTransform.Trans.X"]) }
+            let given = u_user_widget_on_mouse_button_down(this, arg1, arg3_obj, n4_15, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "UUserWidget::OnTouchEnded" => {
+            let this = Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]), screen_space_position_x: f.f32(["arg2.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg2.ScreenSpacePosition.Y"]) }
+            let n4_15 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arg2_obj = Nl_FGeometry { size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), scale: f.f32(["arg1*.Scale"]), absolute_position_x: f.f32(["arg1*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg1*.AbsolutePosition.Y"]), position_x: f.f32(["arg1*.Position.X"]), position_y: f.f32(["arg1*.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg1*.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_trans_y: f.f32(["arg1*.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_m_m_1: f.f32(["arg1*.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg1*.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg1*.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg1*.AccumulatedRenderTransform.Trans.X"]) }
+            let given = u_user_widget_on_touch_ended(this, arg1, arg3_obj, n4_15, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "UUserWidget::RemoveFromViewport" => {
+            let this = Nl_UUserWidget { full_screen_widget_object: f.thing(["this.FullScreenWidget.Object"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]), dpi_scale_widget_weak_reference_count_reference_controller: f.thing(["this.DPIScaleWidget.WeakReferenceCount.ReferenceController"]) }
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_3 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            u_user_widget_remove_from_viewport(this, n1_1, n1_3, world, mut f.heard)
+            f.give("-")
+        }
+        "UWidget::GetIsThisAndParentsEnabled" => {
+            let this = Nl_UWidget { my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), slot: f.thing(["this.Slot"]), my_widget_object: f.thing(["this.MyWidget.Object"]), b_is_enabled: f.bool(["this.bIsEnabled"]) }
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_3 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_11 = Nl_UPanelSlot {}
+            let n1_5 = Nl_SWidget {}
+            let n1_0 = Nl_SWidget {}
+            let given = u_widget_get_is_this_and_parents_enabled(this, n1_1, n1_3, n1_11, n1_5, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWidget::RebuildWidget" => {
+            let this = Nl_UWidget {  }
+            let given = u_widget_rebuild_widget(this, mut f.heard)
+            f.give("${given}")
+        }
+        "UWidget::SetRenderTranslation" => {
+            let this = Nl_UWidget {  }
+            let arg1 = f.number(["arg0"])
+            u_widget_set_render_translation(mut this, arg1, mut f.heard)
+            f.put(["this.RenderTransform.Translation.X"], f.heard.f32(this.render_transform_translation_x))
+            f.put(["this.RenderTransform.Translation.Y"], f.heard.f32(this.render_transform_translation_y))
+            f.give("-")
+        }
+        "UWidgetBlueprintGeneratedClass::PostInitProperties" => {
+            let this = Nl_UWidgetBlueprintGeneratedClass { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            u_widget_blueprint_generated_class_post_init_properties(this, f.heard)
+            f.give("-")
+        }
+        "UWidgetBlueprintLibrary::DrawLine" => {
+            let this = Nl_UWidgetBlueprintLibrary { max_layer: f.number(["this.MaxLayer"]).to_i32(), out_draw_elements: f.thing(["this.OutDrawElements"]) }
+            let n1_2 = Nl_FSlateWindowElementList {}
+            let n1_7 = Nl_FGeometry {}
+            let arg4_obj = Nl_FLinearColor {}
+            let arr_361_u64: Vec<u64> = []
+            let arr_453_u64: Vec<u64> = []
+            u_widget_blueprint_library_draw_line(this, n1_2, n1_7, arg4_obj, arr_361_u64, arr_453_u64, mut f.heard)
+            f.give("-")
+        }
+        "UWidgetSwitcher::GetActiveWidgetIndex" => {
+            let this = Nl_UWidgetSwitcher { my_widget_switcher_object: f.thing(["this.MyWidgetSwitcher.Object"]), active_widget_index: f.number(["this.ActiveWidgetIndex"]).to_i32() }
+            let n1_0 = Nl_SWidgetSwitcher {}
+            let given = u_widget_switcher_get_active_widget_index(this, n1_0, f.heard)
+            f.give("${given}")
+        }
+        "UWidgetTree::ConstructWidget<UHorizontalBox>" => {
+            let this = Nl_UWidgetTree { root_widget: f.number(["this.RootWidget"]) }
+            let arg1 = f.number(["arg0"])
+            let obj_0 = Nl_UUserWidget {}
+            let n15_2 = Nl_UWidgetBlueprintGeneratedClass {}
+            let n16_3 = Nl_UWidgetTree {}
+            let n21_40 = Nl_UPanelWidget {}
+            let given = u_widget_tree_construct_widget_u_horizontal_box(this, arg1, obj_0, n15_2, n16_3, n21_40, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}

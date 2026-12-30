@@ -1,0 +1,100 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_sky_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AExponentialHeightFog::PostInitializeComponents" => {
+            let this = Nl_AExponentialHeightFog {  }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_UExponentialHeightFogComponent {}
+            a_exponential_height_fog_post_initialize_components(mut this, arg1, n1_0, mut f.heard)
+            f.put(["this.bEnabled"], if this.b_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "FExponentialHeightFogPS<2>::ConstructCompiledInstance" => {
+            let this = Nl_FExponentialHeightFogPS_2 {  }
+            let arg3 = f.number(["arg3"])
+            let heap0 = Nl_FExponentialHeightFogPS_2 {}
+            let n13_11 = Nl_FShaderResource {}
+            let n30_35 = Nl_FRHIVertexShader {}
+            let lvar_4_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n30_41 = Nl_FRHIPixelShader {}
+            let lvar_6_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n30_47 = Nl_FRHIHullShader {}
+            let lvar_8_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n30_53 = Nl_FRHIDomainShader {}
+            let lvar_10_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n30_59 = Nl_FRHIGeometryShader {}
+            let lvar_12_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n30_65 = Nl_FRHIComputeShader {}
+            let lvar_14_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_16_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n13_0 = Nl_FShaderType {}
+            let arr_236_u32: Vec<u32> = []
+            let arr_13065_i32: Vec<i32> = []
+            let given = f_exponential_height_fog_ps_2_construct_compiled_instance(this, arg3, heap0, n13_11, n30_35, lvar_4_0, n30_41, lvar_6_0, n30_47, lvar_8_0, n30_53, lvar_10_0, n30_59, lvar_12_0, n30_65, lvar_14_0, lvar_16_0, n13_0, arr_236_u32, arr_13065_i32, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAtmosphericFogComponent::DestroyRenderState_Concurrent" => {
+            let this = Nl_UAtmosphericFogComponent { b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]), b_replicates: f.bool(["this.bReplicates"]), b_net_addressable: f.bool(["this.bNetAddressable"]) }
+            u_atmospheric_fog_component_destroy_render_state_concurrent(mut this, f.heard)
+            f.put(["this.bRenderStateCreated"], if this.b_render_state_created { "T" } else { "F" })
+            f.give("-")
+        }
+        "UExponentialHeightFogComponent::CreateRenderState_Concurrent" => {
+            let this = Nl_UExponentialHeightFogComponent { b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]), b_replicates: f.bool(["this.bReplicates"]), b_net_addressable: f.bool(["this.bNetAddressable"]), b_registered: f.bool(["this.bRegistered"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), detail_mode: f.number(["this.DetailMode"]).to_u8(), b_hidden_in_game: f.bool(["this.bHiddenInGame"]), b_visible: f.bool(["this.bVisible"]), cached_owner: f.thing(["this.CachedOwner"]), fog_density: f.f32(["this.FogDensity"]), fog_max_opacity: f.f32(["this.FogMaxOpacity"]), outer: f.thing(["this.Outer"]) }
+            let n1_26 = Nl_AActor {}
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let n1_54 = Nl_UObject {}
+            u_exponential_height_fog_component_create_render_state_concurrent(mut this, n1_26, world, n1_54, mut f.heard)
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bRenderStateCreated"], if this.b_render_state_created { "T" } else { "F" })
+            f.give("-")
+        }
+        "USkyLightComponent::ComputeLightBrightness" => {
+            let this = Nl_USkyLightComponent { extra_intensity: f.f32(["this.ExtraIntensity"]), intensity: f.f32(["this.Intensity"]) }
+            let world = Nl_UWorld { searched_for_true_sky_actor_state: f.number(["world.SearchedForTrueSkyActorState"]).to_i32(), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n16_3 = Nl_AActor {}
+            let given = u_sky_light_component_compute_light_brightness(this, world, n16_3, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "USkyLightComponent::SetIntensity" => {
+            let this = Nl_USkyLightComponent { b_registered: f.bool(["this.bRegistered"]), mobility: f.number(["this.Mobility"]).to_u8(), intensity: f.f32(["this.Intensity"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg3 = f.number(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = Nl_UWorld { b_post_tick_component_update: f.bool(["world.bPostTickComponentUpdate"]), components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n14_37 = Nl_FSetElementId {}
+            let arr_523_u64: Vec<u64> = []
+            let arr_796_u32: Vec<u32> = []
+            let arr_2876_u32: Vec<u32> = []
+            u_sky_light_component_set_intensity(mut this, arg3, xmm1, world, n14_37, arr_523_u64, arr_796_u32, arr_2876_u32, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.Intensity"], f.heard.f32(this.intensity))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

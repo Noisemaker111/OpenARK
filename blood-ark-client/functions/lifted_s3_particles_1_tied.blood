@@ -1,0 +1,89 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_particles_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s3_particles_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UParticleModuleTypeDataBeam2::Spawn" => {
+            let this = Nl_UParticleModuleTypeDataBeam2 { distance_lookup_table_values_count: f.number(["this.Distance.LookupTable.Values#num"]).to_i32(), distance_lookup_table_entry_count: f.number(["this.Distance.LookupTable.EntryCount"]).to_u8(), distance_distribution: f.thing(["this.Distance.Distribution"]), distance_lookup_table_op: f.number(["this.Distance.LookupTable.Op"]).to_u8(), taper_factor_lookup_table_values_data: f.number(["this.TaperFactor.LookupTable.Values#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg4 = f.thing(["arg3"])
+            let n2_7 = Nl_UParticleSystemComponent {}
+            let arg1_obj = Nl_FParticleEmitterInstance { component: f.thing(["arg0*.Component"]) }
+            let arg4_obj = Nl_FBaseParticle {}
+            let arr_11_u32: Vec<u32> = []
+            let arr_11_u8: Vec<u8> = []
+            u_particle_module_type_data_beam2_spawn(this, arg1, arg2, arg4, n2_7, arg1_obj, arg4_obj, arr_11_u32, arr_11_u8, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleTypeDataRibbon::CreateInstance" => {
+            let this = Nl_UParticleModuleTypeDataRibbon {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let heap0 = Nl_FParticleRibbonEmitterInstance {}
+            let n13_52 = Nl_UParticleSpriteEmitter {}
+            let n13_80 = Nl_UParticleModuleTypeDataRibbon {}
+            let n38_57 = Nl_UParticleLODLevel {}
+            let given = u_particle_module_type_data_ribbon_create_instance(this, arg1, arg2, arg3, heap0, n13_52, n13_80, n38_57, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UParticleModuleVelocity::PostInitProperties" => {
+            let this = Nl_UParticleModuleVelocity { object_flags: f.number(["this.ObjectFlags"]).to_u32(), start_velocity_distribution: f.number(["this.StartVelocity.Distribution"]), start_velocity_radial_distribution: f.number(["this.StartVelocityRadial.Distribution"]) }
+            u_particle_module_velocity_post_init_properties(mut this, mut f.heard)
+            f.put(["this.StartVelocity.Distribution"], f.heard.thing(this.start_velocity_distribution))
+            f.put(["this.StartVelocityRadial.Distribution"], f.heard.thing(this.start_velocity_radial_distribution))
+            f.give("-")
+        }
+        "UParticleModuleVelocityCone::SpawnEx" => {
+            let this = Nl_UParticleModuleVelocityCone { angle_lookup_table_values_count: f.number(["this.Angle.LookupTable.Values#num"]).to_i32(), angle_lookup_table_entry_count: f.number(["this.Angle.LookupTable.EntryCount"]).to_u8(), angle_distribution: f.thing(["this.Angle.Distribution"]), angle_lookup_table_op: f.number(["this.Angle.LookupTable.Op"]).to_u8(), velocity_lookup_table_values_count: f.number(["this.Velocity.LookupTable.Values#num"]).to_i32(), velocity_lookup_table_entry_count: f.number(["this.Velocity.LookupTable.EntryCount"]).to_u8(), velocity_distribution: f.thing(["this.Velocity.Distribution"]), velocity_lookup_table_op: f.number(["this.Velocity.LookupTable.Op"]).to_u8() }
+            let arg1_obj = Nl_FParticleEmitterInstance { emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            u_particle_module_velocity_cone_spawn_ex(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleVelocity_Seeded::Spawn" => {
+            let this = Nl_UParticleModuleVelocity_Seeded { start_velocity_lookup_table_values_count: f.number(["this.StartVelocity.LookupTable.Values#num"]).to_i32(), start_velocity_lookup_table_entry_count: f.number(["this.StartVelocity.LookupTable.EntryCount"]).to_u8(), start_velocity_distribution: f.thing(["this.StartVelocity.Distribution"]), start_velocity_lookup_table_op: f.number(["this.StartVelocity.LookupTable.Op"]).to_u8(), b_apply_owner_scale: f.bool(["this.bApplyOwnerScale"]), b_in_world_space: f.bool(["this.bInWorldSpace"]), start_velocity_radial_lookup_table_values_count: f.number(["this.StartVelocityRadial.LookupTable.Values#num"]).to_i32(), start_velocity_radial_lookup_table_entry_count: f.number(["this.StartVelocityRadial.LookupTable.EntryCount"]).to_u8(), start_velocity_radial_distribution: f.thing(["this.StartVelocityRadial.Distribution"]), start_velocity_radial_lookup_table_op: f.number(["this.StartVelocityRadial.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]), emitter_time: f.f32(["arg0*.EmitterTime"]), emitter_to_simulation_m_13: f.f32(["arg0*.EmitterToSimulation.M.13"]), emitter_to_simulation_m_12: f.f32(["arg0*.EmitterToSimulation.M.12"]), emitter_to_simulation_m_14: f.f32(["arg0*.EmitterToSimulation.M.14"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = Nl_FBaseParticle {}
+            let n21_33 = Nl_UParticleModuleRequired {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_107_u32: Vec<u32> = []
+            let arr_526_u32: Vec<u32> = []
+            u_particle_module_velocity_seeded_spawn(this, arg1, xmm1, xmm3, arg1_obj, arg4, arg4_obj, n21_33, arr_4_u32, arr_107_u32, arr_526_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::GetUsedMaterials" => {
+            let this = Nl_UParticleSystemComponent {  }
+            u_particle_system_component_get_used_materials(this, f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::ResetBurstLists" => {
+            let this = Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            u_particle_system_component_reset_burst_lists(this, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetFloatParameter" => {
+            let this = Nl_UParticleSystemComponent { instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["this.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.number(["this.InstanceParameters#data"]), async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_3 = Nl_FParticleSysParam {}
+            u_particle_system_component_set_float_parameter(mut this, arg1, n1_3, mut f.heard)
+            f.put(["this.InstanceParameters#data"], f.heard.thing(this.instance_parameters_data))
+            f.put(["this.InstanceParameters#num"], "${this.instance_parameters_count}")
+            f.put(["this.InstanceParameters#max"], "${this.instance_parameters_room}")
+            f.give("-")
+        }
+        "UParticleSystemComponent::WaitForAsyncAndFinalize" => {
+            let this = Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            u_particle_system_component_wait_for_async_and_finalize(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

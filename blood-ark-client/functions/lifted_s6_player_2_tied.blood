@@ -1,0 +1,112 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_player_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s6_player_2_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalItem::GetItemStatsString" => {
+            let this = Nl_UPrimalItem { b_use_item_stats: f.bool(["this.bUseItemStats"]), item_stat_infos_0_b_used: f.bool(["this.ItemStatInfos.0.bUsed"]), item_stat_infos_0_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.0.bHideStatFromTooltip"]), item_stat_infos_1_b_requires_submerged: f.bool(["this.ItemStatInfos.1.bRequiresSubmerged"]), item_stat_infos_1_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.1.bPreventIfSubmerged"]), item_stat_infos_1_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.1.bHideStatFromTooltip"]), item_stat_values_1: f.number(["this.ItemStatValues.1"]).to_u16(), item_stat_infos_1_absolute_max_value: f.f32(["this.ItemStatInfos.1.AbsoluteMaxValue"]), item_stat_infos_1_initial_value_constant: f.f32(["this.ItemStatInfos.1.InitialValueConstant"]), item_stat_infos_1_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.1.RandomizerRangeMultiplier"]), item_stat_infos_1_state_modifier_scale: f.f32(["this.ItemStatInfos.1.StateModifierScale"]), steam_item_user_i_ds_count: f.number(["this.SteamItemUserIDs#num"]).to_i32(), item_stat_infos_0_b_display_as_percent: f.bool(["this.ItemStatInfos.0.bDisplayAsPercent"]), item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16(), item_stat_infos_0_absolute_max_value: f.f32(["this.ItemStatInfos.0.AbsoluteMaxValue"]), item_stat_infos_0_initial_value_constant: f.f32(["this.ItemStatInfos.0.InitialValueConstant"]), item_stat_infos_0_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.0.RandomizerRangeMultiplier"]), item_stat_infos_0_state_modifier_scale: f.f32(["this.ItemStatInfos.0.StateModifierScale"]), item_stat_infos_1_b_used: f.bool(["this.ItemStatInfos.1.bUsed"]), item_stat_infos_1_b_calculate_as_percent: f.bool(["this.ItemStatInfos.1.bCalculateAsPercent"]), item_stat_infos_1_b_display_as_percent: f.bool(["this.ItemStatInfos.1.bDisplayAsPercent"]), steam_item_user_i_ds_data: f.number(["this.SteamItemUserIDs#data"]), give_item_when_used_class: f.number(["this.GiveItemWhenUsed.Class"]), structure_to_build_class: f.number(["this.StructureToBuild.Class"]), item_stat_infos_2_b_used: f.bool(["this.ItemStatInfos.2.bUsed"]), item_stat_infos_2_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.2.bHideStatFromTooltip"]), dropped_item_template_override_class: f.number(["this.DroppedItemTemplateOverride.Class"]), item_stat_infos_2_b_display_as_percent: f.bool(["this.ItemStatInfos.2.bDisplayAsPercent"]), crafting_requires_inventory_component_count: f.number(["this.CraftingRequiresInventoryComponent#num"]).to_i32(), crafting_requires_inventory_component_room: f.number(["this.CraftingRequiresInventoryComponent#max"]).to_i32(), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_infos_3_b_used: f.bool(["this.ItemStatInfos.3.bUsed"]), item_stat_infos_3_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.3.bHideStatFromTooltip"]), b_allow_equpping_item: f.bool(["this.bAllowEquppingItem"]), preview_camera_rotation_pitch: f.f32(["this.PreviewCameraRotation.Pitch"]), item_stat_infos_3_b_display_as_percent: f.bool(["this.ItemStatInfos.3.bDisplayAsPercent"]), buff_to_give_owner_character_class: f.number(["this.BuffToGiveOwnerCharacter.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_item_get_item_stats_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetMiscInfoString" => {
+            let this = Nl_UPrimalItem { my_item_skin: f.thing(["this.MyItemSkin"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]), b_use_bp_custom_inventory_widget_text: f.bool(["this.bUseBPCustomInventoryWidgetText"]), my_item_type: f.number(["this.MyItemType"]).to_u8(), max_item_quantity: f.number(["this.MaxItemQuantity"]).to_i32(), weapon_template_class: f.thing(["this.WeaponTemplate.Class"]), durability_bar_color_background_a: f.f32(["this.DurabilityBarColorBackground.A"]), class: f.thing(["this.Class"]), slot_index: f.number(["this.SlotIndex"]).to_i32(), weapon_clip_ammo: f.number(["this.WeaponClipAmmo"]).to_u32(), override_cooldown_time_item_class_class: f.number(["this.OverrideCooldownTimeItemClass.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_UPrimalItem {}
+            let n1_34 = Nl_UPrimalItem {}
+            let n1_106 = Nl_UClass {}
+            let given = u_primal_item_get_misc_info_string(this, arg1, n1_0, n1_34, n1_106, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier" => {
+            let this = Nl_UPrimalItem { weapon_template_class: f.thing(["this.WeaponTemplate.Class"]) }
+            let given = u_primal_item_get_weapon_template_harvest_damage_multiplier(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalItem::InitItemIcon" => {
+            let this = Nl_UPrimalItem { item_icon_material: f.thing(["this.ItemIconMaterial"]) }
+            u_primal_item_init_item_icon(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::NotifyEditText" => {
+            let this = Nl_UPrimalItem { class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_item_notify_edit_text(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::RemoveFromSlot" => {
+            let this = Nl_UPrimalItem { slot_index: f.number(["this.SlotIndex"]).to_i32() }
+            u_primal_item_remove_from_slot(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::SetUnreplicatedEggData" => {
+            let this = Nl_UPrimalItem { egg_color_set_indices_0: f.number(["this.EggColorSetIndices.0"]).to_u8(), egg_dino_ancestors_data: f.thing(["this.EggDinoAncestors#data"]), egg_color_set_indices_1: f.number(["this.EggColorSetIndices.1"]).to_u8(), egg_dino_ancestors_male_count: f.number(["this.EggDinoAncestorsMale#num"]).to_i32(), egg_color_set_indices_2: f.number(["this.EggColorSetIndices.2"]).to_u8(), egg_color_set_indices_3: f.number(["this.EggColorSetIndices.3"]).to_u8(), class: f.number(["this.Class"]), egg_color_set_indices_4: f.number(["this.EggColorSetIndices.4"]).to_u8(), egg_color_set_indices_5: f.number(["this.EggColorSetIndices.5"]).to_u8(), egg_number_of_level_up_points_applied_0: f.number(["this.EggNumberOfLevelUpPointsApplied.0"]).to_u8(), egg_number_of_level_up_points_applied_1: f.number(["this.EggNumberOfLevelUpPointsApplied.1"]).to_u8(), egg_number_of_level_up_points_applied_2: f.number(["this.EggNumberOfLevelUpPointsApplied.2"]).to_u8(), egg_number_of_level_up_points_applied_3: f.number(["this.EggNumberOfLevelUpPointsApplied.3"]).to_u8(), egg_number_of_level_up_points_applied_4: f.number(["this.EggNumberOfLevelUpPointsApplied.4"]).to_u8(), egg_number_of_level_up_points_applied_5: f.number(["this.EggNumberOfLevelUpPointsApplied.5"]).to_u8(), name: f.number(["this.Name"]), egg_number_of_level_up_points_applied_6: f.number(["this.EggNumberOfLevelUpPointsApplied.6"]).to_u8(), egg_number_of_level_up_points_applied_7: f.number(["this.EggNumberOfLevelUpPointsApplied.7"]).to_u8(), outer: f.number(["this.Outer"]), egg_number_of_level_up_points_applied_8: f.number(["this.EggNumberOfLevelUpPointsApplied.8"]).to_u8(), egg_number_of_level_up_points_applied_9: f.number(["this.EggNumberOfLevelUpPointsApplied.9"]).to_u8(), egg_number_of_level_up_points_applied_10: f.number(["this.EggNumberOfLevelUpPointsApplied.10"]).to_u8(), egg_number_of_level_up_points_applied_11: f.number(["this.EggNumberOfLevelUpPointsApplied.11"]).to_u8() }
+            let arg1_obj = Nl_FUnreplicatedEggData { egg_color_set_indices_count: f.number(["arg0*.EggColorSetIndices#num"]).to_i32(), egg_random_mutations_female: f.number(["arg0*.EggRandomMutationsFemale"]).to_i32(), egg_number_of_level_up_points_applied_count: f.number(["arg0*.EggNumberOfLevelUpPointsApplied#num"]).to_i32(), egg_random_mutations_male: f.number(["arg0*.EggRandomMutationsMale"]).to_i32(), egg_tamed_ineffectiveness_modifier: f.f32(["arg0*.EggTamedIneffectivenessModifier"]), egg_gender_override: f.number(["arg0*.EggGenderOverride"]).to_i32() }
+            let n2_1 = Nl_Int {}
+            let n2_10 = Nl_Int {}
+            u_primal_item_set_unreplicated_egg_data(mut this, arg1_obj, n2_1, n2_10, mut f.heard)
+            f.put(["this.EggNumberOfLevelUpPointsApplied.0"], "${this.egg_number_of_level_up_points_applied_0}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.1"], "${this.egg_number_of_level_up_points_applied_1}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.2"], "${this.egg_number_of_level_up_points_applied_2}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.3"], "${this.egg_number_of_level_up_points_applied_3}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.4"], "${this.egg_number_of_level_up_points_applied_4}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.5"], "${this.egg_number_of_level_up_points_applied_5}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.6"], "${this.egg_number_of_level_up_points_applied_6}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.7"], "${this.egg_number_of_level_up_points_applied_7}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.8"], "${this.egg_number_of_level_up_points_applied_8}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.9"], "${this.egg_number_of_level_up_points_applied_9}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.10"], "${this.egg_number_of_level_up_points_applied_10}")
+            f.put(["this.EggNumberOfLevelUpPointsApplied.11"], "${this.egg_number_of_level_up_points_applied_11}")
+            f.put(["this.EggTamedIneffectivenessModifier"], f.heard.f32(this.egg_tamed_ineffectiveness_modifier))
+            f.put(["this.EggColorSetIndices.0"], "${this.egg_color_set_indices_0}")
+            f.put(["this.EggColorSetIndices.1"], "${this.egg_color_set_indices_1}")
+            f.put(["this.EggColorSetIndices.2"], "${this.egg_color_set_indices_2}")
+            f.put(["this.EggColorSetIndices.3"], "${this.egg_color_set_indices_3}")
+            f.put(["this.EggColorSetIndices.4"], "${this.egg_color_set_indices_4}")
+            f.put(["this.EggColorSetIndices.5"], "${this.egg_color_set_indices_5}")
+            f.put(["this.EggGenderOverride"], "${this.egg_gender_override}")
+            f.put(["this.EggDinoAncestors#data"], f.heard.thing(this.egg_dino_ancestors_data))
+            f.put(["this.EggDinoAncestors#num"], "${this.egg_dino_ancestors_count}")
+            f.put(["this.EggDinoAncestors#max"], "${this.egg_dino_ancestors_room}")
+            f.put(["this.EggDinoAncestorsMale#data"], f.heard.thing(this.egg_dino_ancestors_male_data))
+            f.put(["this.EggDinoAncestorsMale#num"], "${this.egg_dino_ancestors_male_count}")
+            f.put(["this.EggDinoAncestorsMale#max"], "${this.egg_dino_ancestors_male_room}")
+            f.put(["this.EggRandomMutationsFemale"], "${this.egg_random_mutations_female}")
+            f.put(["this.EggRandomMutationsMale"], "${this.egg_random_mutations_male}")
+            f.give("-")
+        }
+        "UPrimalShipCostumeItem::ApplyCollisionOverrides" => {
+            let this = Nl_UPrimalShipCostumeItem { b_does_override_collision: f.bool(["this.bDoesOverrideCollision"]), b_debug_logging: f.bool(["this.bDebugLogging"]) }
+            let given = u_primal_ship_costume_item_apply_collision_overrides(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalShipCostumeItem::ReturnToOriginalState" => {
+            let this = Nl_UPrimalShipCostumeItem { b_debug_logging: f.bool(["this.bDebugLogging"]) }
+            u_primal_ship_costume_item_return_to_original_state(this, mut f.heard)
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FKey>::ExportTextItem" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FKey {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = Nl_FKey { key_name: f.name(["arg1*.KeyName"]) }
+            let given = u_script_struct_t_cpp_struct_ops_f_key_export_text_item(this, arg1, arg2, arg3, arg2_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FSlateColor>::Destruct" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FSlateColor { size: f.number(["this.Size"]).to_i32(), alignment: f.number(["this.Alignment"]).to_i32() }
+            u_script_struct_t_cpp_struct_ops_f_slate_color_destruct(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::NotifyInventoryPrimalItemRemoved" => {
+            let this = Nl_UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_notify_inventory_primal_item_removed(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

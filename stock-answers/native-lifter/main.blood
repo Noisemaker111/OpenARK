@@ -151,6 +151,15 @@ pub fn main() -> u8 {
             let hit_cnt = 0u64
             let seen_snakes = Map.new<str, u32>()
             let lines = targets_txt.lines()
+            let total_targets = 0u64
+            let ti = 0u64
+            while ti < lines.len() {
+                let tl = lines[ti].trim()
+                ti += 1u64
+                if !tl.is_empty() && !tl.starts_with("#") { total_targets += 1u64 }
+            }
+            let t0 = std.sys.Clock.now()
+            let processed = 0u64
             let i = 0u64
             while i < lines.len() {
                 let line = lines[i].trim()
@@ -158,12 +167,25 @@ pub fn main() -> u8 {
                 if line.is_empty() || line.starts_with("#") { continue }
                 let cols = line.split("\t")
                 if cols.len() < 3u64 { continue }
+                processed += 1u64
                 let name = cols[0u64].clone()
                 let rva = parse_hex_or_dec(cols[1u64])
                 let size = parse_hex_or_dec(cols[2u64])
                 let family = if cols.len() >= 4u64 { cols[3u64].clone() } else { "functions" }
+                if size > 65536u64 {
+                    stop_cnt += 1u64
+                    if processed % 250u64 == 0u64 || processed == total_targets {
+                        let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
+                        std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
+                    }
+                    continue
+                }
                 let .Some(code) = pe.read_rva(rva, size) else {
                     stop_cnt += 1u64
+                    if processed % 250u64 == 0u64 || processed == total_targets {
+                        let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
+                        std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
+                    }
                     continue
                 }
                 if use_cache {
@@ -181,10 +203,15 @@ pub fn main() -> u8 {
                         } else {
                             stop_cnt += 1u64
                         }
+                        if processed % 250u64 == 0u64 || processed == total_targets {
+                            let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
+                            std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
+                        }
                         continue
                     }
                 }
                 let r = SymReader.new()
+                r.max_insns = 40000u64
                 let start = pe.image_base + rva
                 let (lift_name, owner, tied_key) = if name.contains("@") {
                     let parts = name.split("@")
@@ -210,6 +237,9 @@ pub fn main() -> u8 {
                 let sig = parse_msvc_sig(mangled, !owner.is_empty())
                 let res: Result<(str, Vec<str>), str> = try {
                     let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code.view_of(), start)?
+                    if r.arena.nodes.len() > 65536u64 {
+                        fail LiftError.NotPlain { reason: "arena node guard exceeded" }
+                    }
                     let (fn_src, bind_lines) = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, owner, mut pl, mut mp, sig) catch {
                         EmitError.NotPlain { reason } => fail LiftError.NotPlain { reason: reason }
                     }
@@ -234,6 +264,10 @@ pub fn main() -> u8 {
                         stop_cnt += 1u64
                         if use_cache { fc.put(name, code.view_of(), "STOP\t${reason}\t${name}") }
                     }
+                }
+                if processed % 250u64 == 0u64 || processed == total_targets {
+                    let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
+                    std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
                 }
             }
             mp.populate_parents(mut pl)

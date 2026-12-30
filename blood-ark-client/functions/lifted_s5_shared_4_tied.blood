@@ -1,0 +1,296 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_shared_4".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_shared_4_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UObject::Rename" => {
+            let this = Nl_UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), name: f.number(["this.Name"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg2_obj = Nl_UObject { class: f.thing(["arg1*.Class"]) }
+            let n1_1 = Nl_UClass {}
+            let n72_1912 = Nl_FNameEntry {}
+            let arg2_obj_u_object_base_utility = Nl_UObjectBaseUtility { object_flags: f.number(["arg1*.ObjectFlags"]).to_u32() }
+            let given = u_object_rename(mut this, arg1, arg2, arg3, arg2_obj, n1_1, n72_1912, arg2_obj_u_object_base_utility, mut f.heard)
+            f.put(["this.Name"], f.heard.name(this.name))
+            f.put(["this.Outer"], f.heard.thing(this.outer))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UObjectBase::Register" => {
+            let this = Nl_UObjectBase {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            u_object_base_register(this, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UObjectSerializer::DeSerializeObject" => {
+            let this = Nl_UObjectSerializer { ar_force_byte_swapping: f.bool(["this.ArForceByteSwapping"]), ar_is_error: f.bool(["this.ArIsError"]), offset: f.number(["this.Offset"]).to_i64(), extra_data_archives_myfirst: f.thing(["this.ExtraDataArchives._Myfirst"]), bytes: f.thing(["this.Bytes"]), class: f.number(["this.Class"]), name: f.number(["this.Name"]), custom_version_container: f.thing(["this.CustomVersionContainer"]), extra_data_archives_mylast: f.thing(["this.ExtraDataArchives._Mylast"]) }
+            let arg2 = f.thing(["arg2"])
+            let n1_11 = Nl_TArray_unsigned_char_TSizedDefaultAllocator_32 {}
+            let n18_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg3_obj = Nl_FString {}
+            let arr_1202 = Nl_Unsigned_char {}
+            let n1_0 = Nl_FCustomVersionContainer {}
+            let arr_1202_u8: Vec<u8> = []
+            let given = u_object_serializer_de_serialize_object(mut this, arg2, n1_11, n18_6, arg3_obj, arr_1202, n1_0, arr_1202_u8, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.put(["this.Class"], f.heard.thing(this.class))
+            f.put(["this.Name"], f.heard.name(this.name))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPaintingCache::GetSaveDir" => {
+            let this = Nl_UPaintingCache {  }
+            let arg1 = f.number(["arg0"])
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n15_1 = Nl_UNetDriver {}
+            let given = u_painting_cache_get_save_dir(this, arg1, world, n15_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPanelWidget::AddChild" => {
+            let this = Nl_UPanelWidget { b_can_have_multiple_children: f.bool(["this.bCanHaveMultipleChildren"]), slots_count: f.number(["this.Slots#num"]).to_i32(), slots_data: f.thing(["this.Slots#data"]), slots_room: f.number(["this.Slots#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = Nl_UWidget { slot: f.thing(["arg0*.Slot"]) }
+            let n2_2 = Nl_UPanelSlot {}
+            let n13_3 = Nl_UPanelWidget {}
+            let given = u_panel_widget_add_child(mut this, arg1, arg3, arg1_obj, n2_2, n13_3, mut f.heard)
+            f.put(["this.Slots#data"], f.heard.thing(this.slots_data))
+            f.put(["this.Slots#num"], "${this.slots_count}")
+            f.put(["this.Slots#max"], "${this.slots_room}")
+            f.give(f.heard.thing(given))
+        }
+        "UPhysicsConstraintComponent::UpdateConstraintFrames" => {
+            let this = Nl_UPhysicsConstraintComponent { constraint_actor1: f.thing(["this.ConstraintActor1"]), component_name1_component_name: f.number(["this.ComponentName1.ComponentName"]), cached_owner: f.thing(["this.CachedOwner"]), component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), constraint_actor2: f.thing(["this.ConstraintActor2"]), component_name2_component_name: f.number(["this.ComponentName2.ComponentName"]), constraint_instance_angular_rotation_offset_pitch: f.f32(["this.ConstraintInstance.AngularRotationOffset.Pitch"]), constraint_instance_angular_rotation_offset_yaw: f.f32(["this.ConstraintInstance.AngularRotationOffset.Yaw"]), constraint_instance_angular_rotation_offset_roll: f.f32(["this.ConstraintInstance.AngularRotationOffset.Roll"]), constraint_instance_constraint_bone1: f.number(["this.ConstraintInstance.ConstraintBone1"]), constraint_instance_constraint_bone2: f.number(["this.ConstraintInstance.ConstraintBone2"]), b_requires_custom_location: f.bool(["this.bRequiresCustomLocation"]) }
+            let n1_4 = Nl_AActor {}
+            let n15_6 = Nl_UPrimitiveComponent {}
+            let n1_31 = Nl_AActor {}
+            let n24_32 = Nl_UPrimitiveComponent {}
+            let n1_5 = Nl_AActor {}
+            let n15_6_u_skeletal_mesh_component = Nl_USkeletalMeshComponent {}
+            let n19_11 = Nl_USkeletalMesh {}
+            let n24_32_u_skeletal_mesh_component = Nl_USkeletalMeshComponent {}
+            let n26_35 = Nl_USkeletalMesh {}
+            u_physics_constraint_component_update_constraint_frames(mut this, n1_4, n15_6, n1_31, n24_32, n1_5, n15_6_u_skeletal_mesh_component, n19_11, n24_32_u_skeletal_mesh_component, n26_35, mut f.heard)
+            f.put(["this.ConstraintInstance.Pos1.X"], f.heard.f32(this.constraint_instance_pos1_x))
+            f.put(["this.ConstraintInstance.Pos1.Y"], f.heard.f32(this.constraint_instance_pos1_y))
+            f.put(["this.ConstraintInstance.Pos1.Z"], f.heard.f32(this.constraint_instance_pos1_z))
+            f.put(["this.ConstraintInstance.PriAxis1.X"], f.heard.f32(this.constraint_instance_pri_axis1_x))
+            f.put(["this.ConstraintInstance.PriAxis1.Y"], f.heard.f32(this.constraint_instance_pri_axis1_y))
+            f.put(["this.ConstraintInstance.PriAxis1.Z"], f.heard.f32(this.constraint_instance_pri_axis1_z))
+            f.put(["this.ConstraintInstance.SecAxis1.X"], f.heard.f32(this.constraint_instance_sec_axis1_x))
+            f.put(["this.ConstraintInstance.SecAxis1.Y"], f.heard.f32(this.constraint_instance_sec_axis1_y))
+            f.put(["this.ConstraintInstance.SecAxis1.Z"], f.heard.f32(this.constraint_instance_sec_axis1_z))
+            f.put(["this.ConstraintInstance.Pos2.X"], f.heard.f32(this.constraint_instance_pos2_x))
+            f.put(["this.ConstraintInstance.Pos2.Y"], f.heard.f32(this.constraint_instance_pos2_y))
+            f.put(["this.ConstraintInstance.Pos2.Z"], f.heard.f32(this.constraint_instance_pos2_z))
+            f.give("-")
+        }
+        "UPrimalGameData::GetDinoEntry" => {
+            let this = Nl_UPrimalGameData { dino_entry_map_pairs_hash_size: f.number(["this.DinoEntryMap.Pairs.HashSize"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = u_primal_game_data_get_dino_entry(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::GetArkTributeInventoryItems" => {
+            let this = Nl_UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let world = Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_1 = Nl_AShooterGameMode {}
+            let given = u_primal_local_profile_get_ark_tribute_inventory_items(this, arg1, world, n16_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalPlayerData::ApplyPersistentBuffs" => {
+            let this = Nl_UPrimalPlayerData {  }
+            u_primal_player_data_apply_persistent_buffs(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::Client_UpdateAbilityState" => {
+            let this = Nl_UPrimalShipAbilityComponent {  }
+            u_primal_ship_ability_component_client_update_ability_state(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::GetWorldBuffData" => {
+            let this = Nl_UPrimalWorldBuffData { world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let given = u_primal_world_buff_data_get_world_buff_data(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimitiveComponent::DispatchMouseOverEvents" => {
+            let this = Nl_UPrimitiveComponent { cached_owner: f.thing(["this.CachedOwner"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), on_end_cursor_over_invocation_list_count: f.number(["this.OnEndCursorOver.InvocationList#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = Nl_UPrimitiveComponent {}
+            let n2_0 = Nl_AActor {}
+            let n25_23 = Nl_UClass {}
+            let n1_1 = Nl_AActor {}
+            let n19_12 = Nl_UClass {}
+            u_primitive_component_dispatch_mouse_over_events(this, arg1, arg1_obj, n2_0, n25_23, n1_1, n19_12, mut f.heard)
+            f.give("-")
+        }
+        "UPrimitiveComponent::PutRigidBodyToSleep" => {
+            let this = Nl_UPrimitiveComponent { body_instance_b_welded: f.bool(["this.BodyInstance.bWelded"]), attach_parent: f.thing(["this.AttachParent"]), attach_socket_name: f.number(["this.AttachSocketName"]) }
+            let arg1 = f.name(["arg0"])
+            let arg3 = f.number(["arg2"])
+            u_primitive_component_put_rigid_body_to_sleep(this, arg1, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UPrimitiveComponent::SetPhysicsAngularVelocity" => {
+            let this = Nl_UPrimitiveComponent { body_instance_b_welded: f.bool(["this.BodyInstance.bWelded"]), attach_parent: f.thing(["this.AttachParent"]), attach_socket_name: f.number(["this.AttachSocketName"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.name(["arg2"])
+            u_primitive_component_set_physics_angular_velocity(this, arg1, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UProperty::CopySingleValueFromScriptVM" => {
+            let this = Nl_UProperty { property_flags: f.number(["this.PropertyFlags"]), element_size: f.number(["this.ElementSize"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            u_property_copy_single_value_from_script_vm(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UProperty::Identical_InContainer" => {
+            let this = Nl_UProperty { offset_internal: f.number(["this.Offset_Internal"]).to_i32(), element_size: f.number(["this.ElementSize"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg4 = f.number(["arg3"])
+            let given = u_property_identical_in_container(this, arg1, arg2, arg3, arg4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::Link" => {
+            let this = Nl_UScriptStruct { cpp_struct_ops: f.thing(["this.CppStructOps"]), property_link: f.thing(["this.PropertyLink"]), struct_flags: f.number(["this.StructFlags"]).to_u32() }
+            u_script_struct_link(mut this, f.heard)
+            f.put(["this.StructFlags"], "${this.struct_flags}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FBox>::PostSerialize" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FBox {  }
+            u_script_struct_t_cpp_struct_ops_f_box_post_serialize(this, f.heard)
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FMultiUseEntry>::Copy" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FMultiUseEntry {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_multi_use_entry_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UShooterGameViewportClient::GetTopUI" => {
+            let this = Nl_UShooterGameViewportClient {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_game_viewport_client_get_top_ui(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "USkeletalMesh::GetRefPoseMatrix" => {
+            let this = Nl_USkeletalMesh {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_skeletal_mesh_get_ref_pose_matrix(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "UStruct::SerializeBinEx" => {
+            let this = Nl_UStruct {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.thing(["arg3"])
+            u_struct_serialize_bin_ex(this, arg1, arg2, arg3, arg4, mut f.heard)
+            f.give("-")
+        }
+        "UStructProperty::IsLocalized" => {
+            let this = Nl_UStructProperty { struct_: f.thing(["this.Struct"]), property_flags: f.number(["this.PropertyFlags"]) }
+            let n1_0 = Nl_UScriptStruct {}
+            let given = u_struct_property_is_localized(this, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UTerrainComponent::FillSupplyCrateSpawningVolumes" => {
+            let this = Nl_UTerrainComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UObjectMap { objects_pairs_elements_data_count: f.number(["arg0*.Objects.Pairs.Elements.Data#num"]).to_i32(), objects_pairs_elements_num_free_indices: f.number(["arg0*.Objects.Pairs.Elements.NumFreeIndices"]).to_i32() }
+            let n1_7 = Nl_AActor {}
+            let n14_8 = Nl_USceneComponent {}
+            u_terrain_component_fill_supply_crate_spawning_volumes(this, arg1, arg1_obj, n1_7, n14_8, mut f.heard)
+            f.give("-")
+        }
+        "UTextRenderComponent::SetFont" => {
+            let this = Nl_UTextRenderComponent { b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_component_hit_invocation_list_data: f.number(["this.OnComponentHit.InvocationList#data"]), move_ignore_actors_count: f.number(["this.MoveIgnoreActors#num"]).to_i32(), on_component_begin_overlap_invocation_list_data: f.number(["this.OnComponentBeginOverlap.InvocationList#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = Nl_UFont { max_char_height_count: f.number(["arg0*.MaxCharHeight#num"]).to_i32() }
+            let world = Nl_UWorld { b_post_tick_component_update: f.bool(["world.bPostTickComponentUpdate"]), components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n15_38 = Nl_FSetElementId {}
+            let arr_464_u64: Vec<u64> = []
+            let arr_722_u32: Vec<u32> = []
+            let arr_2800_u32: Vec<u32> = []
+            u_text_render_component_set_font(mut this, arg1, arg3, arg1_obj, world, n15_38, arr_464_u64, arr_722_u32, arr_2800_u32, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.Font"], f.heard.thing(this.font))
+            f.put(["this.InvDefaultSize"], f.heard.f32(this.inv_default_size))
+            f.give("-")
+        }
+        "UVerticalBoxSlot::BuildSlot" => {
+            let this = Nl_UVerticalBoxSlot { content: f.thing(["this.Content"]), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), size_size_rule: f.number(["this.Size.SizeRule"]).to_u8(), size_value: f.f32(["this.Size.Value"]), slot: f.thing(["this.Slot"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            u_vertical_box_slot_build_slot(mut this, mut f.heard)
+            f.put(["this.Slot"], f.heard.thing(this.slot))
+            f.give("-")
+        }
+        "UVictoryCore::GetRealWorldUtcTimeInSeconds" => {
+            let this = Nl_UVictoryCore {  }
+            let given = u_victory_core_get_real_world_utc_time_in_seconds(this, mut f.heard)
+            f.give(f.heard.f64(given))
+        }
+        "UVictoryCore::OverlappingActors" => {
+            let this = Nl_UVictoryCore { internal_index: f.number(["this.InternalIndex"]).to_i32(), physics_scene: f.thing(["this.PhysicsScene"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg3 = f.number(["arg3"])
+            let arg5 = f.number(["arg5"])
+            let given = u_victory_core_overlapping_actors(this, arg1, arg3, arg5, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UVictoryCore::OwnsScorchedEarth" => {
+            let this = Nl_UVictoryCore {  }
+            let given = u_victory_core_owns_scorched_earth(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::GetGravityZ" => {
+            let this = Nl_UWorld { persistent_level: f.thing(["this.PersistentLevel"]) }
+            let xmm0 = f.number(["xmm0"])
+            let n13_2 = Nl_AActor {}
+            let given = u_world_get_gravity_z(this, xmm0, n13_2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UWorld::ModifyLevel" => {
+            let this = Nl_UWorld {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_ULevel { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32(), model: f.thing(["arg0*.Model"]) }
+            u_world_modify_level(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UWorld::UpdateParameterCollectionInstances" => {
+            let this = Nl_UWorld { scene: f.thing(["this.Scene"]), parameter_collection_instances_count: f.number(["this.ParameterCollectionInstances#num"]).to_i32() }
+            u_world_update_parameter_collection_instances(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

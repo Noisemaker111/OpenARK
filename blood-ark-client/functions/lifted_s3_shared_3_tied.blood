@@ -1,0 +1,162 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_shared_3".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s3_shared_3_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "USkeletalMesh::FindSocket" => {
+            let this = Nl_USkeletalMesh { b_built_socket_map: f.bool(["this.bBuiltSocketMap"]), skeleton: f.thing(["this.Skeleton"]), socket_map_pairs_hash_size: f.number(["this.SocketMap.Pairs.HashSize"]).to_i32(), socket_map_pairs_hash_secondary_data_data: f.thing(["this.SocketMap.Pairs.Hash.SecondaryData.Data"]), sockets_count: f.number(["this.Sockets#num"]).to_i32(), sockets_data: f.thing(["this.Sockets#data"]), socket_map_pairs_elements_data_data: f.thing(["this.SocketMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = Nl_USkeleton {}
+            let n13_21 = Nl_USkeletalMeshSocket {}
+            let n21_22 = Nl_USkeletalMeshSocket {}
+            let n1_18 = Nl_USkeletalMeshSocket {}
+            let n20_19 = Nl_USkeletalMeshSocket {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_141_i32: Vec<i32> = []
+            let arr_107_u32: Vec<u32> = []
+            let arr_252_i32: Vec<i32> = []
+            let arr_297_u64: Vec<u64> = []
+            let arr_297_i32: Vec<i32> = []
+            let arr_196_u64: Vec<u64> = []
+            let arr_196_i32: Vec<i32> = []
+            let given = u_skeletal_mesh_find_socket(this, arg1, n1_1, n13_21, n21_22, n1_18, n20_19, arr_3_u32, arr_141_i32, arr_107_u32, arr_252_i32, arr_297_u64, arr_297_i32, arr_196_u64, arr_196_i32, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UStruct::Link" => {
+            let this = Nl_UStruct { children: f.thing(["this.Children"]), properties_size: f.number(["this.PropertiesSize"]).to_i32(), class: f.thing(["this.Class"]), super_struct: f.thing(["this.SuperStruct"]), min_alignment: f.number(["this.MinAlignment"]).to_i32(), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), property_link: f.number(["this.PropertyLink"]), destructor_link: f.number(["this.DestructorLink"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_0 = Nl_UStruct {}
+            let n14_7 = Nl_UClass {}
+            let n1_1 = Nl_UProperty {}
+            u_struct_link(mut this, arg2, n1_0, n14_7, n1_1, mut f.heard)
+            f.put(["this.PropertiesSize"], "${this.properties_size}")
+            f.put(["this.MinAlignment"], "${this.min_alignment}")
+            f.put(["this.PropertyLink"], f.heard.thing(this.property_link))
+            f.put(["this.RefLink"], f.heard.thing(this.ref_link))
+            f.put(["this.DestructorLink"], f.heard.thing(this.destructor_link))
+            f.give("-")
+        }
+        "UStructProperty::ContainsWeakObjectReference" => {
+            let this = Nl_UStructProperty { struct_: f.thing(["this.Struct"]) }
+            let n1_0 = Nl_UScriptStruct {}
+            let given = u_struct_property_contains_weak_object_reference(this, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UTamingListEntryWidget::InitializeWithClick" => {
+            let this = Nl_UTamingListEntryWidget {  }
+            u_taming_list_entry_widget_initialize_with_click(mut this, mut f.heard)
+            f.put(["this.Button"], f.heard.thing(this.button))
+            f.put(["this.DistancePanel"], f.heard.thing(this.distance_panel))
+            f.put(["this.LeftColumn"], f.heard.thing(this.left_column))
+            f.put(["this.RightColumn"], f.heard.thing(this.right_column))
+            f.put(["this.TorporPanel"], f.heard.thing(this.torpor_panel))
+            f.put(["this.SeparatorPanel"], f.heard.thing(this.separator_panel))
+            f.put(["this.PortraitPanel"], f.heard.thing(this.portrait_panel))
+            f.put(["this.GenderIconImage"], f.heard.thing(this.gender_icon_image))
+            f.put(["this.DinoIconImage"], f.heard.thing(this.dino_icon_image))
+            f.put(["this.DistanceLabel"], f.heard.thing(this.distance_label))
+            f.put(["this.NameLabel"], f.heard.thing(this.name_label))
+            f.put(["this.TamingLabel"], f.heard.thing(this.taming_label))
+            f.put(["this.EffectivenessLabel"], f.heard.thing(this.effectiveness_label))
+            f.put(["this.TorporLabel"], f.heard.thing(this.torpor_label))
+            f.put(["this.HealthLabel"], f.heard.thing(this.health_label))
+            f.put(["this.FoodLabel"], f.heard.thing(this.food_label))
+            f.put(["this.TamingBar"], f.heard.thing(this.taming_bar))
+            f.put(["this.TorporBar"], f.heard.thing(this.torpor_bar))
+            f.put(["this.FoodBar"], f.heard.thing(this.food_bar))
+            f.put(["this.HealthBar"], f.heard.thing(this.health_bar))
+            f.put(["this.OpacityBorder"], f.heard.thing(this.opacity_border))
+            f.give("-")
+        }
+        "UTerrainComponent::FillFromFloatCache" => {
+            let this = Nl_UTerrainComponent {  }
+            u_terrain_component_fill_from_float_cache(this, mut f.heard)
+            f.give("-")
+        }
+        "UVehicleWheel::GetSteerAngle" => {
+            let this = Nl_UVehicleWheel { wheel_index: f.number(["this.WheelIndex"]).to_i32(), vehicle_sim: f.thing(["this.VehicleSim"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_0 = Nl_UWheeledVehicleMovementComponent {}
+            let n17_2 = Nl_FPhysScene {}
+            let n18_3 = Nl_FPhysXVehicleManager {}
+            let n19_4 = Nl_TWeakObjectPtr_UWheeledVehicleMovementComponent_FWeakObjectPtr_FIndexToObject {}
+            let arr_738_f32: Vec<f32> = []
+            let arr_198_u64: Vec<u64> = []
+            let arr_204_u32: Vec<u32> = []
+            let given = u_vehicle_wheel_get_steer_angle(this, arg2, n1_0, n17_2, n18_3, n19_4, arr_738_f32, arr_198_u64, arr_204_u32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UVictoryCore::GetGroundLocation" => {
+            let this = Nl_UVictoryCore {  }
+            let given = u_victory_core_get_ground_location(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UVictoryCore::OwnsGenesisSeasonPass" => {
+            let this = Nl_UVictoryCore {  }
+            let given = u_victory_core_owns_genesis_season_pass(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UVictoryCore::ServerCheckMeshingOnActor" => {
+            let this = Nl_UVictoryCore { role: f.number(["this.Role"]).to_u8(), root_component: f.thing(["this.RootComponent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg1 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg3"])
+            let world = Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), physics_scene: f.thing(["world.PhysicsScene"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n1_2 = Nl_USceneComponent {}
+            let n14_26 = Nl_ULevel {}
+            let given = u_victory_core_server_check_meshing_on_actor(this, arg1, arg3, world, n1_2, n14_26, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::FollowWorldRedirectorInPackage" => {
+            let this = Nl_UWorld {  }
+            let given = u_world_follow_world_redirector_in_package(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetWorldSettings" => {
+            let this = Nl_UWorld { persistent_level: f.thing(["this.PersistentLevel"]), streaming_levels_count: f.number(["this.StreamingLevels#num"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_0 = Nl_ULevel {}
+            let n1_6 = Nl_ULevelStreaming {}
+            let n17_7 = Nl_ULevelStreaming {}
+            let n13_2 = Nl_AActor {}
+            let n14_3 = Nl_AActor {}
+            let n21_16 = Nl_AActor {}
+            let n27_17 = Nl_AActor {}
+            let n20_9 = Nl_ULevel {}
+            let n21_11 = Nl_UObjectBaseUtility {}
+            let n22_13 = Nl_UObject {}
+            let given = u_world_get_world_settings(this, arg1, arg2, n1_0, n1_6, n17_7, n13_2, n14_3, n21_16, n27_17, n20_9, n21_11, n22_13, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::LineTraceSingle#1" => {
+            let this = Nl_UWorld {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_world_line_trace_single_1(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::LineTraceSingle#2" => {
+            let this = Nl_UWorld {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_world_line_trace_single_2(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::RemoveActor" => {
+            let this = Nl_UWorld {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_AActor { b_use_network_spatialization: f.bool(["arg0*.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["arg0*.bOnlyRelevantToOwner"]) }
+            u_world_remove_actor(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UWorld::SetupParameterCollectionInstances" => {
+            let this = Nl_UWorld { scene: f.thing(["this.Scene"]), parameter_collection_instances_count: f.number(["this.ParameterCollectionInstances#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_world_setup_parameter_collection_instances(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

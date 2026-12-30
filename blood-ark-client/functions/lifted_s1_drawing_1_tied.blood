@@ -1,0 +1,580 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_drawing_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s1_drawing_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UInterpTrackFade::UpdateTrack" => {
+            let this = Nl_UInterpTrackFade { float_track_points_count: f.number(["this.FloatTrack.Points#num"]).to_i32() }
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let arg2_obj = Nl_UInterpTrackInst { outer: f.thing(["arg1*.Outer"]) }
+            let n2_0 = Nl_APlayerController {}
+            let n13_104 = Nl_APlayerCameraManager {}
+            let n1_119 = Nl_FInterpCurvePoint_float {}
+            let n2_0_a_actor = Nl_AActor {}
+            let n13_1 = Nl_FGraphEvent {}
+            let n17_3 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let arr_11517_f32: Vec<f32> = []
+            let arr_11517_u8: Vec<u8> = []
+            u_interp_track_fade_update_track(this, arg3, xmm1, arg2_obj, n2_0, n13_104, n1_119, n2_0_a_actor, n13_1, n17_3, arr_11517_f32, arr_11517_u8, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackFloatBase::GetKeyOut" => {
+            let this = Nl_UInterpTrackFloatBase {  }
+            let arg2 = f.number(["arg1"])
+            let arr_172_u16: Vec<u16> = []
+            let given = u_interp_track_float_base_get_key_out(this, arg2, arr_172_u16, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackFloatBase::SetKeyframeTime" => {
+            let this = Nl_UInterpTrackFloatBase { float_track_points_count: f.number(["this.FloatTrack.Points#num"]).to_i32(), float_track_points_room: f.number(["this.FloatTrack.Points#max"]).to_i32(), float_track_points_data: f.number(["this.FloatTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let given = u_interp_track_float_base_set_keyframe_time(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.put(["this.FloatTrack.Points#num"], "${this.float_track_points_count}")
+            f.put(["this.FloatTrack.Points#max"], "${this.float_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackFloatProp::ReduceKeys" => {
+            let this = Nl_UInterpTrackFloatProp { float_track_points_count: f.number(["this.FloatTrack.Points#num"]).to_i32(), float_track_points_data: f.thing(["this.FloatTrack.Points#data"]), float_track_points_room: f.number(["this.FloatTrack.Points#max"]).to_i32() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let n1_1 = Nl_FInterpCurvePoint_float {}
+            let arr_1609_u32: Vec<u32> = []
+            let arr_1092_u32: Vec<u32> = []
+            let arr_1124_u32: Vec<u32> = []
+            u_interp_track_float_prop_reduce_keys(this, xmm1, xmm2, n1_1, arr_1609_u32, arr_1092_u32, arr_1124_u32, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackInstFloatParticleParam::RestoreActorState" => {
+            let this = Nl_UInterpTrackInstFloatParticleParam { outer: f.thing(["this.Outer"]) }
+            let n1_0 = Nl_AActor {}
+            let n13_1 = Nl_FGraphEvent {}
+            let n17_3 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_inst_float_particle_param_restore_actor_state(this, n1_0, n13_1, n17_3, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackLinearColorBase::GetClosestSnapPosition" => {
+            let this = Nl_UInterpTrackLinearColorBase { linear_color_track_points_count: f.number(["this.LinearColorTrack.Points#num"]).to_i32() }
+            let given = u_interp_track_linear_color_base_get_closest_snap_position(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UInterpTrackLinearColorBase::GetKeyframeTime" => {
+            let this = Nl_UInterpTrackLinearColorBase { linear_color_track_points_count: f.number(["this.LinearColorTrack.Points#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_80_f32: Vec<f32> = []
+            let given = u_interp_track_linear_color_base_get_keyframe_time(this, arg1, arr_80_f32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackLinearColorBase::SetKeyInterpMode" => {
+            let this = Nl_UInterpTrackLinearColorBase { b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]), track_title_count: f.number(["this.TrackTitle#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_interp_track_linear_color_base_set_key_interp_mode(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMove::CreateNewKey" => {
+            let this = Nl_UInterpTrackMove { track_title_count: f.number(["this.TrackTitle#num"]).to_i32(), track_title_room: f.number(["this.TrackTitle#max"]).to_i32(), track_title_data: f.number(["this.TrackTitle#data"]), track_icon: f.thing(["this.TrackIcon"]), pos_track_points_data: f.thing(["this.PosTrack.Points#data"]), euler_track_points_data: f.thing(["this.EulerTrack.Points#data"]), b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]), b_is_anim_control_track: f.bool(["this.bIsAnimControlTrack"]), b_sub_track_only: f.bool(["this.bSubTrackOnly"]), b_visible: f.bool(["this.bVisible"]), b_is_recording: f.bool(["this.bIsRecording"]) }
+            let arg2 = f.number(["arg1"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_2 = Nl_Wchar_t {}
+            let arr_239_u16: Vec<u16> = []
+            let arr_2901_u32: Vec<u32> = []
+            let arr_2901_u8: Vec<u8> = []
+            let given = u_interp_track_move_create_new_key(mut this, arg2, xmm1, n1_2, arr_239_u16, arr_2901_u32, arr_2901_u8, mut f.heard)
+            f.put(["this.TrackTitle#data"], f.heard.thing(this.track_title_data))
+            f.put(["this.TrackTitle#num"], "${this.track_title_count}")
+            f.put(["this.TrackTitle#max"], "${this.track_title_room}")
+            f.put(["this.bOnePerGroup"], if this.b_one_per_group { "T" } else { "F" })
+            f.put(["this.bDirGroupOnly"], if this.b_dir_group_only { "T" } else { "F" })
+            f.put(["this.bDisableTrack"], if this.b_disable_track { "T" } else { "F" })
+            f.put(["this.bIsSelected"], if this.b_is_selected { "T" } else { "F" })
+            f.put(["this.TrackIcon"], f.heard.thing(this.track_icon))
+            f.put(["this.bIsAnimControlTrack"], if this.b_is_anim_control_track { "T" } else { "F" })
+            f.put(["this.bSubTrackOnly"], if this.b_sub_track_only { "T" } else { "F" })
+            f.put(["this.bVisible"], if this.b_visible { "T" } else { "F" })
+            f.put(["this.bIsRecording"], if this.b_is_recording { "T" } else { "F" })
+            f.put(["this.PosTrack.Points#data"], f.heard.thing(this.pos_track_points_data))
+            f.give("${given}")
+        }
+        "UInterpTrackMove::GetKeyColor" => {
+            let this = Nl_UInterpTrackMove {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_move_get_key_color(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackMove::GetNumSubCurves" => {
+            let this = Nl_UInterpTrackMove { euler_track_points_count: f.number(["this.EulerTrack.Points#num"]).to_i32() }
+            let given = u_interp_track_move_get_num_sub_curves(this, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackMove::RemoveKeyframe" => {
+            let this = Nl_UInterpTrackMove { pos_track_points_count: f.number(["this.PosTrack.Points#num"]).to_i32(), pos_track_points_room: f.number(["this.PosTrack.Points#max"]).to_i32(), pos_track_points_data: f.number(["this.PosTrack.Points#data"]), euler_track_points_count: f.number(["this.EulerTrack.Points#num"]).to_i32(), euler_track_points_room: f.number(["this.EulerTrack.Points#max"]).to_i32(), euler_track_points_data: f.number(["this.EulerTrack.Points#data"]), lookup_track_points_count: f.number(["this.LookupTrack.Points#num"]).to_i32(), lookup_track_points_room: f.number(["this.LookupTrack.Points#max"]).to_i32(), lookup_track_points_data: f.number(["this.LookupTrack.Points#data"]), lin_curve_tension: f.f32(["this.LinCurveTension"]), ang_curve_tension: f.f32(["this.AngCurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            u_interp_track_move_remove_keyframe(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.PosTrack.Points#data"], f.heard.thing(this.pos_track_points_data))
+            f.put(["this.PosTrack.Points#num"], "${this.pos_track_points_count}")
+            f.put(["this.PosTrack.Points#max"], "${this.pos_track_points_room}")
+            f.put(["this.EulerTrack.Points#data"], f.heard.thing(this.euler_track_points_data))
+            f.put(["this.EulerTrack.Points#num"], "${this.euler_track_points_count}")
+            f.put(["this.EulerTrack.Points#max"], "${this.euler_track_points_room}")
+            f.put(["this.LookupTrack.Points#data"], f.heard.thing(this.lookup_track_points_data))
+            f.put(["this.LookupTrack.Points#num"], "${this.lookup_track_points_count}")
+            f.put(["this.LookupTrack.Points#max"], "${this.lookup_track_points_room}")
+            f.give("-")
+        }
+        "UInterpTrackMove::UpdateKeyframe" => {
+            let this = Nl_UInterpTrackMove { euler_track_points_count: f.number(["this.EulerTrack.Points#num"]).to_i32(), b_disable_movement: f.bool(["this.bDisableMovement"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2_obj = Nl_UInterpTrackInst { outer: f.thing(["arg1*.Outer"]) }
+            let n2_3 = Nl_AActor {}
+            let n13_107 = Nl_USceneComponent {}
+            let n13_4 = Nl_FGraphEvent {}
+            let n17_6 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let arr_13571_u64: Vec<u64> = []
+            let arr_13571_f32: Vec<f32> = []
+            u_interp_track_move_update_keyframe(this, arg1, arg2_obj, n2_3, n13_107, n13_4, n17_6, arr_13571_u64, arr_13571_f32, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMoveAxis::GetKeyframeValue" => {
+            let this = Nl_UInterpTrackMoveAxis { move_axis: f.number(["this.MoveAxis"]).to_u8(), lookup_track_points_count: f.number(["this.LookupTrack.Points#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_UInterpTrackInst { outer: f.thing(["arg0*.Outer"]) }
+            let n14_108 = Nl_AMatineeActor {}
+            let n58_110 = Nl_UInterpGroupInst {}
+            let n59_111 = Nl_UInterpGroupInst {}
+            let n60_122 = Nl_AActor {}
+            let arg6 = f.thing(["arg5"])
+            let arg5 = f.thing(["arg4"])
+            let n2_4 = Nl_AActor {}
+            let n14_5 = Nl_FGraphEvent {}
+            let n18_7 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let arr_192_u64: Vec<u64> = []
+            u_interp_track_move_axis_get_keyframe_value(this, arg1, arg2, arg1_obj, n14_108, n58_110, n59_111, n60_122, arg6, arg5, n2_4, n14_5, n18_7, arr_192_u64, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackParticleReplay::BeginDrag" => {
+            let this = Nl_UInterpTrackParticleReplay { track_title_data: f.thing(["this.TrackTitle#data"]) }
+            let arg1_obj = Nl_FInterpEdInputData { input_type: f.number(["arg0*.InputType"]).to_i32(), input_data: f.number(["arg0*.InputData"]).to_i32() }
+            u_interp_track_particle_replay_begin_drag(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackSlomo::AddKeyframe" => {
+            let this = Nl_UInterpTrackSlomo { float_track_points_count: f.number(["this.FloatTrack.Points#num"]).to_i32(), float_track_points_room: f.number(["this.FloatTrack.Points#max"]).to_i32(), float_track_points_data: f.number(["this.FloatTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let given = u_interp_track_slomo_add_keyframe(mut this, mut f.heard)
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.put(["this.FloatTrack.Points#num"], "${this.float_track_points_count}")
+            f.put(["this.FloatTrack.Points#max"], "${this.float_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackSound::GetKeyframeTime" => {
+            let this = Nl_UInterpTrackSound { sounds_count: f.number(["this.Sounds#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_80_f32: Vec<f32> = []
+            let given = u_interp_track_sound_get_keyframe_time(this, arg1, arr_80_f32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackSound::RemoveKeyframe" => {
+            let this = Nl_UInterpTrackSound { sounds_count: f.number(["this.Sounds#num"]).to_i32(), sounds_room: f.number(["this.Sounds#max"]).to_i32(), sounds_data: f.number(["this.Sounds#data"]) }
+            let arg1 = f.number(["arg0"])
+            u_interp_track_sound_remove_keyframe(mut this, arg1, mut f.heard)
+            f.put(["this.Sounds#data"], f.heard.thing(this.sounds_data))
+            f.put(["this.Sounds#num"], "${this.sounds_count}")
+            f.put(["this.Sounds#max"], "${this.sounds_room}")
+            f.give("-")
+        }
+        "UInterpTrackVectorBase::GetKeyIn" => {
+            let this = Nl_UInterpTrackVectorBase {  }
+            let arg1 = f.number(["arg0"])
+            let arr_160_u16: Vec<u16> = []
+            let given = u_interp_track_vector_base_get_key_in(this, arg1, arr_160_u16, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackVectorBase::GetTimeRange" => {
+            let this = Nl_UInterpTrackVectorBase {  }
+            u_interp_track_vector_base_get_time_range(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackVectorMaterialParam::AddKeyframe" => {
+            let this = Nl_UInterpTrackVectorMaterialParam { vector_track_points_count: f.number(["this.VectorTrack.Points#num"]).to_i32(), vector_track_points_room: f.number(["this.VectorTrack.Points#max"]).to_i32(), vector_track_points_data: f.number(["this.VectorTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let given = u_interp_track_vector_material_param_add_keyframe(mut this, mut f.heard)
+            f.put(["this.VectorTrack.Points#data"], f.heard.thing(this.vector_track_points_data))
+            f.put(["this.VectorTrack.Points#num"], "${this.vector_track_points_count}")
+            f.put(["this.VectorTrack.Points#max"], "${this.vector_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackVisibility::GetSlateHelperClassName" => {
+            let this = Nl_UInterpTrackVisibility {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_visibility_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterial::AllocateResource" => {
+            let this = Nl_UMaterial {  }
+            let given = u_material_allocate_resource(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterial::GetAllParameterNames<UMaterialExpressionFontSampleParameter>" => {
+            let this = Nl_UMaterial {  }
+            u_material_get_all_parameter_names_u_material_expression_font_sample_parameter(this, f.heard)
+            f.give("-")
+        }
+        "UMaterial::GetAllParameterNames<UMaterialExpressionStaticComponentMaskParameter>" => {
+            let this = Nl_UMaterial {  }
+            u_material_get_all_parameter_names_u_material_expression_static_component_mask_parameter(this, f.heard)
+            f.give("-")
+        }
+        "UMaterial::GetVectorParameterValue" => {
+            let this = Nl_UMaterial { expressions_count: f.number(["this.Expressions#num"]).to_i32(), expressions_data: f.thing(["this.Expressions#data"]), diffuse_color_input_name_data: f.number(["this.DiffuseColor.InputName#data"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = Nl_UMaterialExpression {}
+            let n13_2 = Nl_UMaterialExpression {}
+            let given = u_material_get_vector_parameter_value(this, arg1, n1_1, n13_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpression::GetInputs" => {
+            let this = Nl_UMaterialExpression { class: f.thing(["this.Class"]), function: f.number(["this.Function"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_UClass {}
+            let n16_4 = Nl_UClass {}
+            let n13_1 = Nl_UField {}
+            let given = u_material_expression_get_inputs(this, arg1, n1_0, n16_4, n13_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionAppendVector::GetCaption" => {
+            let this = Nl_UMaterialExpressionAppendVector { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_append_vector_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionCameraPositionWS::Compile" => {
+            let this = Nl_UMaterialExpressionCameraPositionWS {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_material_expression_camera_position_ws_compile(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionConstant2Vector::GetCaption" => {
+            let this = Nl_UMaterialExpressionConstant2Vector { r: f.f32(["this.R"]), g: f.f32(["this.G"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_material_expression_constant2_vector_get_caption(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionConstantBiasScale::GetCaption" => {
+            let this = Nl_UMaterialExpressionConstantBiasScale { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_constant_bias_scale_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionCustom::GetInputName" => {
+            let this = Nl_UMaterialExpressionCustom { inputs_count: f.number(["this.Inputs#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_155_i32: Vec<i32> = []
+            let arr_155_u64: Vec<u64> = []
+            let given = u_material_expression_custom_get_input_name(this, arg1, arg2, arr_155_i32, arr_155_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionDeriveNormalZ::GetCaption" => {
+            let this = Nl_UMaterialExpressionDeriveNormalZ { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_derive_normal_z_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionDistanceFieldGradient::GetCaption" => {
+            let this = Nl_UMaterialExpressionDistanceFieldGradient { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_distance_field_gradient_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionDynamicParameter::CopyDynamicParameterNames" => {
+            let this = Nl_UMaterialExpressionDynamicParameter { param_names_data: f.thing(["this.ParamNames#data"]), class: f.number(["this.Class"]), name: f.number(["this.Name"]), outer: f.number(["this.Outer"]), material: f.number(["this.Material"]), function: f.number(["this.Function"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UMaterialExpressionDynamicParameter { param_names_data: f.thing(["arg0*.ParamNames#data"]) }
+            let n1_3 = Nl_FString {}
+            let n2_2 = Nl_FString {}
+            let given = u_material_expression_dynamic_parameter_copy_dynamic_parameter_names(this, arg1, arg1_obj, n1_3, n2_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionFeatureLevelSwitch::GetInputName" => {
+            let this = Nl_UMaterialExpressionFeatureLevelSwitch {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0#num"]).to_i32() }
+            let given = u_material_expression_feature_level_switch_get_input_name(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionFontSample::GetCaption" => {
+            let this = Nl_UMaterialExpressionFontSample { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_font_sample_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionFunctionOutput::ConditionallyGenerateId" => {
+            let this = Nl_UMaterialExpressionFunctionOutput { id_d: f.number(["this.Id.D"]).to_u32(), id_c: f.number(["this.Id.C"]).to_u32(), id_b: f.number(["this.Id.B"]).to_u32(), id_a: f.number(["this.Id.A"]).to_u32() }
+            u_material_expression_function_output_conditionally_generate_id(mut this, f.heard)
+            f.put(["this.Id.A"], "${this.id_a}")
+            f.put(["this.Id.B"], "${this.id_b}")
+            f.put(["this.Id.C"], "${this.id_c}")
+            f.put(["this.Id.D"], "${this.id_d}")
+            f.give("-")
+        }
+        "UMaterialExpressionLandscapeLayerSample::GetCaption" => {
+            let this = Nl_UMaterialExpressionLandscapeLayerSample { parameter_name: f.number(["this.ParameterName"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_landscape_layer_sample_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionLandscapeVisibilityMask::GetCaption" => {
+            let this = Nl_UMaterialExpressionLandscapeVisibilityMask { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_landscape_visibility_mask_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionLinearInterpolate::GetCaption" => {
+            let this = Nl_UMaterialExpressionLinearInterpolate { a_expression: f.thing(["this.A.Expression"]), b_expression: f.thing(["this.B.Expression"]), alpha_expression: f.thing(["this.Alpha.Expression"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), const_a: f.f32(["this.ConstA"]), const_b: f.f32(["this.ConstB"]), const_alpha: f.f32(["this.ConstAlpha"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_material_expression_linear_interpolate_get_caption(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes" => {
+            let this = Nl_UMaterialExpressionMaterialFunctionCall { function_outputs_count: f.number(["this.FunctionOutputs#num"]).to_i32(), function: f.number(["this.Function"]), function_outputs_data: f.thing(["this.FunctionOutputs#data"]) }
+            let arg1 = f.number(["arg0"])
+            let e_13_2 = Nl_UMaterialExpressionFunctionOutput {}
+            let n14_3 = Nl_UMaterialExpression {}
+            let n16_4 = Nl_UClass {}
+            let n17_6 = Nl_UStruct {}
+            let n19_8 = Nl_UClass {}
+            let n17_5 = Nl_UField {}
+            let arr_84 = Nl_FFunctionExpressionOutput {}
+            let arr_84_u64: Vec<u64> = []
+            let given = u_material_expression_material_function_call_is_result_material_attributes(this, arg1, e_13_2, n14_3, n16_4, n17_6, n19_8, n17_5, arr_84, arr_84_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionNoise::GetCaption" => {
+            let this = Nl_UMaterialExpressionNoise { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_noise_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionObjectPositionWS::GetCaption" => {
+            let this = Nl_UMaterialExpressionObjectPositionWS { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_object_position_ws_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionParameter::MatchesSearchQuery" => {
+            let this = Nl_UMaterialExpressionParameter { parameter_name: f.number(["this.ParameterName"]), desc_count: f.number(["this.Desc#num"]).to_i32(), desc_data: f.thing(["this.Desc#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = u_material_expression_parameter_matches_search_query(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionParticleMotionBlurFade::GetCaption" => {
+            let this = Nl_UMaterialExpressionParticleMotionBlurFade { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_particle_motion_blur_fade_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionParticleSize::GetCaption" => {
+            let this = Nl_UMaterialExpressionParticleSize { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_particle_size_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionPerInstanceRandom::GetCaption" => {
+            let this = Nl_UMaterialExpressionPerInstanceRandom { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_per_instance_random_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionPlatformSwitch::GetInputs" => {
+            let this = Nl_UMaterialExpressionPlatformSwitch {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_material_expression_platform_switch_get_inputs(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionScreenPosition::GetCaption" => {
+            let this = Nl_UMaterialExpressionScreenPosition { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_screen_position_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionSphericalParticleOpacity::GetCaption" => {
+            let this = Nl_UMaterialExpressionSphericalParticleOpacity { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_spherical_particle_opacity_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionStaticComponentMaskParameter::GetCaption" => {
+            let this = Nl_UMaterialExpressionStaticComponentMaskParameter { parameter_name: f.number(["this.ParameterName"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_static_component_mask_parameter_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes" => {
+            let this = Nl_UMaterialExpressionStaticSwitchParameter { a_expression: f.thing(["this.A.Expression"]), b_expression: f.thing(["this.B.Expression"]) }
+            let given = u_material_expression_static_switch_parameter_is_result_material_attributes(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionTextureSample::GetInputs" => {
+            let this = Nl_UMaterialExpressionTextureSample {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_material_expression_texture_sample_get_inputs(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionTextureSampleParameter::MatchesSearchQuery" => {
+            let this = Nl_UMaterialExpressionTextureSampleParameter { parameter_name: f.number(["this.ParameterName"]), texture: f.thing(["this.Texture"]), desc_count: f.number(["this.Desc#num"]).to_i32(), desc_data: f.thing(["this.Desc#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_UTexture {}
+            let e_38_4294967295 = Nl_FNameEntry {}
+            let e_28_4294967295 = Nl_FNameEntry {}
+            let e_29_4294967295 = Nl_FNameEntry {}
+            let e_30_4294967295 = Nl_FNameEntry {}
+            let arr_10202_u64: Vec<u64> = []
+            let arr_7312_u64: Vec<u64> = []
+            let arr_7315_u64: Vec<u64> = []
+            let arr_7316_u64: Vec<u64> = []
+            let given = u_material_expression_texture_sample_parameter_matches_search_query(this, arg1, n1_1, e_38_4294967295, e_28_4294967295, e_29_4294967295, e_30_4294967295, arr_10202_u64, arr_7312_u64, arr_7315_u64, arr_7316_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionTextureSampleParameterSubUV::TextureIsValid" => {
+            let this = Nl_UMaterialExpressionTextureSampleParameterSubUV {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UTexture { class: f.thing(["arg0*.Class"]) }
+            let given = u_material_expression_texture_sample_parameter_sub_uv_texture_is_valid(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionTwoSidedSign::GetCaption" => {
+            let this = Nl_UMaterialExpressionTwoSidedSign { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_two_sided_sign_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionViewSize::GetCaption" => {
+            let this = Nl_UMaterialExpressionViewSize { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_view_size_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialFunction::GetAllParameterNames<UMaterialExpressionLandscapeLayerWeight>" => {
+            let this = Nl_UMaterialFunction {  }
+            u_material_function_get_all_parameter_names_u_material_expression_landscape_layer_weight(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInstance::AllMaterialsCacheResourceShadersForRendering" => {
+            let this = Nl_UMaterialInstance {  }
+            let arg1 = f.number(["arg1"])
+            let arg2 = f.number(["arg2"])
+            u_material_instance_all_materials_cache_resource_shaders_for_rendering(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s1_drawing_1_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UMaterialInstance::ClearAllCachedCookedPlatformData" => {
+            let this = Nl_UMaterialInstance { cached_material_resources_for_cooking_pairs_elements_data_room: f.number(["this.CachedMaterialResourcesForCooking.Pairs.Elements.Data#max"]).to_i32(), cached_material_resources_for_cooking_pairs_elements_data_data: f.number(["this.CachedMaterialResourcesForCooking.Pairs.Elements.Data#data"]), cached_material_resources_for_cooking_pairs_elements_allocation_flags_max_bits: f.number(["this.CachedMaterialResourcesForCooking.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), cached_material_resources_for_cooking_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.CachedMaterialResourcesForCooking.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), cached_material_resources_for_cooking_pairs_elements_allocation_flags_num_bits: f.number(["this.CachedMaterialResourcesForCooking.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            u_material_instance_clear_all_cached_cooked_platform_data(mut this, mut f.heard)
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.Data#data"], f.heard.thing(this.cached_material_resources_for_cooking_pairs_elements_data_data))
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.Data#num"], "${this.cached_material_resources_for_cooking_pairs_elements_data_count}")
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.Data#max"], "${this.cached_material_resources_for_cooking_pairs_elements_data_room}")
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.cached_material_resources_for_cooking_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.AllocationFlags.NumBits"], "${this.cached_material_resources_for_cooking_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.AllocationFlags.MaxBits"], "${this.cached_material_resources_for_cooking_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.FirstFreeIndex"], "${this.cached_material_resources_for_cooking_pairs_elements_first_free_index}")
+            f.put(["this.CachedMaterialResourcesForCooking.Pairs.Elements.NumFreeIndices"], "${this.cached_material_resources_for_cooking_pairs_elements_num_free_indices}")
+            f.give("-")
+        }
+        "UMaterialInstance::GetBlendMode_Internal" => {
+            let this = Nl_UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_blend_mode: f.bool(["this.BasePropertyOverrides.bOverride_BlendMode"]), base_property_overrides_blend_mode: f.number(["this.BasePropertyOverrides.BlendMode"]).to_u8(), reentrant_flag: f.bool(["this.ReentrantFlag"]), parent: f.thing(["this.Parent"]), b_has_static_permutation_resource: f.bool(["this.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["this.bOverrideSubsurfaceProfile"]) }
+            let n13_79241976 = Nl_UMaterial {}
+            let given = u_material_instance_get_blend_mode_internal(mut this, n13_79241976, mut f.heard)
+            f.put(["this.bHasStaticPermutationResource"], if this.b_has_static_permutation_resource { "T" } else { "F" })
+            f.put(["this.ReentrantFlag"], if this.reentrant_flag { "T" } else { "F" })
+            f.put(["this.bOverrideSubsurfaceProfile"], if this.b_override_subsurface_profile { "T" } else { "F" })
+            f.give("${given}")
+        }
+        "UMaterialInstance::GetScalarParameterValue" => {
+            let this = Nl_UMaterialInstance { reentrant_flag: f.bool(["this.ReentrantFlag"]), scalar_parameter_values_count: f.number(["this.ScalarParameterValues#num"]).to_i32(), scalar_parameter_values_data: f.thing(["this.ScalarParameterValues#data"]), parent: f.thing(["this.Parent"]), b_has_static_permutation_resource: f.bool(["this.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["this.bOverrideSubsurfaceProfile"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_4 = Nl_FScalarParameterValue {}
+            let arg1_obj = Nl_UMaterialInstance { b_has_static_permutation_resource: f.bool(["arg0.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["arg0.bOverrideSubsurfaceProfile"]) }
+            let given = u_material_instance_get_scalar_parameter_value(mut this, arg1, n1_4, arg1_obj, mut f.heard)
+            f.put(["this.bHasStaticPermutationResource"], if this.b_has_static_permutation_resource { "T" } else { "F" })
+            f.put(["this.ReentrantFlag"], if this.reentrant_flag { "T" } else { "F" })
+            f.put(["this.bOverrideSubsurfaceProfile"], if this.b_override_subsurface_profile { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialInstance::Internal_IsUsedWithInstancedStaticMeshes" => {
+            let this = Nl_UMaterialInstance { b_override_used_with_flags: f.bool(["this.bOverrideUsedWithFlags"]), used_with_overrides_b_used_with_instanced_static_meshes: f.bool(["this.UsedWithOverrides.bUsedWithInstancedStaticMeshes"]), reentrant_flag: f.bool(["this.ReentrantFlag"]), parent: f.thing(["this.Parent"]), b_has_static_permutation_resource: f.bool(["this.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["this.bOverrideSubsurfaceProfile"]) }
+            let n13_79241976 = Nl_UMaterial {}
+            let given = u_material_instance_internal_is_used_with_instanced_static_meshes(mut this, n13_79241976, mut f.heard)
+            f.put(["this.bHasStaticPermutationResource"], if this.b_has_static_permutation_resource { "T" } else { "F" })
+            f.put(["this.ReentrantFlag"], if this.reentrant_flag { "T" } else { "F" })
+            f.put(["this.bOverrideSubsurfaceProfile"], if this.b_override_subsurface_profile { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialInstance::IsSecondaryTarget_Internal" => {
+            let this = Nl_UMaterialInstance { reentrant_flag: f.bool(["this.ReentrantFlag"]), parent: f.thing(["this.Parent"]), b_has_static_permutation_resource: f.bool(["this.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["this.bOverrideSubsurfaceProfile"]) }
+            let n13_79241976 = Nl_UMaterial {}
+            let given = u_material_instance_is_secondary_target_internal(mut this, n13_79241976, mut f.heard)
+            f.put(["this.bHasStaticPermutationResource"], if this.b_has_static_permutation_resource { "T" } else { "F" })
+            f.put(["this.ReentrantFlag"], if this.reentrant_flag { "T" } else { "F" })
+            f.put(["this.bOverrideSubsurfaceProfile"], if this.b_override_subsurface_profile { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialInterface::GetMaterial_Concurrent" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_get_material_concurrent(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInterface::GetUsageMaterial" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_get_usage_material(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInterface::OverrideTexture" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_override_texture(this, f.heard)
+            f.give("-")
+        }
+        "UNavLinkDefinition::GetLinksDefinition" => {
+            let this = Nl_UNavLinkDefinition {  }
+            let given = u_nav_link_definition_get_links_definition(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimitiveComponent::CreateRenderState_Concurrent" => {
+            let this = Nl_UPrimitiveComponent { cached_max_draw_distance: f.f32(["this.CachedMaxDrawDistance"]), ld_max_draw_distance: f.f32(["this.LDMaxDrawDistance"]), b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]), b_replicates: f.bool(["this.bReplicates"]), b_net_addressable: f.bool(["this.bNetAddressable"]), b_registered: f.bool(["this.bRegistered"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_attach_parent_bound: f.bool(["this.bUseAttachParentBound"]), attach_parent: f.thing(["this.AttachParent"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), cached_owner: f.thing(["this.CachedOwner"]), bounds_box_extent_x: f.f32(["this.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Bounds.BoxExtent.Z"]), bounds_sphere_radius: f.f32(["this.Bounds.SphereRadius"]), detail_mode: f.number(["this.DetailMode"]).to_u8(), b_hidden_in_game: f.bool(["this.bHiddenInGame"]), b_visible: f.bool(["this.bVisible"]), b_cast_hidden_shadow: f.bool(["this.bCastHiddenShadow"]) }
+            let n1_50 = Nl_USceneComponent {}
+            let n1_62 = Nl_AActor {}
+            let n16_63 = Nl_USceneComponent {}
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            u_primitive_component_create_render_state_concurrent(mut this, n1_50, n1_62, n16_63, world, mut f.heard)
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bRenderStateCreated"], if this.b_render_state_created { "T" } else { "F" })
+            f.put(["this.Bounds.Origin.X"], f.heard.f32(this.bounds_origin_x))
+            f.put(["this.Bounds.Origin.Y"], f.heard.f32(this.bounds_origin_y))
+            f.put(["this.Bounds.Origin.Z"], f.heard.f32(this.bounds_origin_z))
+            f.put(["this.Bounds.BoxExtent.X"], f.heard.f32(this.bounds_box_extent_x))
+            f.put(["this.Bounds.BoxExtent.Y"], f.heard.f32(this.bounds_box_extent_y))
+            f.put(["this.Bounds.BoxExtent.Z"], f.heard.f32(this.bounds_box_extent_z))
+            f.put(["this.Bounds.SphereRadius"], f.heard.f32(this.bounds_sphere_radius))
+            f.put(["this.CachedMaxDrawDistance"], f.heard.f32(this.cached_max_draw_distance))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

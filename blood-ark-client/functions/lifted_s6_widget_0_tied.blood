@@ -1,0 +1,697 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_widget_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s6_widget_0_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FAtlasVisualizer::OnAtlasPageChanged" => {
+            let this = Nl_FAtlasVisualizer { selected_atlas_page_weak_reference_count_reference_controller: f.thing(["this.SelectedAtlasPage.WeakReferenceCount.ReferenceController"]), weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let n2_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_atlas_visualizer_on_atlas_page_changed(mut this, n2_8, n1_0, mut f.heard)
+            f.put(["this.SelectedAtlasPage.Object"], f.heard.thing(this.selected_atlas_page_object))
+            f.put(["this.SelectedAtlasPage.WeakReferenceCount.ReferenceController"], f.heard.thing(this.selected_atlas_page_weak_reference_count_reference_controller))
+            f.give("-")
+        }
+        "FCheckBoxStyle::SetCheckedHoveredImage" => {
+            let this = Nl_FCheckBoxStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_check_box_style_set_checked_hovered_image(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.CheckedHoveredImage.ImageSize.X"], f.heard.f32(this.checked_hovered_image_image_size_x))
+            f.put(["this.CheckedHoveredImage.ImageSize.Y"], f.heard.f32(this.checked_hovered_image_image_size_y))
+            f.put(["this.CheckedHoveredImage.DrawAs"], "${this.checked_hovered_image_draw_as}")
+            f.put(["this.CheckedHoveredImage.Margin.Left"], f.heard.f32(this.checked_hovered_image_margin_left))
+            f.put(["this.CheckedHoveredImage.Margin.Top"], f.heard.f32(this.checked_hovered_image_margin_top))
+            f.put(["this.CheckedHoveredImage.Margin.Right"], f.heard.f32(this.checked_hovered_image_margin_right))
+            f.put(["this.CheckedHoveredImage.Margin.Bottom"], f.heard.f32(this.checked_hovered_image_margin_bottom))
+            f.put(["this.CheckedHoveredImage.Tint_DEPRECATED.R"], f.heard.f32(this.checked_hovered_image_tint_deprecated_r))
+            f.put(["this.CheckedHoveredImage.Tint_DEPRECATED.G"], f.heard.f32(this.checked_hovered_image_tint_deprecated_g))
+            f.put(["this.CheckedHoveredImage.Tint_DEPRECATED.B"], f.heard.f32(this.checked_hovered_image_tint_deprecated_b))
+            f.put(["this.CheckedHoveredImage.Tint_DEPRECATED.A"], f.heard.f32(this.checked_hovered_image_tint_deprecated_a))
+            f.put(["this.CheckedHoveredImage.Tiling"], "${this.checked_hovered_image_tiling}")
+            f.put(["this.CheckedHoveredImage.Mirroring"], "${this.checked_hovered_image_mirroring}")
+            f.put(["this.CheckedHoveredImage.ImageType"], "${this.checked_hovered_image_image_type}")
+            f.put(["this.CheckedHoveredImage.ResourceObject"], f.heard.thing(this.checked_hovered_image_resource_object))
+            f.put(["this.CheckedHoveredImage.ResourceName"], f.heard.name(this.checked_hovered_image_resource_name))
+            f.put(["this.CheckedHoveredImage.bIsDynamicallyLoaded"], if this.checked_hovered_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.CheckedHoveredImage.bHasUObject_DEPRECATED"], if this.checked_hovered_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FDockTabStyle::SetForegroundBrush" => {
+            let this = Nl_FDockTabStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_dock_tab_style_set_foreground_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.ForegroundBrush.ImageSize.X"], f.heard.f32(this.foreground_brush_image_size_x))
+            f.put(["this.ForegroundBrush.ImageSize.Y"], f.heard.f32(this.foreground_brush_image_size_y))
+            f.put(["this.ForegroundBrush.DrawAs"], "${this.foreground_brush_draw_as}")
+            f.put(["this.ForegroundBrush.Margin.Left"], f.heard.f32(this.foreground_brush_margin_left))
+            f.put(["this.ForegroundBrush.Margin.Top"], f.heard.f32(this.foreground_brush_margin_top))
+            f.put(["this.ForegroundBrush.Margin.Right"], f.heard.f32(this.foreground_brush_margin_right))
+            f.put(["this.ForegroundBrush.Margin.Bottom"], f.heard.f32(this.foreground_brush_margin_bottom))
+            f.put(["this.ForegroundBrush.Tint_DEPRECATED.R"], f.heard.f32(this.foreground_brush_tint_deprecated_r))
+            f.put(["this.ForegroundBrush.Tint_DEPRECATED.G"], f.heard.f32(this.foreground_brush_tint_deprecated_g))
+            f.put(["this.ForegroundBrush.Tint_DEPRECATED.B"], f.heard.f32(this.foreground_brush_tint_deprecated_b))
+            f.put(["this.ForegroundBrush.Tint_DEPRECATED.A"], f.heard.f32(this.foreground_brush_tint_deprecated_a))
+            f.put(["this.ForegroundBrush.Tiling"], "${this.foreground_brush_tiling}")
+            f.put(["this.ForegroundBrush.Mirroring"], "${this.foreground_brush_mirroring}")
+            f.put(["this.ForegroundBrush.ImageType"], "${this.foreground_brush_image_type}")
+            f.put(["this.ForegroundBrush.ResourceObject"], f.heard.thing(this.foreground_brush_resource_object))
+            f.put(["this.ForegroundBrush.ResourceName"], f.heard.name(this.foreground_brush_resource_name))
+            f.put(["this.ForegroundBrush.bIsDynamicallyLoaded"], if this.foreground_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ForegroundBrush.bHasUObject_DEPRECATED"], if this.foreground_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FDynamicResourceMap::GetMaterialResource" => {
+            let this = Nl_FDynamicResourceMap { native_texture_map_pairs_elements_data_data: f.number(["this.NativeTextureMap.Pairs.Elements.Data#data"]), material_resource_map_pairs_hash_size: f.number(["this.MaterialResourceMap.Pairs.HashSize"]).to_i32(), material_resource_map_pairs_hash_secondary_data_data: f.thing(["this.MaterialResourceMap.Pairs.Hash.SecondaryData.Data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_219_u32: Vec<u32> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_487_i32: Vec<i32> = []
+            let arr_552_i32: Vec<i32> = []
+            let given = f_dynamic_resource_map_get_material_resource(this, arg1, arg2, arr_219_u32, arr_3_u32, arr_487_i32, arr_552_i32, mut f.heard)
+            f.give("${given}")
+        }
+        "FHeaderRowStyle::SetBackgroundBrush" => {
+            let this = Nl_FHeaderRowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_header_row_style_set_background_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.BackgroundBrush.ImageSize.X"], f.heard.f32(this.background_brush_image_size_x))
+            f.put(["this.BackgroundBrush.ImageSize.Y"], f.heard.f32(this.background_brush_image_size_y))
+            f.put(["this.BackgroundBrush.DrawAs"], "${this.background_brush_draw_as}")
+            f.put(["this.BackgroundBrush.Margin.Left"], f.heard.f32(this.background_brush_margin_left))
+            f.put(["this.BackgroundBrush.Margin.Top"], f.heard.f32(this.background_brush_margin_top))
+            f.put(["this.BackgroundBrush.Margin.Right"], f.heard.f32(this.background_brush_margin_right))
+            f.put(["this.BackgroundBrush.Margin.Bottom"], f.heard.f32(this.background_brush_margin_bottom))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.R"], f.heard.f32(this.background_brush_tint_deprecated_r))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.G"], f.heard.f32(this.background_brush_tint_deprecated_g))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.B"], f.heard.f32(this.background_brush_tint_deprecated_b))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.A"], f.heard.f32(this.background_brush_tint_deprecated_a))
+            f.put(["this.BackgroundBrush.Tiling"], "${this.background_brush_tiling}")
+            f.put(["this.BackgroundBrush.Mirroring"], "${this.background_brush_mirroring}")
+            f.put(["this.BackgroundBrush.ImageType"], "${this.background_brush_image_type}")
+            f.put(["this.BackgroundBrush.ResourceObject"], f.heard.thing(this.background_brush_resource_object))
+            f.put(["this.BackgroundBrush.ResourceName"], f.heard.name(this.background_brush_resource_name))
+            f.put(["this.BackgroundBrush.bIsDynamicallyLoaded"], if this.background_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.BackgroundBrush.bHasUObject_DEPRECATED"], if this.background_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FHittestGrid::InsertWidget" => {
+            let this = Nl_FHittestGrid { widgets_cached_this_frame_object: f.thing(["this.WidgetsCachedThisFrame.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let n1_21 = Nl_TArray_FHittestGrid_FCachedWidget_TSizedDefaultAllocator_32 {}
+            let arg3_obj = Nl_FArrangedWidget { geometry_size_x: f.f32(["arg2*.Geometry.Size.X"]), geometry_size_y: f.f32(["arg2*.Geometry.Size.Y"]), geometry_scale: f.f32(["arg2*.Geometry.Scale"]), geometry_absolute_position_x: f.f32(["arg2*.Geometry.AbsolutePosition.X"]), geometry_absolute_position_y: f.f32(["arg2*.Geometry.AbsolutePosition.Y"]), geometry_position_x: f.f32(["arg2*.Geometry.Position.X"]), geometry_position_y: f.f32(["arg2*.Geometry.Position.Y"]), geometry_accumulated_render_transform_m_m_0: f.f32(["arg2*.Geometry.AccumulatedRenderTransform.M.M.0"]), widget_shared_reference_count_reference_controller: f.thing(["arg2*.Widget.SharedReferenceCount.ReferenceController"]) }
+            let n3_14 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg2_obj = Nl_EVisibility { value: f.number(["arg1*.Value"]).to_u32() }
+            let arg4 = f.number(["arg3"])
+            let arg5_obj = Nl_FSlateRect {}
+            let arr_893_u64: Vec<u64> = []
+            let arr_976_u64: Vec<u64> = []
+            let arr_893_u32: Vec<u32> = []
+            let arr_976_u32: Vec<u32> = []
+            let given = f_hittest_grid_insert_widget(this, arg1, arg2, arg3, n1_21, arg3_obj, n3_14, arg2_obj, arg4, arg5_obj, arr_893_u64, arr_976_u64, arr_893_u32, arr_976_u32, mut f.heard)
+            f.give("${given}")
+        }
+        "FRHICommand<FRHICommandEndDrawingViewport>::ExecuteAndDestruct" => {
+            let this = Nl_FRHICommand_FRHICommandEndDrawingViewport {  }
+            frhi_command_frhi_command_end_drawing_viewport_execute_and_destruct(this, f.heard)
+            f.give("-")
+        }
+        "FShear2D::FromShearAngles" => {
+            let this = Nl_FShear2D { shear_x: f.f32(["this.Shear.X"]), shear_y: f.f32(["this.Shear.Y"]) }
+            let given = f_shear2_d_from_shear_angles(mut this, f.heard)
+            f.put(["this.Shear.X"], f.heard.f32(this.shear_x))
+            f.put(["this.Shear.Y"], f.heard.f32(this.shear_y))
+            f.give("${given}")
+        }
+        "FSlateApplication::GeneratePathToWidgetChecked" => {
+            let this = Nl_FSlateApplication { slate_windows_count: f.number(["this.SlateWindows#num"]).to_i32(), renderer_object: f.number(["this.Renderer.Object"]), slate_windows_data: f.thing(["this.SlateWindows#data"]) }
+            let n1_1 = Nl_TSharedRef_SWindow_0 {}
+            let n15_3 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_application_generate_path_to_widget_checked(this, n1_1, n15_3, mut f.heard)
+            f.give("-")
+        }
+        "FSlateApplication::IsWindowInDestroyQueue" => {
+            let this = Nl_FSlateApplication { window_destroy_queue_data: f.thing(["this.WindowDestroyQueue#data"]), window_destroy_queue_count: f.number(["this.WindowDestroyQueue#num"]).to_i32(), renderer_object: f.number(["this.Renderer.Object"]) }
+            let n1_0 = Nl_TSharedRef_SWindow_0 {}
+            let given = f_slate_application_is_window_in_destroy_queue(this, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateApplication::MouseCaptorHelper::InformCurrentCaptorOfCaptureLoss" => {
+            let this = Nl_FSlateApplication_MouseCaptorHelper { pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.HashSize"]).to_i32(), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.SecondaryData.Data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.number(["arg0"])
+            let e_16_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_120 = Nl_TSetElement_TPair_unsigned_int_FWeakWidgetPath {}
+            let arr_301 = Nl_TWeakPtr_SWidget_0 {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_61_i32: Vec<i32> = []
+            let arr_120_i32: Vec<i32> = []
+            let arr_301_u64: Vec<u64> = []
+            f_slate_application_mouse_captor_helper_inform_current_captor_of_capture_loss(this, arg1, e_16_8, arr_120, arr_301, arr_3_u32, arr_61_i32, arr_120_i32, arr_301_u64, mut f.heard)
+            f.give("-")
+        }
+        "FSlateApplication::OnDragLeave" => {
+            let this = Nl_FSlateApplication { tool_tip_offset_direction: f.number(["this.ToolTipOffsetDirection"]).to_u32(), renderer_object: f.number(["this.Renderer.Object"]) }
+            f_slate_application_on_drag_leave(mut this, mut f.heard)
+            f.put(["this.DesiredToolTipLocation.X"], f.heard.f32(this.desired_tool_tip_location_x))
+            f.put(["this.DesiredToolTipLocation.Y"], f.heard.f32(this.desired_tool_tip_location_y))
+            f.put(["this.ToolTipOffsetDirection"], "${this.tool_tip_offset_direction}")
+            f.give("-")
+        }
+        "FSlateApplication::PrivateDestroyWindow" => {
+            let this = Nl_FSlateApplication { renderer_object: f.thing(["this.Renderer.Object"]) }
+            let n2_0 = Nl_SWindow {}
+            let n13_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_application_private_destroy_window(this, n2_0, n13_0, mut f.heard)
+            f.give("-")
+        }
+        "FSlateApplication::SetFocusToGameViewport" => {
+            let this = Nl_FSlateApplication { game_viewport_widget_weak_reference_count_reference_controller: f.thing(["this.GameViewportWidget.WeakReferenceCount.ReferenceController"]), game_viewport_widget_object: f.thing(["this.GameViewportWidget.Object"]), slate_windows_data: f.thing(["this.SlateWindows#data"]), slate_windows_count: f.number(["this.SlateWindows#num"]).to_i32() }
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_4 = Nl_TSharedRef_SWindow_0 {}
+            let n16_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_application_set_focus_to_game_viewport(this, n1_0, n1_4, n16_6, mut f.heard)
+            f.give("-")
+        }
+        "FSlateDrawElement::MakeBox" => {
+            let this = Nl_FSlateDrawElement { draw_elements_count: f.number(["this.DrawElements#num"]).to_i32(), draw_elements_room: f.number(["this.DrawElements#max"]).to_i32(), data_payload_start_dir_y: f.f32(["this.DataPayload.StartDir.Y"]), draw_elements_data: f.thing(["this.DrawElements#data"]) }
+            let arg1 = f.number(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg2_obj = Nl_FPaintGeometry {}
+            let arg4_obj = Nl_FSlateRect {}
+            let arg3_obj = Nl_FSlateBrush {}
+            let arg6_obj = Nl_FLinearColor {}
+            let arg4 = f.number(["arg4"])
+            f_slate_draw_element_make_box(mut this, arg1, arg2, arg2_obj, arg4_obj, arg3_obj, arg6_obj, arg4, mut f.heard)
+            f.put(["this.DataPayload.StartPt.X"], f.heard.f32(this.data_payload_start_pt_x))
+            f.put(["this.DataPayload.StartPt.Y"], f.heard.f32(this.data_payload_start_pt_y))
+            f.put(["this.DataPayload.StartDir.X"], f.heard.f32(this.data_payload_start_dir_x))
+            f.put(["this.DataPayload.StartDir.Y"], f.heard.f32(this.data_payload_start_dir_y))
+            f.give("-")
+        }
+        "FSlateImageRun::Clone" => {
+            let this = Nl_FSlateImageRun { run_info_name_count: f.number(["this.RunInfo.Name#num"]).to_i32(), run_info_name_data: f.thing(["this.RunInfo.Name#data"]), run_info_meta_data_pairs_elements_data_count: f.number(["this.RunInfo.MetaData.Pairs.Elements.Data#num"]).to_i32(), run_info_meta_data_pairs_elements_num_free_indices: f.number(["this.RunInfo.MetaData.Pairs.Elements.NumFreeIndices"]).to_i32(), dynamic_brush_shared_reference_count_reference_controller: f.thing(["this.DynamicBrush.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.number(["arg0"])
+            let heap0 = Nl_FSlateImageRun {}
+            let n13_21 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n13_26 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_slate_image_run_clone(this, arg1, heap0, n13_21, n13_26, mut f.heard)
+            f.give("${given}")
+        }
+        "FSlateMaterialResource::UpdateMaterial" => {
+            let this = Nl_FSlateMaterialResource {  }
+            let arg1 = f.thing(["arg0"])
+            f_slate_material_resource_update_material(mut this, arg1, mut f.heard)
+            f.put(["this.MaterialObject"], f.heard.thing(this.material_object))
+            f.give("-")
+        }
+        "FSlateRHIRenderer::InvalidateAllViewports" => {
+            let this = Nl_FSlateRHIRenderer {  }
+            f_slate_rhi_renderer_invalidate_all_viewports(this, f.heard)
+            f.give("-")
+        }
+        "FSlateRHIRenderingPolicy::GetResourceManager" => {
+            let this = Nl_FSlateRHIRenderingPolicy {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_slate_rhi_rendering_policy_get_resource_manager(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FSlateRHIResourceManager::FindOrCreateDynamicTextureResource" => {
+            let this = Nl_FSlateRHIResourceManager { dynamic_resource_map_native_texture_map_pairs_hash_size: f.number(["this.DynamicResourceMap.NativeTextureMap.Pairs.HashSize"]).to_i32(), dynamic_resource_map_native_texture_map_pairs_hash_secondary_data_data: f.thing(["this.DynamicResourceMap.NativeTextureMap.Pairs.Hash.SecondaryData.Data"]), dynamic_resource_map_native_texture_map_pairs_elements_data_data: f.thing(["this.DynamicResourceMap.NativeTextureMap.Pairs.Elements.Data#data"]), dynamic_resource_map_u_texture_resource_map_pairs_elements_data_data: f.thing(["this.DynamicResourceMap.UTextureResourceMap.Pairs.Elements.Data#data"]), accessed_u_textures_hash_size: f.number(["this.AccessedUTextures.HashSize"]).to_i32(), accessed_u_textures_elements_data_count: f.number(["this.AccessedUTextures.Elements.Data#num"]).to_i32(), accessed_u_textures_hash_secondary_data_data: f.thing(["this.AccessedUTextures.Hash.SecondaryData.Data"]), accessed_u_textures_elements_num_free_indices: f.number(["this.AccessedUTextures.Elements.NumFreeIndices"]).to_i32(), accessed_u_textures_elements_first_free_index: f.number(["this.AccessedUTextures.Elements.FirstFreeIndex"]).to_i32(), accessed_u_textures_elements_data_room: f.number(["this.AccessedUTextures.Elements.Data#max"]).to_i32(), accessed_u_textures_elements_data_data: f.number(["this.AccessedUTextures.Elements.Data#data"]), accessed_u_textures_elements_allocation_flags_num_bits: f.number(["this.AccessedUTextures.Elements.AllocationFlags.NumBits"]).to_i32(), accessed_u_textures_elements_allocation_flags_max_bits: f.number(["this.AccessedUTextures.Elements.AllocationFlags.MaxBits"]).to_i32(), accessed_u_textures_elements_allocation_flags_secondary_data_data: f.number(["this.AccessedUTextures.Elements.AllocationFlags.SecondaryData.Data"]), accessed_u_textures_hash_inline_data_0: f.number(["this.AccessedUTextures.Hash.InlineData.0"]).to_i32() }
+            let arg1_obj = Nl_FSlateBrush { resource_name: f.name(["arg0*.ResourceName"]), resource_object: f.thing(["arg0*.ResourceObject"]) }
+            let n2_1 = Nl_UObject {}
+            let e_44_30 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let e_44_29 = Nl_FSlateDynamicTextureResource {}
+            let arr_5153 = Nl_TSetElement_TPair_UObject_TSharedPtr_FSlateUTextureResource_0 {}
+            let e_21_5 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_5566 = Nl_TSetElement_TWeakObjectPtr_UTexture2D_FWeakObjectPtr_FIndexToObject {}
+            let n24_88 = Nl_FTexture {}
+            let n1_8 = Nl_FSetElementId {}
+            let e_59_4294967295 = Nl_FNameEntry {}
+            let e_50_4294967295 = Nl_FNameEntry {}
+            let e_19_4294967295 = Nl_FNameEntry {}
+            let e_51_4294967295 = Nl_FNameEntry {}
+            let arr_4628_u64: Vec<u64> = []
+            let arr_4629_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_9921_i32: Vec<i32> = []
+            let arr_9963_u64: Vec<u64> = []
+            let arr_9963_i32: Vec<i32> = []
+            let arr_16261_u64: Vec<u64> = []
+            let arr_13302_u64: Vec<u64> = []
+            let arr_13304_u64: Vec<u64> = []
+            let given = f_slate_rhi_resource_manager_find_or_create_dynamic_texture_resource(this, arg1_obj, n2_1, e_44_30, e_44_29, arr_5153, e_21_5, arr_5566, n24_88, n1_8, e_59_4294967295, e_50_4294967295, e_19_4294967295, e_51_4294967295, arr_4628_u64, arr_4629_u64, arr_3_u32, arr_9921_i32, arr_9963_u64, arr_9963_i32, arr_16261_u64, arr_13302_u64, arr_13304_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FSlateStyleRegistry::GetAllResources" => {
+            let this = Nl_FSlateStyleRegistry {  }
+            f_slate_style_registry_get_all_resources(this, f.heard)
+            f.give("-")
+        }
+        "FSlateStyleSet::Set<FProgressBarStyle>" => {
+            let this = Nl_FSlateStyleSet { widget_style_values_pairs_elements_num_free_indices: f.number(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"]).to_i32(), widget_style_values_pairs_elements_data_count: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#num"]).to_i32(), widget_style_values_pairs_elements_data_room: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#max"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_num_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_max_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), widget_style_values_pairs_elements_first_free_index: f.number(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"]).to_i32(), widget_style_values_pairs_elements_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.Data#data"]), widget_style_values_pairs_hash_size: f.number(["this.WidgetStyleValues.Pairs.HashSize"]).to_i32() }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FProgressBarStyle { marquee_image_image_size_y: f.f32(["arg1*.MarqueeImage.ImageSize.Y"]), marquee_image_draw_as: f.number(["arg1*.MarqueeImage.DrawAs"]).to_u8(), marquee_image_margin_left: f.f32(["arg1*.MarqueeImage.Margin.Left"]), marquee_image_margin_top: f.f32(["arg1*.MarqueeImage.Margin.Top"]), marquee_image_margin_right: f.f32(["arg1*.MarqueeImage.Margin.Right"]), marquee_image_margin_bottom: f.f32(["arg1*.MarqueeImage.Margin.Bottom"]), marquee_image_tint_deprecated_r: f.f32(["arg1*.MarqueeImage.Tint_DEPRECATED.R"]), marquee_image_tint_deprecated_g: f.f32(["arg1*.MarqueeImage.Tint_DEPRECATED.G"]), fill_image_tiling: f.number(["arg1*.FillImage.Tiling"]).to_u8(), fill_image_mirroring: f.number(["arg1*.FillImage.Mirroring"]).to_u8(), fill_image_image_type: f.number(["arg1*.FillImage.ImageType"]).to_u8(), fill_image_resource_object: f.thing(["arg1*.FillImage.ResourceObject"]), fill_image_resource_name: f.name(["arg1*.FillImage.ResourceName"]), fill_image_b_is_dynamically_loaded: f.bool(["arg1*.FillImage.bIsDynamicallyLoaded"]), fill_image_b_has_u_object_deprecated: f.bool(["arg1*.FillImage.bHasUObject_DEPRECATED"]), marquee_image_image_size_x: f.f32(["arg1*.MarqueeImage.ImageSize.X"]), marquee_image_b_has_u_object_deprecated: f.bool(["arg1*.MarqueeImage.bHasUObject_DEPRECATED"]) }
+            let arr_1137 = Nl_TSetElement_TPair_FName_TSharedRef_FSlateWidgetStyle_0 {}
+            let arr_1137_u64: Vec<u64> = []
+            f_slate_style_set_set_f_progress_bar_style(mut this, arg2, arg2_obj, arr_1137, arr_1137_u64, mut f.heard)
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#data"], f.heard.thing(this.widget_style_values_pairs_elements_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#num"], "${this.widget_style_values_pairs_elements_data_count}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#max"], "${this.widget_style_values_pairs_elements_data_room}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.widget_style_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.widget_style_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.widget_style_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"], "${this.widget_style_values_pairs_elements_first_free_index}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"], "${this.widget_style_values_pairs_elements_num_free_indices}")
+            f.put(["this.WidgetStyleValues.Pairs.HashSize"], "${this.widget_style_values_pairs_hash_size}")
+            f.give("-")
+        }
+        "FSlateStyleSet::Set<FTableColumnHeaderStyle>" => {
+            let this = Nl_FSlateStyleSet { widget_style_values_pairs_elements_num_free_indices: f.number(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"]).to_i32(), widget_style_values_pairs_elements_data_count: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#num"]).to_i32(), widget_style_values_pairs_elements_data_room: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#max"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_num_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_max_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), widget_style_values_pairs_elements_first_free_index: f.number(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"]).to_i32(), widget_style_values_pairs_hash_size: f.number(["this.WidgetStyleValues.Pairs.HashSize"]).to_i32(), widget_style_values_pairs_elements_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.Data#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FTableColumnHeaderStyle { sort_secondary_ascending_image_image_size_y: f.f32(["arg1*.SortSecondaryAscendingImage.ImageSize.Y"]), sort_secondary_ascending_image_draw_as: f.number(["arg1*.SortSecondaryAscendingImage.DrawAs"]).to_u8(), sort_secondary_ascending_image_margin_left: f.f32(["arg1*.SortSecondaryAscendingImage.Margin.Left"]), sort_secondary_ascending_image_margin_top: f.f32(["arg1*.SortSecondaryAscendingImage.Margin.Top"]), sort_secondary_ascending_image_margin_right: f.f32(["arg1*.SortSecondaryAscendingImage.Margin.Right"]), sort_secondary_ascending_image_margin_bottom: f.f32(["arg1*.SortSecondaryAscendingImage.Margin.Bottom"]), sort_secondary_ascending_image_tint_deprecated_r: f.f32(["arg1*.SortSecondaryAscendingImage.Tint_DEPRECATED.R"]), sort_secondary_ascending_image_tint_deprecated_g: f.f32(["arg1*.SortSecondaryAscendingImage.Tint_DEPRECATED.G"]), sort_primary_descending_image_tiling: f.number(["arg1*.SortPrimaryDescendingImage.Tiling"]).to_u8(), sort_primary_descending_image_mirroring: f.number(["arg1*.SortPrimaryDescendingImage.Mirroring"]).to_u8(), sort_primary_descending_image_image_type: f.number(["arg1*.SortPrimaryDescendingImage.ImageType"]).to_u8(), sort_primary_descending_image_resource_object: f.thing(["arg1*.SortPrimaryDescendingImage.ResourceObject"]), sort_primary_descending_image_resource_name: f.name(["arg1*.SortPrimaryDescendingImage.ResourceName"]), sort_primary_descending_image_b_is_dynamically_loaded: f.bool(["arg1*.SortPrimaryDescendingImage.bIsDynamicallyLoaded"]), sort_primary_descending_image_b_has_u_object_deprecated: f.bool(["arg1*.SortPrimaryDescendingImage.bHasUObject_DEPRECATED"]), sort_secondary_ascending_image_image_size_x: f.f32(["arg1*.SortSecondaryAscendingImage.ImageSize.X"]), sort_secondary_descending_image_tint_deprecated_r: f.f32(["arg1*.SortSecondaryDescendingImage.Tint_DEPRECATED.R"]), sort_secondary_descending_image_tint_deprecated_g: f.f32(["arg1*.SortSecondaryDescendingImage.Tint_DEPRECATED.G"]), sort_secondary_descending_image_tint_deprecated_b: f.f32(["arg1*.SortSecondaryDescendingImage.Tint_DEPRECATED.B"]), sort_secondary_descending_image_tint_deprecated_a: f.f32(["arg1*.SortSecondaryDescendingImage.Tint_DEPRECATED.A"]), sort_secondary_descending_image_tint_color_specified_color_r: f.f32(["arg1*.SortSecondaryDescendingImage.TintColor.SpecifiedColor.R"]), sort_secondary_descending_image_tint_color_specified_color_g: f.f32(["arg1*.SortSecondaryDescendingImage.TintColor.SpecifiedColor.G"]), sort_secondary_descending_image_tint_color_specified_color_b: f.f32(["arg1*.SortSecondaryDescendingImage.TintColor.SpecifiedColor.B"]), sort_secondary_descending_image_tint_color_specified_color_a: f.f32(["arg1*.SortSecondaryDescendingImage.TintColor.SpecifiedColor.A"]), sort_secondary_ascending_image_b_has_u_object_deprecated: f.bool(["arg1*.SortSecondaryAscendingImage.bHasUObject_DEPRECATED"]), sort_secondary_descending_image_image_size_x: f.f32(["arg1*.SortSecondaryDescendingImage.ImageSize.X"]), sort_secondary_descending_image_image_size_y: f.f32(["arg1*.SortSecondaryDescendingImage.ImageSize.Y"]), sort_secondary_descending_image_draw_as: f.number(["arg1*.SortSecondaryDescendingImage.DrawAs"]).to_u8(), sort_secondary_descending_image_margin_left: f.f32(["arg1*.SortSecondaryDescendingImage.Margin.Left"]), sort_secondary_descending_image_margin_top: f.f32(["arg1*.SortSecondaryDescendingImage.Margin.Top"]), sort_secondary_descending_image_margin_right: f.f32(["arg1*.SortSecondaryDescendingImage.Margin.Right"]), sort_secondary_descending_image_margin_bottom: f.f32(["arg1*.SortSecondaryDescendingImage.Margin.Bottom"]), sort_secondary_descending_image_tint_color_color_use_rule: f.number(["arg1*.SortSecondaryDescendingImage.TintColor.ColorUseRule"]).to_u8(), sort_secondary_descending_image_tint_color_linked_specified_color_object: f.thing(["arg1*.SortSecondaryDescendingImage.TintColor.LinkedSpecifiedColor.Object"]), sort_secondary_descending_image_tint_color_linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg1*.SortSecondaryDescendingImage.TintColor.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]), sort_secondary_descending_image_tiling: f.number(["arg1*.SortSecondaryDescendingImage.Tiling"]).to_u8(), sort_secondary_descending_image_mirroring: f.number(["arg1*.SortSecondaryDescendingImage.Mirroring"]).to_u8(), sort_secondary_descending_image_image_type: f.number(["arg1*.SortSecondaryDescendingImage.ImageType"]).to_u8(), sort_secondary_descending_image_resource_object: f.thing(["arg1*.SortSecondaryDescendingImage.ResourceObject"]), normal_brush_tint_color_specified_color_b: f.f32(["arg1*.NormalBrush.TintColor.SpecifiedColor.B"]), normal_brush_tint_color_specified_color_a: f.f32(["arg1*.NormalBrush.TintColor.SpecifiedColor.A"]), normal_brush_tint_color_color_use_rule: f.number(["arg1*.NormalBrush.TintColor.ColorUseRule"]).to_u8(), normal_brush_tint_color_linked_specified_color_object: f.thing(["arg1*.NormalBrush.TintColor.LinkedSpecifiedColor.Object"]) }
+            let n2_98 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_2300_u64: Vec<u64> = []
+            f_slate_style_set_set_f_table_column_header_style(mut this, arg2, arg2_obj, n2_98, arr_2300_u64, mut f.heard)
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#data"], f.heard.thing(this.widget_style_values_pairs_elements_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#num"], "${this.widget_style_values_pairs_elements_data_count}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#max"], "${this.widget_style_values_pairs_elements_data_room}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.widget_style_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.widget_style_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.widget_style_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"], "${this.widget_style_values_pairs_elements_first_free_index}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"], "${this.widget_style_values_pairs_elements_num_free_indices}")
+            f.put(["this.WidgetStyleValues.Pairs.HashSize"], "${this.widget_style_values_pairs_hash_size}")
+            f.give("-")
+        }
+        "FSlateTextRun::GetChildren" => {
+            let this = Nl_FSlateTextRun {  }
+            let given = f_slate_text_run_get_children(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FSlateWidgetRun::Move" => {
+            let this = Nl_FSlateWidgetRun { text_object: f.thing(["this.Text.Object"]), text_shared_reference_count_reference_controller: f.thing(["this.Text.SharedReferenceCount.ReferenceController"]), weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_widget_run_move(mut this, n1_1, mut f.heard)
+            f.put(["this.Text.Object"], f.heard.thing(this.text_object))
+            f.put(["this.Text.SharedReferenceCount.ReferenceController"], f.heard.thing(this.text_shared_reference_count_reference_controller))
+            f.put(["this.Range.BeginIndex"], "${this.range_begin_index}")
+            f.put(["this.Range.EndIndex"], "${this.range_end_index}")
+            f.give("-")
+        }
+        "FSlateWindowHelper::FindWindowByPlatformWindow" => {
+            let this = Nl_FSlateWindowHelper {  }
+            let given = f_slate_window_helper_find_window_by_platform_window(this, mut f.heard)
+            f.give("${given}")
+        }
+        "FTableColumnHeaderStyle::SetMenuDropdownHoveredBorderBrush" => {
+            let this = Nl_FTableColumnHeaderStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_table_column_header_style_set_menu_dropdown_hovered_border_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.MenuDropdownHoveredBorderBrush.ImageSize.X"], f.heard.f32(this.menu_dropdown_hovered_border_brush_image_size_x))
+            f.put(["this.MenuDropdownHoveredBorderBrush.ImageSize.Y"], f.heard.f32(this.menu_dropdown_hovered_border_brush_image_size_y))
+            f.put(["this.MenuDropdownHoveredBorderBrush.DrawAs"], "${this.menu_dropdown_hovered_border_brush_draw_as}")
+            f.put(["this.MenuDropdownHoveredBorderBrush.Margin.Left"], f.heard.f32(this.menu_dropdown_hovered_border_brush_margin_left))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Margin.Top"], f.heard.f32(this.menu_dropdown_hovered_border_brush_margin_top))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Margin.Right"], f.heard.f32(this.menu_dropdown_hovered_border_brush_margin_right))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Margin.Bottom"], f.heard.f32(this.menu_dropdown_hovered_border_brush_margin_bottom))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.R"], f.heard.f32(this.menu_dropdown_hovered_border_brush_tint_deprecated_r))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.G"], f.heard.f32(this.menu_dropdown_hovered_border_brush_tint_deprecated_g))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.B"], f.heard.f32(this.menu_dropdown_hovered_border_brush_tint_deprecated_b))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.A"], f.heard.f32(this.menu_dropdown_hovered_border_brush_tint_deprecated_a))
+            f.put(["this.MenuDropdownHoveredBorderBrush.Tiling"], "${this.menu_dropdown_hovered_border_brush_tiling}")
+            f.put(["this.MenuDropdownHoveredBorderBrush.Mirroring"], "${this.menu_dropdown_hovered_border_brush_mirroring}")
+            f.put(["this.MenuDropdownHoveredBorderBrush.ImageType"], "${this.menu_dropdown_hovered_border_brush_image_type}")
+            f.put(["this.MenuDropdownHoveredBorderBrush.ResourceObject"], f.heard.thing(this.menu_dropdown_hovered_border_brush_resource_object))
+            f.put(["this.MenuDropdownHoveredBorderBrush.ResourceName"], f.heard.name(this.menu_dropdown_hovered_border_brush_resource_name))
+            f.put(["this.MenuDropdownHoveredBorderBrush.bIsDynamicallyLoaded"], if this.menu_dropdown_hovered_border_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.MenuDropdownHoveredBorderBrush.bHasUObject_DEPRECATED"], if this.menu_dropdown_hovered_border_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FTextLayout::AddRunRenderer" => {
+            let this = Nl_FTextLayout { dirty_flags: f.number(["this.DirtyFlags"]).to_u8(), line_models_data: f.thing(["this.LineModels#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FTextRunRenderer { line_index: f.number(["arg0*.LineIndex"]).to_i32() }
+            let arr_166_i32: Vec<i32> = []
+            let arr_166_u64: Vec<u64> = []
+            f_text_layout_add_run_renderer(mut this, arg1, arg1_obj, arr_166_i32, arr_166_u64, mut f.heard)
+            f.put(["this.DirtyFlags"], "${this.dirty_flags}")
+            f.give("-")
+        }
+        "FTextLayout::JustifyLayout" => {
+            let this = Nl_FTextLayout {  }
+            f_text_layout_justify_layout(this, f.heard)
+            f.give("-")
+        }
+        "FUMGViewportClient::CalcSceneView" => {
+            let this = Nl_FUMGViewportClient { viewport: f.thing(["this.Viewport"]), view_info_projection_mode: f.number(["this.ViewInfo.ProjectionMode"]).to_u8(), view_transform_view_location_z: f.f32(["this.ViewTransform.ViewLocation.Z"]), view_transform_view_location_x: f.f32(["this.ViewTransform.ViewLocation.X"]), view_info_b_constrain_aspect_ratio: f.bool(["this.ViewInfo.bConstrainAspectRatio"]) }
+            let n1_0 = Nl_FViewport {}
+            let lvar_2_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_4_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_6_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_0_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let heap8 = Nl_FSceneView {}
+            let given = fumg_viewport_client_calc_scene_view(this, n1_0, lvar_2_0, lvar_4_0, lvar_6_0, lvar_0_0, heap8, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FVolumeControlStyle::SetSliderStyle" => {
+            let this = Nl_FVolumeControlStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSliderStyle { normal_bar_image_image_size_x: f.f32(["arg0*.NormalBarImage.ImageSize.X"]), normal_bar_image_image_size_y: f.f32(["arg0*.NormalBarImage.ImageSize.Y"]), normal_bar_image_draw_as: f.number(["arg0*.NormalBarImage.DrawAs"]).to_u8(), normal_bar_image_margin_left: f.f32(["arg0*.NormalBarImage.Margin.Left"]), normal_bar_image_margin_top: f.f32(["arg0*.NormalBarImage.Margin.Top"]), normal_bar_image_margin_right: f.f32(["arg0*.NormalBarImage.Margin.Right"]), normal_bar_image_margin_bottom: f.f32(["arg0*.NormalBarImage.Margin.Bottom"]), normal_bar_image_tint_deprecated_r: f.f32(["arg0*.NormalBarImage.Tint_DEPRECATED.R"]), normal_bar_image_tint_deprecated_g: f.f32(["arg0*.NormalBarImage.Tint_DEPRECATED.G"]), normal_bar_image_tint_deprecated_b: f.f32(["arg0*.NormalBarImage.Tint_DEPRECATED.B"]), normal_bar_image_tint_deprecated_a: f.f32(["arg0*.NormalBarImage.Tint_DEPRECATED.A"]), normal_bar_image_tiling: f.number(["arg0*.NormalBarImage.Tiling"]).to_u8(), normal_bar_image_mirroring: f.number(["arg0*.NormalBarImage.Mirroring"]).to_u8(), normal_bar_image_image_type: f.number(["arg0*.NormalBarImage.ImageType"]).to_u8(), normal_bar_image_resource_object: f.thing(["arg0*.NormalBarImage.ResourceObject"]), normal_bar_image_resource_name: f.name(["arg0*.NormalBarImage.ResourceName"]), normal_bar_image_b_is_dynamically_loaded: f.bool(["arg0*.NormalBarImage.bIsDynamicallyLoaded"]), normal_bar_image_b_has_u_object_deprecated: f.bool(["arg0*.NormalBarImage.bHasUObject_DEPRECATED"]), disabled_bar_image_image_size_x: f.f32(["arg0*.DisabledBarImage.ImageSize.X"]), disabled_bar_image_image_size_y: f.f32(["arg0*.DisabledBarImage.ImageSize.Y"]), disabled_bar_image_draw_as: f.number(["arg0*.DisabledBarImage.DrawAs"]).to_u8(), disabled_bar_image_margin_left: f.f32(["arg0*.DisabledBarImage.Margin.Left"]), disabled_bar_image_margin_top: f.f32(["arg0*.DisabledBarImage.Margin.Top"]), disabled_bar_image_margin_right: f.f32(["arg0*.DisabledBarImage.Margin.Right"]), disabled_bar_image_margin_bottom: f.f32(["arg0*.DisabledBarImage.Margin.Bottom"]), disabled_bar_image_tint_deprecated_r: f.f32(["arg0*.DisabledBarImage.Tint_DEPRECATED.R"]), disabled_bar_image_tint_deprecated_g: f.f32(["arg0*.DisabledBarImage.Tint_DEPRECATED.G"]), disabled_bar_image_tint_deprecated_b: f.f32(["arg0*.DisabledBarImage.Tint_DEPRECATED.B"]), disabled_bar_image_tint_deprecated_a: f.f32(["arg0*.DisabledBarImage.Tint_DEPRECATED.A"]), disabled_bar_image_tiling: f.number(["arg0*.DisabledBarImage.Tiling"]).to_u8(), disabled_bar_image_mirroring: f.number(["arg0*.DisabledBarImage.Mirroring"]).to_u8(), disabled_bar_image_image_type: f.number(["arg0*.DisabledBarImage.ImageType"]).to_u8(), disabled_bar_image_resource_object: f.thing(["arg0*.DisabledBarImage.ResourceObject"]), disabled_bar_image_resource_name: f.name(["arg0*.DisabledBarImage.ResourceName"]), disabled_bar_image_b_is_dynamically_loaded: f.bool(["arg0*.DisabledBarImage.bIsDynamicallyLoaded"]), disabled_bar_image_b_has_u_object_deprecated: f.bool(["arg0*.DisabledBarImage.bHasUObject_DEPRECATED"]), normal_thumb_image_image_size_x: f.f32(["arg0*.NormalThumbImage.ImageSize.X"]), normal_thumb_image_image_size_y: f.f32(["arg0*.NormalThumbImage.ImageSize.Y"]), normal_thumb_image_draw_as: f.number(["arg0*.NormalThumbImage.DrawAs"]).to_u8(), normal_thumb_image_margin_left: f.f32(["arg0*.NormalThumbImage.Margin.Left"]), normal_thumb_image_margin_top: f.f32(["arg0*.NormalThumbImage.Margin.Top"]), normal_thumb_image_margin_right: f.f32(["arg0*.NormalThumbImage.Margin.Right"]), normal_thumb_image_margin_bottom: f.f32(["arg0*.NormalThumbImage.Margin.Bottom"]), normal_thumb_image_tint_deprecated_r: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.R"]), normal_thumb_image_tint_deprecated_g: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.G"]), normal_thumb_image_tint_deprecated_b: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.B"]), normal_thumb_image_tint_deprecated_a: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.A"]), normal_thumb_image_tiling: f.number(["arg0*.NormalThumbImage.Tiling"]).to_u8(), normal_thumb_image_mirroring: f.number(["arg0*.NormalThumbImage.Mirroring"]).to_u8(), normal_thumb_image_image_type: f.number(["arg0*.NormalThumbImage.ImageType"]).to_u8(), normal_thumb_image_resource_object: f.thing(["arg0*.NormalThumbImage.ResourceObject"]), normal_thumb_image_resource_name: f.name(["arg0*.NormalThumbImage.ResourceName"]), normal_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.NormalThumbImage.bIsDynamicallyLoaded"]), normal_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.NormalThumbImage.bHasUObject_DEPRECATED"]), disabled_thumb_image_image_size_x: f.f32(["arg0*.DisabledThumbImage.ImageSize.X"]), disabled_thumb_image_image_size_y: f.f32(["arg0*.DisabledThumbImage.ImageSize.Y"]), disabled_thumb_image_draw_as: f.number(["arg0*.DisabledThumbImage.DrawAs"]).to_u8(), disabled_thumb_image_margin_left: f.f32(["arg0*.DisabledThumbImage.Margin.Left"]), disabled_thumb_image_margin_top: f.f32(["arg0*.DisabledThumbImage.Margin.Top"]), disabled_thumb_image_margin_right: f.f32(["arg0*.DisabledThumbImage.Margin.Right"]), disabled_thumb_image_margin_bottom: f.f32(["arg0*.DisabledThumbImage.Margin.Bottom"]), disabled_thumb_image_tint_deprecated_r: f.f32(["arg0*.DisabledThumbImage.Tint_DEPRECATED.R"]), disabled_thumb_image_tint_deprecated_g: f.f32(["arg0*.DisabledThumbImage.Tint_DEPRECATED.G"]), disabled_thumb_image_tint_deprecated_b: f.f32(["arg0*.DisabledThumbImage.Tint_DEPRECATED.B"]), disabled_thumb_image_tint_deprecated_a: f.f32(["arg0*.DisabledThumbImage.Tint_DEPRECATED.A"]), disabled_thumb_image_tiling: f.number(["arg0*.DisabledThumbImage.Tiling"]).to_u8(), disabled_thumb_image_mirroring: f.number(["arg0*.DisabledThumbImage.Mirroring"]).to_u8(), disabled_thumb_image_image_type: f.number(["arg0*.DisabledThumbImage.ImageType"]).to_u8(), disabled_thumb_image_resource_object: f.thing(["arg0*.DisabledThumbImage.ResourceObject"]), disabled_thumb_image_resource_name: f.name(["arg0*.DisabledThumbImage.ResourceName"]), disabled_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.DisabledThumbImage.bIsDynamicallyLoaded"]), disabled_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.DisabledThumbImage.bHasUObject_DEPRECATED"]) }
+            let given = f_volume_control_style_set_slider_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.SliderStyle.NormalBarImage.ImageSize.X"], f.heard.f32(this.slider_style_normal_bar_image_image_size_x))
+            f.put(["this.SliderStyle.NormalBarImage.ImageSize.Y"], f.heard.f32(this.slider_style_normal_bar_image_image_size_y))
+            f.put(["this.SliderStyle.NormalBarImage.DrawAs"], "${this.slider_style_normal_bar_image_draw_as}")
+            f.put(["this.SliderStyle.NormalBarImage.Margin.Left"], f.heard.f32(this.slider_style_normal_bar_image_margin_left))
+            f.put(["this.SliderStyle.NormalBarImage.Margin.Top"], f.heard.f32(this.slider_style_normal_bar_image_margin_top))
+            f.put(["this.SliderStyle.NormalBarImage.Margin.Right"], f.heard.f32(this.slider_style_normal_bar_image_margin_right))
+            f.put(["this.SliderStyle.NormalBarImage.Margin.Bottom"], f.heard.f32(this.slider_style_normal_bar_image_margin_bottom))
+            f.put(["this.SliderStyle.NormalBarImage.Tint_DEPRECATED.R"], f.heard.f32(this.slider_style_normal_bar_image_tint_deprecated_r))
+            f.put(["this.SliderStyle.NormalBarImage.Tint_DEPRECATED.G"], f.heard.f32(this.slider_style_normal_bar_image_tint_deprecated_g))
+            f.put(["this.SliderStyle.NormalBarImage.Tint_DEPRECATED.B"], f.heard.f32(this.slider_style_normal_bar_image_tint_deprecated_b))
+            f.put(["this.SliderStyle.NormalBarImage.Tint_DEPRECATED.A"], f.heard.f32(this.slider_style_normal_bar_image_tint_deprecated_a))
+            f.put(["this.SliderStyle.NormalBarImage.Tiling"], "${this.slider_style_normal_bar_image_tiling}")
+            f.put(["this.SliderStyle.NormalBarImage.Mirroring"], "${this.slider_style_normal_bar_image_mirroring}")
+            f.put(["this.SliderStyle.NormalBarImage.ImageType"], "${this.slider_style_normal_bar_image_image_type}")
+            f.put(["this.SliderStyle.NormalBarImage.ResourceObject"], f.heard.thing(this.slider_style_normal_bar_image_resource_object))
+            f.put(["this.SliderStyle.NormalBarImage.ResourceName"], f.heard.name(this.slider_style_normal_bar_image_resource_name))
+            f.put(["this.SliderStyle.NormalBarImage.bIsDynamicallyLoaded"], if this.slider_style_normal_bar_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.SliderStyle.NormalBarImage.bHasUObject_DEPRECATED"], if this.slider_style_normal_bar_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.SliderStyle.DisabledBarImage.ImageSize.X"], f.heard.f32(this.slider_style_disabled_bar_image_image_size_x))
+            f.put(["this.SliderStyle.DisabledBarImage.ImageSize.Y"], f.heard.f32(this.slider_style_disabled_bar_image_image_size_y))
+            f.put(["this.SliderStyle.DisabledBarImage.DrawAs"], "${this.slider_style_disabled_bar_image_draw_as}")
+            f.put(["this.SliderStyle.DisabledBarImage.Margin.Left"], f.heard.f32(this.slider_style_disabled_bar_image_margin_left))
+            f.put(["this.SliderStyle.DisabledBarImage.Margin.Top"], f.heard.f32(this.slider_style_disabled_bar_image_margin_top))
+            f.put(["this.SliderStyle.DisabledBarImage.Margin.Right"], f.heard.f32(this.slider_style_disabled_bar_image_margin_right))
+            f.put(["this.SliderStyle.DisabledBarImage.Margin.Bottom"], f.heard.f32(this.slider_style_disabled_bar_image_margin_bottom))
+            f.put(["this.SliderStyle.DisabledBarImage.Tint_DEPRECATED.R"], f.heard.f32(this.slider_style_disabled_bar_image_tint_deprecated_r))
+            f.put(["this.SliderStyle.DisabledBarImage.Tint_DEPRECATED.G"], f.heard.f32(this.slider_style_disabled_bar_image_tint_deprecated_g))
+            f.put(["this.SliderStyle.DisabledBarImage.Tint_DEPRECATED.B"], f.heard.f32(this.slider_style_disabled_bar_image_tint_deprecated_b))
+            f.put(["this.SliderStyle.DisabledBarImage.Tint_DEPRECATED.A"], f.heard.f32(this.slider_style_disabled_bar_image_tint_deprecated_a))
+            f.put(["this.SliderStyle.DisabledBarImage.Tiling"], "${this.slider_style_disabled_bar_image_tiling}")
+            f.put(["this.SliderStyle.DisabledBarImage.Mirroring"], "${this.slider_style_disabled_bar_image_mirroring}")
+            f.put(["this.SliderStyle.DisabledBarImage.ImageType"], "${this.slider_style_disabled_bar_image_image_type}")
+            f.put(["this.SliderStyle.DisabledBarImage.ResourceObject"], f.heard.thing(this.slider_style_disabled_bar_image_resource_object))
+            f.put(["this.SliderStyle.DisabledBarImage.ResourceName"], f.heard.name(this.slider_style_disabled_bar_image_resource_name))
+            f.put(["this.SliderStyle.DisabledBarImage.bIsDynamicallyLoaded"], if this.slider_style_disabled_bar_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.SliderStyle.DisabledBarImage.bHasUObject_DEPRECATED"], if this.slider_style_disabled_bar_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.SliderStyle.NormalThumbImage.ImageSize.X"], f.heard.f32(this.slider_style_normal_thumb_image_image_size_x))
+            f.put(["this.SliderStyle.NormalThumbImage.ImageSize.Y"], f.heard.f32(this.slider_style_normal_thumb_image_image_size_y))
+            f.put(["this.SliderStyle.NormalThumbImage.DrawAs"], "${this.slider_style_normal_thumb_image_draw_as}")
+            f.put(["this.SliderStyle.NormalThumbImage.Margin.Left"], f.heard.f32(this.slider_style_normal_thumb_image_margin_left))
+            f.put(["this.SliderStyle.NormalThumbImage.Margin.Top"], f.heard.f32(this.slider_style_normal_thumb_image_margin_top))
+            f.put(["this.SliderStyle.NormalThumbImage.Margin.Right"], f.heard.f32(this.slider_style_normal_thumb_image_margin_right))
+            f.put(["this.SliderStyle.NormalThumbImage.Margin.Bottom"], f.heard.f32(this.slider_style_normal_thumb_image_margin_bottom))
+            f.put(["this.SliderStyle.NormalThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.slider_style_normal_thumb_image_tint_deprecated_r))
+            f.put(["this.SliderStyle.NormalThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.slider_style_normal_thumb_image_tint_deprecated_g))
+            f.put(["this.SliderStyle.NormalThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.slider_style_normal_thumb_image_tint_deprecated_b))
+            f.put(["this.SliderStyle.NormalThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.slider_style_normal_thumb_image_tint_deprecated_a))
+            f.put(["this.SliderStyle.NormalThumbImage.Tiling"], "${this.slider_style_normal_thumb_image_tiling}")
+            f.put(["this.SliderStyle.NormalThumbImage.Mirroring"], "${this.slider_style_normal_thumb_image_mirroring}")
+            f.put(["this.SliderStyle.NormalThumbImage.ImageType"], "${this.slider_style_normal_thumb_image_image_type}")
+            f.put(["this.SliderStyle.NormalThumbImage.ResourceObject"], f.heard.thing(this.slider_style_normal_thumb_image_resource_object))
+            f.put(["this.SliderStyle.NormalThumbImage.ResourceName"], f.heard.name(this.slider_style_normal_thumb_image_resource_name))
+            f.put(["this.SliderStyle.NormalThumbImage.bIsDynamicallyLoaded"], if this.slider_style_normal_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.SliderStyle.NormalThumbImage.bHasUObject_DEPRECATED"], if this.slider_style_normal_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.SliderStyle.DisabledThumbImage.ImageSize.X"], f.heard.f32(this.slider_style_disabled_thumb_image_image_size_x))
+            f.put(["this.SliderStyle.DisabledThumbImage.ImageSize.Y"], f.heard.f32(this.slider_style_disabled_thumb_image_image_size_y))
+            f.put(["this.SliderStyle.DisabledThumbImage.DrawAs"], "${this.slider_style_disabled_thumb_image_draw_as}")
+            f.put(["this.SliderStyle.DisabledThumbImage.Margin.Left"], f.heard.f32(this.slider_style_disabled_thumb_image_margin_left))
+            f.put(["this.SliderStyle.DisabledThumbImage.Margin.Top"], f.heard.f32(this.slider_style_disabled_thumb_image_margin_top))
+            f.put(["this.SliderStyle.DisabledThumbImage.Margin.Right"], f.heard.f32(this.slider_style_disabled_thumb_image_margin_right))
+            f.put(["this.SliderStyle.DisabledThumbImage.Margin.Bottom"], f.heard.f32(this.slider_style_disabled_thumb_image_margin_bottom))
+            f.put(["this.SliderStyle.DisabledThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.slider_style_disabled_thumb_image_tint_deprecated_r))
+            f.put(["this.SliderStyle.DisabledThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.slider_style_disabled_thumb_image_tint_deprecated_g))
+            f.put(["this.SliderStyle.DisabledThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.slider_style_disabled_thumb_image_tint_deprecated_b))
+            f.put(["this.SliderStyle.DisabledThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.slider_style_disabled_thumb_image_tint_deprecated_a))
+            f.put(["this.SliderStyle.DisabledThumbImage.Tiling"], "${this.slider_style_disabled_thumb_image_tiling}")
+            f.put(["this.SliderStyle.DisabledThumbImage.Mirroring"], "${this.slider_style_disabled_thumb_image_mirroring}")
+            f.put(["this.SliderStyle.DisabledThumbImage.ImageType"], "${this.slider_style_disabled_thumb_image_image_type}")
+            f.put(["this.SliderStyle.DisabledThumbImage.ResourceObject"], f.heard.thing(this.slider_style_disabled_thumb_image_resource_object))
+            f.put(["this.SliderStyle.DisabledThumbImage.ResourceName"], f.heard.name(this.slider_style_disabled_thumb_image_resource_name))
+            f.put(["this.SliderStyle.DisabledThumbImage.bIsDynamicallyLoaded"], if this.slider_style_disabled_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.SliderStyle.DisabledThumbImage.bHasUObject_DEPRECATED"], if this.slider_style_disabled_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FWidgetPath::GetPathDownTo" => {
+            let this = Nl_FWidgetPath { widgets_array_data: f.number(["this.Widgets.Array#data"]), widgets_array_count: f.number(["this.Widgets.Array#num"]).to_i32(), widgets_visibility_filter_value: f.number(["this.Widgets.VisibilityFilter.Value"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = Nl_FWidgetPath { widgets_array_data: f.thing(["arg0.Widgets.Array#data"]) }
+            let given = f_widget_path_get_path_down_to(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "FWindowStyle::SetFlashTitleBrush" => {
+            let this = Nl_FWindowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_window_style_set_flash_title_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.FlashTitleBrush.ImageSize.X"], f.heard.f32(this.flash_title_brush_image_size_x))
+            f.put(["this.FlashTitleBrush.ImageSize.Y"], f.heard.f32(this.flash_title_brush_image_size_y))
+            f.put(["this.FlashTitleBrush.DrawAs"], "${this.flash_title_brush_draw_as}")
+            f.put(["this.FlashTitleBrush.Margin.Left"], f.heard.f32(this.flash_title_brush_margin_left))
+            f.put(["this.FlashTitleBrush.Margin.Top"], f.heard.f32(this.flash_title_brush_margin_top))
+            f.put(["this.FlashTitleBrush.Margin.Right"], f.heard.f32(this.flash_title_brush_margin_right))
+            f.put(["this.FlashTitleBrush.Margin.Bottom"], f.heard.f32(this.flash_title_brush_margin_bottom))
+            f.put(["this.FlashTitleBrush.Tint_DEPRECATED.R"], f.heard.f32(this.flash_title_brush_tint_deprecated_r))
+            f.put(["this.FlashTitleBrush.Tint_DEPRECATED.G"], f.heard.f32(this.flash_title_brush_tint_deprecated_g))
+            f.put(["this.FlashTitleBrush.Tint_DEPRECATED.B"], f.heard.f32(this.flash_title_brush_tint_deprecated_b))
+            f.put(["this.FlashTitleBrush.Tint_DEPRECATED.A"], f.heard.f32(this.flash_title_brush_tint_deprecated_a))
+            f.put(["this.FlashTitleBrush.Tiling"], "${this.flash_title_brush_tiling}")
+            f.put(["this.FlashTitleBrush.Mirroring"], "${this.flash_title_brush_mirroring}")
+            f.put(["this.FlashTitleBrush.ImageType"], "${this.flash_title_brush_image_type}")
+            f.put(["this.FlashTitleBrush.ResourceObject"], f.heard.thing(this.flash_title_brush_resource_object))
+            f.put(["this.FlashTitleBrush.ResourceName"], f.heard.name(this.flash_title_brush_resource_name))
+            f.put(["this.FlashTitleBrush.bIsDynamicallyLoaded"], if this.flash_title_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.FlashTitleBrush.bHasUObject_DEPRECATED"], if this.flash_title_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FWindowsApplication::OnOLEDrop" => {
+            let this = Nl_FWindowsApplication { windows_count: f.number(["this.Windows#num"]).to_i32(), windows_data: f.thing(["this.Windows#data"]), message_handler_object: f.thing(["this.MessageHandler.Object"]), cursor_object: f.number(["this.Cursor.Object"]) }
+            let n1_1 = Nl_TSharedRef_FWindowsWindow_0 {}
+            let n13_2 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n13_3 = Nl_FWindowsWindow {}
+            let given = f_windows_application_on_ole_drop(this, n1_1, n13_2, n13_3, mut f.heard)
+            f.give("${given}")
+        }
+        "FWindowsWindow::IsRegularWindow" => {
+            let this = Nl_FWindowsWindow {  }
+            let n1_0 = Nl_FGenericWindowDefinition {}
+            let given = f_windows_window_is_regular_window(this, n1_0, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SAppIconWidget::FArguments::IconColorAndOpacity<SWindowTitleBar>" => {
+            let this = Nl_SAppIconWidget_FArguments { tool_tip_text_value_history_object: f.number(["this._ToolTipText.Value.History.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_SWindowTitleBar { weak_this_weak_reference_count_reference_controller: f.thing(["arg0*.WeakThis.WeakReferenceCount.ReferenceController"]), weak_this_object: f.thing(["arg0*.WeakThis.Object"]) }
+            let n2_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_app_icon_widget_f_arguments_icon_color_and_opacity_s_window_title_bar(mut this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.put(["this._IconColorAndOpacity.Getter.DelegateInstance"], f.heard.thing(this.icon_color_and_opacity_getter_delegate_instance))
+            f.put(["this._IconColorAndOpacity.bIsSet"], if this.icon_color_and_opacity_b_is_set { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "SBorder::FArguments::OnMouseButtonDown<SColorPicker>" => {
+            let this = Nl_SBorder_FArguments { tool_tip_text_value_history_object: f.number(["this._ToolTipText.Value.History.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_SColorPicker { weak_this_weak_reference_count_reference_controller: f.thing(["arg0*.WeakThis.WeakReferenceCount.ReferenceController"]), weak_this_object: f.thing(["arg0*.WeakThis.Object"]) }
+            let n2_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_border_f_arguments_on_mouse_button_down_s_color_picker(mut this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.put(["this._OnMouseButtonDown.DelegateInstance"], f.heard.thing(this.on_mouse_button_down_delegate_instance))
+            f.give(f.heard.thing(given))
+        }
+        "SButton::OnMouseButtonDoubleClick" => {
+            let this = Nl_SButton { enabled_state_value: f.bool(["this.EnabledState.Value"]), click_method: f.number(["this.ClickMethod"]).to_u32(), b_force_handle_mouse_down: f.bool(["this.bForceHandleMouseDown"]), touch_method: f.number(["this.TouchMethod"]).to_u32(), b_is_secondary_pressed: f.bool(["this.bIsSecondaryPressed"]), on_secondary_clicked_delegate_instance: f.thing(["this.OnSecondaryClicked.DelegateInstance"]), b_is_pressed: f.bool(["this.bIsPressed"]), weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3_obj = Nl_FPointerEvent { effecting_button_key_name: f.name(["arg2.EffectingButton.KeyName"]), b_is_touch_event: f.bool(["arg2.bIsTouchEvent"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg2.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n4_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg1_obj = Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let n1_29 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_button_on_mouse_button_double_click(this, arg1, arg2, arg3_obj, n4_8, arg1_obj, n1_29, mut f.heard)
+            f.give("${given}")
+        }
+        "SCheckBox::PlayUncheckedSound" => {
+            let this = Nl_SCheckBox {  }
+            s_check_box_play_unchecked_sound(this, mut f.heard)
+            f.give("-")
+        }
+        "SColorSpectrum::FArguments::OnMouseCaptureBegin<SColorPicker>" => {
+            let this = Nl_SColorSpectrum_FArguments { tool_tip_text_value_history_object: f.number(["this._ToolTipText.Value.History.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_SColorPicker { weak_this_weak_reference_count_reference_controller: f.thing(["arg0*.WeakThis.WeakReferenceCount.ReferenceController"]), weak_this_object: f.thing(["arg0*.WeakThis.Object"]) }
+            let n2_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_color_spectrum_f_arguments_on_mouse_capture_begin_s_color_picker(mut this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.put(["this._OnMouseCaptureBegin.DelegateInstance"], f.heard.thing(this.on_mouse_capture_begin_delegate_instance))
+            f.give(f.heard.thing(given))
+        }
+        "SCustomCanvasWidget::OnDragDetected" => {
+            let this = Nl_SCustomCanvasWidget { weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]) }
+            let n4_0 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arr_395 = Nl_FSetElementId {}
+            let arg1_obj = Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let given = s_custom_canvas_widget_on_drag_detected(this, arg1, arg3, arg3_obj, n4_0, arr_395, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "SDockTab::OnMouseButtonDoubleClick" => {
+            let this = Nl_SDockTab { weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]), weak_this_object: f.thing(["this.WeakThis.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg2.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), effecting_button_key_name: f.name(["arg2.EffectingButton.KeyName"]) }
+            let n4_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_5 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_dock_tab_on_mouse_button_double_click(this, arg1, arg3_obj, n4_0, n1_5, mut f.heard)
+            f.give("${given}")
+        }
+        "SEditableTextBox::OnKeyboardFocusReceived" => {
+            let this = Nl_SEditableTextBox { editable_text_shared_reference_count_reference_controller: f.thing(["this.EditableText.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FKeyboardFocusEvent { cause: f.number(["arg2.Cause"]).to_u32() }
+            let arg1_obj = Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let n1_10 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_editable_text_box_on_keyboard_focus_received(this, arg1, arg3_obj, arg1_obj, n1_10, mut f.heard)
+            f.give("${given}")
+        }
+        "SFxWidget::OnArrangeChildren" => {
+            let this = Nl_SFxWidget { visibility_getter_delegate_instance: f.thing(["this.Visibility.Getter.DelegateInstance"]), visibility_value_value: f.number(["this.Visibility.Value.Value"]).to_u32(), layout_scale_getter_delegate_instance: f.thing(["this.LayoutScale.Getter.DelegateInstance"]), child_slot_widget_shared_reference_count_reference_controller: f.thing(["this.ChildSlot.Widget.SharedReferenceCount.ReferenceController"]), layout_scale_value: f.f32(["this.LayoutScale.Value"]), child_slot_widget_object: f.thing(["this.ChildSlot.Widget.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FArrangedChildren { visibility_filter_value: f.number(["arg1*.VisibilityFilter.Value"]).to_u32(), array_data: f.thing(["arg1*.Array#data"]), array_room: f.number(["arg1*.Array#max"]).to_i32(), array_count: f.number(["arg1*.Array#num"]).to_i32() }
+            let n1_46 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg1_obj = Nl_FGeometry { size_y: f.f32(["arg0*.Size.Y"]), size_x: f.f32(["arg0*.Size.X"]), absolute_position_x: f.f32(["arg0*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0*.AbsolutePosition.Y"]), scale: f.f32(["arg0*.Scale"]) }
+            let n1_7 = Nl_SWidget {}
+            s_fx_widget_on_arrange_children(this, arg1, arg2, arg2_obj, n1_46, arg1_obj, n1_7, mut f.heard)
+            f.give("-")
+        }
+        "SInlineEditableTextBlock::OnMouseButtonDown" => {
+            let this = Nl_SInlineEditableTextBlock { weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]) }
+            let n4_0 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arr_202 = Nl_FSetElementId {}
+            let arg1_obj = Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let given = s_inline_editable_text_block_on_mouse_button_down(this, arg1, arg3_obj, n4_0, arr_202, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnControllerButtonPressed" => {
+            let this = Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_controller_button_pressed(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnMouseButtonDown" => {
+            let this = Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_mouse_button_down(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnPreviewMouseButtonDown" => {
+            let this = Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_preview_mouse_button_down(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SRichTextHyperlink::Construct" => {
+            let this = Nl_SRichTextHyperlink { view_model_shared_reference_count_reference_controller: f.thing(["this.ViewModel.SharedReferenceCount.ReferenceController"]), weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            s_rich_text_hyperlink_construct(mut this, n1_0, mut f.heard)
+            f.put(["this.ViewModel.Object"], f.heard.thing(this.view_model_object))
+            f.put(["this.ViewModel.SharedReferenceCount.ReferenceController"], f.heard.thing(this.view_model_shared_reference_count_reference_controller))
+            f.give("-")
+        }
+        "SScrollPanel::ArrangeChildHorizontalAndReturnOffset" => {
+            let this = Nl_SScrollPanel {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = Nl_SScrollBox_FSlot { slot_padding_value_left: f.f32(["arg2*.SlotPadding.Value.Left"]), slot_padding_value_right: f.f32(["arg2*.SlotPadding.Value.Right"]), widget_object: f.thing(["arg2*.Widget.Object"]), widget_shared_reference_count_reference_controller: f.thing(["arg2*.Widget.SharedReferenceCount.ReferenceController"]), slot_padding_getter_delegate_instance: f.thing(["arg2*.SlotPadding.Getter.DelegateInstance"]), slot_padding_value_top: f.f32(["arg2*.SlotPadding.Value.Top"]), v_alignment: f.number(["arg2*.VAlignment"]).to_u32(), slot_padding_value_bottom: f.f32(["arg2*.SlotPadding.Value.Bottom"]) }
+            let n4_1 = Nl_SWidget {}
+            let arg4 = f.number(["arg3"])
+            let n4_48 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg1_obj = Nl_FGeometry { size_y: f.f32(["arg0*.Size.Y"]), absolute_position_x: f.f32(["arg0*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0*.AbsolutePosition.Y"]), scale: f.f32(["arg0*.Scale"]) }
+            let arg2_obj = Nl_FArrangedChildren { visibility_filter_value: f.number(["arg1*.VisibilityFilter.Value"]).to_u32(), array_data: f.thing(["arg1*.Array#data"]), array_room: f.number(["arg1*.Array#max"]).to_i32(), array_count: f.number(["arg1*.Array#num"]).to_i32() }
+            let given = s_scroll_panel_arrange_child_horizontal_and_return_offset(this, arg1, arg2, arg3, arg3_obj, n4_1, arg4, n4_48, arg1_obj, arg2_obj, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "SSpinBox<float>::EnterTextMode" => {
+            let this = Nl_SSpinBox_float {  }
+            s_spin_box_float_enter_text_mode(this, mut f.heard)
+            f.give("-")
+        }
+        "SSplitter::OnMouseButtonDown" => {
+            let this = Nl_SSplitter { hovered_handle_index: f.number(["this.HoveredHandleIndex"]).to_i32(), b_is_resizing: f.bool(["this.bIsResizing"]), weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { effecting_button_key_name: f.name(["arg2.EffectingButton.KeyName"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg2.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n4_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_splitter_on_mouse_button_down(mut this, arg1, arg3_obj, n4_0, n1_6, mut f.heard)
+            f.put(["this.bIsResizing"], if this.b_is_resizing { "T" } else { "F" })
+            f.give("${given}")
+        }
+        "STextBlock::FArguments::TextStyle#2" => {
+            let this = Nl_STextBlock_FArguments {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2_obj = Nl_FName { value: f.name(["arg1*"]) }
+            let given = s_text_block_f_arguments_text_style_2(this, arg1, arg2_obj, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "STextBlock::FArguments::TextStyle#3" => {
+            let this = Nl_STextBlock_FArguments {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2_obj = Nl_FName { value: f.name(["arg1*"]) }
+            let given = s_text_block_f_arguments_text_style_3(this, arg1, arg2_obj, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "STextComboPopup::OnKeyDown" => {
+            let this = Nl_STextComboPopup {  }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FKeyboardEvent { key_key_details_shared_reference_count_reference_controller: f.thing(["arg2.Key.KeyDetails.SharedReferenceCount.ReferenceController"]), key_key_name: f.name(["arg2.Key.KeyName"]) }
+            let n4_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_text_combo_popup_on_key_down(this, arg1, arg3_obj, n4_0, mut f.heard)
+            f.give("${given}")
+        }
+        "SViewport::OnKeyChar" => {
+            let this = Nl_SViewport { viewport_interface_object: f.thing(["this.ViewportInterface.Object"]), viewport_interface_weak_reference_count_reference_controller: f.thing(["this.ViewportInterface.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_viewport_on_key_char(this, arg1, n1_1, mut f.heard)
+            f.give("${given}")
+        }
+        "SViewport::OnMouseEnter" => {
+            let this = Nl_SViewport { viewport_interface_object: f.thing(["this.ViewportInterface.Object"]), viewport_interface_weak_reference_count_reference_controller: f.thing(["this.ViewportInterface.WeakReferenceCount.ReferenceController"]) }
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            s_viewport_on_mouse_enter(mut this, n1_1, mut f.heard)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
+        "SWidget::TickWidgetsRecursively" => {
+            let this = Nl_SWidget {  }
+            s_widget_tick_widgets_recursively(this, mut f.heard)
+            f.give("-")
+        }
+        "SWindow::NotifyWindowBeingDestroyed" => {
+            let this = Nl_SWindow { weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]), weak_this_object: f.thing(["this.WeakThis.Object"]), on_window_closed_delegate_instance: f.thing(["this.OnWindowClosed.DelegateInstance"]) }
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            s_window_notify_window_being_destroyed(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "SWindow::SetNativeWindow" => {
+            let this = Nl_SWindow { native_window_object: f.thing(["this.NativeWindow.Object"]), native_window_shared_reference_count_reference_controller: f.thing(["this.NativeWindow.SharedReferenceCount.ReferenceController"]), weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            s_window_set_native_window(mut this, n1_1, mut f.heard)
+            f.put(["this.NativeWindow.Object"], f.heard.thing(this.native_window_object))
+            f.put(["this.NativeWindow.SharedReferenceCount.ReferenceController"], f.heard.thing(this.native_window_shared_reference_count_reference_controller))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

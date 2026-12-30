@@ -1,0 +1,102 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s6_sky_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "ADayCycleManager::GetDayNumberString" => {
+            let this = Nl_ADayCycleManager {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let given = a_day_cycle_manager_get_day_number_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "ADayCycleManager::PostInitializeComponents" => {
+            let this = Nl_ADayCycleManager { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8(), owning_game_instance: f.thing(["world.OwningGameInstance"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n20_7 = Nl_AWorldSettings {}
+            let n19_6 = Nl_AActor {}
+            a_day_cycle_manager_post_initialize_components(this, arg1, world, n20_7, n19_6, mut f.heard)
+            f.give("-")
+        }
+        "ATrueSkySequenceActor::TickActor" => {
+            let this = Nl_ATrueSkySequenceActor { time: f.f32(["this.Time"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), min_simple_cloud_shadowing: f.f32(["this.MinSimpleCloudShadowing"]), max_simple_cloud_shadowing: f.f32(["this.MaxSimpleCloudShadowing"]), min_simple_cloud_shadowing_distance: f.f32(["this.MinSimpleCloudShadowingDistance"]), max_simple_cloud_shadowing_distance: f.f32(["this.MaxSimpleCloudShadowingDistance"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]), active_sequences_count: f.number(["this.ActiveSequences#num"]).to_i32(), active_sequences_data: f.thing(["this.ActiveSequences#data"]), blend_weights_count: f.number(["this.BlendWeights#num"]).to_i32(), blend_weights_data: f.thing(["this.BlendWeights#data"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let e_21_4294967295 = Nl_FWorldContext {}
+            let e_22_4294967295 = Nl_FWorldContext {}
+            let n33_0 = Nl_UNetDriver {}
+            let n35_0 = Nl_UNetDriver {}
+            let n14_2 = Nl_UNetDriver {}
+            let arr_354_u64: Vec<u64> = []
+            let arr_563_u64: Vec<u64> = []
+            a_true_sky_sequence_actor_tick_actor(this, xmm1, engine, world, e_21_4294967295, e_22_4294967295, n33_0, n35_0, n14_2, arr_354_u64, arr_563_u64, mut f.heard)
+            f.give("-")
+        }
+        "FExponentialHeightFogPS<1>::ModifyCompilationEnvironment" => {
+            let this = Nl_FExponentialHeightFogPS_1 { vf_type: f.number(["this.VFType"]), material_shader_map_hash_hash_8: f.number(["this.MaterialShaderMapHash.Hash.8"]).to_u8(), material_shader_map_hash_hash_9: f.number(["this.MaterialShaderMapHash.Hash.9"]).to_u8(), material_shader_map_hash_hash_10: f.number(["this.MaterialShaderMapHash.Hash.10"]).to_u8(), material_shader_map_hash_hash_11: f.number(["this.MaterialShaderMapHash.Hash.11"]).to_u8(), material_shader_map_hash_hash_12: f.number(["this.MaterialShaderMapHash.Hash.12"]).to_u8(), material_shader_map_hash_hash_13: f.number(["this.MaterialShaderMapHash.Hash.13"]).to_u8(), material_shader_map_hash_hash_14: f.number(["this.MaterialShaderMapHash.Hash.14"]).to_u8(), material_shader_map_hash_hash_15: f.number(["this.MaterialShaderMapHash.Hash.15"]).to_u8() }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = Nl_FShaderCompilerEnvironment {}
+            f_exponential_height_fog_ps_1_modify_compilation_environment(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FSceneTextureShaderParameters::Bind" => {
+            let this = Nl_FSceneTextureShaderParameters {  }
+            let arg1 = f.thing(["arg0"])
+            f_scene_texture_shader_parameters_bind(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "FTrueSkyPlugin::OnUIChangedTime" => {
+            let this = Nl_FTrueSkyPlugin {  }
+            f_true_sky_plugin_on_ui_changed_time(this, mut f.heard)
+            f.give("-")
+        }
+        "UAtmosphericFogComponent::SetFogOverTimeIndices" => {
+            let this = Nl_UAtmosphericFogComponent { overtime_index0: f.number(["this.OvertimeIndex0"]).to_i32(), overtime_index1: f.number(["this.OvertimeIndex1"]).to_i32(), overtime_interpolation: f.f32(["this.OvertimeInterpolation"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let world = Nl_UWorld { b_post_tick_component_update: f.bool(["world.bPostTickComponentUpdate"]), components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n14_38 = Nl_FSetElementId {}
+            let arr_403_u64: Vec<u64> = []
+            let arr_674_u32: Vec<u32> = []
+            let arr_2757_u32: Vec<u32> = []
+            u_atmospheric_fog_component_set_fog_over_time_indices(mut this, arg1, arg2, arg3, xmm3, world, n14_38, arr_403_u64, arr_674_u32, arr_2757_u32, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.OvertimeIndex0"], "${this.overtime_index0}")
+            f.put(["this.OvertimeIndex1"], "${this.overtime_index1}")
+            f.put(["this.OvertimeInterpolation"], f.heard.f32(this.overtime_interpolation))
+            f.give("-")
+        }
+        "USkyLightComponent::SetCaptureIsDirty" => {
+            let this = Nl_USkyLightComponent { b_visible: f.bool(["this.bVisible"]), b_affects_world: f.bool(["this.bAffectsWorld"]), b_lock_capture_data: f.bool(["this.bLockCaptureData"]), b_capture_dirty: f.bool(["this.bCaptureDirty"]), b_saved_construction_script_values_valid: f.bool(["this.bSavedConstructionScriptValuesValid"]) }
+            u_sky_light_component_set_capture_is_dirty(mut this, mut f.heard)
+            f.put(["this.bCaptureDirty"], if this.b_capture_dirty { "T" } else { "F" })
+            f.put(["this.bSavedConstructionScriptValuesValid"], if this.b_saved_construction_script_values_valid { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

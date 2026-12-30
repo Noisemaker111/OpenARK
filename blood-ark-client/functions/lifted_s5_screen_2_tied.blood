@@ -1,0 +1,253 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_screen_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_screen_2_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UUI_PreviewWidget::HandleMouseDown" => {
+            let this = Nl_UUI_PreviewWidget { slate_custom_item_object: f.thing(["this.SlateCustomItem.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = Nl_FPointerEvent { modifier_keys_b_is_left_shift_down: f.bool(["arg2.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_left_control_down: f.bool(["arg2.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["arg2.ModifierKeys.bIsRightControlDown"]), modifier_keys_b_is_left_alt_down: f.bool(["arg2.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["arg2.ModifierKeys.bIsRightAltDown"]), screen_space_position_x: f.f32(["arg2.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg2.ScreenSpacePosition.Y"]), pressed_buttons: f.thing(["arg2.PressedButtons"]) }
+            let arg2_obj = Nl_FGeometry { size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), accumulated_render_transform_m_m_2: f.f32(["arg1*.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_0: f.f32(["arg1*.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_3: f.f32(["arg1*.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_m_m_1: f.f32(["arg1*.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_trans_y: f.f32(["arg1*.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_trans_x: f.f32(["arg1*.AccumulatedRenderTransform.Trans.X"]) }
+            let n4_0 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arr_337 = Nl_FSetElementId {}
+            let n1_19 = Nl_SCustomCanvasWidget {}
+            let n19_20 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = uui_preview_widget_handle_mouse_down(mut this, arg1, arg2, arg3, arg3_obj, arg2_obj, n4_0, arr_337, n1_19, n19_20, mut f.heard)
+            f.put(["this.bLeftMouseButtonDown"], if this.b_left_mouse_button_down { "T" } else { "F" })
+            f.put(["this.bRightMouseButtonDown"], if this.b_right_mouse_button_down { "T" } else { "F" })
+            f.put(["this.bLeftShiftDown"], if this.b_left_shift_down { "T" } else { "F" })
+            f.put(["this.bCtrlDown"], if this.b_ctrl_down { "T" } else { "F" })
+            f.put(["this.bAltDown"], if this.b_alt_down { "T" } else { "F" })
+            f.put(["this.MousePosition.X"], f.heard.f32(this.mouse_position_x))
+            f.put(["this.MousePosition.Y"], f.heard.f32(this.mouse_position_y))
+            f.put(["this.WidgetScale.X"], f.heard.f32(this.widget_scale_x))
+            f.put(["this.WidgetScale.Y"], f.heard.f32(this.widget_scale_y))
+            f.give("${given}")
+        }
+        "UUI_ProceduralSettings::FinishLoadMap" => {
+            let this = Nl_UUI_ProceduralSettings {  }
+            uui_procedural_settings_finish_load_map(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_ProceduralSettings::InitializeComboBoxes" => {
+            let this = Nl_UUI_ProceduralSettings { presets_combo_box_name: f.number(["this.PresetsComboBoxName"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            uui_procedural_settings_initialize_combo_boxes(mut this, mut f.heard)
+            f.put(["this.PresetsComboBox"], f.heard.thing(this.presets_combo_box))
+            f.give("-")
+        }
+        "UUI_ProceduralSettings::LoadProceduralMap" => {
+            let this = Nl_UUI_ProceduralSettings { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let engine = Nl_UEngine { game_singleton: f.thing(["engine.GameSingleton"]) }
+            let n13_0 = Nl_UPrimalGlobals {}
+            let world = Nl_UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            uui_procedural_settings_load_procedural_map(this, engine, n13_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UUI_ProceduralSettings::ResetToDefaults" => {
+            let this = Nl_UUI_ProceduralSettings {  }
+            uui_procedural_settings_reset_to_defaults(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_SavePainting::AddToViewport" => {
+            let this = Nl_UUI_SavePainting { render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]), b_ignore_ui_scaling: f.bool(["this.bIgnoreUIScaling"]), dpi_scaler: f.f32(["this.DPIScaler"]), adjacent_left_name: f.number(["this.AdjacentLeftName"]), b_is_gameplay_ui: f.bool(["this.bIsGameplayUI"]), viewport_offsets_left: f.f32(["this.ViewportOffsets.Left"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]) }
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let world = Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_37 = Nl_UWidgetBlueprintGeneratedClass {}
+            let obj_3 = Nl_UGameUserSettings {}
+            let n13_79427264 = Nl_TConsoleVariableData_int {}
+            let n13_79427336 = Nl_TConsoleVariableData_int {}
+            let n13_79427312 = Nl_TConsoleVariableData_int {}
+            let n1_29 = Nl_UWidgetTree {}
+            let obj_7 = Nl_UGameUserSettings {}
+            let n1_46 = Nl_UUMGSequencePlayer {}
+            uui_save_painting_add_to_viewport(mut this, engine, world, n1_37, obj_3, n13_79427264, n13_79427336, n13_79427312, n1_29, obj_7, n1_46, mut f.heard)
+            f.put(["this.DPIScaler"], f.heard.f32(this.dpi_scaler))
+            f.put(["this.OpenedTime"], f.heard.f64(this.opened_time))
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.ShowGlobalChatKey.KeyName"], f.heard.name(this.show_global_chat_key_key_name))
+            f.put(["this.ShowGlobalChatKey.KeyDetails.Object"], f.heard.thing(this.show_global_chat_key_key_details_object))
+            f.put(["this.ShowTribeChatKey.KeyName"], f.heard.name(this.show_tribe_chat_key_key_name))
+            f.put(["this.ShowTribeChatKey.KeyDetails.Object"], f.heard.thing(this.show_tribe_chat_key_key_details_object))
+            f.put(["this.ShowLocalChatKey.KeyName"], f.heard.name(this.show_local_chat_key_key_name))
+            f.put(["this.ShowLocalChatKey.KeyDetails.Object"], f.heard.thing(this.show_local_chat_key_key_details_object))
+            f.put(["this.ShowAllianceChatKey.KeyName"], f.heard.name(this.show_alliance_chat_key_key_name))
+            f.put(["this.ShowAllianceChatKey.KeyDetails.Object"], f.heard.thing(this.show_alliance_chat_key_key_details_object))
+            f.put(["this.ToggleAutoChatKey.KeyName"], f.heard.name(this.toggle_auto_chat_key_key_name))
+            f.put(["this.ToggleAutoChatKey.KeyDetails.Object"], f.heard.thing(this.toggle_auto_chat_key_key_details_object))
+            f.put(["this.ScrollChatDownKey.KeyName"], f.heard.name(this.scroll_chat_down_key_key_name))
+            f.put(["this.ScrollChatDownKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_down_key_key_details_object))
+            f.put(["this.ScrollChatUpKey.KeyName"], f.heard.name(this.scroll_chat_up_key_key_name))
+            f.put(["this.ScrollChatUpKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_up_key_key_details_object))
+            f.put(["this.ScrollUpGamePadKey.KeyName"], f.heard.name(this.scroll_up_game_pad_key_key_name))
+            f.put(["this.ScrollUpGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_up_game_pad_key_key_details_object))
+            f.put(["this.ScrollDownGamePadKey.KeyName"], f.heard.name(this.scroll_down_game_pad_key_key_name))
+            f.put(["this.ScrollDownGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_down_game_pad_key_key_details_object))
+            f.put(["this.RightStickFunctionModifierKey.KeyName"], f.heard.name(this.right_stick_function_modifier_key_key_name))
+            f.put(["this.RightStickFunctionModifierKey.KeyDetails.Object"], f.heard.thing(this.right_stick_function_modifier_key_key_details_object))
+            f.put(["this.bHasCycleHighlighted"], if this.b_has_cycle_highlighted { "T" } else { "F" })
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.put(["this.OrgRenderTransformPivotY"], f.heard.f32(this.org_render_transform_pivot_y))
+            f.put(["this.OrgRenderTransformTranslationY"], f.heard.f32(this.org_render_transform_translation_y))
+            f.put(["this.OrgRenderTransformScale.X"], f.heard.f32(this.org_render_transform_scale_x))
+            f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
+            f.put(["this.CloseButton"], f.heard.thing(this.close_button))
+            f.put(["this.SaveButton"], f.heard.thing(this.save_button))
+            f.put(["this.FileNameTextBox"], f.heard.thing(this.file_name_text_box))
+            f.put(["this.ErrorTextBlock"], f.heard.thing(this.error_text_block))
+            f.give("-")
+        }
+        "UUI_Spawn::GetCurrentCharacterSetting" => {
+            let this = Nl_UUI_Spawn { body_color_slider: f.thing(["this.BodyColorSlider"]), hair_color_slider: f.thing(["this.HairColorSlider"]), eye_color_slider: f.thing(["this.EyeColorSlider"]), merperson_slider: f.thing(["this.MerpersonSlider"]), bone_modifiers_sliders_count: f.number(["this.BoneModifiersSliders#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = uui_spawn_get_current_character_setting(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_Spawn::IsWithinMultiSpawnSelection" => {
+            let this = Nl_UUI_Spawn { multi_spawn_point_select_panel: f.thing(["this.MultiSpawnPointSelectPanel"]) }
+            let given = uui_spawn_is_within_multi_spawn_selection(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Spawn::RespawnSlotButtonSelected" => {
+            let this = Nl_UUI_Spawn { respawn_panel_map: f.thing(["this.RespawnPanelMap"]) }
+            uui_spawn_respawn_slot_button_selected(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_Spawn::UpdateSpawnRegionWidgets" => {
+            let this = Nl_UUI_Spawn {  }
+            let world = Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            uui_spawn_update_spawn_region_widgets(this, world, mut f.heard)
+            f.give("-")
+        }
+        "UUI_SteamInventoryStatusPopup::ClickedButton" => {
+            let this = Nl_UUI_SteamInventoryStatusPopup { close_button: f.thing(["this.CloseButton"]), b_is_closing: f.bool(["this.bIsClosing"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_should_validate_input_on_remove: f.bool(["this.bShouldValidateInputOnRemove"]), render_transform_translation_x: f.f32(["this.RenderTransform.Translation.X"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), tool_tip_text_flags: f.number(["this.ToolTipText.Flags"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_2 = Nl_UWidgetBlueprintGeneratedClass {}
+            let n1_11 = Nl_UUMGSequencePlayer {}
+            let engine = Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n13_79331280 = Nl_FSlateApplication {}
+            let n69_26 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n67_25 = Nl_UShooterGameViewportClient {}
+            let arr_18027_u64: Vec<u64> = []
+            let arr_18223_u64: Vec<u64> = []
+            uui_steam_inventory_status_popup_clicked_button(this, arg1, n1_2, n1_11, engine, n13_79331280, n69_26, n67_25, arr_18027_u64, arr_18223_u64, mut f.heard)
+            f.give("-")
+        }
+        "UUI_SurvivorProfile::ConsolidateDisplays" => {
+            let this = Nl_UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32() }
+            uui_survivor_profile_consolidate_displays(mut this, f.heard)
+            f.put(["this.PanelSlots.0"], "${this.panel_slots_0}")
+            f.put(["this.PanelSlots.1"], "${this.panel_slots_1}")
+            f.put(["this.PanelSlots.2"], "${this.panel_slots_2}")
+            f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
+            f.give("-")
+        }
+        "UUI_SurvivorProfile::InitializeCharacterButtonTooltips" => {
+            let this = Nl_UUI_SurvivorProfile { entry_data_map_pairs_hash_size: f.number(["this.EntryDataMap.Pairs.HashSize"]).to_i32(), entry_data_map_pairs_hash_secondary_data_data: f.thing(["this.EntryDataMap.Pairs.Hash.SecondaryData.Data"]), explorer_notes_single_panel: f.thing(["this.ExplorerNotesSinglePanel"]), single_panel_title: f.thing(["this.SinglePanelTitle"]) }
+            let n72_45 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap46 = Nl_FTextHistory_Base {}
+            let n81_49 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap53 = Nl_FTextHistory_Base {}
+            let n90_53 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n54_37 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap32 = Nl_FTextHistory_Base {}
+            let n63_41 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap39 = Nl_FTextHistory_Base {}
+            let n1_6 = Nl_UDataListPanel {}
+            let heap4 = Nl_FTextHistory_Base {}
+            let n27_25 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            uui_survivor_profile_initialize_character_button_tooltips(this, n72_45, heap46, n81_49, heap53, n90_53, n54_37, heap32, n63_41, heap39, n1_6, heap4, n27_25, mut f.heard)
+            f.give("-")
+        }
+        "UUI_SurvivorProfile::RefreshAllPanels" => {
+            let this = Nl_UUI_SurvivorProfile { dossiers_main_panel: f.thing(["this.DossiersMainPanel"]), notes_main_panel: f.thing(["this.NotesMainPanel"]), entry_data_map_pairs_hash_size: f.number(["this.EntryDataMap.Pairs.HashSize"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), quad_panels: f.thing(["this.QuadPanels"]), thirds_panel: f.thing(["this.ThirdsPanel"]), halves_panel: f.thing(["this.HalvesPanel"]), single_panel: f.thing(["this.SinglePanel"]), explorer_notes_panel2: f.thing(["this.ExplorerNotesPanel2"]), explorer_notes_single_panel: f.thing(["this.ExplorerNotesSinglePanel"]), single_panel_title: f.thing(["this.SinglePanelTitle"]) }
+            let n1_34 = Nl_UDataListPanel {}
+            let n1_50 = Nl_UDataListPanel {}
+            let n1_190 = Nl_UDataListPanel {}
+            uui_survivor_profile_refresh_all_panels(this, n1_34, n1_50, n1_190, mut f.heard)
+            f.give("-")
+        }
+        "UUI_SurvivorProfile::SetSinglePanel" => {
+            let this = Nl_UUI_SurvivorProfile { quad_panels: f.thing(["this.QuadPanels"]), thirds_panel: f.thing(["this.ThirdsPanel"]), halves_panel: f.thing(["this.HalvesPanel"]), single_panel: f.thing(["this.SinglePanel"]), explorer_notes_panel1: f.thing(["this.ExplorerNotesPanel1"]), explorer_notes_single_panel: f.thing(["this.ExplorerNotesSinglePanel"]), panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), single_panel_title: f.thing(["this.SinglePanelTitle"]), category_icons_count: f.number(["this.CategoryIcons#num"]).to_i32(), single_panel_icon: f.thing(["this.SinglePanelIcon"]), entry_data_map_pairs_hash_size: f.number(["this.EntryDataMap.Pairs.HashSize"]).to_i32(), entry_data_map_pairs_hash_secondary_data_data: f.thing(["this.EntryDataMap.Pairs.Hash.SecondaryData.Data"]), explorer_notes_panel0: f.thing(["this.ExplorerNotesPanel0"]) }
+            let n1_39 = Nl_UDataListPanel {}
+            let n1_8 = Nl_UDataListPanel {}
+            let heap4 = Nl_FTextHistory_Base {}
+            let n29_27 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_34 = Nl_UImage {}
+            let n1_55 = Nl_UDataListPanel {}
+            let arr_1745_u64: Vec<u64> = []
+            uui_survivor_profile_set_single_panel(this, n1_39, n1_8, heap4, n29_27, n1_34, n1_55, arr_1745_u64, mut f.heard)
+            f.give("-")
+        }
+        "UUI_TamingList::ClickedButton" => {
+            let this = Nl_UUI_TamingList { b_is_closing: f.bool(["this.bIsClosing"]), untrack_all_button: f.thing(["this.UntrackAllButton"]), track_all_button: f.thing(["this.TrackAllButton"]) }
+            let arg1 = f.thing(["arg0"])
+            uui_taming_list_clicked_button(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UUI_TamingList::SyncTamingWaypoints" => {
+            let this = Nl_UUI_TamingList {  }
+            uui_taming_list_sync_taming_waypoints(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_TribeManager::OnGroupRankSelected" => {
+            let this = Nl_UUI_TribeManager {  }
+            let arg1_obj = Nl_FString { data: f.thing(["arg0#data"]) }
+            uui_tribe_manager_on_group_rank_selected(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UVictoryCore::CreateUMGWidget<ULeaderboardRowWidget>" => {
+            let this = Nl_UVictoryCore { net_driver_name: f.number(["this.NetDriverName"]), player: f.thing(["this.Player"]) }
+            let arg1 = f.thing(["arg1"])
+            let world = Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), net_driver: f.thing(["world.NetDriver"]) }
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let e_24_4294967295 = Nl_FWorldContext {}
+            let e_25_4294967295 = Nl_FWorldContext {}
+            let n36_0 = Nl_UNetDriver {}
+            let n38_0 = Nl_UNetDriver {}
+            let n15_2 = Nl_UNetDriver {}
+            let n1_32 = Nl_UPlayer {}
+            let obj_0 = Nl_UUserWidget {}
+            let n17_36 = Nl_UWidgetBlueprintGeneratedClass {}
+            let n54_37 = Nl_UWidgetTree {}
+            let obj_6 = Nl_UObject {}
+            let n58_40 = Nl_UPanelWidget {}
+            let n61_44 = Nl_UPanelSlot {}
+            let n63_45 = Nl_UPanelSlot {}
+            let arr_538_u64: Vec<u64> = []
+            let arr_743_u64: Vec<u64> = []
+            let given = u_victory_core_create_umg_widget_u_leaderboard_row_widget(this, arg1, world, engine, e_24_4294967295, e_25_4294967295, n36_0, n38_0, n15_2, n1_32, obj_0, n17_36, n54_37, obj_6, n58_40, n61_44, n63_45, arr_538_u64, arr_743_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UVictoryCore::IsMissionTagActiveAnywhere" => {
+            let this = Nl_UVictoryCore {  }
+            let engine = Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n14_0 = Nl_UShooterGameViewportClient {}
+            let n15_1 = Nl_UWorld {}
+            let n16_3 = Nl_UNetDriver {}
+            let world = Nl_UWorld { persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32(), game_state: f.thing(["world.GameState"]) }
+            let n18_12 = Nl_ULevelStreaming {}
+            let n23_13 = Nl_ULevelStreaming {}
+            let n18_6 = Nl_ULevel {}
+            let n19_8 = Nl_AActor {}
+            let n20_9 = Nl_AActor {}
+            let n26_22 = Nl_AActor {}
+            let n32_23 = Nl_AActor {}
+            let n25_15 = Nl_ULevel {}
+            let n26_17 = Nl_UObjectBaseUtility {}
+            let n27_19 = Nl_UObject {}
+            let given = u_victory_core_is_mission_tag_active_anywhere(this, engine, n14_0, n15_1, n16_3, world, n18_12, n23_13, n18_6, n19_8, n20_9, n26_22, n32_23, n25_15, n26_17, n27_19, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorldBuffEntryWidget::Collapse" => {
+            let this = Nl_UWorldBuffEntryWidget { main_panel: f.thing(["this.MainPanel"]) }
+            u_world_buff_entry_widget_collapse(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

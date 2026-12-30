@@ -1,0 +1,215 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_network".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s3_network_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APlayerState::UpdatePing" => {
+            let this = Nl_APlayerState { cur_ping_bucket_timestamp: f.f32(["this.CurPingBucketTimestamp"]), exact_ping: f.f32(["this.ExactPing"]), ping_bucket_0_ping_count: f.number(["this.PingBucket.0.PingCount"]).to_u8(), ping_bucket_1_ping_count: f.number(["this.PingBucket.1.PingCount"]).to_u8(), ping_bucket_2_ping_count: f.number(["this.PingBucket.2.PingCount"]).to_u8(), ping_bucket_3_ping_count: f.number(["this.PingBucket.3.PingCount"]).to_u8(), ping_bucket_0_ping_sum: f.number(["this.PingBucket.0.PingSum"]).to_u16(), ping_bucket_1_ping_sum: f.number(["this.PingBucket.1.PingSum"]).to_u16(), ping_bucket_2_ping_sum: f.number(["this.PingBucket.2.PingSum"]).to_u16(), ping_bucket_3_ping_sum: f.number(["this.PingBucket.3.PingSum"]).to_u16(), ping: f.number(["this.Ping"]).to_u8(), cur_ping_bucket: f.number(["this.CurPingBucket"]).to_u8() }
+            let world = Nl_UWorld { real_time_seconds: f.f64(["world.RealTimeSeconds"]) }
+            a_player_state_update_ping(mut this, world, mut f.heard)
+            f.put(["this.Ping"], "${this.ping}")
+            f.put(["this.ExactPing"], f.heard.f32(this.exact_ping))
+            f.put(["this.CurPingBucket"], "${this.cur_ping_bucket}")
+            f.put(["this.CurPingBucketTimestamp"], f.heard.f32(this.cur_ping_bucket_timestamp))
+            f.give("-")
+        }
+        "FNetControlMessage<2>::Discard" => {
+            let this = Nl_FNetControlMessage_2 { ar_is_error: f.bool(["this.ArIsError"]), num: f.number(["this.Num"]).to_i64(), pos: f.number(["this.Pos"]).to_i64(), buffer_data: f.thing(["this.Buffer#data"]) }
+            f_net_control_message_2_discard(this, mut f.heard)
+            f.give("-")
+        }
+        "FNetGUIDCache::AssignNewNetGUID_Server" => {
+            let this = Nl_FNetGUIDCache { object_lookup_pairs_elements_num_free_indices: f.number(["this.ObjectLookup.Pairs.Elements.NumFreeIndices"]).to_i32(), object_lookup_pairs_elements_data_count: f.number(["this.ObjectLookup.Pairs.Elements.Data#num"]).to_i32(), object_lookup_pairs_elements_data_room: f.number(["this.ObjectLookup.Pairs.Elements.Data#max"]).to_i32(), driver: f.thing(["this.Driver"]), object_lookup_pairs_elements_allocation_flags_num_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), object_lookup_pairs_elements_allocation_flags_max_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), object_lookup_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), object_lookup_pairs_hash_size: f.number(["this.ObjectLookup.Pairs.HashSize"]).to_i32(), object_lookup_pairs_hash_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data"]), object_lookup_pairs_elements_first_free_index: f.number(["this.ObjectLookup.Pairs.Elements.FirstFreeIndex"]).to_i32(), pending_async_packages_pairs_hash_secondary_data_data: f.number(["this.PendingAsyncPackages.Pairs.Hash.SecondaryData.Data"]), object_lookup_pairs_elements_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.Data#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n15_7 = Nl_UClass {}
+            let n15_3 = Nl_UObject {}
+            let arg2_obj = Nl_UObjectBaseUtility { object_flags: f.number(["arg1.ObjectFlags"]).to_u32(), name: f.name(["arg1.Name"]), class: f.thing(["arg1.Class"]), internal_index: f.number(["arg1.InternalIndex"]).to_i32() }
+            let n1_0 = Nl_UNetDriver {}
+            let arg2_obj_u_object = Nl_UObject { outer: f.thing(["arg1.Outer"]) }
+            let n3_2 = Nl_UObjectBaseUtility {}
+            let n3_15 = Nl_UClass {}
+            let arr_4885_u32: Vec<u32> = []
+            let arr_6963_u32: Vec<u32> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_3955_i32: Vec<i32> = []
+            let arr_4089_i32: Vec<i32> = []
+            let arr_4515_u64: Vec<u64> = []
+            let given = f_net_guid_cache_assign_new_net_guid_server(mut this, arg1, arg2, arg3, n15_7, n15_3, arg2_obj, n1_0, arg2_obj_u_object, n3_2, n3_15, arr_4885_u32, arr_6963_u32, arr_3_u32, arr_3955_i32, arr_4089_i32, arr_4515_u64, mut f.heard)
+            f.put(["this.ObjectLookup.Pairs.Elements.Data#data"], f.heard.thing(this.object_lookup_pairs_elements_data_data))
+            f.put(["this.ObjectLookup.Pairs.Elements.Data#num"], "${this.object_lookup_pairs_elements_data_count}")
+            f.put(["this.ObjectLookup.Pairs.Elements.Data#max"], "${this.object_lookup_pairs_elements_data_room}")
+            f.put(["this.ObjectLookup.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.object_lookup_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.ObjectLookup.Pairs.Elements.AllocationFlags.NumBits"], "${this.object_lookup_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.ObjectLookup.Pairs.Elements.AllocationFlags.MaxBits"], "${this.object_lookup_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.ObjectLookup.Pairs.Elements.FirstFreeIndex"], "${this.object_lookup_pairs_elements_first_free_index}")
+            f.put(["this.ObjectLookup.Pairs.Elements.NumFreeIndices"], "${this.object_lookup_pairs_elements_num_free_indices}")
+            f.give("${given}")
+        }
+        "FNetGUIDCache::RegisterNetGUID_Internal" => {
+            let this = Nl_FNetGUIDCache { object_lookup_pairs_elements_num_free_indices: f.number(["this.ObjectLookup.Pairs.Elements.NumFreeIndices"]).to_i32(), object_lookup_pairs_elements_data_count: f.number(["this.ObjectLookup.Pairs.Elements.Data#num"]).to_i32(), object_lookup_pairs_elements_first_free_index: f.number(["this.ObjectLookup.Pairs.Elements.FirstFreeIndex"]).to_i32(), object_lookup_pairs_elements_data_room: f.number(["this.ObjectLookup.Pairs.Elements.Data#max"]).to_i32(), object_lookup_pairs_elements_allocation_flags_num_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), object_lookup_pairs_elements_allocation_flags_max_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), object_lookup_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), object_lookup_pairs_hash_size: f.number(["this.ObjectLookup.Pairs.HashSize"]).to_i32(), object_lookup_pairs_hash_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data"]), object_lookup_pairs_elements_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.Data#data"]), guid_sequence: f.number(["this.GuidSequence"]).to_i32() }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arr_128 = Nl_TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject {}
+            let arg1_obj = Nl_FNetworkGUID { value: f.number(["arg0*.Value"]).to_u32() }
+            let arr_70 = Nl_FSetElementId {}
+            let arg2_obj = Nl_FNetGuidCacheObject { guid_sequence: f.number(["arg1*.GuidSequence"]).to_i32() }
+            let arr_432_u32: Vec<u32> = []
+            let arr_2539_u32: Vec<u32> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_70_i32: Vec<i32> = []
+            let arr_128_i32: Vec<i32> = []
+            f_net_guid_cache_register_net_guid_internal(mut this, arg2, arg3, arr_128, arg1_obj, arr_70, arg2_obj, arr_432_u32, arr_2539_u32, arr_3_u32, arr_70_i32, arr_128_i32, mut f.heard)
+            f.put(["this.ObjectLookup.Pairs.Elements.Data#data"], f.heard.thing(this.object_lookup_pairs_elements_data_data))
+            f.put(["this.ObjectLookup.Pairs.Elements.Data#num"], "${this.object_lookup_pairs_elements_data_count}")
+            f.put(["this.ObjectLookup.Pairs.Elements.Data#max"], "${this.object_lookup_pairs_elements_data_room}")
+            f.put(["this.ObjectLookup.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.object_lookup_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.ObjectLookup.Pairs.Elements.AllocationFlags.NumBits"], "${this.object_lookup_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.ObjectLookup.Pairs.Elements.AllocationFlags.MaxBits"], "${this.object_lookup_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.ObjectLookup.Pairs.Elements.FirstFreeIndex"], "${this.object_lookup_pairs_elements_first_free_index}")
+            f.put(["this.ObjectLookup.Pairs.Elements.NumFreeIndices"], "${this.object_lookup_pairs_elements_num_free_indices}")
+            f.give("-")
+        }
+        "FObjectReplicator::PostReceivedBunch" => {
+            let this = Nl_FObjectReplicator {  }
+            f_object_replicator_post_received_bunch(this, mut f.heard)
+            f.give("-")
+        }
+        "FParallelNetConnectionTask::PreparePriorityLists" => {
+            let this = Nl_FParallelNetConnectionTask { connection: f.thing(["this.Connection"]) }
+            let n1_0 = Nl_UNetConnection {}
+            let n1_6 = Nl_TArray_AActor_TSizedDefaultAllocator_32 {}
+            let n1_8 = Nl_TArray_AActor_TSizedDefaultAllocator_32 {}
+            let n16_32 = Nl_AActor {}
+            let n13_28 = Nl_TSetElement_AActor {}
+            let n13_34 = Nl_TSetElement_AActor {}
+            let n23_33 = Nl_AActor {}
+            let e_22_31 = Nl_AActor {}
+            let n21_29 = Nl_AActor {}
+            let n24_35 = Nl_AActor {}
+            let arr_1362_u64: Vec<u64> = []
+            f_parallel_net_connection_task_prepare_priority_lists(this, n1_0, n1_6, n1_8, n16_32, n13_28, n13_34, n23_33, e_22_31, n21_29, n24_35, arr_1362_u64, mut f.heard)
+            f.give("-")
+        }
+        "FRepLayout::ReadProperty" => {
+            let this = Nl_FRepLayout {  }
+            let given = f_rep_layout_read_property(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRepLayout::SendProperties" => {
+            let this = Nl_FRepLayout {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg6 = f.thing(["arg5"])
+            let n13_79427224 = Nl_TConsoleVariableData_int {}
+            let arg6_obj = Nl_UActorChannel {}
+            f_rep_layout_send_properties(this, arg1, arg2, arg6, n13_79427224, arg6_obj, mut f.heard)
+            f.give("-")
+        }
+        "FRepLayout::UpdateUnmappedObjects_r" => {
+            let this = Nl_FRepLayout {  }
+            f_rep_layout_update_unmapped_objects_r(this, f.heard)
+            f.give("-")
+        }
+        "UActorChannel::PostReceivedNak_Range" => {
+            let this = Nl_UActorChannel {  }
+            u_actor_channel_post_received_nak_range(this, f.heard)
+            f.give("-")
+        }
+        "UNetConnection::CreateChannel" => {
+            let this = Nl_UNetConnection { open_channels_count: f.number(["this.OpenChannels#num"]).to_i32(), open_channels_room: f.number(["this.OpenChannels#max"]).to_i32(), open_channels_data: f.number(["this.OpenChannels#data"]), out_lag_time: f.number(["this.OutLagTime"]) }
+            let obj_0 = Nl_AActor {}
+            let n16_2 = Nl_FGraphEvent {}
+            let n19_4 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let given = u_net_connection_create_channel(mut this, obj_0, n16_2, n19_4, mut f.heard)
+            f.put(["this.OpenChannels#data"], f.heard.thing(this.open_channels_data))
+            f.put(["this.OpenChannels#num"], "${this.open_channels_count}")
+            f.put(["this.OpenChannels#max"], "${this.open_channels_room}")
+            f.give(f.heard.thing(given))
+        }
+        "UNetConnection::InitConnection" => {
+            let this = Nl_UNetConnection { url_op_count: f.number(["this.URL.Op#num"]).to_i32(), configured_internet_speed: f.number(["this.ConfiguredInternetSpeed"]).to_i32(), configured_lan_speed: f.number(["this.ConfiguredLanSpeed"]).to_i32(), url_op_data: f.thing(["this.URL.Op#data"]), net_cache_shared_reference_count_reference_controller: f.thing(["this.NetCache.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg4 = f.number(["arg3"])
+            let arg1_obj = Nl_UNetDriver { guid_cache_shared_reference_count_reference_controller: f.thing(["arg0*.GuidCache.SharedReferenceCount.ReferenceController"]) }
+            let n2_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_1 = Nl_FString {}
+            let n1_14 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_net_connection_init_connection(mut this, arg1, arg2, arg4, arg1_obj, n2_6, n1_1, n1_14, mut f.heard)
+            f.put(["this.CurrentNetSpeed"], "${this.current_net_speed}")
+            f.put(["this.Driver"], f.heard.thing(this.driver))
+            f.put(["this.PackageMap"], f.heard.thing(this.package_map))
+            f.put(["this.NetCache.Object"], f.heard.thing(this.net_cache_object))
+            f.put(["this.NetCache.SharedReferenceCount.ReferenceController"], f.heard.thing(this.net_cache_shared_reference_count_reference_controller))
+            f.put(["this.MaxPacket"], "${this.max_packet}")
+            f.put(["this.State"], "${this.state}")
+            f.put(["this.PacketOverhead"], "${this.packet_overhead}")
+            f.give("-")
+        }
+        "UNetConnection::ReceivedNak" => {
+            let this = Nl_UNetConnection {  }
+            u_net_connection_received_nak(this, mut f.heard)
+            f.give("-")
+        }
+        "UNetConnection::Serialize" => {
+            let this = Nl_UNetConnection { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), url_host_count: f.number(["this.URL.Host#num"]).to_i32(), url_host_room: f.number(["this.URL.Host#max"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_UClass {}
+            let arg1_obj = Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = Nl_UObject {}
+            let n13_5 = Nl_UObject {}
+            let n13_18 = Nl_UStruct {}
+            u_net_connection_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_5, n13_18, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("-")
+        }
+        "UNetDriver::DrawNetDriverDebug" => {
+            let this = Nl_UNetDriver { server_connection: f.thing(["this.ServerConnection"]), client_connections_count: f.number(["this.ClientConnections#num"]).to_i32(), world: f.thing(["this.World"]), guid_cache_shared_reference_count_reference_controller: f.number(["this.GuidCache.SharedReferenceCount.ReferenceController"]), connection_timeout_to_server: f.f32(["this.ConnectionTimeoutToServer"]), require_engine_version_match: f.bool(["this.RequireEngineVersionMatch"]) }
+            let n1_2 = Nl_UNetConnection {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let arr_485_u64: Vec<u64> = []
+            let arr_689_u64: Vec<u64> = []
+            u_net_driver_draw_net_driver_debug(this, n1_2, engine, arr_485_u64, arr_689_u64, mut f.heard)
+            f.give("-")
+        }
+        "UNetDriver::InitConnectionClass" => {
+            let this = Nl_UNetDriver { net_connection_class: f.thing(["this.NetConnectionClass"]), net_connection_class_name_count: f.number(["this.NetConnectionClassName#num"]).to_i32(), net_connection_class_name_data: f.thing(["this.NetConnectionClassName#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_2 = Nl_Wchar_t {}
+            let given = u_net_driver_init_connection_class(mut this, arg3, n1_2, mut f.heard)
+            f.put(["this.NetConnectionClass"], f.heard.thing(this.net_connection_class))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UNetDriver::ProcessRemoteFunction" => {
+            let this = Nl_UNetDriver {  }
+            u_net_driver_process_remote_function(this, f.heard)
+            f.give("-")
+        }
+        "UPackageMapClient::SerializeNewActor" => {
+            let this = Nl_UPackageMapClient {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FArchive { ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_error: f.bool(["arg0*.ArIsError"]) }
+            let given = u_package_map_client_serialize_new_actor(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UVoiceChannel::CleanUp" => {
+            let this = Nl_UVoiceChannel { voice_packets_room: f.number(["this.VoicePackets#max"]).to_i32(), voice_packets_data: f.number(["this.VoicePackets#data"]), in_partial_bunch: f.thing(["this.InPartialBunch"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_44 = Nl_FInBunch {}
+            let n32_46 = Nl_FCustomVersionContainer {}
+            u_voice_channel_clean_up(mut this, arg1, n1_44, n32_46, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.InPartialBunch"], f.heard.thing(this.in_partial_bunch))
+            f.put(["this.VoicePackets#data"], f.heard.thing(this.voice_packets_data))
+            f.put(["this.VoicePackets#num"], "${this.voice_packets_count}")
+            f.put(["this.VoicePackets#max"], "${this.voice_packets_room}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

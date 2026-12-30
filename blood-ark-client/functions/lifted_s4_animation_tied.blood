@@ -1,0 +1,381 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_animation".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_animation_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AEFConstantKeyLerp<1>::GetBoneAtomScale" => {
+            let this = Nl_AEFConstantKeyLerp_1 {  }
+            aef_constant_key_lerp_1_get_bone_atom_scale(this, f.heard)
+            f.give("-")
+        }
+        "AEFConstantKeyLerp<2>::GetPoseRotations" => {
+            let this = Nl_AEFConstantKeyLerp_2 {  }
+            aef_constant_key_lerp_2_get_pose_rotations(this, f.heard)
+            f.give("-")
+        }
+        "AEFConstantKeyLerp<5>::GetBoneAtomScale" => {
+            let this = Nl_AEFConstantKeyLerp_5 {  }
+            aef_constant_key_lerp_5_get_bone_atom_scale(this, f.heard)
+            f.give("-")
+        }
+        "AEFConstantKeyLerp<6>::GetPoseScales" => {
+            let this = Nl_AEFConstantKeyLerp_6 {  }
+            aef_constant_key_lerp_6_get_pose_scales(this, f.heard)
+            f.give("-")
+        }
+        "AEFPerTrackCompressionCodec::GetBoneAtom" => {
+            let this = Nl_AEFPerTrackCompressionCodec {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let xmm3 = f.number(["xmm3"])
+            let arg2_obj = Nl_UAnimSequence { compressed_scale_offsets_offset_data_count: f.number(["arg1*.CompressedScaleOffsets.OffsetData#num"]).to_i32(), compressed_scale_offsets_strip_size: f.number(["arg1*.CompressedScaleOffsets.StripSize"]).to_i32() }
+            let arr_94_i32: Vec<i32> = []
+            let arr_821_i32: Vec<i32> = []
+            aef_per_track_compression_codec_get_bone_atom(this, arg1, arg2, arg3, xmm3, arg2_obj, arr_94_i32, arr_821_i32, mut f.heard)
+            f.give("-")
+        }
+        "AEFVariableKeyLerp<0>::GetPoseRotations" => {
+            let this = Nl_AEFVariableKeyLerp_0 {  }
+            aef_variable_key_lerp_0_get_pose_rotations(this, f.heard)
+            f.give("-")
+        }
+        "AEFVariableKeyLerp<2>::GetBoneAtomScale" => {
+            let this = Nl_AEFVariableKeyLerp_2 {  }
+            aef_variable_key_lerp_2_get_bone_atom_scale(this, f.heard)
+            f.give("-")
+        }
+        "AEFVariableKeyLerp<3>::GetPoseRotations" => {
+            let this = Nl_AEFVariableKeyLerp_3 {  }
+            aef_variable_key_lerp_3_get_pose_rotations(this, f.heard)
+            f.give("-")
+        }
+        "AEFVariableKeyLerp<4>::GetPoseTranslations" => {
+            let this = Nl_AEFVariableKeyLerp_4 {  }
+            aef_variable_key_lerp_4_get_pose_translations(this, f.heard)
+            f.give("-")
+        }
+        "AEFVariableKeyLerp<6>::GetBoneAtomScale" => {
+            let this = Nl_AEFVariableKeyLerp_6 {  }
+            aef_variable_key_lerp_6_get_bone_atom_scale(this, f.heard)
+            f.give("-")
+        }
+        "FA2CSPose::GetLocalSpaceTransform" => {
+            let this = Nl_FA2CSPose { bones_data: f.thing(["this.Bones#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_162_u8: Vec<u8> = []
+            let arr_215_i32: Vec<i32> = []
+            let given = fa2_cs_pose_get_local_space_transform(this, arg1, arg2, arr_162_u8, arr_215_i32, mut f.heard)
+            f.give("${given}")
+        }
+        "FAnimMontageInstance::SetNextSectionID" => {
+            let this = Nl_FAnimMontageInstance { prev_sections_count: f.number(["this.PrevSections#num"]).to_i32(), next_sections_count: f.number(["this.NextSections#num"]).to_i32(), next_sections_data: f.thing(["this.NextSections#data"]), b_playing: f.bool(["this.bPlaying"]), montage: f.thing(["this.Montage"]), desired_weight: f.f32(["this.DesiredWeight"]), blend_time: f.f32(["this.BlendTime"]), default_blend_time_multiplier: f.f32(["this.DefaultBlendTimeMultiplier"]) }
+            let arr_99 = Nl_Int {}
+            let n1_5 = Nl_UAnimMontage {}
+            let arr_99_i32: Vec<i32> = []
+            let given = f_anim_montage_instance_set_next_section_id(mut this, arr_99, n1_5, arr_99_i32, mut f.heard)
+            f.put(["this.DesiredWeight"], f.heard.f32(this.desired_weight))
+            f.put(["this.BlendTime"], f.heard.f32(this.blend_time))
+            f.put(["this.bPlaying"], if this.b_playing { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FAnimNode_Base::GatherDebugData" => {
+            let this = Nl_FAnimNode_Base { evaluate_graph_exposed_inputs_bound_function: f.number(["this.EvaluateGraphExposedInputs.BoundFunction"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FNodeDebugData { node_chain_count: f.number(["arg0*.NodeChain#num"]).to_i32(), node_chain_room: f.number(["arg0*.NodeChain#max"]).to_i32(), node_chain_data: f.thing(["arg0*.NodeChain#data"]) }
+            let arr_293_i32: Vec<i32> = []
+            let arr_683_u64: Vec<u64> = []
+            let arr_772_u64: Vec<u64> = []
+            f_anim_node_base_gather_debug_data(this, arg1, arg1_obj, arr_293_i32, arr_683_u64, arr_772_u64, mut f.heard)
+            f.give("-")
+        }
+        "FAnimNode_Root::Update" => {
+            let this = Nl_FAnimNode_Root { result_b_processed: f.bool(["this.Result.bProcessed"]), evaluate_graph_exposed_inputs_bound_function: f.number(["this.EvaluateGraphExposedInputs.BoundFunction"]), result_linked_node: f.thing(["this.Result.LinkedNode"]) }
+            let n2_1 = Nl_UAnimInstance {}
+            let arg1_obj = Nl_FAnimationUpdateContext { anim_instance: f.thing(["arg0*.AnimInstance"]) }
+            f_anim_node_root_update(mut this, n2_1, arg1_obj, mut f.heard)
+            f.put(["this.Result.bProcessed"], if this.result_b_processed { "T" } else { "F" })
+            f.give("-")
+        }
+        "FAnimNode_SaveCachedPose::CacheBones" => {
+            let this = Nl_FAnimNode_SaveCachedPose { last_cache_bones_context_counter: f.number(["this.LastCacheBonesContextCounter"]).to_i16(), pose_b_processed: f.bool(["this.Pose.bProcessed"]), pose_linked_node: f.thing(["this.Pose.LinkedNode"]) }
+            let arg1 = f.thing(["arg0"])
+            f_anim_node_save_cached_pose_cache_bones(mut this, arg1, mut f.heard)
+            f.put(["this.LastCacheBonesContextCounter"], "${this.last_cache_bones_context_counter}")
+            f.put(["this.Pose.bProcessed"], if this.pose_b_processed { "T" } else { "F" })
+            f.give("-")
+        }
+        "FAnimNode_SkeletalControlBase::CacheBones" => {
+            let this = Nl_FAnimNode_SkeletalControlBase { component_pose_b_processed: f.bool(["this.ComponentPose.bProcessed"]), component_pose_linked_node: f.thing(["this.ComponentPose.LinkedNode"]) }
+            f_anim_node_skeletal_control_base_cache_bones(mut this, mut f.heard)
+            f.put(["this.ComponentPose.bProcessed"], if this.component_pose_b_processed { "T" } else { "F" })
+            f.give("-")
+        }
+        "FAnimNode_StateMachine::GetStateIndex" => {
+            let this = Nl_FAnimNode_StateMachine {  }
+            let n1_0 = Nl_FBakedAnimationStateMachine {}
+            let given = f_anim_node_state_machine_get_state_index(this, n1_0, f.heard)
+            f.give("${given}")
+        }
+        "FAnimNode_StateMachine::UpdateState" => {
+            let this = Nl_FAnimNode_StateMachine { private_machine_description: f.thing(["this.PRIVATE_MachineDescription"]), states_updated_data: f.thing(["this.StatesUpdated#data"]), states_updated_room: f.number(["this.StatesUpdated#max"]).to_i32(), states_updated_count: f.number(["this.StatesUpdated#num"]).to_i32(), state_pose_links_data: f.thing(["this.StatePoseLinks#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_2 = Nl_FBakedAnimationStateMachine {}
+            let arr_285_bool: Vec<bool> = []
+            let arr_679_bool: Vec<bool> = []
+            let arr_679_u64: Vec<u64> = []
+            f_anim_node_state_machine_update_state(mut this, arg1, arg2, n1_2, arr_285_bool, arr_679_bool, arr_679_u64, mut f.heard)
+            f.put(["this.StatesUpdated#data"], f.heard.thing(this.states_updated_data))
+            f.put(["this.StatesUpdated#num"], "${this.states_updated_count}")
+            f.put(["this.StatesUpdated#max"], "${this.states_updated_room}")
+            f.give("-")
+        }
+        "FAnimNode_WheelHandler::EvaluateBoneTransforms" => {
+            let this = Nl_FAnimNode_WheelHandler {  }
+            f_anim_node_wheel_handler_evaluate_bone_transforms(this, f.heard)
+            f.give("-")
+        }
+        "FAnimationRuntime::BlendLocalPosesPerBoneWeights" => {
+            let this = Nl_FAnimationRuntime {  }
+            f_animation_runtime_blend_local_poses_per_bone_weights(this, f.heard)
+            f.give("-")
+        }
+        "FAnimationRuntime::CreateMaskWeights" => {
+            let this = Nl_FAnimationRuntime {  }
+            let arg4 = f.number(["arg4"])
+            f_animation_runtime_create_mask_weights(this, arg4, mut f.heard)
+            f.give("-")
+        }
+        "FFIRFilterTimeBased::CalculateFilteredOutput" => {
+            let this = Nl_FFIRFilterTimeBased { filter_window_count: f.number(["this.FilterWindow#num"]).to_i32() }
+            let given = ffir_filter_time_based_calculate_filtered_output(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "FParallelAnimationCompletionTask::DoTask" => {
+            let this = Nl_FParallelAnimationCompletionTask {  }
+            f_parallel_animation_completion_task_do_task(this, mut f.heard)
+            f.give("-")
+        }
+        "FReferenceSkeleton::BoneIsChildOf" => {
+            let this = Nl_FReferenceSkeleton {  }
+            let arg1 = f.thing(["arg0"])
+            let given = f_reference_skeleton_bone_is_child_of(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UAnimBlueprintGeneratedClass::PurgeClass" => {
+            let this = Nl_UAnimBlueprintGeneratedClass { class_reps_room: f.number(["this.ClassReps#max"]).to_i32(), class_reps_data: f.number(["this.ClassReps#data"]), net_fields_room: f.number(["this.NetFields#max"]).to_i32(), net_fields_data: f.number(["this.NetFields#data"]), interfaces_room: f.number(["this.Interfaces#max"]).to_i32(), interfaces_data: f.number(["this.Interfaces#data"]), native_function_lookup_table_room: f.number(["this.NativeFunctionLookupTable#max"]).to_i32(), native_function_lookup_table_data: f.number(["this.NativeFunctionLookupTable#data"]), script_room: f.number(["this.Script#max"]).to_i32(), script_data: f.number(["this.Script#data"]), script_object_references_room: f.number(["this.ScriptObjectReferences#max"]).to_i32(), script_object_references_data: f.number(["this.ScriptObjectReferences#data"]), func_map_pairs_elements_data_room: f.number(["this.FuncMap.Pairs.Elements.Data#max"]).to_i32(), func_map_pairs_elements_data_data: f.number(["this.FuncMap.Pairs.Elements.Data#data"]), func_map_pairs_elements_allocation_flags_max_bits: f.number(["this.FuncMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), func_map_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.FuncMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), anim_notifies_room: f.number(["this.AnimNotifies#max"]).to_i32(), anim_notifies_data: f.number(["this.AnimNotifies#data"]), baked_state_machines_room: f.number(["this.BakedStateMachines#max"]).to_i32(), baked_state_machines_data: f.number(["this.BakedStateMachines#data"]), func_map_pairs_hash_size: f.number(["this.FuncMap.Pairs.HashSize"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg2"])
+            u_anim_blueprint_generated_class_purge_class(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.SuperStruct"], f.heard.thing(this.super_struct))
+            f.put(["this.Children"], f.heard.thing(this.children))
+            f.put(["this.Script#data"], f.heard.thing(this.script_data))
+            f.put(["this.Script#num"], "${this.script_count}")
+            f.put(["this.Script#max"], "${this.script_room}")
+            f.put(["this.MinAlignment"], "${this.min_alignment}")
+            f.put(["this.PropertyLink"], f.heard.thing(this.property_link))
+            f.put(["this.RefLink"], f.heard.thing(this.ref_link))
+            f.put(["this.DestructorLink"], f.heard.thing(this.destructor_link))
+            f.put(["this.ScriptObjectReferences#data"], f.heard.thing(this.script_object_references_data))
+            f.put(["this.ScriptObjectReferences#num"], "${this.script_object_references_count}")
+            f.put(["this.ScriptObjectReferences#max"], "${this.script_object_references_room}")
+            f.put(["this.ClassFlags"], "${this.class_flags}")
+            f.put(["this.ClassCastFlags"], "${this.class_cast_flags}")
+            f.put(["this.ClassUnique"], "${this.class_unique}")
+            f.put(["this.ClassReps#data"], f.heard.thing(this.class_reps_data))
+            f.put(["this.ClassReps#num"], "${this.class_reps_count}")
+            f.put(["this.ClassReps#max"], "${this.class_reps_room}")
+            f.put(["this.NetFields#data"], f.heard.thing(this.net_fields_data))
+            f.put(["this.NetFields#num"], "${this.net_fields_count}")
+            f.put(["this.NetFields#max"], "${this.net_fields_room}")
+            f.put(["this.ClassDefaultObject"], f.heard.thing(this.class_default_object))
+            f.put(["this.FuncMap.Pairs.Elements.Data#data"], f.heard.thing(this.func_map_pairs_elements_data_data))
+            f.put(["this.FuncMap.Pairs.Elements.Data#num"], "${this.func_map_pairs_elements_data_count}")
+            f.put(["this.FuncMap.Pairs.Elements.Data#max"], "${this.func_map_pairs_elements_data_room}")
+            f.put(["this.FuncMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.func_map_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.FuncMap.Pairs.Elements.AllocationFlags.NumBits"], "${this.func_map_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.FuncMap.Pairs.Elements.AllocationFlags.MaxBits"], "${this.func_map_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.FuncMap.Pairs.Elements.FirstFreeIndex"], "${this.func_map_pairs_elements_first_free_index}")
+            f.put(["this.FuncMap.Pairs.Elements.NumFreeIndices"], "${this.func_map_pairs_elements_num_free_indices}")
+            f.put(["this.Interfaces#data"], f.heard.thing(this.interfaces_data))
+            f.put(["this.Interfaces#num"], "${this.interfaces_count}")
+            f.put(["this.Interfaces#max"], "${this.interfaces_room}")
+            f.put(["this.NativeFunctionLookupTable#data"], f.heard.thing(this.native_function_lookup_table_data))
+            f.put(["this.NativeFunctionLookupTable#num"], "${this.native_function_lookup_table_count}")
+            f.put(["this.NativeFunctionLookupTable#max"], "${this.native_function_lookup_table_room}")
+            f.put(["this.BakedStateMachines#data"], f.heard.thing(this.baked_state_machines_data))
+            f.put(["this.BakedStateMachines#num"], "${this.baked_state_machines_count}")
+            f.put(["this.BakedStateMachines#max"], "${this.baked_state_machines_room}")
+            f.put(["this.TargetSkeleton"], f.heard.thing(this.target_skeleton))
+            f.put(["this.AnimNotifies#data"], f.heard.thing(this.anim_notifies_data))
+            f.put(["this.AnimNotifies#num"], "${this.anim_notifies_count}")
+            f.put(["this.AnimNotifies#max"], "${this.anim_notifies_room}")
+            f.give("-")
+        }
+        "UAnimInstance::GetCurrentStateElapsedTime" => {
+            let this = Nl_UAnimInstance { class: f.thing(["this.Class"]), morph_target_curves_pairs_elements_first_free_index: f.number(["this.MorphTargetCurves.Pairs.Elements.FirstFreeIndex"]).to_i32(), sync_groups_data: f.number(["this.SyncGroups#data"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_UClass {}
+            let arr_3_u32: Vec<u32> = []
+            let given = u_anim_instance_get_current_state_elapsed_time(this, arg1, n1_0, arr_3_u32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UAnimInstance::Montage_IsPlaying" => {
+            let this = Nl_UAnimInstance { active_montages_map_pairs_hash_size: f.number(["this.ActiveMontagesMap.Pairs.HashSize"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_elements_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Elements.Data#data"]), montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32(), montage_instances_data: f.thing(["this.MontageInstances#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let n1_12 = Nl_FAnimMontageInstance {}
+            let n18_13 = Nl_FAnimMontageInstance {}
+            let e_15_4 = Nl_FAnimMontageInstance {}
+            let n16_5 = Nl_UAnimMontage {}
+            let arg1_obj = Nl_UAnimMontage { rate_scale: f.f32(["arg0*.RateScale"]) }
+            let arr_3_u32: Vec<u32> = []
+            let arr_99_u32: Vec<u32> = []
+            let arr_430_u64: Vec<u64> = []
+            let given = u_anim_instance_montage_is_playing(this, arg1, xmm2, n1_12, n18_13, e_15_4, n16_5, arg1_obj, arr_3_u32, arr_99_u32, arr_430_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UAnimInstance::Montage_Stop" => {
+            let this = Nl_UAnimInstance { active_montages_map_pairs_hash_size: f.number(["this.ActiveMontagesMap.Pairs.HashSize"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_elements_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Elements.Data#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let e_15_4 = Nl_FAnimMontageInstance {}
+            let n19_14 = Nl_FAnimMontageInstance {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_88_u32: Vec<u32> = []
+            let arr_419_u64: Vec<u64> = []
+            u_anim_instance_montage_stop(this, arg2, xmm1, e_15_4, n19_14, arr_3_u32, arr_88_u32, arr_419_u64, mut f.heard)
+            f.give("-")
+        }
+        "UAnimInstance::StopAllMontages" => {
+            let this = Nl_UAnimInstance {  }
+            u_anim_instance_stop_all_montages(this, f.heard)
+            f.give("-")
+        }
+        "UAnimMontage::GetAnimCompositeSection" => {
+            let this = Nl_UAnimMontage { composite_sections_data: f.thing(["this.CompositeSections#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_anim_montage_get_anim_composite_section(this, arg1, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAnimSingleNodeInstance::SetAnimationAsset" => {
+            let this = Nl_UAnimSingleNodeInstance { outer: f.thing(["this.Outer"]), current_asset: f.thing(["this.CurrentAsset"]), current_skeleton: f.thing(["this.CurrentSkeleton"]), delta_time_deprecated: f.f32(["this.DeltaTime_DEPRECATED"]), b_playing: f.bool(["this.bPlaying"]), b_reverse: f.bool(["this.bReverse"]), active_slot_weights_pairs_elements_data_count: f.number(["this.ActiveSlotWeights.Pairs.Elements.Data#num"]).to_i32(), active_slot_weights_pairs_elements_data_room: f.number(["this.ActiveSlotWeights.Pairs.Elements.Data#max"]).to_i32(), active_slot_weights_pairs_elements_data_data: f.number(["this.ActiveSlotWeights.Pairs.Elements.Data#data"]), active_slot_weights_pairs_elements_first_free_index: f.number(["this.ActiveSlotWeights.Pairs.Elements.FirstFreeIndex"]).to_i32(), active_slot_weights_pairs_elements_num_free_indices: f.number(["this.ActiveSlotWeights.Pairs.Elements.NumFreeIndices"]).to_i32(), active_slot_weights_pairs_elements_allocation_flags_num_bits: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), active_slot_weights_pairs_elements_allocation_flags_max_bits: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), active_slot_weights_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.ActiveSlotWeights.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32(), b_looping: f.bool(["this.bLooping"]), on_montage_ended_invocation_list_count: f.number(["this.OnMontageEnded.InvocationList#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg2"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = Nl_UAnimationAsset { skeleton: f.thing(["arg0*.Skeleton"]), class: f.thing(["arg0*.Class"]) }
+            let n1_832 = Nl_UAnimMontage {}
+            let n14_17 = Nl_FCompositeSection {}
+            let arg1_obj_u_anim_montage = Nl_UAnimMontage { composite_sections_count: f.number(["arg0*.CompositeSections#num"]).to_i32(), composite_sections_data: f.thing(["arg0*.CompositeSections#data"]) }
+            let n2_20 = Nl_FCompositeSection {}
+            let arr_1397 = Nl_FCompositeSection {}
+            let arr_1494 = Nl_FCompositeSection {}
+            u_anim_single_node_instance_set_animation_asset(mut this, arg1, arg2, arg3, xmm3, arg1_obj, n1_832, n14_17, arg1_obj_u_anim_montage, n2_20, arr_1397, arr_1494, mut f.heard)
+            f.put(["this.ActiveSlotWeights.Pairs.Elements.Data#data"], f.heard.thing(this.active_slot_weights_pairs_elements_data_data))
+            f.put(["this.ActiveSlotWeights.Pairs.Elements.Data#num"], "${this.active_slot_weights_pairs_elements_data_count}")
+            f.put(["this.ActiveSlotWeights.Pairs.Elements.Data#max"], "${this.active_slot_weights_pairs_elements_data_room}")
+            f.give("-")
+        }
+        "UBlendSpace1D::SnapToBorder" => {
+            let this = Nl_UBlendSpace1D {  }
+            u_blend_space1_d_snap_to_border(this, f.heard)
+            f.give("-")
+        }
+        "UBlendSpaceBase::GetSamplesFromBlendInput" => {
+            let this = Nl_UBlendSpaceBase { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let given = u_blend_space_base_get_samples_from_blend_input(this, arg1, arg2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UBlendSpaceBase::TickAssetPlayerInstance" => {
+            let this = Nl_UBlendSpaceBase { blend_parameters_0_display_name_data: f.number(["this.BlendParameters.0.DisplayName#data"]), blend_parameters_1_min: f.f32(["this.BlendParameters.1.Min"]) }
+            let arg1_obj = Nl_FAnimTickRecord { blend_filter: f.thing(["arg0*.BlendFilter"]), blend_space_position_x: f.f32(["arg0*.BlendSpacePosition.X"]), blend_space_position_y: f.f32(["arg0*.BlendSpacePosition.Y"]), blend_space_position_z: f.f32(["arg0*.BlendSpacePosition.Z"]) }
+            let arg3_obj = Nl_FAnimAssetTickContext { delta_time: f.f32(["arg2*.DeltaTime"]) }
+            let n2_0 = Nl_FBlendFilter {}
+            let n14_18 = Nl_FFilterData {}
+            let arr_198_f32: Vec<f32> = []
+            let arr_2786_f32: Vec<f32> = []
+            let arr_5283_f32: Vec<f32> = []
+            u_blend_space_base_tick_asset_player_instance(this, arg1_obj, arg3_obj, n2_0, n14_18, arr_198_f32, arr_2786_f32, arr_5283_f32, mut f.heard)
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Construct" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator {  }
+            let arg1 = f.thing(["arg0"])
+            u_script_struct_t_cpp_struct_ops_f_anim_node_transition_pose_evaluator_construct(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCompressedTrack>::Copy" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FCompressedTrack {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_compressed_track_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FStateMachineDebugData>::Construct" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FStateMachineDebugData {  }
+            let arg1 = f.thing(["arg0"])
+            u_script_struct_t_cpp_struct_ops_f_state_machine_debug_data_construct(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "USkeleton::BuildLinkup" => {
+            let this = Nl_USkeleton { linkup_cache_count: f.number(["this.LinkupCache#num"]).to_i32(), linkup_cache_room: f.number(["this.LinkupCache#max"]).to_i32(), linkup_cache_data: f.number(["this.LinkupCache#data"]), skel_mesh2_linkup_cache_pairs_elements_num_free_indices: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.NumFreeIndices"]).to_i32(), skel_mesh2_linkup_cache_pairs_elements_data_count: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.Data#num"]).to_i32(), skel_mesh2_linkup_cache_pairs_elements_data_room: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.Data#max"]).to_i32(), skel_mesh2_linkup_cache_pairs_elements_data_data: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.Data#data"]), skel_mesh2_linkup_cache_pairs_elements_allocation_flags_num_bits: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), skel_mesh2_linkup_cache_pairs_elements_allocation_flags_max_bits: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), skel_mesh2_linkup_cache_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.SkelMesh2LinkupCache.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), skel_mesh2_linkup_cache_pairs_elements_first_free_index: f.number(["this.SkelMesh2LinkupCache.Pairs.Elements.FirstFreeIndex"]).to_i32(), skel_mesh2_linkup_cache_pairs_hash_size: f.number(["this.SkelMesh2LinkupCache.Pairs.HashSize"]).to_i32(), skel_mesh2_linkup_cache_pairs_hash_secondary_data_data: f.thing(["this.SkelMesh2LinkupCache.Pairs.Hash.SecondaryData.Data"]), skel_mesh2_linkup_cache_pairs_hash_inline_data_0: f.number(["this.SkelMesh2LinkupCache.Pairs.Hash.InlineData.0"]).to_i32(), reference_skeleton_ref_bone_info_count: f.number(["this.ReferenceSkeleton.RefBoneInfo#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_26 = Nl_FSetElementId {}
+            let arg1_obj = Nl_USkeletalMesh { ref_skeleton_ref_bone_info_count: f.number(["arg0*.RefSkeleton.RefBoneInfo#num"]).to_i32(), internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arr_5518_i32: Vec<i32> = []
+            let arr_3578_u64: Vec<u64> = []
+            let arr_3745_u64: Vec<u64> = []
+            let arr_4845_u64: Vec<u64> = []
+            let arr_5624_u32: Vec<u32> = []
+            let arr_7710_u32: Vec<u32> = []
+            let given = u_skeleton_build_linkup(mut this, arg1, arg3, n1_26, arg1_obj, arr_5518_i32, arr_3578_u64, arr_3745_u64, arr_4845_u64, arr_5624_u32, arr_7710_u32, mut f.heard)
+            f.put(["this.LinkupCache#data"], f.heard.thing(this.linkup_cache_data))
+            f.put(["this.LinkupCache#num"], "${this.linkup_cache_count}")
+            f.put(["this.LinkupCache#max"], "${this.linkup_cache_room}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.Data#data"], f.heard.thing(this.skel_mesh2_linkup_cache_pairs_elements_data_data))
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.Data#num"], "${this.skel_mesh2_linkup_cache_pairs_elements_data_count}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.Data#max"], "${this.skel_mesh2_linkup_cache_pairs_elements_data_room}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.skel_mesh2_linkup_cache_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.AllocationFlags.NumBits"], "${this.skel_mesh2_linkup_cache_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.AllocationFlags.MaxBits"], "${this.skel_mesh2_linkup_cache_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.FirstFreeIndex"], "${this.skel_mesh2_linkup_cache_pairs_elements_first_free_index}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Elements.NumFreeIndices"], "${this.skel_mesh2_linkup_cache_pairs_elements_num_free_indices}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.Hash.InlineData.0"], "${this.skel_mesh2_linkup_cache_pairs_hash_inline_data_0}")
+            f.put(["this.SkelMesh2LinkupCache.Pairs.HashSize"], "${this.skel_mesh2_linkup_cache_pairs_hash_size}")
+            f.give("${given}")
+        }
+        "USkinnedMeshComponent::TickComponent" => {
+            let this = Nl_USkinnedMeshComponent { b_force_mesh_object_update: f.bool(["this.bForceMeshObjectUpdate"]), b_force_update_mesh: f.bool(["this.bForceUpdateMesh"]), b_force_update_kinematic: f.bool(["this.bForceUpdateKinematic"]), b_force_tick_pose: f.bool(["this.bForceTickPose"]), b_chart_distance_factor: f.bool(["this.bChartDistanceFactor"]), b_can_highlight_selected_sections: f.bool(["this.bCanHighlightSelectedSections"]), override_ticking_visiblity_mesh: f.thing(["this.OverrideTickingVisiblityMesh"]), last_render_time_ignore_shadow: f.f64(["this.LastRenderTimeIgnoreShadow"]), last_render_time: f.f64(["this.LastRenderTime"]), b_always_update_mesh_for_shadow_rendering: f.bool(["this.bAlwaysUpdateMeshForShadowRendering"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), shadowed_recently_rendered_bounds_scale_multiplier: f.f32(["this.ShadowedRecentlyRenderedBoundsScaleMultiplier"]), bounds_sphere_radius: f.f32(["this.Bounds.SphereRadius"]), b_enable_update_rate_optimizations: f.bool(["this.bEnableUpdateRateOptimizations"]), cached_owner: f.thing(["this.CachedOwner"]), b_display_debug_update_rate_optimizations: f.bool(["this.bDisplayDebugUpdateRateOptimizations"]), anim_update_rate_params_update_rate: f.number(["this.AnimUpdateRateParams.UpdateRate"]).to_i32(), anim_update_rate_params_evaluation_rate: f.number(["this.AnimUpdateRateParams.EvaluationRate"]).to_i32(), anim_update_rate_params_b_interpolate_skipped_frames: f.bool(["this.AnimUpdateRateParams.bInterpolateSkippedFrames"]), anim_update_rate_params_b_skip_evaluation: f.bool(["this.AnimUpdateRateParams.bSkipEvaluation"]), specialized_internal_octree_id_0_element_index: f.number(["this.SpecializedInternalOctreeId.0.ElementIndex"]).to_i32(), anim_update_rate_params_b_skip_update: f.bool(["this.AnimUpdateRateParams.bSkipUpdate"]), mesh_component_update_flag: f.number(["this.MeshComponentUpdateFlag"]).to_u8(), b_force_tick_pose_within_range: f.bool(["this.bForceTickPoseWithinRange"]), force_tick_pose_within_range_squared: f.f32(["this.ForceTickPoseWithinRangeSquared"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]), forced_lod_model: f.number(["this.ForcedLodModel"]).to_i32(), mesh_object: f.thing(["this.MeshObject"]), min_lod_model: f.number(["this.MinLodModel"]).to_i32(), old_predicted_lod_level: f.number(["this.OldPredictedLODLevel"]).to_i32(), b_last_updated_bone_transforms: f.bool(["this.bLastUpdatedBoneTransforms"]), last_physx_sleep_time: f.f32(["this.LastPhysxSleepTime"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_local_updated_bone_transforms_once: f.bool(["this.bLocalUpdatedBoneTransformsOnce"]), skipped_tick_delta_time: f.f32(["this.SkippedTickDeltaTime"]), predicted_lod_level: f.number(["this.PredictedLODLevel"]).to_i32(), max_distance_factor: f.f32(["this.MaxDistanceFactor"]), b_force_wireframe: f.bool(["this.bForceWireframe"]), b_display_bones: f.bool(["this.bDisplayBones"]), b_hide_skin: f.bool(["this.bHideSkin"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]), b_requires_custom_location: f.bool(["this.bRequiresCustomLocation"]), component_to_world_translation_w: f.f32(["this.ComponentToWorld.Translation.W"]), relative_location_x: f.f32(["this.RelativeLocation.X"]), relative_location_y: f.f32(["this.RelativeLocation.Y"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), time_seconds: f.f64(["world.TimeSeconds"]), net_driver: f.thing(["world.NetDriver"]), world_type: f.number(["world.WorldType"]).to_u8() }
+            let n1_23 = Nl_USkinnedMeshComponent {}
+            let n15_33 = Nl_UNetDriver {}
+            let n19_50 = Nl_ULocalPlayer {}
+            let n1_62 = Nl_AActor {}
+            let n21_76 = Nl_APawn {}
+            let n31_95 = Nl_FSkeletalMeshResource {}
+            let n1_94 = Nl_FSkeletalMeshObject {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n49_0 = Nl_UNetDriver {}
+            let n51_0 = Nl_UNetDriver {}
+            let n66_0 = Nl_UNetDriver {}
+            let e_38_4294967295 = Nl_FWorldContext {}
+            let e_37_4294967295 = Nl_FWorldContext {}
+            let arr_8851_u64: Vec<u64> = []
+            let arr_9041_u64: Vec<u64> = []
+            let arr_22749_u64: Vec<u64> = []
+            u_skinned_mesh_component_tick_component(this, arg2, arg3, xmm1, world, n1_23, n15_33, n19_50, n1_62, n21_76, n31_95, n1_94, engine, n49_0, n51_0, n66_0, e_38_4294967295, e_37_4294967295, arr_8851_u64, arr_9041_u64, arr_22749_u64, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

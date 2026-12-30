@@ -1,0 +1,191 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_call_it_sends".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_call_it_sends_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APlayerController::ServerRestartPlayer" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_server_restart_player(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ServerRequestMissionEligibilityCheck" => {
+            let this = Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_server_request_mission_eligibility_check(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallMoveTo" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_server_call_move_to(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ServerInterruptLanding" => {
+            let this = Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_server_interrupt_landing(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::ServerRequestConsumeFuel" => {
+            let this = Nl_APrimalShip {  }
+            a_primal_ship_server_request_consume_fuel(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Server_ToggleHeadlights" => {
+            let this = Nl_APrimalShip {  }
+            a_primal_ship_server_toggle_headlights(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::Server_StopAbilityA" => {
+            let this = Nl_APrimalStingerShip {  }
+            a_primal_stinger_ship_server_stop_ability_a(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponBow::ServerSetPullString" => {
+            let this = Nl_APrimalWeaponBow {  }
+            a_primal_weapon_bow_server_set_pull_string(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCheckDrinkingWater" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_server_check_drinking_water(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerSeatingStructureAction" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_server_seating_structure_action(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::SetCarriedPitchYaw" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_set_carried_pitch_yaw(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerAddItemToArkInventory" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_add_item_to_ark_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCharacterUploadWithItems_UploadItem" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
+            a_shooter_player_controller_server_character_upload_with_items_upload_item(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerDownloadTransferredPlayer" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_download_transferred_player(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerGrindItemInRemoteInventory" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_grind_item_in_remote_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerNotifyEditText" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_server_notify_edit_text(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRemovePassenger" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_remove_passenger(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDownloadPlayerCharacter" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = Nl_FArkTributePlayerData { player_data_bytes_count: f.number(["arg0.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg0.PlayerDataBytes#data"]), player_name_count: f.number(["arg0.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg0.PlayerName#data"]), player_stats_0_count: f.number(["arg0.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg0.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg0.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg0.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg0.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg0.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg0.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg0.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg0.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg0.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg0.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg0.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg0.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg0.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg0.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg0.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg0.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg0.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg0.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg0.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg0.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg0.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg0.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg0.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg0.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg0.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg0.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg0.UploadingServerName#data"]) }
+            a_shooter_player_controller_server_request_download_player_character(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestMyTribeOnlineList" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_my_tribe_online_list(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRespawnAtPoint" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_respawn_at_point(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendArkDataPayloadBegin" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = Nl_FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = Nl_FString {}
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = Nl_FString {}
+            let arg6 = f.thing(["arg5"])
+            a_shooter_player_controller_server_send_ark_data_payload_begin(this, arg3, arg3_obj, arg4, arg4_obj, arg5, arg5_obj, arg6, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStartWeaponFire" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_start_weapon_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferFromRemoteInventory" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_transfer_from_remote_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Server_Ping" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_ping(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerGetPlayerWhiteListedData" => {
+            let this = Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_get_player_white_listed_data(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestLeaveAlliance" => {
+            let this = Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_request_leave_alliance(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestSetTribeGovernment" => {
+            let this = Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_request_set_tribe_government(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerTribeRequestNewAlliance" => {
+            let this = Nl_AShooterPlayerState {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_server_tribe_request_new_alliance(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ServerToggleAccessory" => {
+            let this = Nl_AShooterWeapon {  }
+            a_shooter_weapon_server_toggle_accessory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_FlameThrower::ServerBeginShootFX" => {
+            let this = Nl_AShooterWeapon_FlameThrower {  }
+            a_shooter_weapon_flame_thrower_server_begin_shoot_fx(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::ServerFireProjectileEx" => {
+            let this = Nl_AShooterWeapon_Projectile {  }
+            a_shooter_weapon_projectile_server_fire_projectile_ex(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ServerMoveOldWithRotation" => {
+            let this = Nl_UCharacterMovementComponent { class: f.thing(["this.Class"]) }
+            u_character_movement_component_server_move_old_with_rotation(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ServerSplitItemStack" => {
+            let this = Nl_UPrimalInventoryComponent {  }
+            u_primal_inventory_component_server_split_item_stack(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

@@ -1,0 +1,233 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_call_it_answers".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s7_call_it_answers_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AActor::MulticastDrawDebugArrow" => {
+            let this = Nl_AActor { class: f.thing(["this.Class"]) }
+            a_actor_multicast_draw_debug_arrow(this, mut f.heard)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugPoint" => {
+            let this = Nl_AActor { class: f.thing(["this.Class"]) }
+            a_actor_multicast_draw_debug_point(this, mut f.heard)
+            f.give("-")
+        }
+        "ABasePlayerController::ClientSetSpectatorCamera" => {
+            let this = Nl_ABasePlayerController {  }
+            a_base_player_controller_client_set_spectator_camera(this, mut f.heard)
+            f.give("-")
+        }
+        "AMissionType::MultiMissionStateChange" => {
+            let this = Nl_AMissionType {  }
+            a_mission_type_multi_mission_state_change(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientMutePlayer" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = Nl_FUniqueNetIdRepl { unique_net_id_shared_reference_count_reference_controller: f.thing(["arg0.UniqueNetId.SharedReferenceCount.ReferenceController"]), unique_net_id_object: f.thing(["arg0.UniqueNetId.Object"]) }
+            let n2_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            a_player_controller_client_mute_player(this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientTeamMessage" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_player_controller_client_team_message(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::NetDeactivate" => {
+            let this = Nl_APrimalBuff {  }
+            a_primal_buff_net_deactivate(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientLoadMissionLevels" => {
+            let this = Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_client_load_mission_levels(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::MultiUpdateMissionData_Bool" => {
+            let this = Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_multi_update_mission_data_bool(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientRagdollUpdate" => {
+            let this = Nl_APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_character_client_ragdoll_update(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetOnJumped" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_net_on_jumped(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingPoint" => {
+            let this = Nl_APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_dying_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::FireProjectile" => {
+            let this = Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_SpawnAudioAttached" => {
+            let this = Nl_APrimalShip {  }
+            a_primal_ship_multicast_spawn_audio_attached(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::NetUpdateTeamAndOwnerName" => {
+            let this = Nl_APrimalStructure {  }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_primal_structure_net_update_team_and_owner_name(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTurret::ClientsFireProjectile" => {
+            let this = Nl_APrimalStructureTurret {  }
+            a_primal_structure_turret_clients_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectPoint" => {
+            let this = Nl_APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_hit_effect_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientSetExpectedBase" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_client_set_expected_base(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::NetSimulatedForceUpdateAimedActors" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_net_simulated_force_update_aimed_actors(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientAddItemToArk" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
+            a_shooter_player_controller_client_add_item_to_ark(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientEndReceivingTribeLog" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_end_receiving_tribe_log(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientLoadArkItems" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.thing(["arg1"])
+            a_shooter_player_controller_client_load_ark_items(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyMessageOfTheDay" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_notify_message_of_the_day(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientOnAddedItemsToAllClustersInventory" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_client_on_added_items_to_all_clusters_inventory(this, arg2, arg3, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg5 = f.number(["arg4"])
+            let arg5_obj = Nl_FBPNetExecParams {}
+            a_shooter_player_controller_client_process_item_net_exec_command_unreliable_bp(this, arg5, arg5_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveTribeLog" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_receive_tribe_log(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendArkDataPayloadEnd" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_send_ark_data_payload_end(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetControlRotation" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_set_control_rotation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingActorItems" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_start_receiving_actor_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemCustomData" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = Nl_FCustomItemData { custom_data_strings_count: f.number(["arg2.CustomDataStrings#num"]).to_i32(), custom_data_floats_count: f.number(["arg2.CustomDataFloats#num"]).to_i32(), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]), custom_data_objects_count: f.number(["arg2.CustomDataObjects#num"]).to_i32(), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_classes_count: f.number(["arg2.CustomDataClasses#num"]).to_i32(), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_names_count: f.number(["arg2.CustomDataNames#num"]).to_i32(), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_bytes_byte_arrays_count: f.number(["arg2.CustomDataBytes.ByteArrays#num"]).to_i32(), custom_data_doubles_doubles_count: f.number(["arg2.CustomDataDoubles.Doubles#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]), custom_data_bytes_byte_arrays_data: f.thing(["arg2.CustomDataBytes.ByteArrays#data"]) }
+            a_shooter_player_controller_client_update_item_custom_data(this, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::NotifyTribeWarStatus" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_notify_tribe_war_status(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ClientGetServerOptions" => {
+            let this = Nl_AShooterPlayerState {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = Nl_FServerOptions { max_structures_in_range_count: f.number(["arg0.MaxStructuresInRange#num"]).to_i32(), max_structures_in_range_data: f.thing(["arg0.MaxStructuresInRange#data"]), difficulty_offset_count: f.number(["arg0.DifficultyOffset#num"]).to_i32(), difficulty_offset_data: f.thing(["arg0.DifficultyOffset#data"]), global_voice_chat_count: f.number(["arg0.GlobalVoiceChat#num"]).to_i32(), global_voice_chat_data: f.thing(["arg0.GlobalVoiceChat#data"]), proximity_chat_count: f.number(["arg0.ProximityChat#num"]).to_i32(), proximity_chat_data: f.thing(["arg0.ProximityChat#data"]), no_tribute_downloads_count: f.number(["arg0.NoTributeDownloads#num"]).to_i32(), no_tribute_downloads_data: f.thing(["arg0.NoTributeDownloads#data"]), allow_third_person_player_count: f.number(["arg0.AllowThirdPersonPlayer#num"]).to_i32(), allow_third_person_player_data: f.thing(["arg0.AllowThirdPersonPlayer#data"]), always_notify_player_left_count: f.number(["arg0.AlwaysNotifyPlayerLeft#num"]).to_i32(), always_notify_player_left_data: f.thing(["arg0.AlwaysNotifyPlayerLeft#data"]), dont_always_notify_player_joined_count: f.number(["arg0.DontAlwaysNotifyPlayerJoined#num"]).to_i32(), dont_always_notify_player_joined_data: f.thing(["arg0.DontAlwaysNotifyPlayerJoined#data"]), server_hardcore_count: f.number(["arg0.ServerHardcore#num"]).to_i32(), server_hardcore_data: f.thing(["arg0.ServerHardcore#data"]), server_pve_count: f.number(["arg0.ServerPVE#num"]).to_i32(), server_pve_data: f.thing(["arg0.ServerPVE#data"]), server_crosshair_count: f.number(["arg0.ServerCrosshair#num"]).to_i32(), server_crosshair_data: f.thing(["arg0.ServerCrosshair#data"]), server_force_no_hud_count: f.number(["arg0.ServerForceNoHUD#num"]).to_i32(), server_force_no_hud_data: f.thing(["arg0.ServerForceNoHUD#data"]), show_map_player_location_count: f.number(["arg0.ShowMapPlayerLocation#num"]).to_i32(), show_map_player_location_data: f.thing(["arg0.ShowMapPlayerLocation#data"]), server_password_count: f.number(["arg0.ServerPassword#num"]).to_i32(), server_password_data: f.thing(["arg0.ServerPassword#data"]), server_admin_password_count: f.number(["arg0.ServerAdminPassword#num"]).to_i32(), server_admin_password_data: f.thing(["arg0.ServerAdminPassword#data"]), spectator_password_count: f.number(["arg0.SpectatorPassword#num"]).to_i32(), spectator_password_data: f.thing(["arg0.SpectatorPassword#data"]), day_cycle_speed_scale_count: f.number(["arg0.DayCycleSpeedScale#num"]).to_i32(), day_cycle_speed_scale_data: f.thing(["arg0.DayCycleSpeedScale#data"]), day_time_speed_scale_count: f.number(["arg0.DayTimeSpeedScale#num"]).to_i32(), day_time_speed_scale_data: f.thing(["arg0.DayTimeSpeedScale#data"]), night_time_speed_scale_count: f.number(["arg0.NightTimeSpeedScale#num"]).to_i32(), night_time_speed_scale_data: f.thing(["arg0.NightTimeSpeedScale#data"]), dino_damage_multiplier_count: f.number(["arg0.DinoDamageMultiplier#num"]).to_i32(), dino_damage_multiplier_data: f.thing(["arg0.DinoDamageMultiplier#data"]), player_damage_multiplier_count: f.number(["arg0.PlayerDamageMultiplier#num"]).to_i32(), player_damage_multiplier_data: f.thing(["arg0.PlayerDamageMultiplier#data"]), structure_damage_multiplier_count: f.number(["arg0.StructureDamageMultiplier#num"]).to_i32(), structure_damage_multiplier_data: f.thing(["arg0.StructureDamageMultiplier#data"]), player_resistance_multiplier_count: f.number(["arg0.PlayerResistanceMultiplier#num"]).to_i32(), player_resistance_multiplier_data: f.thing(["arg0.PlayerResistanceMultiplier#data"]), dino_resistance_multiplier_count: f.number(["arg0.DinoResistanceMultiplier#num"]).to_i32(), dino_resistance_multiplier_data: f.thing(["arg0.DinoResistanceMultiplier#data"]), structure_resistance_multiplier_count: f.number(["arg0.StructureResistanceMultiplier#num"]).to_i32(), structure_resistance_multiplier_data: f.thing(["arg0.StructureResistanceMultiplier#data"]), xp_multiplier_count: f.number(["arg0.XPMultiplier#num"]).to_i32(), xp_multiplier_data: f.thing(["arg0.XPMultiplier#data"]), taming_speed_multiplier_count: f.number(["arg0.TamingSpeedMultiplier#num"]).to_i32(), taming_speed_multiplier_data: f.thing(["arg0.TamingSpeedMultiplier#data"]), harvest_amount_multiplier_count: f.number(["arg0.HarvestAmountMultiplier#num"]).to_i32(), harvest_amount_multiplier_data: f.thing(["arg0.HarvestAmountMultiplier#data"]), player_character_water_drain_multiplier_count: f.number(["arg0.PlayerCharacterWaterDrainMultiplier#num"]).to_i32(), player_character_water_drain_multiplier_data: f.thing(["arg0.PlayerCharacterWaterDrainMultiplier#data"]), player_character_food_drain_multiplier_count: f.number(["arg0.PlayerCharacterFoodDrainMultiplier#num"]).to_i32(), player_character_food_drain_multiplier_data: f.thing(["arg0.PlayerCharacterFoodDrainMultiplier#data"]), dino_character_food_drain_multiplier_count: f.number(["arg0.DinoCharacterFoodDrainMultiplier#num"]).to_i32(), dino_character_food_drain_multiplier_data: f.thing(["arg0.DinoCharacterFoodDrainMultiplier#data"]), player_character_stamina_drain_multiplier_count: f.number(["arg0.PlayerCharacterStaminaDrainMultiplier#num"]).to_i32(), player_character_stamina_drain_multiplier_data: f.thing(["arg0.PlayerCharacterStaminaDrainMultiplier#data"]), dino_character_stamina_drain_multiplier_count: f.number(["arg0.DinoCharacterStaminaDrainMultiplier#num"]).to_i32(), dino_character_stamina_drain_multiplier_data: f.thing(["arg0.DinoCharacterStaminaDrainMultiplier#data"]), player_character_health_recovery_multiplier_count: f.number(["arg0.PlayerCharacterHealthRecoveryMultiplier#num"]).to_i32(), player_character_health_recovery_multiplier_data: f.thing(["arg0.PlayerCharacterHealthRecoveryMultiplier#data"]), dino_character_health_recovery_multiplier_count: f.number(["arg0.DinoCharacterHealthRecoveryMultiplier#num"]).to_i32(), dino_character_health_recovery_multiplier_data: f.thing(["arg0.DinoCharacterHealthRecoveryMultiplier#data"]), dino_count_multiplier_count: f.number(["arg0.DinoCountMultiplier#num"]).to_i32(), dino_count_multiplier_data: f.thing(["arg0.DinoCountMultiplier#data"]), harvest_health_multiplier_count: f.number(["arg0.HarvestHealthMultiplier#num"]).to_i32(), harvest_health_multiplier_data: f.thing(["arg0.HarvestHealthMultiplier#data"]), pv_e_structure_decay_period_multiplier_count: f.number(["arg0.PvEStructureDecayPeriodMultiplier#num"]).to_i32(), pv_e_structure_decay_period_multiplier_data: f.thing(["arg0.PvEStructureDecayPeriodMultiplier#data"]), resources_respawn_period_multiplier_count: f.number(["arg0.ResourcesRespawnPeriodMultiplier#num"]).to_i32(), resources_respawn_period_multiplier_data: f.thing(["arg0.ResourcesRespawnPeriodMultiplier#data"]), enable_pv_p_gamma_count: f.number(["arg0.EnablePvPGamma#num"]).to_i32(), enable_pv_p_gamma_data: f.thing(["arg0.EnablePvPGamma#data"]), disable_structure_decay_pv_e_count: f.number(["arg0.DisableStructureDecayPvE#num"]).to_i32(), disable_structure_decay_pv_e_data: f.thing(["arg0.DisableStructureDecayPvE#data"]), allow_flyer_carry_pv_e_count: f.number(["arg0.AllowFlyerCarryPvE#num"]).to_i32(), allow_flyer_carry_pv_e_data: f.thing(["arg0.AllowFlyerCarryPvE#data"]) }
+            a_shooter_player_state_client_get_server_options(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyTribememberJoined" => {
+            let this = Nl_AShooterPlayerState {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_tribemember_joined(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientSimulateWeaponFire" => {
+            let this = Nl_AShooterWeapon {  }
+            a_shooter_weapon_client_simulate_weapon_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Climb::ClientNotifyNoClimbSurface" => {
+            let this = Nl_AShooterWeapon_Climb {  }
+            a_shooter_weapon_climb_client_notify_no_climb_surface(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::ClientsFireProjectile" => {
+            let this = Nl_AShooterWeapon_Projectile {  }
+            a_shooter_weapon_projectile_clients_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastShowInstances" => {
+            let this = Nl_UInstancedStaticMeshComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            u_instanced_static_mesh_component_multicast_show_instances(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UStructurePaintingComponent::ClientPaint" => {
+            let this = Nl_UStructurePaintingComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.thing(["arg1"])
+            u_structure_painting_component_client_paint(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

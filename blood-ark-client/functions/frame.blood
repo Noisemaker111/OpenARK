@@ -461,8 +461,9 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let group_opt = tied_group(name)
-    let is_truesky = group_opt is .None
-    if is_truesky && !truesky_has_function(name) { return .None }
+    let is_truesky = group_opt is .None && truesky_has_function(name)
+    let lifted_opt: Option<u64> = if group_opt is .None && !is_truesky { lifted_tied_group(name) } else { .None }
+    if group_opt is .None && !is_truesky && lifted_opt is .None { return .None }
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     // Every question is asked in one level, whose engine and world the program has at hand.
     f.values.insert("program.GEngine", "@engine;")
@@ -512,6 +513,8 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         truesky_answer_frame(name, mut f)
     } else if group_opt is .Some(group) {
         tied(group, name, mut f)
+    } else if lifted_opt is .Some(lifted_group) {
+        lifted_tied(lifted_group, name, mut f)
     } else {
         false
     }

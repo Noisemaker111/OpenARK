@@ -392,6 +392,9 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         }
         .Ext { src, lo } => {
             let sw = arena.width(src)
+            if lo >= wide(sw) {
+                fail .NotPlain { reason: "bit extract beyond scalar width" }
+            }
             let v = ew.u(arena, src)?
             let v2 = if lo > 0u32 { "(${v} >> ${lo}u${wide(sw)})" } else { v }
             let v3 = if wide(sw) != w { "${v2}.to_${t}()" } else { v2 }
@@ -424,18 +427,18 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         .Binary { op: bop, a, b } => {
             if bop == BOP_ADD || bop == BOP_SUB || bop == BOP_MUL {
                 let name = if bop == BOP_ADD { "add" } else if bop == BOP_SUB { "sub" } else { "mul" }
-                let ua = ew.u(arena, a)?
-                let ub = ew.u(arena, b)?
+                let ua = turned(ew.u(arena, a)?, "u${wide(arena.width(a))}", t.clone())
+                let ub = turned(ew.u(arena, b)?, "u${wide(arena.width(b))}", t.clone())
                 "${ua}.wrapping_${name}(${ub})"
             } else if bop == BOP_AND || bop == BOP_OR || bop == BOP_XOR {
                 let sym = if bop == BOP_AND { "&" } else if bop == BOP_OR { "|" } else { "^" }
-                let ua = ew.u(arena, a)?
-                let ub = ew.u(arena, b)?
+                let ua = turned(ew.u(arena, a)?, "u${wide(arena.width(a))}", t.clone())
+                let ub = turned(ew.u(arena, b)?, "u${wide(arena.width(b))}", t.clone())
                 "(${ua} ${sym} ${ub})"
             } else if bop == BOP_SHL || bop == BOP_SHR {
                 let sym = if bop == BOP_SHL { "<<" } else { ">>" }
-                let ua = ew.u(arena, a)?
-                let ub = ew.u(arena, b)?
+                let ua = turned(ew.u(arena, a)?, "u${wide(arena.width(a))}", t.clone())
+                let ub = turned(ew.u(arena, b)?, "u${wide(arena.width(b))}", t.clone())
                 "(${ua} ${sym} ${ub})"
             } else if bop == BOP_UDIV || bop == BOP_UREM {
                 let fn_name = if bop == BOP_UDIV { "ark_divide" } else { "ark_remainder" }
@@ -715,6 +718,9 @@ pub fn ExprWriter.b(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         }
         .Ext { src, lo } => {
             let sw = arena.width(src)
+            if lo >= 64u32 || lo >= wide(sw) {
+                fail .NotPlain { reason: "bit extract beyond 64 bits" }
+            }
             let us = ew.u(arena, src)?
             let mask = 1u64 << lo.to_u64()
             "((${us} & ${format_hex_u64(mask)}u${wide(sw)}) != 0u${wide(sw)})"

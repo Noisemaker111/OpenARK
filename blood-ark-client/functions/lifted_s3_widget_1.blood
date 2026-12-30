@@ -1,0 +1,608 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_widget_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived pure-blood UUserWidget::SetPositionInViewport
+pub fn u_user_widget_set_position_in_viewport(mut this: Nl_UUserWidget, arg1: u64, arg2: u64, world: Nl_UWorld, mut heard: Heard) {
+    let b1 = (arg2.to_u8() == 0u8)
+    let v2 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.from_bits(0x3f800000u32)))
+    let b3 = (arg2.to_u8() != 0u8)
+    let v4 = world.world_type.wrapping_add(255u8)
+    if heard.on && (b3) {
+        heard.call(">UWidgetLayoutLibrary::GetViewportScale(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b3 && (!((v4 & 0x1u8) != 0u8) && ((v4 >> 2u8) == 0u8)))) {
+        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))})")
+    }
+    this.viewport_anchors_minimum_x = std.f32.from_bits(0x0u32)
+    this.viewport_anchors_minimum_y = std.f32.from_bits(0x0u32)
+    this.viewport_anchors_maximum_x = std.f32.from_bits(0x0u32)
+    this.viewport_anchors_maximum_y = std.f32.from_bits(0x0u32)
+    this.viewport_offsets_left = (if b1 { std.f32.from_bits(arg1.to_u32()) } else { (std.f32.from_bits(v2) * std.f32.from_bits(arg1.to_u32())) })
+    this.viewport_offsets_top = (if b1 { std.f32.from_bits((arg1 >> 32u64).to_u32()) } else { (std.f32.from_bits(v2) * std.f32.from_bits((arg1 >> 32u64).to_u32())) })
+}
+
+/// @derived pure-blood UWidget::GatherAllChildren
+pub fn u_widget_gather_all_children(this: Nl_UWidget, mut heard: Heard) {
+    if heard.on { heard.call(">Cast<UPanelWidget%3e(${heard.thing(ark_place(1, 0))})") }
+}
+
+/// @derived pure-blood UWidget::SetVisible
+pub fn u_widget_set_visible(this: Nl_UWidget, mut heard: Heard) {
+    if heard.on { heard.call(">UWidget::SetVisibility(${ark_place(1, 0)},${ark_place(4, 16)})") }
+}
+
+/// @derived pure-blood UWidgetBlueprintLibrary::Create
+pub fn u_widget_blueprint_library_create(this: Nl_UWidgetBlueprintLibrary, arg1: u64, arg2: u64, world: Nl_UWorld, arg2_obj: Nl_APlayerController, engine: Nl_UEngine, obj_0: Nl_UUserWidget, n17_4: Nl_UWidgetBlueprintGeneratedClass, n18_5: Nl_UWidgetTree, n13_79188184: Nl_UObject, n57_0: Nl_UNetDriver, n59_0: Nl_UNetDriver, n14_23: Nl_UNetDriver, n3_53: Nl_UPlayer, n22_40: Nl_UPanelWidget, n25_12: Nl_UPanelSlot, n27_13: Nl_UPanelSlot, obj_7: Nl_UUserWidget, n40_57: Nl_UWidgetBlueprintGeneratedClass, n79_58: Nl_UWidgetTree, e_46_4294967295: Nl_FWorldContext, e_45_4294967295: Nl_FWorldContext, n81_40: Nl_UPanelWidget, arr_6661_u64: Vec<u64>, arr_6854_u64: Vec<u64>, mut heard: Heard) -> u64 {
+    let round15_21: u64 = 0u64
+    let round4_21: u64 = 0u64
+    let b1 = (arg2 == 0u64)
+    let b2 = (arg1 == 0u64)
+    let b3 = (arg2 != 0u64)
+    let v4 = (if b2 { 0u64 } else { arg1 })
+    let b5 = (arg1 != 0u64)
+    let b6 = (b3 && b5)
+    let b7 = (world.owning_game_instance == 0u64)
+    let v8 = (if b7 { ark_place(16, 0) } else { world.owning_game_instance })
+    let b9 = ((arg2_obj.net_driver_name.to_u32() != 282u32) || ((arg2_obj.net_driver_name >> 32u64).to_u32() != 0u32))
+    let b10 = (b3 && (b5 && b9))
+    let b11 = (engine.world_list_array_room.to_u32().wrapping_sub(engine.world_list_array_count.to_u32()) == 0u32)
+    let v12 = engine.world_list_array_count.to_i64().to_u64()
+    let v13 = (arr_6661_u64.get_cloned(v12) ?? 0u64)
+    let v14 = (arr_6854_u64.get_cloned(v12) ?? 0u64)
+    let v15 = (if b11 { v13 } else { v14 })
+    let b16 = (v15 == 0u64)
+    let b17 = (v15 != 0u64)
+    let b18 = (b3 && (b5 && (b9 && b17)))
+    let v19 = (this.f_0xf8.to_u64() | (this.f_0xf9.to_u64() << 8u64) | (this.f_0xfa.to_u64() << 16u64) | (this.f_0xfb.to_u64() << 24u64) | (this.f_0xfc.to_u64() << 32u64) | (this.f_0xfd.to_u64() << 40u64) | (this.f_0xfe.to_u64() << 48u64) | (this.f_0xff.to_u64() << 56u64)).wrapping_add(112u64)
+    let b20 = (b5 && (b9 && (b17 && (v15.wrapping_add(248u64) != v19))))
+    let b21 = (b3 && b20)
+    let v22 = ((this.f_0x78.to_u64() << 1u64) | (this.f_0x79.to_u64() << 9u64) | (this.f_0x7a.to_u64() << 17u64) | (this.f_0x7b.to_u64() << 25u64))
+    let v23 = (this.f_0x70.to_u64() | (this.f_0x71.to_u64() << 8u64) | (this.f_0x72.to_u64() << 16u64) | (this.f_0x73.to_u64() << 24u64) | (this.f_0x74.to_u64() << 32u64) | (this.f_0x75.to_u64() << 40u64) | (this.f_0x76.to_u64() << 48u64) | (this.f_0x77.to_u64() << 56u64))
+    let v24 = (this.f_0x78.to_u32() | (this.f_0x79.to_u32() << 8u32) | (this.f_0x7a.to_u32() << 16u32) | (this.f_0x7b.to_u32() << 24u32)).to_i32().to_i64().to_u64()
+    let v25 = v24.wrapping_add(v24)
+    let b26 = (b5 && (b9 && (b17 && (v15.wrapping_add(344u64) != v19))))
+    let b27 = (b3 && b26)
+    let b28 = (v13 == 0u64)
+    let b29 = (v14 == 0u64)
+    let b30 = (if b11 { ((v13 != 0u64) || ((((this.f_0x218 == 0u8) && (this.f_0x219 == 0u8)) && (this.f_0x21a == 0u8)) && (this.f_0x21b == 0u8))) } else { ((v14 != 0u64) || ((((this.f_0x218 == 0u8) && (this.f_0x219 == 0u8)) && (this.f_0x21a == 0u8)) && (this.f_0x21b == 0u8))) })
+    let b31 = (b30 || (if b11 { (b28 && ((this.f_0x21b & 0x80u8) != 0u8)) } else { (b29 && ((this.f_0x21b & 0x80u8) != 0u8)) }))
+    let v32 = (if b11 { world.owning_game_instance.to_u8() } else { world.owning_game_instance.to_u8() })
+    let b33 = (v32 == 0u8)
+    let v34 = (if b11 { world.player_controller_list_count.to_u8() } else { world.player_controller_list_count.to_u8() })
+    let b35 = (v34 == 0u8)
+    let v36 = (if b11 { (if obj_0.b_initialized { 1u8 } else { 0u8 }) } else { (if obj_0.b_initialized { 1u8 } else { 0u8 }) })
+    let b37 = (v36 == 0u8)
+    let v38 = (if b11 { obj_0.object_flags.to_u8() } else { obj_0.object_flags.to_u8() })
+    let b39 = (v38 == 0u8)
+    let v40 = (if b11 { obj_0.class.to_u8() } else { obj_0.class.to_u8() })
+    let b41 = (v40 == 0u8)
+    let v42 = (if b11 { n17_4.widget_tree.to_u8() } else { n17_4.widget_tree.to_u8() })
+    let b43 = (v42 == 0u8)
+    let b44 = ((((((b31 || b33) && (b31 || b35)) && (b31 || b37)) && (b31 || b39)) && (b31 || b41)) && (b31 || b43))
+    let v45 = (if b11 { n18_5.object_flags.to_u8() } else { n18_5.object_flags.to_u8() })
+    let b46 = (v45 == 0u8)
+    let v47 = (if b11 { n13_79188184.outer.to_u8() } else { n13_79188184.outer.to_u8() })
+    let b48 = (v47 == 0u8)
+    let b49 = (((((world.net_driver.to_u8() == 0u8) && ((world.net_driver >> 8u64).to_u8() == 0u8)) && ((world.net_driver >> 16u64).to_u8() == 0u8)) && ((world.net_driver >> 24u64).to_u8() == 0u8)) && ((world.net_driver >> 32u64).to_u8() == 0u8))
+    let b50 = (if b9 { ((b44 && (b31 || b46)) && (b31 || b48)) } else { (((b49 && ((world.net_driver >> 40u64).to_u8() == 0u8)) && ((world.net_driver >> 48u64).to_u8() == 0u8)) && ((world.net_driver >> 56u64).to_u8() == 0u8)) })
+    let b51 = ((b50 || !(if b9 { ((if b11 { n57_0.server_connection } else { n59_0.server_connection }) == 0u64) } else { (n14_23.server_connection == 0u64) })) && (arg2_obj.player != 0u64))
+    let b52 = (((((arg2_obj.player.to_u8() == 0u8) && ((arg2_obj.player >> 8u64).to_u8() == 0u8)) && ((arg2_obj.player >> 16u64).to_u8() == 0u8)) && ((arg2_obj.player >> 24u64).to_u8() == 0u8)) && ((arg2_obj.player >> 32u64).to_u8() == 0u8))
+    let b53 = (((b52 && ((arg2_obj.player >> 40u64).to_u8() == 0u8)) && ((arg2_obj.player >> 48u64).to_u8() == 0u8)) && ((arg2_obj.player >> 56u64).to_u8() == 0u8))
+    let b54 = ((((((b33 && b35) && b37) && b39) && b41) && b43) && b46)
+    let b55 = (b54 && b48)
+    let b56 = (1i32 < ((if b11 { (if b16 { this.f_0x218 } else { (if b11 { 0u8 } else { this.f_0x218 }) }) } else { (if b16 { this.f_0x218 } else { (if b11 { this.f_0x218 } else { 0u8 }) }) }).to_u32() | ((if b11 { (if b16 { this.f_0x219 } else { (if b11 { 0u8 } else { this.f_0x219 }) }) } else { (if b16 { this.f_0x219 } else { (if b11 { this.f_0x219 } else { 0u8 }) }) }).to_u32() << 8u32) | ((if b11 { (if b16 { this.f_0x21a } else { (if b11 { 0u8 } else { this.f_0x21a }) }) } else { (if b16 { this.f_0x21a } else { (if b11 { this.f_0x21a } else { 0u8 }) }) }).to_u32() << 16u32) | ((if b11 { (if b16 { this.f_0x21b } else { (if b11 { 0u8 } else { this.f_0x21b }) }) } else { (if b16 { this.f_0x21b } else { (if b11 { this.f_0x21b } else { 0u8 }) }) }).to_u32() << 24u32)).to_i32())
+    let v57 = (if b56 { arg2_obj.player.to_u8() } else { this.f_0x4d0 })
+    let v58 = (if b56 { (arg2_obj.player >> 8u64).to_u8() } else { this.f_0x4d1 })
+    let v59 = (if b56 { (arg2_obj.player >> 16u64).to_u8() } else { this.f_0x4d2 })
+    let v60 = (if b56 { (arg2_obj.player >> 24u64).to_u8() } else { this.f_0x4d3 })
+    let v61 = (if b56 { (arg2_obj.player >> 32u64).to_u8() } else { this.f_0x4d4 })
+    let v62 = (if b56 { (arg2_obj.player >> 40u64).to_u8() } else { this.f_0x4d5 })
+    let b63 = ((((((v57 == 0u8) && (v58 == 0u8)) && (v59 == 0u8)) && (v60 == 0u8)) && (v61 == 0u8)) && (v62 == 0u8))
+    let v64 = (if b56 { (arg2_obj.player >> 48u64).to_u8() } else { this.f_0x4d6 })
+    let v65 = (if b56 { (arg2_obj.player >> 56u64).to_u8() } else { this.f_0x4d7 })
+    let b66 = !(((((if b11 { this.f_0x118 } else { this.f_0x118 }) == arg2_obj.net_driver_name.to_u8()) && ((if b11 { this.f_0x119 } else { this.f_0x119 }) == (arg2_obj.net_driver_name >> 8u64).to_u8())) && ((if b11 { this.f_0x11a } else { this.f_0x11a }) == (arg2_obj.net_driver_name >> 16u64).to_u8())) && ((if b11 { this.f_0x11b } else { this.f_0x11b }) == (arg2_obj.net_driver_name >> 24u64).to_u8()))
+    let b67 = !(((((if b11 { this.f_0x11c } else { this.f_0x11c }) == (arg2_obj.net_driver_name >> 32u64).to_u8()) && ((if b11 { this.f_0x11d } else { this.f_0x11d }) == (arg2_obj.net_driver_name >> 40u64).to_u8())) && ((if b11 { this.f_0x11e } else { this.f_0x11e }) == (arg2_obj.net_driver_name >> 48u64).to_u8())) && ((if b11 { this.f_0x11f } else { this.f_0x11f }) == (arg2_obj.net_driver_name >> 56u64).to_u8()))
+    let b68 = ((b66 || b67) && b56)
+    let v69 = (if b68 { arg2_obj.player.to_u8() } else { this.f_0x4d0 })
+    let v70 = (if b68 { (arg2_obj.player >> 8u64).to_u8() } else { this.f_0x4d1 })
+    let v71 = (if b68 { (arg2_obj.player >> 16u64).to_u8() } else { this.f_0x4d2 })
+    let v72 = (if b68 { (arg2_obj.player >> 24u64).to_u8() } else { this.f_0x4d3 })
+    let v73 = (if b68 { (arg2_obj.player >> 32u64).to_u8() } else { this.f_0x4d4 })
+    let v74 = (if b68 { (arg2_obj.player >> 40u64).to_u8() } else { this.f_0x4d5 })
+    let b75 = ((((((v69 == 0u8) && (v70 == 0u8)) && (v71 == 0u8)) && (v72 == 0u8)) && (v73 == 0u8)) && (v74 == 0u8))
+    let v76 = (if b68 { (arg2_obj.player >> 48u64).to_u8() } else { this.f_0x4d6 })
+    let v77 = (if b68 { (arg2_obj.player >> 56u64).to_u8() } else { this.f_0x4d7 })
+    let b78 = (if b9 { (if b31 { b53 } else { (if b55 { ((b63 && (v64 == 0u8)) && (v65 == 0u8)) } else { ((b75 && (v76 == 0u8)) && (v77 == 0u8)) }) }) } else { b53 })
+    let v79 = ((if b9 { (if b31 { n3_53.internal_index.to_u32().to_u8() } else { (if b55 { (if b56 { n3_53.internal_index.to_u32().to_u8() } else { n22_40.slots_data.to_u8() }) } else { (if b68 { n3_53.internal_index.to_u32().to_u8() } else { n22_40.slots_data.to_u8() }) }) }) } else { n3_53.internal_index.to_u32().to_u8() }).to_u64() | ((if b9 { (if b31 { (n3_53.internal_index.to_u32() >> 8u32).to_u8() } else { (if b55 { (if b56 { (n3_53.internal_index.to_u32() >> 8u32).to_u8() } else { n25_12.value.to_u8() }) } else { (if b68 { (n3_53.internal_index.to_u32() >> 8u32).to_u8() } else { n25_12.value.to_u8() }) }) }) } else { (n3_53.internal_index.to_u32() >> 8u32).to_u8() }).to_u64() << 8u64) | ((if b9 { (if b31 { (n3_53.internal_index.to_u32() >> 16u32).to_u8() } else { (if b55 { (if b56 { (n3_53.internal_index.to_u32() >> 16u32).to_u8() } else { n27_13.content.to_u8() }) } else { (if b68 { (n3_53.internal_index.to_u32() >> 16u32).to_u8() } else { n27_13.content.to_u8() }) }) }) } else { (n3_53.internal_index.to_u32() >> 16u32).to_u8() }).to_u64() << 16u64) | ((if b9 { (if b31 { (n3_53.internal_index.to_u32() >> 24u32).to_u8() } else { (if b55 { (if b56 { (n3_53.internal_index.to_u32() >> 24u32).to_u8() } else { n17_4.animations_count.to_u8() }) } else { (if b68 { (n3_53.internal_index.to_u32() >> 24u32).to_u8() } else { n17_4.animations_count.to_u8() }) }) }) } else { (n3_53.internal_index.to_u32() >> 24u32).to_u8() }).to_u64() << 24u64))
+    let b80 = ((obj_7.class == 0u64) || !heard.is_a(obj_7.class, "UWidgetBlueprintGeneratedClass"))
+    let b81 = ((!obj_7.b_initialized && !((obj_7.object_flags & 0x10u32) != 0u32)) && b80)
+    let b82 = ((obj_7.b_initialized || ((obj_7.object_flags & 0x10u32) != 0u32)) || b81)
+    let b83 = !b82
+    let b84 = (b3 && (b5 && b83))
+    let v85 = (if b80 { 0u64 } else { obj_7.class })
+    let b86 = (n40_57.widget_tree != 0u64)
+    let b87 = (b3 && (b5 && (b83 && b86)))
+    let b88 = ((ark_place(16, 1) >> 1u64) == 0u64)
+    let v89 = (if b88 { this.f_0x4b850d8 } else { ark_place(16, 0) })
+    let b90 = (b3 && (b5 && (b83 && (b86 && ((n79_58.object_flags & 0x10u32) != 0u32)))))
+    let b91 = (this.f_0x4b850d8 == 0u64)
+    let b92 = (b88 && b91)
+    let b93 = (b3 && (b5 && (b83 && (b86 && (((n79_58.object_flags & 0x10u32) != 0u32) && b92)))))
+    let b94 = (b3 && (b5 && (b83 && (b86 && (((n79_58.object_flags & 0x10u32) != 0u32) && !b92)))))
+    let b95 = (e_46_4294967295.last_remote_url_portal_data.to_u8() == 0u8)
+    let b96 = (e_45_4294967295.last_remote_url_map_data.to_u8() == 0u8)
+    let b97 = (e_46_4294967295.last_remote_url_map_data.to_u8() == 0u8)
+    let b98 = ((if e_45_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }) == 0u8)
+    let b99 = ((if e_46_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }) == 0u8)
+    let b100 = (engine.next_world_context_handle.to_u8().to_i8() == 0i8)
+    let b101 = (e_45_4294967295.active_net_drivers_count.to_u8().to_i8() == 0i8)
+    let b102 = ((((((b95 && b96) && b97) && b98) && b99) && b100) && b101)
+    let b103 = (e_46_4294967295.active_net_drivers_count.to_u8().to_i8() == 0i8)
+    let b104 = (b102 && b103)
+    let b105 = (b3 && (b5 && (b83 && (b86 && !b104))))
+    let v106 = (e_46_4294967295.last_remote_url_portal_data.to_u8().to_u64() | (e_45_4294967295.last_remote_url_map_data.to_u8().to_u64() << 8u64) | (e_46_4294967295.last_remote_url_map_data.to_u8().to_u64() << 16u64) | ((if e_45_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }).to_u64() << 24u64) | ((if e_46_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }).to_u64() << 32u64) | (engine.next_world_context_handle.to_u8().to_u64() << 40u64) | (e_45_4294967295.active_net_drivers_count.to_u8().to_u64() << 48u64) | (e_46_4294967295.active_net_drivers_count.to_u8().to_u64() << 56u64))
+    let b107 = !heard.is_a(v106, "UPanelWidget")
+    let b108 = ((((((b107 || b95) && (b107 || b96)) && (b107 || b97)) && (b107 || b98)) && (b107 || b99)) && (b107 || b100))
+    let b109 = ((b108 && (b107 || b101)) && (b107 || b103))
+    let b110 = (0i32 < n81_40.slots_count)
+    let v111 = round15_21
+    let b112 = (b86 && !(b104 || (!b109 && (b110 && (v111 == 0u64)))))
+    let b113 = (b3 && (b5 && (b83 && b112)))
+    let b114 = (b1 && b5)
+    let b115 = ((b5 && !obj_0.b_initialized) && !((obj_0.object_flags & 0x10u32) != 0u32))
+    let b116 = (obj_0.class == 0u64)
+    let b117 = heard.is_a(obj_0.class, "UWidgetBlueprintGeneratedClass")
+    let b118 = (b115 && ((obj_0.class != 0u64) && b117))
+    let b119 = (b1 && (b5 && b118))
+    let b120 = (b116 || !b117)
+    let v121 = (if b120 { 0u64 } else { obj_0.class })
+    let b122 = (n17_4.widget_tree != 0u64)
+    let b123 = (b1 && (b5 && (b118 && b122)))
+    let b124 = ((ark_place(16, 1) >> 1u64) == 0u64)
+    let v125 = (if b124 { this.f_0x4b850d8 } else { ark_place(16, 0) })
+    let b126 = (b1 && (b5 && (b118 && (b122 && ((n18_5.object_flags & 0x10u32) != 0u32)))))
+    let b127 = (b124 && b91)
+    let b128 = (b1 && (b5 && (b118 && (b122 && (((n18_5.object_flags & 0x10u32) != 0u32) && b127)))))
+    let b129 = (b1 && (b5 && (b118 && (b122 && (((n18_5.object_flags & 0x10u32) != 0u32) && !b127)))))
+    let b130 = (e_46_4294967295.last_remote_url_portal_data.to_u8() == 0u8)
+    let b131 = (e_45_4294967295.last_remote_url_map_data.to_u8() == 0u8)
+    let b132 = (e_46_4294967295.last_remote_url_map_data.to_u8() == 0u8)
+    let b133 = ((if e_45_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }) == 0u8)
+    let b134 = ((if e_46_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }) == 0u8)
+    let b135 = (engine.next_world_context_handle.to_u8().to_i8() == 0i8)
+    let b136 = (e_45_4294967295.active_net_drivers_count.to_u8().to_i8() == 0i8)
+    let b137 = ((((((b130 && b131) && b132) && b133) && b134) && b135) && b136)
+    let b138 = (e_46_4294967295.active_net_drivers_count.to_u8().to_i8() == 0i8)
+    let b139 = (b137 && b138)
+    let b140 = (b1 && (b5 && (b118 && (b122 && !b139))))
+    let v141 = (e_46_4294967295.last_remote_url_portal_data.to_u8().to_u64() | (e_45_4294967295.last_remote_url_map_data.to_u8().to_u64() << 8u64) | (e_46_4294967295.last_remote_url_map_data.to_u8().to_u64() << 16u64) | ((if e_45_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }).to_u64() << 24u64) | ((if e_46_4294967295.b_should_commit_pending_map_change { 1u8 } else { 0u8 }).to_u64() << 32u64) | (engine.next_world_context_handle.to_u8().to_u64() << 40u64) | (e_45_4294967295.active_net_drivers_count.to_u8().to_u64() << 48u64) | (e_46_4294967295.active_net_drivers_count.to_u8().to_u64() << 56u64))
+    let b142 = !heard.is_a(v141, "UPanelWidget")
+    let b143 = ((((((b142 || b130) && (b142 || b131)) && (b142 || b132)) && (b142 || b133)) && (b142 || b134)) && (b142 || b135))
+    let b144 = ((b143 && (b142 || b136)) && (b142 || b138))
+    let b145 = (0i32 < n22_40.slots_count)
+    let v146 = round4_21
+    let b147 = (b122 && !(b139 || (!b144 && (b145 && (v146 == 0u64)))))
+    let b148 = (b1 && (b5 && (b118 && b147)))
+    if heard.on && (b3) {
+        heard.call(">CreateWidget<UUserWidget%3e(${heard.thing(arg2)},${heard.thing(v4)})")
+    }
+    if heard.on && (b3) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(v4)},${heard.thing(ark_place(5, 0))})")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bUFoliageType_InstancedStaticMesh::GetStaticMesh/UWorld::GetGameInstance%5d(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && ((b3 && (b5 && (world.owning_game_instance != 0u64)))) {
+        heard.call(">folded%5bUFoliageType_InstancedStaticMesh::GetStaticMesh/UWorld::GetGameInstance%5d(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b6) {
+        heard.call(">ConstructObject<UUserWidget%3e(${heard.thing(v4)},${heard.thing(v8)},${heard.name(0u64)},${0u64})")
+    }
+    if heard.on && (b6) {
+        heard.call(">StaticConstructObject(${v4},${v8})")
+    }
+    if heard.on && (b6) {
+        heard.call(">FLocalPlayerContext::FLocalPlayerContext(${heard.thing(ark_place(4, -72))},${heard.thing(arg2)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">FLocalPlayerContext::SetPlayerController(${heard.thing(ark_place(4, -72))},${heard.thing(arg2)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bAPlayerController::IsLocalPlayerController/APlayerController::ServerPause_Validate%5d(${heard.thing(arg2)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(arg2)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">AActor::GetNetMode(${heard.thing(arg2)})")
+    }
+    if heard.on && (b10) {
+        heard.call(">UEngine::FindNamedNetDriver(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))},${heard.name(arg2_obj.net_driver_name)})")
+    }
+    if heard.on && (b10) {
+        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b10) {
+        heard.call(">UEngine::CreateNewWorldContext(${heard.thing(ark_place(16, 0))},${0u64})")
+    }
+    if heard.on && (b10) {
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${ark_place(16, 0)},${heard.thing(ark_place(16, 2344))})")
+    }
+    if heard.on && (b10) {
+        heard.call(">FMalloc::Malloc(${616u64})")
+    }
+    if heard.on && (b10) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()")
+    }
+    if heard.on && (b10) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()")
+    }
+    if heard.on && ((b3 && (b5 && (b9 && b11)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${engine.world_list_array_data},${(ark_place(16, 2344).to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b10) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b10) {
+        heard.call(">folded%5bTIndirectArray<FDestructibleChunkInfo%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+11%5d()")
+    }
+    if heard.on && (b18) {
+        heard.call(">FWorldContext::FWorldContext(${heard.thing(v15)})")
+    }
+    if heard.on && (b18) {
+        heard.call(">FURL::FURL(${heard.thing(v15.wrapping_add(208u64))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UGameMapsSettings::GetGameDefaultMap()")
+    }
+    if heard.on && (b21) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v22})")
+    }
+    if heard.on && (b21) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v23},${v25})")
+    }
+    if heard.on && (b18) {
+        heard.call(">FURL::FURL(${heard.thing(v15.wrapping_add(304u64))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UGameMapsSettings::GetGameDefaultMap()")
+    }
+    if heard.on && (b27) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v22})")
+    }
+    if heard.on && (b27) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v23},${v25})")
+    }
+    if heard.on && (b18) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b18) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b18) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
+    }
+    if heard.on && (b10) {
+        heard.call(">FString::Printf__VA(${heard.thing(ark_place(4, -480))})")
+    }
+    if heard.on && (b10) {
+        heard.call(">FindNamedNetDriver_Local(${heard.thing((if b16 { 0u64 } else { v15 }).wrapping_add(528u64))})")
+    }
+    if heard.on && ((b3 && (b5 && !b50))) {
+        heard.call(">UNetDriver::IsServer(${heard.thing(((if b9 { (if b31 { 0u8 } else { v32 }) } else { world.net_driver.to_u8() }).to_u64() | ((if b9 { (if b31 { 0u8 } else { v34 }) } else { (world.net_driver >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b9 { (if b31 { 0u8 } else { v36 }) } else { (world.net_driver >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b9 { (if b31 { 0u8 } else { v38 }) } else { (world.net_driver >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b9 { (if b31 { 0u8 } else { v40 }) } else { (world.net_driver >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b9 { (if b31 { 0u8 } else { v42 }) } else { (world.net_driver >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b9 { (if b31 { 0u8 } else { v45 }) } else { (world.net_driver >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b9 { (if b31 { 0u8 } else { v47 }) } else { (world.net_driver >> 56u64).to_u8() }).to_u64() << 56u64)))})")
+    }
+    if heard.on && ((b3 && (b5 && b51))) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bCastChecked<AActor%3e/+50%5d()")
+    }
+    if heard.on && ((b3 && (b5 && !b78))) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(((if b9 { (if b31 { arg2_obj.player.to_u8() } else { (if b55 { v57 } else { v69 }) }) } else { arg2_obj.player.to_u8() }).to_u64() | ((if b9 { (if b31 { (arg2_obj.player >> 8u64).to_u8() } else { (if b55 { v58 } else { v70 }) }) } else { (arg2_obj.player >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b9 { (if b31 { (arg2_obj.player >> 16u64).to_u8() } else { (if b55 { v59 } else { v71 }) }) } else { (arg2_obj.player >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b9 { (if b31 { (arg2_obj.player >> 24u64).to_u8() } else { (if b55 { v60 } else { v72 }) }) } else { (arg2_obj.player >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b9 { (if b31 { (arg2_obj.player >> 32u64).to_u8() } else { (if b55 { v61 } else { v73 }) }) } else { (arg2_obj.player >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b9 { (if b31 { (arg2_obj.player >> 40u64).to_u8() } else { (if b55 { v62 } else { v74 }) }) } else { (arg2_obj.player >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b9 { (if b31 { (arg2_obj.player >> 48u64).to_u8() } else { (if b55 { v64 } else { v76 }) }) } else { (arg2_obj.player >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b9 { (if b31 { (arg2_obj.player >> 56u64).to_u8() } else { (if b55 { v65 } else { v77 }) }) } else { (arg2_obj.player >> 56u64).to_u8() }).to_u64() << 56u64)))},${v79})")
+    }
+    if heard.on && (b6) {
+        heard.call(">UUserWidget::SetPlayerContext(${heard.thing(ark_place(16, 0))},${ark_place(4, -72)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bUUserWidget::Initialize/+2%5d()")
+    }
+    if heard.on && ((b3 && (b5 && (b82 && b81)))) {
+        heard.call(">Cast<UWidgetBlueprintGeneratedClass%3e(${heard.thing(obj_7.class)})")
+    }
+    if heard.on && (b84) {
+        heard.call(">Cast<UWidgetBlueprintGeneratedClass%3e(${heard.thing(obj_7.class)})")
+    }
+    if heard.on && (b84) {
+        heard.call(">UWidgetBlueprintGeneratedClass::InitializeWidget(${heard.thing(v85)},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b87) {
+        heard.call(">StaticDuplicateObject(${heard.thing(n40_57.widget_tree)},${heard.thing(v89)},${0x1443f1450u64},${0x7ffffffu64})")
+    }
+    if heard.on && (b90) {
+        heard.call(">ResetLoaders(${heard.thing(v89)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">FlushAsyncLoading(${heard.name(0u64)})")
+    }
+    if heard.on && (b93) {
+        heard.call(">folded%5bTMapBase<UPackage * __ptr64%2cULinkerLoad * __ptr64%2c0%2cFDefaultSetAllocator%2cTDefaultMapKeyFuncs<UPackage * __ptr64%2cULinkerLoad * __ptr64%2c0%3e %3e::GenerateValueArray/TMapBase<UPackage *%2cULinkerLoad *%2c0%2cFDefaultSetAllocator%2cTDefaultMapKeyFuncs<UPackage *%2cULinkerLoad *%2c0%3e %3e::GenerateValueArray%5d(${heard.thing(0u64)})")
+    }
+    if heard.on && (b94) {
+        heard.call(">folded%5bCastChecked<AActor%3e/+50%5d()")
+    }
+    if heard.on && (b94) {
+        heard.call(">folded%5bCastChecked<AActor%3e/+50%5d()")
+    }
+    if heard.on && (b94) {
+        heard.call(">folded%5bTSet<TPair<AActor * __ptr64%2cUAudioComponent * __ptr64%3e%2cTDefaultMapKeyFuncs<AActor * __ptr64%2cUAudioComponent * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+93%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -768))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b87) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(4, -768))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b87) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -728))})")
+    }
+    if heard.on && (b87) {
+        heard.call(">StaticDuplicateObjectEx(${ark_place(4, -832)},${0x1443f1450u64})")
+    }
+    if heard.on && (b87) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -728))})")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<FAggroEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/+7%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Empty(${heard.thing(ark_place(4, -768))},${0u64})")
+    }
+    if heard.on && (b87) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::~TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -768))})")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b105) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()")
+    }
+    if heard.on && (b105) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()")
+    }
+    if heard.on && (b105) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(ark_place(4, -472).to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b105) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b105) {
+        heard.call(">UWidgetTree::GetChildWidgets(${heard.thing(ark_place(16, 0))},${heard.thing(v106)},${heard.thing(ark_place(4, -472))})")
+    }
+    if heard.on && (b105) {
+        heard.call(">Cast<UPanelWidget%3e(${heard.thing(v106)})")
+    }
+    if heard.on && ((b3 && (b5 && (b83 && (b86 && ((obj_7.components_room.to_u32() & 0x80000000u32) != 0u32)))))) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Empty/+130%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">UBlueprintGeneratedClass::BindDynamicDelegates(${heard.thing(v85)},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b87) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on && (b113) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b113) {
+        heard.call(">FMalloc::Free(${(if b104 { 0u64 } else { (if b109 { ark_place(6, 0) } else { (if b110 { v111 } else { ark_place(6, 0) }) }) })})")
+    }
+    if heard.on && (b6) {
+        heard.call(">Cast<UUserWidget%3e(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">CreateWidget<UUserWidget%3e(${heard.thing(ark_place(16, 0))},${heard.thing(v4)})")
+    }
+    if heard.on && (b114) {
+        heard.call(">UWorld::GetFirstLocalPlayerFromController(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b114) {
+        heard.call(">ConstructObject<UUserWidget%3e(${heard.thing(v4)},${heard.thing(v8)},${heard.name(0u64)},${0u64})")
+    }
+    if heard.on && (b114) {
+        heard.call(">StaticConstructObject(${v4},${v8})")
+    }
+    if heard.on && (b119) {
+        heard.call(">Cast<UWidgetBlueprintGeneratedClass%3e(${heard.thing(obj_0.class)})")
+    }
+    if heard.on && (b119) {
+        heard.call(">UWidgetBlueprintGeneratedClass::InitializeWidget(${heard.thing(v121)},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b123) {
+        heard.call(">StaticDuplicateObject(${heard.thing(n17_4.widget_tree)},${heard.thing(v125)},${0x1443f1450u64},${0x7ffffffu64})")
+    }
+    if heard.on && (b126) {
+        heard.call(">ResetLoaders(${heard.thing(v125)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">FlushAsyncLoading(${heard.name(0u64)})")
+    }
+    if heard.on && (b128) {
+        heard.call(">folded%5bTMapBase<UPackage * __ptr64%2cULinkerLoad * __ptr64%2c0%2cFDefaultSetAllocator%2cTDefaultMapKeyFuncs<UPackage * __ptr64%2cULinkerLoad * __ptr64%2c0%3e %3e::GenerateValueArray/TMapBase<UPackage *%2cULinkerLoad *%2c0%2cFDefaultSetAllocator%2cTDefaultMapKeyFuncs<UPackage *%2cULinkerLoad *%2c0%3e %3e::GenerateValueArray%5d(${heard.thing(0u64)})")
+    }
+    if heard.on && (b129) {
+        heard.call(">folded%5bCastChecked<AActor%3e/+50%5d()")
+    }
+    if heard.on && (b129) {
+        heard.call(">folded%5bCastChecked<AActor%3e/+50%5d()")
+    }
+    if heard.on && (b129) {
+        heard.call(">folded%5bTSet<TPair<AActor * __ptr64%2cUAudioComponent * __ptr64%3e%2cTDefaultMapKeyFuncs<AActor * __ptr64%2cUAudioComponent * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+93%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -680))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b123) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(4, -680))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b123) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -640))})")
+    }
+    if heard.on && (b123) {
+        heard.call(">StaticDuplicateObjectEx(${ark_place(4, -744)},${0x1443f1450u64})")
+    }
+    if heard.on && (b123) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -640))})")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<FAggroEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/+7%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Empty(${heard.thing(ark_place(4, -680))},${0u64})")
+    }
+    if heard.on && (b123) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::~TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(ark_place(4, -680))})")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b140) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()")
+    }
+    if heard.on && (b140) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()")
+    }
+    if heard.on && (b140) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(ark_place(4, -384).to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b140) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b140) {
+        heard.call(">UWidgetTree::GetChildWidgets(${heard.thing(ark_place(16, 0))},${heard.thing(v141)},${heard.thing(ark_place(4, -384))})")
+    }
+    if heard.on && (b140) {
+        heard.call(">Cast<UPanelWidget%3e(${heard.thing(v141)})")
+    }
+    if heard.on && ((b1 && (b5 && (b118 && (b122 && ((obj_0.components_room.to_u32() & 0x80000000u32) != 0u32)))))) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Empty/+130%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">UBlueprintGeneratedClass::BindDynamicDelegates(${heard.thing(v121)},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on && (b148) {
+        heard.call(">folded%5bEOSFree/+5%5d()")
+    }
+    if heard.on && (b148) {
+        heard.call(">FMalloc::Free(${(if b139 { 0u64 } else { (if b144 { ark_place(6, 0) } else { (if b145 { v146 } else { ark_place(6, 0) }) }) })})")
+    }
+    if heard.on && ((b1 && (b5 && (!b118 && (b115 && b120))))) {
+        heard.call(">Cast<UWidgetBlueprintGeneratedClass%3e(${heard.thing(obj_0.class)})")
+    }
+    if heard.on && (b114) {
+        heard.call(">Cast<UUserWidget%3e(${heard.thing(ark_place(16, 0))})")
+    }
+    (if b1 { (if b2 { 0u64 } else { (if heard.is_a(ark_place(16, 0), "UUserWidget") { ark_place(16, 0) } else { 0u64 }) }) } else { (if b2 { 0u64 } else { (if heard.is_a(ark_place(16, 0), "UUserWidget") { ark_place(16, 0) } else { 0u64 }) }) })
+}
+
+/// @derived pure-blood UWidgetBlueprintLibrary::MakeBrushFromTexture
+pub fn u_widget_blueprint_library_make_brush_from_texture(mut this: Nl_UWidgetBlueprintLibrary, arg1: u64, arg2: u64, arg3: u64, arg1_obj: Nl_UTexture2D, n2_0: Nl_FTexturePlatformData, mut heard: Heard) -> u64 {
+    let round0_0: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let b1 = (arg1 == 0u64)
+    let b2 = (this.f_0x4bf2dc8 == 0u64)
+    let v3 = (if b2 { ark_place(6, 0) } else { this.f_0x4bf2dc8 })
+    let v4 = (if ((arg1_obj.platform_data.to_u8() & 0x1u8) != 0u8) { round0_0.to_u32() } else { round1_0.to_u32() })
+    if heard.on && (b1) {
+        heard.call(">FSlateNoResource::FSlateNoResource(${heard.thing(ark_place(4, -136))},${heard.thing(arg1)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FSlateBrush::FSlateBrush(${heard.thing(ark_place(4, -136))},${0u64},${heard.name(0u64)},${heard.thing(ark_place(4, -200))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -328))},${10u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${20u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FName::GetNames()")
+    }
+    if heard.on && ((b1 && b2)) {
+        heard.call(">operator new(${2056u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::operator[](${heard.thing(v3)},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::GetItemPtr(${heard.thing(v3)},${0u64})")
+    }
+    if heard.on && ((b1 && (v4 != 0xfffffffau32))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v4.wrapping_add(6u32).to_u64() << 1u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FMalloc::Free(${ark_place(6, 0)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FSlateBrush::FSlateBrush(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -136))})")
+    }
+    this.internal_index = 0i32
+    this.class = 0u64
+    ark_place(1, 0)
+}
+
+/// @derived pure-blood UWidgetTree::GetChildWidgets
+pub fn u_widget_tree_get_child_widgets(this: Nl_UWidgetTree, arg1: u64, mut heard: Heard) {
+    if heard.on { heard.call(">Cast<UPanelWidget%3e(${heard.thing(arg1)})") }
+}

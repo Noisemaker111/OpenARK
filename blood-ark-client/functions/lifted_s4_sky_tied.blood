@@ -1,0 +1,206 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_sky_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "ADayCycleManager::Destroyed" => {
+            let this = Nl_ADayCycleManager { b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_hidden: f.bool(["this.bHidden"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_dormant_net_multicast_force_full_replication: f.bool(["this.bDormantNetMulticastForceFullReplication"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_find_camera_component_when_view_target: f.bool(["this.bFindCameraComponentWhenViewTarget"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), network_spatialization_parent: f.thing(["this.NetworkSpatializationParent"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), outer: f.thing(["this.Outer"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), class: f.thing(["this.Class"]), on_destroyed_invocation_list_count: f.number(["this.OnDestroyed.InvocationList#num"]).to_i32(), on_destroyed_invocation_list_data: f.thing(["this.OnDestroyed.InvocationList#data"]), timer_stasis_store_room: f.number(["this.TimerStasisStore#max"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), stasis_set_index: f.number(["this.StasisSetIndex"]).to_u8(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), name: f.number(["this.Name"]) }
+            let arg3 = f.number(["arg2"])
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), network_actors_count: f.number(["world.NetworkActors#num"]).to_i32(), persistent_level: f.thing(["world.PersistentLevel"]), network_actors_data: f.thing(["world.NetworkActors#data"]) }
+            let n33_0 = Nl_UNetDriver {}
+            let n35_0 = Nl_UNetDriver {}
+            let n14_54 = Nl_UNetDriver {}
+            let heap20 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n1_164 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n91_97 = Nl_AWorldSettings {}
+            let n90_96 = Nl_AActor {}
+            let n1_114 = Nl_AActor {}
+            let e_94_4294967295 = Nl_UObjectBase {}
+            let e_63_4294967295 = Nl_FNameEntry {}
+            let e_54_4294967295 = Nl_FNameEntry {}
+            let e_64_4294967295 = Nl_FNameEntry {}
+            let heap22 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let arr_453_u64: Vec<u64> = []
+            let arr_655_u64: Vec<u64> = []
+            let arr_17395_u64: Vec<u64> = []
+            let arr_14646_u64: Vec<u64> = []
+            let arr_17397_u64: Vec<u64> = []
+            let arr_14971_u64: Vec<u64> = []
+            let arr_10400_u64: Vec<u64> = []
+            let arr_17085_u64: Vec<u64> = []
+            let arr_10386_u64: Vec<u64> = []
+            let arr_24737_u64: Vec<u64> = []
+            let arr_24539_u64: Vec<u64> = []
+            a_day_cycle_manager_destroyed(mut this, arg3, engine, world, n33_0, n35_0, n14_54, heap20, n1_164, n91_97, n90_96, n1_114, e_94_4294967295, e_63_4294967295, e_54_4294967295, e_64_4294967295, heap22, arr_453_u64, arr_655_u64, arr_17395_u64, arr_14646_u64, arr_17397_u64, arr_14971_u64, arr_10400_u64, arr_17085_u64, arr_10386_u64, arr_24737_u64, arr_24539_u64, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.give("-")
+        }
+        "ADayCycleManager::IsGreaterRiftActive" => {
+            let this = Nl_ADayCycleManager {  }
+            let given = a_day_cycle_manager_is_greater_rift_active(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ATrueSkySequenceActor::Destroyed" => {
+            let this = Nl_ATrueSkySequenceActor { active_sequences_count: f.number(["this.ActiveSequences#num"]).to_i32(), active_sequences_room: f.number(["this.ActiveSequences#max"]).to_i32(), active_sequences_data: f.number(["this.ActiveSequences#data"]), blend_weights_count: f.number(["this.BlendWeights#num"]).to_i32(), blend_weights_room: f.number(["this.BlendWeights#max"]).to_i32(), blend_weights_data: f.number(["this.BlendWeights#data"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_hidden: f.bool(["this.bHidden"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), b_loaded_from_save_game: f.bool(["this.bLoadedFromSaveGame"]), network_spatialization_parent: f.thing(["this.NetworkSpatializationParent"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), outer: f.thing(["this.Outer"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), class: f.thing(["this.Class"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), on_end_play_invocation_list_count: f.number(["this.OnEndPlay.InvocationList#num"]).to_i32(), on_end_play_invocation_list_data: f.thing(["this.OnEndPlay.InvocationList#data"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), stasis_set_index: f.number(["this.StasisSetIndex"]).to_u8(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), name: f.number(["this.Name"]), on_destroyed_invocation_list_count: f.number(["this.OnDestroyed.InvocationList#num"]).to_i32(), on_destroyed_invocation_list_data: f.thing(["this.OnDestroyed.InvocationList#data"]) }
+            let arg3 = f.number(["arg2"])
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n33_0 = Nl_UNetDriver {}
+            let n35_0 = Nl_UNetDriver {}
+            let n14_60 = Nl_UNetDriver {}
+            let n1_162 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let heap20 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n1_170 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let heap22 = Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n90_102 = Nl_AActor {}
+            let n1_120 = Nl_AActor {}
+            let n91_103 = Nl_AWorldSettings {}
+            let e_63_4294967295 = Nl_FNameEntry {}
+            let e_54_4294967295 = Nl_FNameEntry {}
+            let e_64_4294967295 = Nl_FNameEntry {}
+            let arr_870_u64: Vec<u64> = []
+            let arr_1073_u64: Vec<u64> = []
+            let arr_17827_u64: Vec<u64> = []
+            let arr_15078_u64: Vec<u64> = []
+            let arr_17829_u64: Vec<u64> = []
+            let arr_15403_u64: Vec<u64> = []
+            let arr_10837_u64: Vec<u64> = []
+            let arr_17517_u64: Vec<u64> = []
+            let arr_10823_u64: Vec<u64> = []
+            let arr_25317_u64: Vec<u64> = []
+            let arr_25128_u64: Vec<u64> = []
+            a_true_sky_sequence_actor_destroyed(mut this, arg3, engine, world, n33_0, n35_0, n14_60, n1_162, heap20, n1_170, heap22, n90_102, n1_120, n91_103, e_63_4294967295, e_54_4294967295, e_64_4294967295, arr_870_u64, arr_1073_u64, arr_17827_u64, arr_15078_u64, arr_17829_u64, arr_15403_u64, arr_10837_u64, arr_17517_u64, arr_10823_u64, arr_25317_u64, arr_25128_u64, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.put(["this.ActiveSequences#data"], f.heard.thing(this.active_sequences_data))
+            f.put(["this.ActiveSequences#num"], "${this.active_sequences_count}")
+            f.put(["this.ActiveSequences#max"], "${this.active_sequences_room}")
+            f.put(["this.BlendWeights#data"], f.heard.thing(this.blend_weights_data))
+            f.put(["this.BlendWeights#num"], "${this.blend_weights_count}")
+            f.put(["this.BlendWeights#max"], "${this.blend_weights_room}")
+            f.give("-")
+        }
+        "FDistanceFieldVolumeTextureAtlas::ReleaseRHI" => {
+            let this = Nl_FDistanceFieldVolumeTextureAtlas { volume_texture_rhi_reference: f.thing(["this.VolumeTextureRHI.Reference"]) }
+            let n1_0 = Nl_FRHITexture3D {}
+            let lvar_0_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            f_distance_field_volume_texture_atlas_release_rhi(mut this, n1_0, lvar_0_0, mut f.heard)
+            f.put(["this.VolumeTextureRHI.Reference"], f.heard.thing(this.volume_texture_rhi_reference))
+            f.give("-")
+        }
+        "FExponentialHeightFogShaderParameters<1>::Bind" => {
+            let this = Nl_FExponentialHeightFogShaderParameters_1 {  }
+            let arg1 = f.thing(["arg0"])
+            f_exponential_height_fog_shader_parameters_1_bind(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "FTrueSkyPlugin::OnToggleRendering" => {
+            let this = Nl_FTrueSkyPlugin { rendering_enabled: f.bool(["this.RenderingEnabled"]) }
+            f_true_sky_plugin_on_toggle_rendering(mut this, mut f.heard)
+            f.put(["this.RenderingEnabled"], if this.rendering_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "UAtmosphericFogComponent::AddFogIfNeeded" => {
+            let this = Nl_UAtmosphericFogComponent { detail_mode: f.number(["this.DetailMode"]).to_u8(), b_hidden_in_game: f.bool(["this.bHiddenInGame"]), b_visible: f.bool(["this.bVisible"]), cached_owner: f.thing(["this.CachedOwner"]), b_registered: f.bool(["this.bRegistered"]), sun_multiplier: f.f32(["this.SunMultiplier"]), fog_multiplier: f.f32(["this.FogMultiplier"]), outer: f.thing(["this.Outer"]), world: f.thing(["this.World"]) }
+            let n1_1 = Nl_AActor {}
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let n1_36 = Nl_UWorld {}
+            let n1_43 = Nl_UObject {}
+            u_atmospheric_fog_component_add_fog_if_needed(this, n1_1, world, n1_36, n1_43, mut f.heard)
+            f.give("-")
+        }
+        "UAtmosphericFogComponent::SendRenderTransform_Concurrent" => {
+            let this = Nl_UAtmosphericFogComponent {  }
+            u_atmospheric_fog_component_send_render_transform_concurrent(this, f.heard)
+            f.give("-")
+        }
+        "USkyLightComponent::IsReadyForFinishDestroy" => {
+            let this = Nl_USkyLightComponent {  }
+            let given = u_sky_light_component_is_ready_for_finish_destroy(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USkyLightComponent::UpdateSkyCaptureContents" => {
+            let this = Nl_USkyLightComponent {  }
+            u_sky_light_component_update_sky_capture_contents(this, f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

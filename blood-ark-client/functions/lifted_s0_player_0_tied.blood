@@ -1,0 +1,215 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_player_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_player_0_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AActor::SetActorRelativeLocation" => {
+            let this = Nl_AActor { root_component: f.thing(["this.RootComponent"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_0 = Nl_USceneComponent {}
+            a_actor_set_actor_relative_location(this, arg2, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::CheckNotEncroaching" => {
+            let this = Nl_APrimalStructure { painting_component: f.number(["this.PaintingComponent"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let world = Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let given = a_primal_structure_check_not_encroaching(this, arg2, arg3, world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::GetNumStructuresInRange" => {
+            let this = Nl_APrimalStructure { b_structure_use_alt_collision_channel: f.bool(["this.bStructureUseAltCollisionChannel"]) }
+            let xmm0 = f.number(["xmm0"])
+            let world = Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]) }
+            let given = a_primal_structure_get_num_structures_in_range(this, xmm0, world, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::NonPlayerFinalStructurePlacement" => {
+            let this = Nl_APrimalStructure { owning_player_name_data: f.number(["this.OwningPlayerName#data"]), owning_player_name_count: f.number(["this.OwningPlayerName#num"]).to_i32(), owning_player_name_room: f.number(["this.OwningPlayerName#max"]).to_i32(), role: f.number(["this.Role"]).to_u8(), health: f.f32(["this.Health"]), replicated_health: f.f32(["this.ReplicatedHealth"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), max_health: f.f32(["this.MaxHealth"]), last_health_percentage: f.f32(["this.LastHealthPercentage"]), last_colorization_time: f.f64(["this.LastColorizationTime"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_disable_structure_on_electric_storm: f.bool(["this.bDisableStructureOnElectricStorm"]), b_no_collision: f.bool(["this.bNoCollision"]), b_is_preview_structure: f.bool(["this.bIsPreviewStructure"]), b_structure_use_alt_collision_channel: f.bool(["this.bStructureUseAltCollisionChannel"]), b_demolish_just_destroy: f.bool(["this.bDemolishJustDestroy"]), b_high_priority_demolish: f.bool(["this.bHighPriorityDemolish"]), b_disable_snap_structure: f.bool(["this.bDisableSnapStructure"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), b_loaded_from_save_game: f.bool(["this.bLoadedFromSaveGame"]), b_prevent_level_bounds_relevant: f.bool(["this.bPreventLevelBoundsRelevant"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_find_camera_component_when_view_target: f.bool(["this.bFindCameraComponentWhenViewTarget"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), b_actor_seamless_traveled: f.bool(["this.bActorSeamlessTraveled"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]), b_replicate_hidden: f.bool(["this.bReplicateHidden"]), linked_structures_data: f.thing(["this.LinkedStructures#data"]), linked_structures_room: f.number(["this.LinkedStructures#max"]).to_i32(), placed_on_floor_structure: f.number(["this.PlacedOnFloorStructure"]), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32(), structure_id: f.number(["this.StructureID"]).to_u32(), linked_structures_id_room: f.number(["this.LinkedStructuresID#max"]).to_i32(), linked_structures_id_data: f.number(["this.LinkedStructuresID#data"]), owner_name_data: f.number(["this.OwnerName#data"]), owner_name_count: f.number(["this.OwnerName#num"]).to_i32(), owner_name_room: f.number(["this.OwnerName#max"]).to_i32(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), last_structure_stasis_time: f.f64(["this.LastStructureStasisTime"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), b_use_bp_updated_health: f.bool(["this.bUseBPUpdatedHealth"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = Nl_FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n34_0 = Nl_UNetDriver {}
+            let n36_0 = Nl_UNetDriver {}
+            let n15_6 = Nl_UNetDriver {}
+            let n52_0 = Nl_UNetDriver {}
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = Nl_APrimalStructure {}
+            let arr_552_u64: Vec<u64> = []
+            let arr_759_u64: Vec<u64> = []
+            let arr_8500_u64: Vec<u64> = []
+            a_primal_structure_non_player_final_structure_placement(mut this, arg1, arg2, arg3, arg3_obj, engine, world, n34_0, n36_0, n15_6, n52_0, arg4, arg4_obj, arr_552_u64, arr_759_u64, arr_8500_u64, mut f.heard)
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.TargetingTeam"], "${this.targeting_team}")
+            f.put(["this.ReplicatedHealth"], f.heard.f32(this.replicated_health))
+            f.put(["this.LastHealthPercentage"], f.heard.f32(this.last_health_percentage))
+            f.put(["this.OwningPlayerID"], "${this.owning_player_id}")
+            f.put(["this.OwningPlayerName#data"], f.heard.thing(this.owning_player_name_data))
+            f.put(["this.OwningPlayerName#num"], "${this.owning_player_name_count}")
+            f.put(["this.OwningPlayerName#max"], "${this.owning_player_name_room}")
+            f.put(["this.LinkedStructures#data"], f.heard.thing(this.linked_structures_data))
+            f.put(["this.LinkedStructures#num"], "${this.linked_structures_count}")
+            f.put(["this.LinkedStructures#max"], "${this.linked_structures_room}")
+            f.put(["this.LinkedStructuresID#data"], f.heard.thing(this.linked_structures_id_data))
+            f.put(["this.LinkedStructuresID#num"], "${this.linked_structures_id_count}")
+            f.put(["this.LinkedStructuresID#max"], "${this.linked_structures_id_room}")
+            f.put(["this.PlacedOnFloorStructure"], f.heard.thing(this.placed_on_floor_structure))
+            f.put(["this.OwnerName#data"], f.heard.thing(this.owner_name_data))
+            f.put(["this.OwnerName#num"], "${this.owner_name_count}")
+            f.put(["this.OwnerName#max"], "${this.owner_name_room}")
+            f.put(["this.StructureID"], "${this.structure_id}")
+            f.put(["this.bDisableStructureOnElectricStorm"], if this.b_disable_structure_on_electric_storm { "T" } else { "F" })
+            f.put(["this.bNoCollision"], if this.b_no_collision { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::DeferredNotifyItemAdded" => {
+            let this = Nl_APrimalStructureItemContainer { b_use_alternate_fuel_when_underwater: f.bool(["this.bUseAlternateFuelWhenUnderwater"]), b_is_underwater: f.bool(["this.bIsUnderwater"]), active_requires_fuel_items_count: f.number(["this.ActiveRequiresFuelItems#num"]).to_i32(), alternate_active_requires_fuel_items_count: f.number(["this.AlternateActiveRequiresFuelItems#num"]).to_i32(), my_inventory_component: f.thing(["this.MyInventoryComponent"]), role: f.number(["this.Role"]).to_u8(), b_has_fuel: f.bool(["this.bHasFuel"]), fuel_item_true_class_class: f.thing(["this.FuelItemTrueClass.Class"]), b_is_locked: f.bool(["this.bIsLocked"]), b_is_pin_locked: f.bool(["this.bIsPinLocked"]), b_active_requires_power: f.bool(["this.bActiveRequiresPower"]), b_powered_allow_battery: f.bool(["this.bPoweredAllowBattery"]), b_powered_has_battery: f.bool(["this.bPoweredHasBattery"]), b_auto_activate_when_fueled: f.bool(["this.bAutoActivateWhenFueled"]), b_container_activated: f.bool(["this.bContainerActivated"]), b_server_bp_notify_inventory_item_changes: f.bool(["this.bServerBPNotifyInventoryItemChanges"]), b_adjust_damage_as_player_with_equipmenet: f.bool(["this.bAdjustDamageAsPlayerWithEquipmenet"]), b_only_consume_durability_on_equipment_for_enemies: f.bool(["this.bOnlyConsumeDurabilityOnEquipmentForEnemies"]), b_auto_activate_container: f.bool(["this.bAutoActivateContainer"]), b_can_toggle_activation: f.bool(["this.bCanToggleActivation"]), b_allow_custom_name: f.bool(["this.bAllowCustomName"]), b_only_use_spoiling_multipliers_if_activated: f.bool(["this.bOnlyUseSpoilingMultipliersIfActivated"]), b_crafting_substract_connected_water: f.bool(["this.bCraftingSubstractConnectedWater"]), b_force_no_pin_locking: f.bool(["this.bForceNoPinLocking"]), b_client_bp_notify_inventory_item_changes: f.bool(["this.bClientBPNotifyInventoryItemChanges"]), b_display_activation_on_inventory_ui: f.bool(["this.bDisplayActivationOnInventoryUI"]), b_use_bp_get_fuel_consumption_multiplier: f.bool(["this.bUseBPGetFuelConsumptionMultiplier"]), b_prevent_toggle_activation: f.bool(["this.bPreventToggleActivation"]), b_server_bp_notify_inventory_item_changes_use_quantity: f.bool(["this.bServerBPNotifyInventoryItemChangesUseQuantity"]), b_started_underwater: f.bool(["this.bStartedUnderwater"]), b_check_started_underwater: f.bool(["this.bCheckStartedUnderwater"]), b_display_activation_on_inventory_ui_secondary: f.bool(["this.bDisplayActivationOnInventoryUISecondary"]), b_display_activation_on_inventory_ui_tertiary: f.bool(["this.bDisplayActivationOnInventoryUITertiary"]), b_fuel_allow_activation_when_no_power: f.bool(["this.bFuelAllowActivationWhenNoPower"]), b_powered_using_battery: f.bool(["this.bPoweredUsingBattery"]), b_powered_allow_solar: f.bool(["this.bPoweredAllowSolar"]), b_powered_using_solar: f.bool(["this.bPoweredUsingSolar"]), battery_class_override_class: f.thing(["this.BatteryClassOverride.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]) }
+            let n1_7 = Nl_UPrimalInventoryComponent {}
+            let world = Nl_UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_structure_item_container_deferred_notify_item_added(mut this, n1_7, world, mut f.heard)
+            f.put(["this.bAdjustDamageAsPlayerWithEquipmenet"], if this.b_adjust_damage_as_player_with_equipmenet { "T" } else { "F" })
+            f.put(["this.bOnlyConsumeDurabilityOnEquipmentForEnemies"], if this.b_only_consume_durability_on_equipment_for_enemies { "T" } else { "F" })
+            f.put(["this.bAutoActivateContainer"], if this.b_auto_activate_container { "T" } else { "F" })
+            f.put(["this.bCanToggleActivation"], if this.b_can_toggle_activation { "T" } else { "F" })
+            f.put(["this.bAutoActivateWhenFueled"], if this.b_auto_activate_when_fueled { "T" } else { "F" })
+            f.put(["this.bAllowCustomName"], if this.b_allow_custom_name { "T" } else { "F" })
+            f.put(["this.bContainerActivated"], if this.b_container_activated { "T" } else { "F" })
+            f.put(["this.bOnlyUseSpoilingMultipliersIfActivated"], if this.b_only_use_spoiling_multipliers_if_activated { "T" } else { "F" })
+            f.put(["this.bCraftingSubstractConnectedWater"], if this.b_crafting_substract_connected_water { "T" } else { "F" })
+            f.put(["this.bForceNoPinLocking"], if this.b_force_no_pin_locking { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructurePlacer::CancelPlacingStructure" => {
+            let this = Nl_APrimalStructurePlacer { item_to_place: f.thing(["this.ItemToPlace"]), item_preview_mesh: f.thing(["this.ItemPreviewMesh"]), current_state: f.number(["this.CurrentState"]).to_u8(), fade_timer: f.f32(["this.FadeTimer"]), b_choosing_rotation: f.bool(["this.bChoosingRotation"]), b_force_display_mission_area_structure_no_build_zones: f.bool(["this.bForceDisplayMissionAreaStructureNoBuildZones"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = Nl_AStaticMeshActor {}
+            a_primal_structure_placer_cancel_placing_structure(mut this, arg1, n1_1, mut f.heard)
+            f.put(["this.CurrentState"], "${this.current_state}")
+            f.put(["this.bChoosingRotation"], if this.b_choosing_rotation { "T" } else { "F" })
+            f.put(["this.FadeTimer"], f.heard.f32(this.fade_timer))
+            f.put(["this.ItemPreviewMesh"], f.heard.thing(this.item_preview_mesh))
+            f.give("-")
+        }
+        "APrimalStructurePlacer::UpdatePreviewMaterialsColor" => {
+            let this = Nl_APrimalStructurePlacer { item_preview_mesh: f.thing(["this.ItemPreviewMesh"]) }
+            let n1_0 = Nl_AStaticMeshActor {}
+            a_primal_structure_placer_update_preview_materials_color(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTripwire::Tripped" => {
+            let this = Nl_APrimalStructureTripwire { b_notify_trip_chat: f.bool(["this.bNotifyTripChat"]), root_component: f.thing(["this.RootComponent"]), box_name_count: f.number(["this.BoxName#num"]).to_i32(), targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
+            let n1_8 = Nl_USceneComponent {}
+            let world = Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]), owning_game_instance: f.thing(["world.OwningGameInstance"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), net_driver: f.thing(["world.NetDriver"]) }
+            let n15_42 = Nl_AShooterGameMode {}
+            let n15_52 = Nl_UNetDriver {}
+            a_primal_structure_tripwire_tripped(this, n1_8, world, n15_42, n15_52, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponBoomerang::ForceBoomerangSync" => {
+            let this = Nl_APrimalWeaponBoomerang { my_pawn: f.thing(["this.MyPawn"]), b_boomerang_returned_this_frame: f.bool(["this.bBoomerangReturnedThisFrame"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_client_hide_boomerang: f.bool(["this.bClientHideBoomerang"]), b_has_thrown_boomerang: f.bool(["this.bHasThrownBoomerang"]), b_hidden_arrow_fpv: f.bool(["this.bHiddenArrowFPV"]), b_use_arrow_mesh1_p: f.bool(["this.bUseArrowMesh1P"]), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), arrow_bone_name: f.number(["this.ArrowBoneName"]), fire_finish_sound: f.number(["this.FireFinishSound"]), b_hidden_arrow_tpv: f.bool(["this.bHiddenArrowTPV"]), b_pending_pull_string: f.bool(["this.bPendingPullString"]), b_new_pull_string_event: f.bool(["this.bNewPullStringEvent"]), b_is_pulling_string: f.bool(["this.bIsPullingString"]), b_is_playing_pull_string_anim: f.bool(["this.bIsPlayingPullStringAnim"]), b_did_fire_weapon: f.bool(["this.bDidFireWeapon"]), b_dont_require_idle_for_reload: f.bool(["this.bDontRequireIdleForReload"]), b_use_bp_can_start_fire: f.bool(["this.bUseBPCanStartFire"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), arrow_mesh3_p_object: f.thing(["this.ArrowMesh3P.Object"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), b_hide_original_arrow_bone1_p: f.bool(["this.bHideOriginalArrowBone1P"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), arrow_mesh1_p_object: f.thing(["this.ArrowMesh1P.Object"]), b_hide_weapon_on_launch: f.bool(["this.bHideWeaponOnLaunch"]), alt_fire_sound: f.number(["this.AltFireSound"]), stasis_check_component: f.number(["this.StasisCheckComponent"]) }
+            let n1_0 = Nl_AShooterCharacter {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n101_0 = Nl_AShooterCharacter {}
+            let n36_0 = Nl_AShooterCharacter {}
+            let n103_128 = Nl_UPrimalCharacterStatusComponent {}
+            let n39_38 = Nl_UPrimalCharacterStatusComponent {}
+            let n15_6 = Nl_UNetDriver {}
+            let n34_0 = Nl_AShooterCharacter {}
+            let n38_37 = Nl_UPrimalCharacterStatusComponent {}
+            let n13_57 = Nl_AController {}
+            let n55_0 = Nl_AShooterCharacter {}
+            let n68_72 = Nl_UPrimalCharacterStatusComponent {}
+            let e_95_4294967295 = Nl_FWorldContext {}
+            let n1_113 = Nl_USkeletalMeshComponent {}
+            let n1_83 = Nl_USkeletalMeshComponent {}
+            let n73_84 = Nl_USkeletalMesh {}
+            let arr_39141_u64: Vec<u64> = []
+            let arr_629_u64: Vec<u64> = []
+            let arr_425_u64: Vec<u64> = []
+            let arr_8377_u64: Vec<u64> = []
+            a_primal_weapon_boomerang_force_boomerang_sync(mut this, n1_0, engine, world, n101_0, n36_0, n103_128, n39_38, n15_6, n34_0, n38_37, n13_57, n55_0, n68_72, e_95_4294967295, n1_113, n1_83, n73_84, arr_39141_u64, arr_629_u64, arr_425_u64, arr_8377_u64, mut f.heard)
+            f.put(["this.bPendingPullString"], if this.b_pending_pull_string { "T" } else { "F" })
+            f.put(["this.bNewPullStringEvent"], if this.b_new_pull_string_event { "T" } else { "F" })
+            f.put(["this.bIsPullingString"], if this.b_is_pulling_string { "T" } else { "F" })
+            f.put(["this.bIsPlayingPullStringAnim"], if this.b_is_playing_pull_string_anim { "T" } else { "F" })
+            f.put(["this.bDidFireWeapon"], if this.b_did_fire_weapon { "T" } else { "F" })
+            f.put(["this.bIsLastArrow"], if this.b_is_last_arrow { "T" } else { "F" })
+            f.put(["this.bDontRequireIdleForReload"], if this.b_dont_require_idle_for_reload { "T" } else { "F" })
+            f.put(["this.bUseBPCanStartFire"], if this.b_use_bp_can_start_fire { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponBow::AttachOtherMeshes" => {
+            let this = Nl_APrimalWeaponBow { mesh3_p_object: f.thing(["this.Mesh3P.Object"]), projectile_attach_point3_p: f.number(["this.ProjectileAttachPoint3P"]), projectile_mesh3_p_object: f.thing(["this.ProjectileMesh3P.Object"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), my_pawn: f.thing(["this.MyPawn"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), arrow_mesh3_p_object: f.thing(["this.ArrowMesh3P.Object"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), arrow_mesh1_p_object: f.thing(["this.ArrowMesh1P.Object"]), b_use_arrow_mesh1_p: f.bool(["this.bUseArrowMesh1P"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
+            let n1_5 = Nl_AShooterCharacter {}
+            let n16_9 = Nl_AController {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n39_0 = Nl_USkeletalMeshComponent {}
+            let n41_0 = Nl_USkeletalMeshComponent {}
+            let n43_58 = Nl_AActor {}
+            let n44_59 = Nl_AActor {}
+            let n20_11 = Nl_UPrimitiveComponent {}
+            let arr_1264_u64: Vec<u64> = []
+            let arr_1471_u64: Vec<u64> = []
+            a_primal_weapon_bow_attach_other_meshes(this, n1_5, n16_9, engine, world, n39_0, n41_0, n43_58, n44_59, n20_11, arr_1264_u64, arr_1471_u64, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponBow::HideArrow" => {
+            let this = Nl_APrimalWeaponBow { net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), arrow_bone_name: f.number(["this.ArrowBoneName"]), my_pawn: f.thing(["this.MyPawn"]), fire_finish_sound: f.number(["this.FireFinishSound"]), b_use_arrow_mesh1_p: f.bool(["this.bUseArrowMesh1P"]), b_hidden_arrow_fpv: f.bool(["this.bHiddenArrowFPV"]), b_hidden_arrow_tpv: f.bool(["this.bHiddenArrowTPV"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]), alt_fire_sound: f.number(["this.AltFireSound"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), arrow_mesh1_p_object: f.thing(["this.ArrowMesh1P.Object"]) }
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let e_21_4294967295 = Nl_FWorldContext {}
+            let e_22_4294967295 = Nl_FWorldContext {}
+            let n33_0 = Nl_UNetDriver {}
+            let n35_0 = Nl_UNetDriver {}
+            let n14_1 = Nl_UNetDriver {}
+            let n1_32 = Nl_AShooterCharacter {}
+            let n42_33 = Nl_AController {}
+            let n53_0 = Nl_UNetDriver {}
+            let n1_51 = Nl_USkeletalMeshComponent {}
+            let n70_52 = Nl_USkeletalMesh {}
+            let n70_63 = Nl_AActor {}
+            let arr_341_u64: Vec<u64> = []
+            let arr_550_u64: Vec<u64> = []
+            let arr_8226_u64: Vec<u64> = []
+            a_primal_weapon_bow_hide_arrow(this, engine, world, e_21_4294967295, e_22_4294967295, n33_0, n35_0, n14_1, n1_32, n42_33, n53_0, n1_51, n70_52, n70_63, arr_341_u64, arr_550_u64, arr_8226_u64, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::StopSecondaryAction" => {
+            let this = Nl_APrimalWeaponGPS { b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), my_pawn: f.thing(["this.MyPawn"]), zoom_out_compass_anim_pawn3_p: f.thing(["this.ZoomOutCompassAnim.Pawn3P"]), zoom_out_gps_anim_pawn3_p: f.thing(["this.ZoomOutGPSAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), fire_finish_sound: f.number(["this.FireFinishSound"]), alt_fire_sound: f.number(["this.AltFireSound"]), stasis_check_component: f.number(["this.StasisCheckComponent"]) }
+            let n1_6 = Nl_AShooterCharacter {}
+            let n14_24 = Nl_USkeletalMeshComponent {}
+            let n1_19 = Nl_UAnimMontage {}
+            let n1_20 = Nl_UAnimMontage {}
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n20_96 = Nl_UNetDriver {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]), next_world_context_handle: f.number(["engine.NextWorldContextHandle"]).to_i32() }
+            let e_29_4294967295 = Nl_FWorldContext {}
+            let e_30_4294967295 = Nl_FWorldContext {}
+            let n41_0 = Nl_UNetDriver {}
+            let n43_0 = Nl_UNetDriver {}
+            let n84_0 = Nl_UNetDriver {}
+            let arr_1891_u64: Vec<u64> = []
+            let arr_2092_u64: Vec<u64> = []
+            let arr_33083_u64: Vec<u64> = []
+            a_primal_weapon_gps_stop_secondary_action(mut this, n1_6, n14_24, n1_19, n1_20, world, n20_96, engine, e_29_4294967295, e_30_4294967295, n41_0, n43_0, n84_0, arr_1891_u64, arr_2092_u64, arr_33083_u64, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.put(["this.bZoomInMap"], if this.b_zoom_in_map { "T" } else { "F" })
+            f.put(["this.bZoomInGPS"], if this.b_zoom_in_gps { "T" } else { "F" })
+            f.put(["this.bWasFirstPerson"], if this.b_was_first_person { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

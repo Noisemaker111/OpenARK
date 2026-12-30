@@ -1,0 +1,802 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_drawing_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_drawing_0_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "ABiomeZoneVolume::GetBiomeTemperature" => {
+            let this = Nl_ABiomeZoneVolume { absolute_temperature_override: f.f32(["this.AbsoluteTemperatureOverride"]), pre_offset_temperature_multiplier: f.f32(["this.PreOffsetTemperatureMultiplier"]), max_multiplier: f.f32(["this.MaxMultiplier"]), pre_offset_temperature_exponent: f.f32(["this.PreOffsetTemperatureExponent"]), pre_offset_temperature_addition: f.f32(["this.PreOffsetTemperatureAddition"]), above_temperature_offset_threshold: f.f32(["this.AboveTemperatureOffsetThreshold"]), above_temperature_offset_multiplier: f.f32(["this.AboveTemperatureOffsetMultiplier"]), below_temperature_offset_threshold: f.f32(["this.BelowTemperatureOffsetThreshold"]), below_temperature_offset_multiplier: f.f32(["this.BelowTemperatureOffsetMultiplier"]), final_temperature_multiplier: f.f32(["this.FinalTemperatureMultiplier"]), below_temperature_offset_exponent: f.f32(["this.BelowTemperatureOffsetExponent"]), above_temperature_offset_exponent: f.f32(["this.AboveTemperatureOffsetExponent"]), final_temperature_exponent: f.f32(["this.FinalTemperatureExponent"]), final_temperature_addition: f.f32(["this.FinalTemperatureAddition"]), absolute_min_temperature: f.f32(["this.AbsoluteMinTemperature"]), absolute_max_temperature: f.f32(["this.AbsoluteMaxTemperature"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let given = a_biome_zone_volume_get_biome_temperature(this, xmm1, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "ADynamicCaptureManager::ForceReUploadAll" => {
+            let this = Nl_ADynamicCaptureManager { last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), replicated_movement_linear_velocity_x: f.f32(["this.ReplicatedMovement.LinearVelocity.X"]), outer: f.thing(["this.Outer"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]) }
+            a_dynamic_capture_manager_force_re_upload_all(this, mut f.heard)
+            f.give("-")
+        }
+        "APostProcessVolume::GetUObjectInterfaceInterface_PostProcessVolume" => {
+            let this = Nl_APostProcessVolume {  }
+            let given = a_post_process_volume_get_u_object_interface_interface_post_process_volume(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStingerShip::FireAbilityB" => {
+            let this = Nl_APrimalStingerShip { b_overrides_fire_ability_b: f.bool(["this.bOverridesFireAbilityB"]), role: f.number(["this.Role"]).to_u8(), moving_sound_component_object: f.thing(["this.MovingSoundComponent.Object"]) }
+            let n1_2 = Nl_UAudioComponent {}
+            let n15_5 = Nl_AActor {}
+            let cdo_u_object = Nl_UPrimalAbility {}
+            let n19_15 = Nl_FAbilityFuel {}
+            let n19_16 = Nl_FAbilityFuel {}
+            let n15_5_a_player_controller = Nl_APlayerController {}
+            a_primal_stinger_ship_fire_ability_b(this, n1_2, n15_5, cdo_u_object, n19_15, n19_16, n15_5_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::ServerRequestForceInventoryRefresh_Implementation" => {
+            let this = Nl_APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
+            let n1_1 = Nl_UPrimalInventoryComponent {}
+            let n13_2 = Nl_AActor {}
+            let n13_2_a_primal_structure_item_container = Nl_APrimalStructureItemContainer {}
+            a_primal_stinger_ship_server_request_force_inventory_refresh_implementation(this, n1_1, n13_2, n13_2_a_primal_structure_item_container, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::Server_StopAbilityB_Implementation" => {
+            let this = Nl_APrimalStingerShip { b_overrides_stop_ability_b: f.bool(["this.bOverridesStopAbilityB"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_2 = Nl_UPrimalShipAbilityComponent {}
+            a_primal_stinger_ship_server_stop_ability_b_implementation(this, n1_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::StopAbilityC" => {
+            let this = Nl_APrimalStingerShip { b_overrides_stop_ability_c: f.bool(["this.bOverridesStopAbilityC"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_2 = Nl_UPrimalShipAbilityComponent {}
+            a_primal_stinger_ship_stop_ability_c(this, n1_2, mut f.heard)
+            f.give("-")
+        }
+        "FBatchedElements::AddSprite" => {
+            let this = Nl_FBatchedElements { sprites_count: f.number(["this.Sprites#num"]).to_i32(), sprites_room: f.number(["this.Sprites#max"]).to_i32(), sprites_data: f.number(["this.Sprites#data"]) }
+            f_batched_elements_add_sprite(mut this, mut f.heard)
+            f.put(["this.Sprites#data"], f.heard.thing(this.sprites_data))
+            f.put(["this.Sprites#num"], "${this.sprites_count}")
+            f.put(["this.Sprites#max"], "${this.sprites_room}")
+            f.give("-")
+        }
+        "FCameraMotionParameters::Set" => {
+            let this = Nl_FCameraMotionParameters { camera_motion_num_bytes: f.number(["this.CameraMotion.NumBytes"]).to_u16() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FRHICommandList { mem_manager_end: f.thing(["arg0*.MemManager.End"]), mem_manager_top: f.thing(["arg0*.MemManager.Top"]), mem_manager_top_chunk: f.thing(["arg0*.MemManager.TopChunk"]) }
+            f_camera_motion_parameters_set(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FDefaultMaterialInstance::GetScalarValue" => {
+            let this = Nl_FDefaultMaterialInstance { material: f.thing(["this.Material"]), subsurface_profile_rt: f.thing(["this.SubsurfaceProfileRT"]) }
+            let arg1 = f.name(["arg0"])
+            let n3_0 = Nl_FMaterial {}
+            let e_16_4294967295 = Nl_FMaterialResource {}
+            let arr_72_u64: Vec<u64> = []
+            let given = f_default_material_instance_get_scalar_value(this, arg1, n3_0, e_16_4294967295, arr_72_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FDirectionalLightSceneProxy::GetDirectionalLightDistanceFadeParameters" => {
+            let this = Nl_FDirectionalLightSceneProxy {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_directional_light_scene_proxy_get_directional_light_distance_fade_parameters(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FDistanceFieldSceneData::AddPrimitive" => {
+            let this = Nl_FDistanceFieldSceneData { heightfield_primitives_data: f.thing(["this.HeightfieldPrimitives#data"]), heightfield_primitives_room: f.number(["this.HeightfieldPrimitives#max"]).to_i32(), pending_add_operations_data: f.thing(["this.PendingAddOperations#data"]), pending_add_operations_room: f.number(["this.PendingAddOperations#max"]).to_i32(), pending_add_operations_count: f.number(["this.PendingAddOperations#num"]).to_i32(), heightfield_primitives_count: f.number(["this.HeightfieldPrimitives#num"]).to_i32() }
+            let n2_0 = Nl_FPrimitiveSceneProxy {}
+            let arr_3_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            f_distance_field_scene_data_add_primitive(mut this, n2_0, arr_3_u64, arr_3_u32, mut f.heard)
+            f.put(["this.bHeightFieldDirty"], if this.b_height_field_dirty { "T" } else { "F" })
+            f.put(["this.HeightfieldPrimitives#data"], f.heard.thing(this.heightfield_primitives_data))
+            f.put(["this.HeightfieldPrimitives#num"], "${this.heightfield_primitives_count}")
+            f.put(["this.HeightfieldPrimitives#max"], "${this.heightfield_primitives_room}")
+            f.give("-")
+        }
+        "FDrawBasePassDynamicMeshAction::Process<FCachedPointIndirectLightingPolicy>" => {
+            let this = Nl_FDrawBasePassDynamicMeshAction {  }
+            let n3_44 = Nl_FMeshBatch {}
+            let arg2_obj = Nl_FProcessBasePassMeshParameters { material: f.thing(["arg1*.Material"]) }
+            f_draw_base_pass_dynamic_mesh_action_process_f_cached_point_indirect_lighting_policy(this, n3_44, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "FDrawBasePassForwardShadingStaticMeshAction::Process<FMovableDirectionalLightLightingPolicy>" => {
+            let this = Nl_FDrawBasePassForwardShadingStaticMeshAction {  }
+            f_draw_base_pass_forward_shading_static_mesh_action_process_f_movable_directional_light_lighting_policy(this, f.heard)
+            f.give("-")
+        }
+        "FDrawFrustumSceneProxy::GetViewRelevance" => {
+            let this = Nl_FDrawFrustumSceneProxy {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = f_draw_frustum_scene_proxy_get_view_relevance(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "FGPUBaseSkinVertexFactory::ShaderDataType::ReleaseBoneData" => {
+            let this = Nl_FGPUBaseSkinVertexFactory_ShaderDataType { uniform_buffer_reference: f.thing(["this.UniformBuffer.Reference"]), bone_buffer_vertex_buffer_rhi_reference: f.thing(["this.BoneBuffer.VertexBufferRHI.Reference"]), bone_buffer_vertex_buffer_srv_reference: f.thing(["this.BoneBuffer.VertexBufferSRV.Reference"]) }
+            let n1_0 = Nl_FRHIUniformBuffer {}
+            let lvar_0_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n1_7 = Nl_FRHIShaderResourceView {}
+            let lvar_4_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n1_6 = Nl_FRHIVertexBuffer {}
+            let lvar_6_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_2_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_8_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_10_0 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            fgpu_base_skin_vertex_factory_shader_data_type_release_bone_data(mut this, n1_0, lvar_0_0, n1_7, lvar_4_0, n1_6, lvar_6_0, lvar_2_0, lvar_8_0, lvar_10_0, mut f.heard)
+            f.put(["this.BoneBuffer.VertexBufferRHI.Reference"], f.heard.thing(this.bone_buffer_vertex_buffer_rhi_reference))
+            f.put(["this.BoneBuffer.VertexBufferSRV.Reference"], f.heard.thing(this.bone_buffer_vertex_buffer_srv_reference))
+            f.put(["this.UniformBuffer.Reference"], f.heard.thing(this.uniform_buffer_reference))
+            f.give("-")
+        }
+        "FHierarchicalStaticMeshSceneProxy::GetNumMeshBatches" => {
+            let this = Nl_FHierarchicalStaticMeshSceneProxy {  }
+            let given = f_hierarchical_static_mesh_scene_proxy_get_num_mesh_batches(this, f.heard)
+            f.give("${given}")
+        }
+        "FHitProxyArray::Get" => {
+            let this = Nl_FHitProxyArray {  }
+            let given = f_hit_proxy_array_get(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FInterpCurve<FLinearColor>::GetPointIndexForInputValue" => {
+            let this = Nl_FInterpCurve_FLinearColor { points_count: f.number(["this.Points#num"]).to_i32() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = Nl_FInterpCurvePoint_FLinearColor {}
+            let arr_142_f32: Vec<f32> = []
+            let given = f_interp_curve_f_linear_color_get_point_index_for_input_value(this, xmm1, n1_1, arr_142_f32, f.heard)
+            f.give("${given}")
+        }
+        "FLandscapeComponentSceneProxy::FLandscapeLCI::GetLightMapInteraction" => {
+            let this = Nl_FLandscapeComponentSceneProxy_FLandscapeLCI {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_landscape_component_scene_proxy_f_landscape_lci_get_light_map_interaction(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FLightMapDensityDrawingPolicyFactory::DrawDynamicMesh" => {
+            let this = Nl_FLightMapDensityDrawingPolicyFactory {  }
+            let given = f_light_map_density_drawing_policy_factory_draw_dynamic_mesh(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FLightSceneInfo::ShouldRenderLightViewIndependent" => {
+            let this = Nl_FLightSceneInfo { b_precomputed_lighting_is_valid: f.bool(["this.bPrecomputedLightingIsValid"]) }
+            let n1_0 = Nl_FLightSceneProxy {}
+            let given = f_light_scene_info_should_render_light_view_independent(this, n1_0, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FMaterial::BackupEditorLoadedMaterialShadersToMemory" => {
+            let this = Nl_FMaterial {  }
+            f_material_backup_editor_loaded_material_shaders_to_memory(this, f.heard)
+            f.give("-")
+        }
+        "FMaterial::RestoreEditorLoadedMaterialShadersFromMemory" => {
+            let this = Nl_FMaterial {  }
+            f_material_restore_editor_loaded_material_shaders_from_memory(this, f.heard)
+            f.give("-")
+        }
+        "FMaterialSpriteSceneProxy::GetViewRelevance" => {
+            let this = Nl_FMaterialSpriteSceneProxy {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = f_material_sprite_scene_proxy_get_view_relevance(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "FModelSceneProxy::PreRenderView" => {
+            let this = Nl_FModelSceneProxy { per_view_batches_array_max: f.number(["this.PerViewBatches.ArrayMax"]).to_i32(), per_view_batches_allocator_instance_secondary_data_data: f.thing(["this.PerViewBatches.AllocatorInstance.SecondaryData.Data"]), dynamic_mesh_batches_room: f.number(["this.DynamicMeshBatches#max"]).to_i32(), dynamic_mesh_batches_data: f.number(["this.DynamicMeshBatches#data"]) }
+            let arg1 = f.thing(["arg0"])
+            f_model_scene_proxy_pre_render_view(mut this, arg1, mut f.heard)
+            f.put(["this.PerViewBatches.AllocatorInstance.SecondaryData.Data"], f.heard.thing(this.per_view_batches_allocator_instance_secondary_data_data))
+            f.put(["this.PerViewBatches.ArrayNum"], "${this.per_view_batches_array_num}")
+            f.put(["this.PerViewBatches.ArrayMax"], "${this.per_view_batches_array_max}")
+            f.put(["this.DynamicMeshBatches#data"], f.heard.thing(this.dynamic_mesh_batches_data))
+            f.put(["this.DynamicMeshBatches#num"], "${this.dynamic_mesh_batches_count}")
+            f.put(["this.DynamicMeshBatches#max"], "${this.dynamic_mesh_batches_room}")
+            f.give("-")
+        }
+        "FNavTestSceneProxy::GatherPathStep" => {
+            let this = Nl_FNavTestSceneProxy { open_set_verts_room: f.number(["this.OpenSetVerts#max"]).to_i32(), open_set_verts_data: f.number(["this.OpenSetVerts#data"]), closed_set_verts_room: f.number(["this.ClosedSetVerts#max"]).to_i32(), closed_set_verts_data: f.number(["this.ClosedSetVerts#data"]), open_set_indices_room: f.number(["this.OpenSetIndices#max"]).to_i32(), open_set_indices_data: f.number(["this.OpenSetIndices#data"]), closed_set_indices_room: f.number(["this.ClosedSetIndices#max"]).to_i32(), closed_set_indices_data: f.number(["this.ClosedSetIndices#data"]), node_debug_elements_data_room: f.number(["this.NodeDebug.Elements.Data#max"]).to_i32(), node_debug_elements_data_count: f.number(["this.NodeDebug.Elements.Data#num"]).to_i32(), node_debug_elements_num_free_indices: f.number(["this.NodeDebug.Elements.NumFreeIndices"]).to_i32(), node_debug_elements_data_data: f.number(["this.NodeDebug.Elements.Data#data"]), node_debug_elements_allocation_flags_max_bits: f.number(["this.NodeDebug.Elements.AllocationFlags.MaxBits"]).to_i32(), node_debug_elements_allocation_flags_secondary_data_data: f.number(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data"]), node_debug_hash_size: f.number(["this.NodeDebug.HashSize"]).to_i32() }
+            let arg3 = f.number(["arg2"])
+            f_nav_test_scene_proxy_gather_path_step(mut this, arg3, mut f.heard)
+            f.put(["this.OpenSetVerts#data"], f.heard.thing(this.open_set_verts_data))
+            f.put(["this.OpenSetVerts#num"], "${this.open_set_verts_count}")
+            f.put(["this.OpenSetVerts#max"], "${this.open_set_verts_room}")
+            f.put(["this.OpenSetIndices#data"], f.heard.thing(this.open_set_indices_data))
+            f.put(["this.OpenSetIndices#num"], "${this.open_set_indices_count}")
+            f.put(["this.OpenSetIndices#max"], "${this.open_set_indices_room}")
+            f.put(["this.ClosedSetVerts#data"], f.heard.thing(this.closed_set_verts_data))
+            f.put(["this.ClosedSetVerts#num"], "${this.closed_set_verts_count}")
+            f.put(["this.ClosedSetVerts#max"], "${this.closed_set_verts_room}")
+            f.put(["this.ClosedSetIndices#data"], f.heard.thing(this.closed_set_indices_data))
+            f.put(["this.ClosedSetIndices#num"], "${this.closed_set_indices_count}")
+            f.put(["this.ClosedSetIndices#max"], "${this.closed_set_indices_room}")
+            f.put(["this.NodeDebug.Elements.Data#data"], f.heard.thing(this.node_debug_elements_data_data))
+            f.put(["this.NodeDebug.Elements.Data#num"], "${this.node_debug_elements_data_count}")
+            f.put(["this.NodeDebug.Elements.Data#max"], "${this.node_debug_elements_data_room}")
+            f.put(["this.NodeDebug.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.node_debug_elements_allocation_flags_secondary_data_data))
+            f.put(["this.NodeDebug.Elements.AllocationFlags.NumBits"], "${this.node_debug_elements_allocation_flags_num_bits}")
+            f.put(["this.NodeDebug.Elements.AllocationFlags.MaxBits"], "${this.node_debug_elements_allocation_flags_max_bits}")
+            f.put(["this.NodeDebug.Elements.FirstFreeIndex"], "${this.node_debug_elements_first_free_index}")
+            f.put(["this.NodeDebug.Elements.NumFreeIndices"], "${this.node_debug_elements_num_free_indices}")
+            f.put(["this.NodeDebug.HashSize"], "${this.node_debug_hash_size}")
+            f.put(["this.BestNodeId.Index"], "${this.best_node_id_index}")
+            f.give("-")
+        }
+        "FNiagaraSceneProxy::GetViewRelevance" => {
+            let this = Nl_FNiagaraSceneProxy { effect_renderer: f.thing(["this.EffectRenderer"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = f_niagara_scene_proxy_get_view_relevance(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FPointLightSceneProxy::GetWholeSceneProjectedShadowInitializer" => {
+            let this = Nl_FPointLightSceneProxy { shadow_injection_source_mask: f.number(["this.ShadowInjectionSourceMask"]).to_u8() }
+            let arg1_obj = Nl_FSceneViewFamily { scene: f.thing(["arg0*.Scene"]) }
+            let given = f_point_light_scene_proxy_get_whole_scene_projected_shadow_initializer(this, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPooledRenderTarget::SetDebugName" => {
+            let this = Nl_FPooledRenderTarget {  }
+            let arg1 = f.thing(["arg0"])
+            f_pooled_render_target_set_debug_name(mut this, arg1, f.heard)
+            f.put(["this.Desc.DebugName"], f.heard.thing(this.desc_debug_name))
+            f.give("-")
+        }
+        "FPrecomputedLightVolume::InterpolateIncidentRadianceBlock" => {
+            let this = Nl_FPrecomputedLightVolume { b_initialized: f.bool(["this.bInitialized"]) }
+            let n1_1 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics {}
+            let arg1_obj = Nl_FBoxCenterAndExtent { center_z: f.f32(["arg0*.Center.Z"]), extent_z: f.f32(["arg0*.Extent.Z"]), center_y: f.f32(["arg0*.Center.Y"]), extent_y: f.f32(["arg0*.Extent.Y"]), center_x: f.f32(["arg0*.Center.X"]), extent_x: f.f32(["arg0*.Extent.X"]), extent_w: f.f32(["arg0*.Extent.W"]) }
+            let n15_22 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_25 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_28 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_31 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_34 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_37 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_40 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            let n15_43 = Nl_TOctree_FVolumeLightingSample_FLightVolumeOctreeSemantics_FNode {}
+            f_precomputed_light_volume_interpolate_incident_radiance_block(this, n1_1, arg1_obj, n15_22, n15_25, n15_28, n15_31, n15_34, n15_37, n15_40, n15_43, mut f.heard)
+            f.give("-")
+        }
+        "FRCPassPostProcessDofNearES2::ComputeOutputDesc" => {
+            let this = Nl_FRCPassPostProcessDofNearES2 {  }
+            let arg1 = f.number(["arg0"])
+            let given = frc_pass_post_process_dof_near_es2_compute_output_desc(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FRCPassPostProcessSunMaskES2::ComputeOutputDesc" => {
+            let this = Nl_FRCPassPostProcessSunMaskES2 {  }
+            let arg1 = f.number(["arg0"])
+            let given = frc_pass_post_process_sun_mask_es2_compute_output_desc(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FRCPassPostProcessVisualizeComplexity::Process" => {
+            let this = Nl_FRCPassPostProcessVisualizeComplexity {  }
+            frc_pass_post_process_visualize_complexity_process(this, mut f.heard)
+            f.give("-")
+        }
+        "FRHICommand<FRHICommandBeginScene>::ExecuteAndDestruct" => {
+            let this = Nl_FRHICommand_FRHICommandBeginScene {  }
+            frhi_command_frhi_command_begin_scene_execute_and_destruct(this, f.heard)
+            f.give("-")
+        }
+        "FRHICommand<FRHICommandEndDrawIndexedPrimitiveUP>::ExecuteAndDestruct" => {
+            let this = Nl_FRHICommand_FRHICommandEndDrawIndexedPrimitiveUP {  }
+            let arg1 = f.thing(["arg1"])
+            frhi_command_frhi_command_end_draw_indexed_primitive_up_execute_and_destruct(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "FRHICommandEndDrawIndexedPrimitiveUP::Execute" => {
+            let this = Nl_FRHICommandEndDrawIndexedPrimitiveUP {  }
+            frhi_command_end_draw_indexed_primitive_up_execute(this, f.heard)
+            f.give("-")
+        }
+        "FRenderTargetPool::CompactPool" => {
+            let this = Nl_FRenderTargetPool {  }
+            f_render_target_pool_compact_pool(this, f.heard)
+            f.give("-")
+        }
+        "FRendererModule::RegisterPostOpaqueRenderDelegate" => {
+            let this = Nl_FRendererModule {  }
+            f_renderer_module_register_post_opaque_render_delegate(mut this, f.heard)
+            f.put(["this.PostOpaqueRenderDelegate.DelegateInstance"], f.heard.thing(this.post_opaque_render_delegate_delegate_instance))
+            f.give("-")
+        }
+        "FScene::AddDecal" => {
+            let this = Nl_FScene { decals_num_free_indices: f.number(["this.Decals.NumFreeIndices"]).to_i32(), decals_data_count: f.number(["this.Decals.Data#num"]).to_i32(), decals_data_room: f.number(["this.Decals.Data#max"]).to_i32(), decals_data_data: f.number(["this.Decals.Data#data"]), decals_allocation_flags_num_bits: f.number(["this.Decals.AllocationFlags.NumBits"]).to_i32(), decals_allocation_flags_max_bits: f.number(["this.Decals.AllocationFlags.MaxBits"]).to_i32(), decals_allocation_flags_secondary_data_data: f.thing(["this.Decals.AllocationFlags.SecondaryData.Data"]), decals_first_free_index: f.number(["this.Decals.FirstFreeIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = Nl_UDecalComponent { scene_proxy: f.thing(["arg0*.SceneProxy"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n2_14 = Nl_AActor {}
+            let arr_3229_u64: Vec<u64> = []
+            f_scene_add_decal(mut this, arg1, arg3, arg1_obj, n2_14, arr_3229_u64, mut f.heard)
+            f.put(["this.Decals.Data#data"], f.heard.thing(this.decals_data_data))
+            f.put(["this.Decals.Data#num"], "${this.decals_data_count}")
+            f.put(["this.Decals.Data#max"], "${this.decals_data_room}")
+            f.put(["this.Decals.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.decals_allocation_flags_secondary_data_data))
+            f.put(["this.Decals.AllocationFlags.NumBits"], "${this.decals_allocation_flags_num_bits}")
+            f.put(["this.Decals.AllocationFlags.MaxBits"], "${this.decals_allocation_flags_max_bits}")
+            f.put(["this.Decals.FirstFreeIndex"], "${this.decals_first_free_index}")
+            f.put(["this.Decals.NumFreeIndices"], "${this.decals_num_free_indices}")
+            f.give("-")
+        }
+        "FScene::CreateSceneRenderer" => {
+            let this = Nl_FScene {  }
+            let arg2 = f.thing(["arg1"])
+            let given = f_scene_create_scene_renderer(this, arg2, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FScene::RemoveAtmosphericFog" => {
+            let this = Nl_FScene { atmospheric_fog: f.thing(["this.AtmosphericFog"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_FAtmosphericFogSceneInfo {}
+            f_scene_remove_atmospheric_fog(mut this, arg1, n1_0, mut f.heard)
+            f.put(["this.AtmosphericFog"], f.heard.thing(this.atmospheric_fog))
+            f.give("-")
+        }
+        "FScene::RemoveReflectionCapture" => {
+            let this = Nl_FScene { reflection_scene_data_b_registered_reflection_captures_has_changed: f.bool(["this.ReflectionSceneData.bRegisteredReflectionCapturesHasChanged"]), reflection_scene_data_registered_reflection_captures_count: f.number(["this.ReflectionSceneData.RegisteredReflectionCaptures#num"]).to_i32(), reflection_scene_data_registered_reflection_captures_room: f.number(["this.ReflectionSceneData.RegisteredReflectionCaptures#max"]).to_i32(), reflection_scene_data_registered_reflection_captures_data: f.number(["this.ReflectionSceneData.RegisteredReflectionCaptures#data"]), reflection_scene_data_registered_reflection_capture_positions_count: f.number(["this.ReflectionSceneData.RegisteredReflectionCapturePositions#num"]).to_i32(), reflection_scene_data_registered_reflection_capture_positions_room: f.number(["this.ReflectionSceneData.RegisteredReflectionCapturePositions#max"]).to_i32(), reflection_scene_data_registered_reflection_capture_positions_data: f.number(["this.ReflectionSceneData.RegisteredReflectionCapturePositions#data"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = Nl_UReflectionCaptureComponent { scene_proxy_object: f.thing(["arg0*.SceneProxy.Object"]), scene_proxy_shared_reference_count_reference_controller: f.thing(["arg0*.SceneProxy.SharedReferenceCount.ReferenceController"]) }
+            let n2_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_0 = Nl_FReflectionCaptureProxy {}
+            let e_16_5 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_160_u64: Vec<u64> = []
+            f_scene_remove_reflection_capture(mut this, arg2, arg3, arg1_obj, n2_1, n2_0, e_16_5, arr_160_u64, mut f.heard)
+            f.put(["this.ReflectionSceneData.bRegisteredReflectionCapturesHasChanged"], if this.reflection_scene_data_b_registered_reflection_captures_has_changed { "T" } else { "F" })
+            f.put(["this.ReflectionSceneData.RegisteredReflectionCaptures#data"], f.heard.thing(this.reflection_scene_data_registered_reflection_captures_data))
+            f.put(["this.ReflectionSceneData.RegisteredReflectionCaptures#num"], "${this.reflection_scene_data_registered_reflection_captures_count}")
+            f.put(["this.ReflectionSceneData.RegisteredReflectionCaptures#max"], "${this.reflection_scene_data_registered_reflection_captures_room}")
+            f.put(["this.ReflectionSceneData.RegisteredReflectionCapturePositions#data"], f.heard.thing(this.reflection_scene_data_registered_reflection_capture_positions_data))
+            f.put(["this.ReflectionSceneData.RegisteredReflectionCapturePositions#num"], "${this.reflection_scene_data_registered_reflection_capture_positions_count}")
+            f.put(["this.ReflectionSceneData.RegisteredReflectionCapturePositions#max"], "${this.reflection_scene_data_registered_reflection_capture_positions_room}")
+            f.give("-")
+        }
+        "FScene::SetSkyLight" => {
+            let this = Nl_FScene { sky_light: f.thing(["this.SkyLight"]), b_scenes_primitives_need_static_mesh_element_update: f.bool(["this.bScenesPrimitivesNeedStaticMeshElementUpdate"]) }
+            let arg1 = f.thing(["arg0"])
+            f_scene_set_sky_light(mut this, arg1, f.heard)
+            f.put(["this.bScenesPrimitivesNeedStaticMeshElementUpdate"], if this.b_scenes_primitives_need_static_mesh_element_update { "T" } else { "F" })
+            f.put(["this.SkyLight"], f.heard.thing(this.sky_light))
+            f.put(["this.bHasSkyLight"], if this.b_has_sky_light { "T" } else { "F" })
+            f.give("-")
+        }
+        "FScene::UpdatePrimitiveAttachment" => {
+            let this = Nl_FScene {  }
+            f_scene_update_primitive_attachment(this, mut f.heard)
+            f.give("-")
+        }
+        "FScene::UpdateReflectionCaptureTransform" => {
+            let this = Nl_FScene { reflection_scene_data_b_registered_reflection_captures_has_changed: f.bool(["this.ReflectionSceneData.bRegisteredReflectionCapturesHasChanged"]) }
+            let arg1_obj = Nl_UReflectionCaptureComponent { scene_proxy_object: f.thing(["arg0*.SceneProxy.Object"]), scene_proxy_shared_reference_count_reference_controller: f.thing(["arg0*.SceneProxy.SharedReferenceCount.ReferenceController"]), component_to_world_rotation_z: f.f32(["arg0*.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["arg0*.ComponentToWorld.Rotation.W"]), component_to_world_rotation_y: f.f32(["arg0*.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["arg0*.ComponentToWorld.Rotation.X"]), component_to_world_scale3_d_x: f.f32(["arg0*.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["arg0*.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["arg0*.ComponentToWorld.Scale3D.Z"]), component_to_world_translation_z: f.f32(["arg0*.ComponentToWorld.Translation.Z"]), component_to_world_translation_y: f.f32(["arg0*.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["arg0*.ComponentToWorld.Translation.X"]) }
+            let n2_5 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_scene_update_reflection_capture_transform(mut this, arg1_obj, n2_5, mut f.heard)
+            f.put(["this.ReflectionSceneData.bRegisteredReflectionCapturesHasChanged"], if this.reflection_scene_data_b_registered_reflection_captures_has_changed { "T" } else { "F" })
+            f.give("-")
+        }
+        "FSceneRenderTargets::GetActualDepthTexture" => {
+            let this = Nl_FSceneRenderTargets {  }
+            let given = f_scene_render_targets_get_actual_depth_texture(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FShader::GetUniformBufferParameter<FPrimitiveUniformShaderParameters>" => {
+            let this = Nl_FShader { uniform_buffer_parameter_structs_count: f.number(["this.UniformBufferParameterStructs#num"]).to_i32() }
+            let n1_4 = Nl_FShaderUniformBufferParameter {}
+            let given = f_shader_get_uniform_buffer_parameter_f_primitive_uniform_shader_parameters(this, n1_4, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FSimpleElementCollector::IsMaterialIgnored" => {
+            let this = Nl_FSimpleElementCollector {  }
+            let given = f_simple_element_collector_is_material_ignored(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSkeletalMeshSceneProxy::PreRenderView" => {
+            let this = Nl_FSkeletalMeshSceneProxy {  }
+            f_skeletal_mesh_scene_proxy_pre_render_view(this, f.heard)
+            f.give("-")
+        }
+        "FSplineMeshSceneProxy::GetViewRelevance" => {
+            let this = Nl_FSplineMeshSceneProxy {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = f_spline_mesh_scene_proxy_get_view_relevance(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "FStaticMeshComponentInstanceData::MatchesComponent" => {
+            let this = Nl_FStaticMeshComponentInstanceData { static_mesh: f.thing(["this.StaticMesh"]), source_component_name: f.number(["this.SourceComponentName"]), source_component_type_serialized_index: f.number(["this.SourceComponentTypeSerializedIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UActorComponent { name: f.name(["arg0*.Name"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n2_4 = Nl_AActor {}
+            let given = f_static_mesh_component_instance_data_matches_component(this, arg1, arg1_obj, n2_4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStaticMeshInstanceBuffer::PopulateData" => {
+            let this = Nl_FStaticMeshInstanceBuffer {  }
+            f_static_mesh_instance_buffer_populate_data(this, f.heard)
+            f.give("-")
+        }
+        "FSubsurfaceProfileTexture::GetEntryString" => {
+            let this = Nl_FSubsurfaceProfileTexture {  }
+            let given = f_subsurface_profile_texture_get_entry_string(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTextRenderSceneProxy::BuildStringMesh" => {
+            let this = Nl_FTextRenderSceneProxy { font: f.thing(["this.Font"]), text_count: f.number(["this.Text#num"]).to_i32(), x_scale: f.f32(["this.XScale"]), text_data: f.thing(["this.Text#data"]) }
+            let n1_9 = Nl_Wchar_t {}
+            let given = f_text_render_scene_proxy_build_string_mesh(this, n1_9, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTextureRenderTarget2DResource::GetDisplayGamma" => {
+            let this = Nl_FTextureRenderTarget2DResource { clear_color_r: f.f32(["this.ClearColor.R"]), mip_bias_fade_start_time: f.f32(["this.MipBiasFade.StartTime"]) }
+            let given = f_texture_render_target2_d_resource_get_display_gamma(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "FTranslucencyDrawingPolicyFactory::DrawMesh" => {
+            let this = Nl_FTranslucencyDrawingPolicyFactory {  }
+            let given = f_translucency_drawing_policy_factory_draw_mesh(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FViewElementPDI::AddReserveLines" => {
+            let this = Nl_FViewElementPDI { view_info: f.thing(["this.ViewInfo"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let n1_0 = Nl_FViewInfo {}
+            f_view_element_pdi_add_reserve_lines(this, arg1, arg2, arg3, arg4, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "FVisualizeTexture::OnStartFrame" => {
+            let this = Nl_FVisualizeTexture {  }
+            let arg1_obj = Nl_FSceneView { feature_level: f.number(["arg0*.FeatureLevel"]).to_u32(), unscaled_view_rect_min_x: f.number(["arg0*.UnscaledViewRect.Min.X"]).to_i32(), unscaled_view_rect_min_y: f.number(["arg0*.UnscaledViewRect.Min.Y"]).to_i32(), unscaled_view_rect_max_x: f.number(["arg0*.UnscaledViewRect.Max.X"]).to_i32(), unscaled_view_rect_max_y: f.number(["arg0*.UnscaledViewRect.Max.Y"]).to_i32(), camera_constrained_view_rect_min_x: f.number(["arg0*.CameraConstrainedViewRect.Min.X"]).to_i32(), camera_constrained_view_rect_min_y: f.number(["arg0*.CameraConstrainedViewRect.Min.Y"]).to_i32(), camera_constrained_view_rect_max_x: f.number(["arg0*.CameraConstrainedViewRect.Max.X"]).to_i32(), camera_constrained_view_rect_max_y: f.number(["arg0*.CameraConstrainedViewRect.Max.Y"]).to_i32() }
+            let n2_5 = Nl_FSceneViewFamily {}
+            f_visualize_texture_on_start_frame(mut this, arg1_obj, n2_5, f.heard)
+            f.put(["this.ViewRect.Min.X"], "${this.view_rect_min_x}")
+            f.put(["this.ViewRect.Min.Y"], "${this.view_rect_min_y}")
+            f.put(["this.ViewRect.Max.X"], "${this.view_rect_max_x}")
+            f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
+            f.put(["this.AspectRatioConstrainedViewRect.Min.X"], "${this.aspect_ratio_constrained_view_rect_min_x}")
+            f.put(["this.AspectRatioConstrainedViewRect.Min.Y"], "${this.aspect_ratio_constrained_view_rect_min_y}")
+            f.put(["this.AspectRatioConstrainedViewRect.Max.X"], "${this.aspect_ratio_constrained_view_rect_max_x}")
+            f.put(["this.AspectRatioConstrainedViewRect.Max.Y"], "${this.aspect_ratio_constrained_view_rect_max_y}")
+            f.put(["this.bEnabled"], if this.b_enabled { "T" } else { "F" })
+            f.put(["this.FeatureLevel"], "${this.feature_level}")
+            f.give("-")
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTestImagePS>" => {
+            let this = Nl_TShaderMap_FGlobalShaderType { shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32(), shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]) }
+            let arr_3_u32: Vec<u32> = []
+            let arr_81_i32: Vec<i32> = []
+            let arr_450_u64: Vec<u64> = []
+            let given = t_shader_map_f_global_shader_type_get_shader_f_post_process_test_image_ps(this, arr_3_u32, arr_81_i32, arr_450_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_drawing_0_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "TShaderMap<FMaterialShaderType>::GetShader<FLightFunctionVS>" => {
+            let this = Nl_TShaderMap_FMaterialShaderType { shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32(), shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]) }
+            let arr_3_u32: Vec<u32> = []
+            let arr_81_u32: Vec<u32> = []
+            let arr_455_u64: Vec<u64> = []
+            let given = t_shader_map_f_material_shader_type_get_shader_f_light_function_vs(this, arr_3_u32, arr_81_u32, arr_455_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UInterpTrack::GetSlateHelperClassName" => {
+            let this = Nl_UInterpTrack {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackAnimControl::GetAnimForTime" => {
+            let this = Nl_UInterpTrackAnimControl { anim_seqs_count: f.number(["this.AnimSeqs#num"]).to_i32(), anim_seqs_data: f.thing(["this.AnimSeqs#data"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = Nl_FAnimControlTrackKey {}
+            let n13_3 = Nl_UAnimSequence {}
+            let given = u_interp_track_anim_control_get_anim_for_time(this, xmm1, n1_1, n13_3, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UInterpTrackAnimControl::GetTimeRange" => {
+            let this = Nl_UInterpTrackAnimControl {  }
+            u_interp_track_anim_control_get_time_range(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackBoolProp::AddKeyframe" => {
+            let this = Nl_UInterpTrackBoolProp { sub_tracks_data: f.number(["this.SubTracks#data"]), sub_tracks_count: f.number(["this.SubTracks#num"]).to_i32(), sub_tracks_room: f.number(["this.SubTracks#max"]).to_i32(), bool_track_count: f.number(["this.BoolTrack#num"]).to_i32(), bool_track_room: f.number(["this.BoolTrack#max"]).to_i32(), bool_track_data: f.number(["this.BoolTrack#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let given = u_interp_track_bool_prop_add_keyframe(mut this, arg2, mut f.heard)
+            f.put(["this.BoolTrack#data"], f.heard.thing(this.bool_track_data))
+            f.put(["this.BoolTrack#num"], "${this.bool_track_count}")
+            f.put(["this.BoolTrack#max"], "${this.bool_track_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackBoolProp::GetSlateHelperClassName" => {
+            let this = Nl_UInterpTrackBoolProp {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_bool_prop_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackColorProp::AddKeyframe" => {
+            let this = Nl_UInterpTrackColorProp { sub_tracks_data: f.number(["this.SubTracks#data"]), vector_track_points_count: f.number(["this.VectorTrack.Points#num"]).to_i32(), vector_track_points_room: f.number(["this.VectorTrack.Points#max"]).to_i32(), vector_track_points_data: f.number(["this.VectorTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg2 = f.thing(["arg1"])
+            let given = u_interp_track_color_prop_add_keyframe(mut this, arg2, mut f.heard)
+            f.put(["this.VectorTrack.Points#data"], f.heard.thing(this.vector_track_points_data))
+            f.put(["this.VectorTrack.Points#num"], "${this.vector_track_points_count}")
+            f.put(["this.VectorTrack.Points#max"], "${this.vector_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackColorScale::UpdateTrack" => {
+            let this = Nl_UInterpTrackColorScale {  }
+            let arg2_obj = Nl_UInterpTrackInst { outer: f.thing(["arg1*.Outer"]) }
+            let n2_0 = Nl_AActor {}
+            let n13_1 = Nl_FGraphEvent {}
+            let n17_3 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_color_scale_update_track(this, arg2_obj, n2_0, n13_1, n17_3, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackDirector::GetNearestKeyframeIndex" => {
+            let this = Nl_UInterpTrackDirector {  }
+            let given = u_interp_track_director_get_nearest_keyframe_index(this, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackEvent::AddKeyframe" => {
+            let this = Nl_UInterpTrackEvent { event_track_count: f.number(["this.EventTrack#num"]).to_i32(), event_track_room: f.number(["this.EventTrack#max"]).to_i32(), event_track_data: f.number(["this.EventTrack#data"]) }
+            let given = u_interp_track_event_add_keyframe(mut this, mut f.heard)
+            f.put(["this.EventTrack#data"], f.heard.thing(this.event_track_data))
+            f.put(["this.EventTrack#num"], "${this.event_track_count}")
+            f.put(["this.EventTrack#max"], "${this.event_track_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackEvent::GetTrackEndTime" => {
+            let this = Nl_UInterpTrackEvent { event_track_count: f.number(["this.EventTrack#num"]).to_i32() }
+            let arr_176_f32: Vec<f32> = []
+            let given = u_interp_track_event_get_track_end_time(this, arr_176_f32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackFloatBase::DuplicateKeyframe" => {
+            let this = Nl_UInterpTrackFloatBase { float_track_points_count: f.number(["this.FloatTrack.Points#num"]).to_i32(), float_track_points_room: f.number(["this.FloatTrack.Points#max"]).to_i32(), float_track_points_data: f.number(["this.FloatTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let given = u_interp_track_float_base_duplicate_keyframe(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.put(["this.FloatTrack.Points#num"], "${this.float_track_points_count}")
+            f.put(["this.FloatTrack.Points#max"], "${this.float_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackFloatBase::GetTangents" => {
+            let this = Nl_UInterpTrackFloatBase {  }
+            u_interp_track_float_base_get_tangents(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackInst::GetWorld" => {
+            let this = Nl_UInterpTrackInst { outer: f.thing(["this.Outer"]) }
+            let n1_0 = Nl_AActor {}
+            let n13_1 = Nl_FGraphEvent {}
+            let n17_3 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let given = u_interp_track_inst_get_world(this, n1_0, n13_1, n17_3, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UInterpTrackInstColorScale::TermTrackInst" => {
+            let this = Nl_UInterpTrackInstColorScale {  }
+            u_interp_track_inst_color_scale_term_track_inst(this, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackInstSlomo::TermTrackInst" => {
+            let this = Nl_UInterpTrackInstSlomo { outer: f.thing(["this.Outer"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n14_0 = Nl_UNetDriver {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32() }
+            let n16_54 = Nl_FTickTaskLevel {}
+            let arr_4427 = Nl_TSetElement_FTickFunction {}
+            let n1_2 = Nl_AActor {}
+            let n16_3 = Nl_FGraphEvent {}
+            let n19_5 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n71_0 = Nl_UNetDriver {}
+            let n97_0 = Nl_UNetDriver {}
+            let n73_0 = Nl_UNetDriver {}
+            let n74_0 = Nl_UNetDriver {}
+            let arr_11492_u64: Vec<u64> = []
+            let arr_11685_u64: Vec<u64> = []
+            let arr_17324_u64: Vec<u64> = []
+            u_interp_track_inst_slomo_term_track_inst(mut this, world, n14_0, engine, n16_54, arr_4427, n1_2, n16_3, n19_5, n71_0, n97_0, n73_0, n74_0, arr_11492_u64, arr_11685_u64, arr_17324_u64, mut f.heard)
+            f.put(["this.OldTimeDilation"], f.heard.f32(this.old_time_dilation))
+            f.give("-")
+        }
+        "UInterpTrackInstVectorProp::SaveActorState" => {
+            let this = Nl_UInterpTrackInstVectorProp { outer: f.thing(["this.Outer"]), vector_prop: f.thing(["this.VectorProp"]) }
+            let n1_104 = Nl_FVector {}
+            let arr_4389 = Nl_TSetElement_FTickFunction {}
+            let arr_4248 = Nl_FSetElementId {}
+            let n13_52 = Nl_FTickTaskLevel {}
+            let arr_4872 = Nl_TSetElement_FTickFunction {}
+            let arr_4732 = Nl_FSetElementId {}
+            let n1_0 = Nl_AActor {}
+            let n13_1 = Nl_FGraphEvent {}
+            let n17_3 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_inst_vector_prop_save_actor_state(mut this, n1_104, arr_4389, arr_4248, n13_52, arr_4872, arr_4732, n1_0, n13_1, n17_3, mut f.heard)
+            f.put(["this.ResetVector.X"], f.heard.f32(this.reset_vector_x))
+            f.put(["this.ResetVector.Y"], f.heard.f32(this.reset_vector_y))
+            f.put(["this.ResetVector.Z"], f.heard.f32(this.reset_vector_z))
+            f.give("-")
+        }
+        "UInterpTrackLinearColorBase::GetKeyIn" => {
+            let this = Nl_UInterpTrackLinearColorBase {  }
+            let arg1 = f.number(["arg0"])
+            let arr_160_u16: Vec<u16> = []
+            let given = u_interp_track_linear_color_base_get_key_in(this, arg1, arr_160_u16, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackLinearColorBase::GetTangents" => {
+            let this = Nl_UInterpTrackLinearColorBase {  }
+            u_interp_track_linear_color_base_get_tangents(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackLinearColorBase::SetTangents" => {
+            let this = Nl_UInterpTrackLinearColorBase {  }
+            u_interp_track_linear_color_base_set_tangents(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMove::ApplyWorldOffset" => {
+            let this = Nl_UInterpTrackMove {  }
+            u_interp_track_move_apply_world_offset(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMove::GetKeyOut" => {
+            let this = Nl_UInterpTrackMove { euler_track_points_count: f.number(["this.EulerTrack.Points#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_415_u32: Vec<u32> = []
+            let arr_227_u16: Vec<u16> = []
+            let given = u_interp_track_move_get_key_out(this, arg1, arg2, arr_415_u32, arr_227_u16, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackMove::GetLookAtRotation" => {
+            let this = Nl_UInterpTrackMove { look_at_group_name: f.number(["this.LookAtGroupName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2_obj = Nl_UInterpTrackInst { outer: f.thing(["arg1.Outer"]) }
+            let n13_105 = Nl_AMatineeActor {}
+            let n57_107 = Nl_UInterpGroupInst {}
+            let n58_108 = Nl_UInterpGroupInst {}
+            let n59_119 = Nl_AActor {}
+            let n59_119_a_player_controller = Nl_APlayerController {}
+            let n89_121 = Nl_APawn {}
+            let n89_138 = Nl_USceneComponent {}
+            let n92_139 = Nl_USceneComponent {}
+            let n3_1 = Nl_AActor {}
+            let n13_122 = Nl_USceneComponent {}
+            let n13_2 = Nl_FGraphEvent {}
+            let n17_4 = Nl_FLockFreeVoidPointerListBase_FLink {}
+            let given = u_interp_track_move_get_look_at_rotation(this, arg1, arg2_obj, n13_105, n57_107, n58_108, n59_119, n59_119_a_player_controller, n89_121, n89_138, n92_139, n3_1, n13_122, n13_2, n17_4, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackMove::GetTangents" => {
+            let this = Nl_UInterpTrackMove {  }
+            u_interp_track_move_get_tangents(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMove::SetKeyOut" => {
+            let this = Nl_UInterpTrackMove { euler_track_points_data: f.thing(["this.EulerTrack.Points#data"]) }
+            u_interp_track_move_set_key_out(this, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMoveAxis::CreateNewKey" => {
+            let this = Nl_UInterpTrackMoveAxis { track_title_count: f.number(["this.TrackTitle#num"]).to_i32(), track_title_room: f.number(["this.TrackTitle#max"]).to_i32(), track_title_data: f.number(["this.TrackTitle#data"]), float_track_points_data: f.thing(["this.FloatTrack.Points#data"]), b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]), b_is_anim_control_track: f.bool(["this.bIsAnimControlTrack"]), b_sub_track_only: f.bool(["this.bSubTrackOnly"]), b_visible: f.bool(["this.bVisible"]), b_is_recording: f.bool(["this.bIsRecording"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_2 = Nl_Wchar_t {}
+            let arr_241_u16: Vec<u16> = []
+            let given = u_interp_track_move_axis_create_new_key(mut this, xmm1, n1_2, arr_241_u16, mut f.heard)
+            f.put(["this.TrackTitle#data"], f.heard.thing(this.track_title_data))
+            f.put(["this.TrackTitle#num"], "${this.track_title_count}")
+            f.put(["this.TrackTitle#max"], "${this.track_title_room}")
+            f.put(["this.bIsAnimControlTrack"], if this.b_is_anim_control_track { "T" } else { "F" })
+            f.put(["this.bSubTrackOnly"], if this.b_sub_track_only { "T" } else { "F" })
+            f.put(["this.bVisible"], if this.b_visible { "T" } else { "F" })
+            f.put(["this.bIsRecording"], if this.b_is_recording { "T" } else { "F" })
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.give("${given}")
+        }
+        "UInterpTrackMoveAxis::RemoveKeyframe" => {
+            let this = Nl_UInterpTrackMoveAxis { float_track_points_count: f.number(["this.FloatTrack.Points#num"]).to_i32(), float_track_points_room: f.number(["this.FloatTrack.Points#max"]).to_i32(), float_track_points_data: f.number(["this.FloatTrack.Points#data"]), lookup_track_points_count: f.number(["this.LookupTrack.Points#num"]).to_i32(), lookup_track_points_room: f.number(["this.LookupTrack.Points#max"]).to_i32(), lookup_track_points_data: f.number(["this.LookupTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            u_interp_track_move_axis_remove_keyframe(mut this, arg1, mut f.heard)
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.put(["this.FloatTrack.Points#num"], "${this.float_track_points_count}")
+            f.put(["this.FloatTrack.Points#max"], "${this.float_track_points_room}")
+            f.put(["this.LookupTrack.Points#data"], f.heard.thing(this.lookup_track_points_data))
+            f.put(["this.LookupTrack.Points#num"], "${this.lookup_track_points_count}")
+            f.put(["this.LookupTrack.Points#max"], "${this.lookup_track_points_room}")
+            f.give("-")
+        }
+        "UInterpTrackParticleReplay::GetSlateHelperClassName" => {
+            let this = Nl_UInterpTrackParticleReplay {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_particle_replay_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackSound::AddKeyframe" => {
+            let this = Nl_UInterpTrackSound { sounds_count: f.number(["this.Sounds#num"]).to_i32(), sounds_room: f.number(["this.Sounds#max"]).to_i32(), sounds_data: f.number(["this.Sounds#data"]) }
+            let given = u_interp_track_sound_add_keyframe(mut this, mut f.heard)
+            f.put(["this.Sounds#data"], f.heard.thing(this.sounds_data))
+            f.put(["this.Sounds#num"], "${this.sounds_count}")
+            f.put(["this.Sounds#max"], "${this.sounds_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackSound::GetSoundTrackKeyAtPosition" => {
+            let this = Nl_UInterpTrackSound { sounds_data: f.thing(["this.Sounds#data"]), b_play_on_reverse: f.bool(["this.bPlayOnReverse"]), sounds_count: f.number(["this.Sounds#num"]).to_i32() }
+            let given = u_interp_track_sound_get_sound_track_key_at_position(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UInterpTrackToggle::AddKeyframe" => {
+            let this = Nl_UInterpTrackToggle { toggle_track_count: f.number(["this.ToggleTrack#num"]).to_i32(), toggle_track_room: f.number(["this.ToggleTrack#max"]).to_i32(), toggle_track_data: f.number(["this.ToggleTrack#data"]) }
+            let given = u_interp_track_toggle_add_keyframe(mut this, mut f.heard)
+            f.put(["this.ToggleTrack#data"], f.heard.thing(this.toggle_track_data))
+            f.put(["this.ToggleTrack#num"], "${this.toggle_track_count}")
+            f.put(["this.ToggleTrack#max"], "${this.toggle_track_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackVectorBase::DuplicateKeyframe" => {
+            let this = Nl_UInterpTrackVectorBase { vector_track_points_count: f.number(["this.VectorTrack.Points#num"]).to_i32(), vector_track_points_room: f.number(["this.VectorTrack.Points#max"]).to_i32(), vector_track_points_data: f.number(["this.VectorTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let given = u_interp_track_vector_base_duplicate_keyframe(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.VectorTrack.Points#data"], f.heard.thing(this.vector_track_points_data))
+            f.put(["this.VectorTrack.Points#num"], "${this.vector_track_points_count}")
+            f.put(["this.VectorTrack.Points#max"], "${this.vector_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackVectorBase::GetKeyframeIndex" => {
+            let this = Nl_UInterpTrackVectorBase {  }
+            let given = u_interp_track_vector_base_get_keyframe_index(this, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackVectorBase::SetKeyIn" => {
+            let this = Nl_UInterpTrackVectorBase { track_title_count: f.number(["this.TrackTitle#num"]).to_i32(), track_title_room: f.number(["this.TrackTitle#max"]).to_i32(), track_title_data: f.number(["this.TrackTitle#data"]), b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let given = u_interp_track_vector_base_set_key_in(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.TrackTitle#data"], f.heard.thing(this.track_title_data))
+            f.put(["this.TrackTitle#num"], "${this.track_title_count}")
+            f.put(["this.TrackTitle#max"], "${this.track_title_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackVectorProp::GetSlateHelperClassName" => {
+            let this = Nl_UInterpTrackVectorProp {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_vector_prop_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterial::GetAllParameterNames<UMaterialExpressionLandscapeLayerSwitch>" => {
+            let this = Nl_UMaterial {  }
+            u_material_get_all_parameter_names_u_material_expression_landscape_layer_switch(this, f.heard)
+            f.give("-")
+        }
+        "UMaterial::GetStaticComponentMaskParameterValue" => {
+            let this = Nl_UMaterial { expressions_count: f.number(["this.Expressions#num"]).to_i32(), expressions_data: f.thing(["this.Expressions#data"]), diffuse_color_input_name_data: f.number(["this.DiffuseColor.InputName#data"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = Nl_UMaterialExpression {}
+            let n13_2 = Nl_UMaterialExpression {}
+            let given = u_material_get_static_component_mask_parameter_value(this, arg1, n1_1, n13_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterial::PostDuplicate" => {
+            let this = Nl_UMaterial {  }
+            u_material_post_duplicate(mut this, f.heard)
+            f.put(["this.StateId.A"], "${this.state_id_a}")
+            f.put(["this.StateId.B"], "${this.state_id_b}")
+            f.put(["this.StateId.C"], "${this.state_id_c}")
+            f.put(["this.StateId.D"], "${this.state_id_d}")
+            f.give("-")
+        }
+        "UMaterial::UpdateExpressionDynamicParameterNames" => {
+            let this = Nl_UMaterial {  }
+            u_material_update_expression_dynamic_parameter_names(this, f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

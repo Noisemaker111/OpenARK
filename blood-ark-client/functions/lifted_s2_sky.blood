@@ -1,0 +1,642 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived pure-blood ADayCycleManager::BPAllowSpawningRift
+pub fn a_day_cycle_manager_bp_allow_spawning_rift(this: Nl_ADayCycleManager, mut heard: Heard) -> bool {
+    if heard.on { heard.call(">folded%5bCustomGameMode_eventOnAllowAddXP_Parms::CustomGameMode_eventOnAllowAddXP_Parms/+86%5d()") }
+    if heard.on { heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4b9c2f0})") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -24)})") }
+    false
+}
+
+/// @derived pure-blood ADayCycleManager::GetWaterPressureDisplayString
+pub fn a_day_cycle_manager_get_water_pressure_display_string(this: Nl_ADayCycleManager, arg1: u64, mut heard: Heard) -> u64 {
+    let b1 = (this.b_uses_water_pressure && (this.water_pressure_zones_count != 0i32))
+    let v2 = ark_place(5, 0)
+    if heard.on { heard.call(">ADayCycleManager::GetWaterPressureAtLocation(${heard.thing(ark_place(1, 0))},${ark_place(4, -40)},${heard.thing(ark_place(4, -212))})") }
+    if heard.on && (b1) {
+        heard.call(">TActorIterator<APhysicsVolume%3e::TActorIterator<APhysicsVolume%3e(${heard.thing(ark_place(4, -648))},${heard.thing(ark_place(16, 0))},${v2})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(v2)},${heard.thing(v2)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">FActorIteratorBase::FActorIteratorBase(${ark_place(4, -648)},${ark_place(16, 0)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TActorIteratorBase<FActorFilter%2cFDefaultLevelFilter%3e::operator++(${heard.thing(ark_place(4, -648))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bFActorIteratorBase::~FActorIteratorBase/TActorIteratorBase<FActorFilter%2cFTickableLevelFilter%3e::~TActorIteratorBase<FActorFilter%2cFTickableLevelFilter%3e%5d(${heard.thing(ark_place(4, -648))})")
+    }
+    if heard.on { heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance()") }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    arg1
+}
+
+/// @derived pure-blood ATrueSkySequenceActor::PostInitProperties
+pub fn a_true_sky_sequence_actor_post_init_properties(mut this: Nl_ATrueSkySequenceActor, engine: Nl_UEngine, world: Nl_UWorld, n34_0: Nl_UNetDriver, n36_0: Nl_UNetDriver, n15_36: Nl_UNetDriver, arr_1142_u64: Vec<u64>, arr_1341_u64: Vec<u64>, mut heard: Heard) {
+    let b1 = (this.owned_components_room == 0i32)
+    let b2 = !((this.object_flags & 0x10u32) != 0u32)
+    let b3 = ((this.net_driver_name.to_u32() != 282u32) || ((this.net_driver_name >> 32u64).to_u32() != 0u32))
+    let b4 = (engine.world_list_array_room.to_u32().wrapping_sub(engine.world_list_array_count.to_u32()) == 0u32)
+    let v5 = engine.world_list_array_count.to_i64().to_u64()
+    let v6 = (if b4 { (arr_1142_u64.get_cloned(v5) ?? 0u64) } else { (arr_1341_u64.get_cloned(v5) ?? 0u64) })
+    let b7 = (v6 == 0u64)
+    let b8 = (v6 != 0u64)
+    let b9 = (b3 && b8)
+    let v10 = (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() | (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() << 8u64) | (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() << 16u64) | (std.f32.to_bits(this.attachment_replication_location_offset_x).to_u8().to_u64() << 24u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 32u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 40u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 48u64) | (std.f32.to_bits(this.attachment_replication_location_offset_y).to_u8().to_u64() << 56u64)).wrapping_add(112u64)
+    let b11 = (b3 && (b8 && (v6.wrapping_add(248u64) != v10)))
+    let v12 = ((this.f_0x78.to_u64() << 1u64) | (this.f_0x79.to_u64() << 9u64) | (this.f_0x7a.to_u64() << 17u64) | (this.f_0x7b.to_u64() << 25u64))
+    let v13 = (this.primary_actor_tick_target.to_u8().to_u64() | (this.primary_actor_tick_target.to_u8().to_u64() << 8u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 16u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 24u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 32u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 40u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 48u64) | (this.primary_actor_tick_target.to_u8().to_u64() << 56u64))
+    let v14 = (this.f_0x78.to_u32() | (this.f_0x79.to_u32() << 8u32) | (this.f_0x7a.to_u32() << 16u32) | (this.f_0x7b.to_u32() << 24u32)).to_i32().to_i64().to_u64()
+    let v15 = v14.wrapping_add(v14)
+    let b16 = (b3 && (b8 && (v6.wrapping_add(344u64) != v10)))
+    let b17 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b18 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b19 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b20 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b21 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b22 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b23 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b24 = (this.targeting_team.to_u8().to_i8() == 0i8)
+    let b25 = (engine.world_list_array_room.to_u32().wrapping_sub(engine.world_list_array_count.to_u32()) != 0u32)
+    let b26 = (if b4 { (if b7 { (((b17 && b18) && b19) && b20) } else { ((((b4 || b17) && (b4 || b18)) && (b4 || b19)) && (b4 || b20)) }) } else { (if b7 { (((b21 && b22) && b23) && b24) } else { ((((b25 || b21) && (b25 || b22)) && (b25 || b23)) && (b25 || b24)) }) })
+    let b27 = (b26 || (if b4 { (if b7 { ((this.targeting_team.to_u8() & 0x80u8) != 0u8) } else { (b25 && ((this.targeting_team.to_u8() & 0x80u8) != 0u8)) }) } else { (if b7 { ((this.targeting_team.to_u8() & 0x80u8) != 0u8) } else { (b4 && ((this.targeting_team.to_u8() & 0x80u8) != 0u8)) }) }))
+    let v28 = (if b4 { this.object_flags.to_u8() } else { this.object_flags.to_u8() })
+    let v29 = (if b4 { (if this.b_replicate_instigator { 1u8 } else { 0u8 }) } else { (if this.b_replicate_instigator { 1u8 } else { 0u8 }) })
+    let v30 = (if b4 { (if this.b_suppress_destroyed_event { 1u8 } else { 0u8 }) } else { (if this.b_suppress_destroyed_event { 1u8 } else { 0u8 }) })
+    let v31 = (if b4 { (if this.b_use_only_point_for_level_bounds { 1u8 } else { 0u8 }) } else { (if this.b_use_only_point_for_level_bounds { 1u8 } else { 0u8 }) })
+    let v32 = (if b4 { (if this.b_replicate_movement { 1u8 } else { 0u8 }) } else { (if this.b_replicate_movement { 1u8 } else { 0u8 }) })
+    let b33 = (((((b27 || (v28 == 0u8)) && (b27 || (v29 == 0u8))) && (b27 || (v30 == 0u8))) && (b27 || (v31 == 0u8))) && (b27 || (v32 == 0u8)))
+    let v34 = (if b4 { (if this.b_tear_off { 1u8 } else { 0u8 }) } else { (if this.b_tear_off { 1u8 } else { 0u8 }) })
+    let v35 = (if b4 { (if this.b_exchanged_roles { 1u8 } else { 0u8 }) } else { (if this.b_exchanged_roles { 1u8 } else { 0u8 }) })
+    let v36 = (if b4 { (if this.b_stasised { 1u8 } else { 0u8 }) } else { (if this.b_stasised { 1u8 } else { 0u8 }) })
+    let b37 = (((((world.net_driver.to_u8() == 0u8) && ((world.net_driver >> 8u64).to_u8() == 0u8)) && ((world.net_driver >> 16u64).to_u8() == 0u8)) && ((world.net_driver >> 24u64).to_u8() == 0u8)) && ((world.net_driver >> 32u64).to_u8() == 0u8))
+    let b38 = (if b3 { (((b33 && (b27 || (v34 == 0u8))) && (b27 || (v35 == 0u8))) && (b27 || (v36 == 0u8))) } else { (((b37 && ((world.net_driver >> 40u64).to_u8() == 0u8)) && ((world.net_driver >> 48u64).to_u8() == 0u8)) && ((world.net_driver >> 56u64).to_u8() == 0u8)) })
+    let b39 = (b38 || !(if b3 { ((if b4 { n34_0.server_connection } else { n36_0.server_connection }) == 0u64) } else { (n15_36.server_connection == 0u64) }))
+    let b40 = std.f32.is_nan(this.min_simple_cloud_shadowing)
+    let b41 = (this.min_simple_cloud_shadowing < std.f32.from_bits(0x0u32))
+    let b42 = (b39 && (!b40 && !b41))
+    let b43 = (this.min_simple_cloud_shadowing < std.f32.from_bits(0x3f800000u32))
+    let b44 = (((b39 && (b40 || b41)) || (b42 && b43)) || (b42 && !b43))
+    let b45 = std.f32.is_nan(this.max_simple_cloud_shadowing)
+    let b46 = (this.max_simple_cloud_shadowing < std.f32.from_bits(0x0u32))
+    let b47 = (b44 && (!b45 && !b46))
+    let b48 = (this.max_simple_cloud_shadowing < std.f32.from_bits(0x3f800000u32))
+    let b49 = (((b44 && (b45 || b46)) || (b47 && b48)) || (b47 && !b48))
+    let b50 = std.f32.is_nan(this.min_simple_cloud_shadowing_distance)
+    let b51 = (this.min_simple_cloud_shadowing_distance < std.f32.from_bits(0x0u32))
+    let b52 = (b49 && (!b50 && !b51))
+    let b53 = (this.min_simple_cloud_shadowing_distance < std.f32.from_bits(0x3f800000u32))
+    let b54 = (((b49 && (b50 || b51)) || (b52 && b53)) || (b52 && !b53))
+    let b55 = (std.f32.is_nan(this.max_simple_cloud_shadowing_distance) || (this.max_simple_cloud_shadowing_distance < std.f32.from_bits(0x0u32)))
+    let b56 = (b54 && !b55)
+    let b57 = (this.max_simple_cloud_shadowing_distance < std.f32.from_bits(0x3f800000u32))
+    let b58 = (((b54 && b55) || (b56 && b57)) || (b56 && !b57))
+    let b59 = (b58 && (ark_place(1, 1144) != 0x144b43140u64))
+    let b60 = (b58 && (ark_place(1, 1160) != 0x144b43150u64))
+    if heard.on { heard.call(">AActor::PostInitProperties(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::RegisterAllActorTickFunctions(${heard.thing(ark_place(1, 0))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})") }
+    if heard.on && ((this.net_dormancy == 1u8)) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">AActor::ResetOwnedComponents(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Empty/+130%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">GetObjectsWithOuter(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -112))})")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::TIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e/+54%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
+    }
+    if heard.on { heard.call(">ATrueSkySequenceActor::TransferProperties(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && (b3) {
+        heard.call(">UEngine::FindNamedNetDriver(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))},${heard.name(this.net_driver_name)})")
+    }
+    if heard.on && (b3) {
+        heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">UEngine::CreateNewWorldContext(${heard.thing(ark_place(16, 0))},${0u64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${ark_place(16, 0)},${heard.thing(ark_place(16, 2344))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">FMalloc::Malloc(${616u64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()")
+    }
+    if heard.on && (b3) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()")
+    }
+    if heard.on && ((b3 && b4)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${engine.world_list_array_data},${(ark_place(16, 2344).to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b3) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b3) {
+        heard.call(">folded%5bTIndirectArray<FDestructibleChunkInfo%2cTSizedDefaultAllocator<32%3e %3e::operator[]/+11%5d()")
+    }
+    if heard.on && (b9) {
+        heard.call(">FWorldContext::FWorldContext(${heard.thing(v6)})")
+    }
+    if heard.on && (b9) {
+        heard.call(">FURL::FURL(${heard.thing(v6.wrapping_add(208u64))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b9) {
+        heard.call(">UGameMapsSettings::GetGameDefaultMap()")
+    }
+    if heard.on && (b11) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v12})")
+    }
+    if heard.on && (b11) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v13},${v15})")
+    }
+    if heard.on && (b9) {
+        heard.call(">FURL::FURL(${heard.thing(v6.wrapping_add(304u64))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b9) {
+        heard.call(">UGameMapsSettings::GetGameDefaultMap()")
+    }
+    if heard.on && (b16) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v12})")
+    }
+    if heard.on && (b16) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v13},${v15})")
+    }
+    if heard.on && (b9) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
+    }
+    if heard.on && (b9) {
+        heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
+    }
+    if heard.on && (b9) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
+    }
+    if heard.on && (b3) {
+        heard.call(">FString::Printf__VA(${heard.thing(ark_place(4, -176))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">FindNamedNetDriver_Local(${heard.thing((if b7 { 0u64 } else { v6 }).wrapping_add(528u64))})")
+    }
+    if heard.on && (!b38) {
+        heard.call(">UNetDriver::IsServer(${heard.thing(((if b3 { (if b27 { 0u8 } else { v28 }) } else { world.net_driver.to_u8() }).to_u64() | ((if b3 { (if b27 { 0u8 } else { v29 }) } else { (world.net_driver >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b3 { (if b27 { 0u8 } else { v30 }) } else { (world.net_driver >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b3 { (if b27 { 0u8 } else { v31 }) } else { (world.net_driver >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b3 { (if b27 { 0u8 } else { v32 }) } else { (world.net_driver >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b3 { (if b27 { 0u8 } else { v34 }) } else { (world.net_driver >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b3 { (if b27 { 0u8 } else { v35 }) } else { (world.net_driver >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b3 { (if b27 { 0u8 } else { v36 }) } else { (world.net_driver >> 56u64).to_u8() }).to_u64() << 56u64)))})")
+    }
+    if heard.on && (b58) {
+        heard.call(">folded%5bTArray<UTexture2D * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+3%5d()")
+    }
+    if heard.on && (b59) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4b43140},${(this.active_sequences_count.to_u32().to_u64() << 3u64)})")
+    }
+    if heard.on && (b59) {
+        heard.call(">memcpy(${ark_place(6, 0)},${this.active_sequences_data},${((this.active_sequences_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})")
+    }
+    if heard.on && (b58) {
+        heard.call(">folded%5bTArray<FColor%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+3%5d()")
+    }
+    if heard.on && (b60) {
+        heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()")
+    }
+    if heard.on && (b60) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4b43150},${(this.blend_weights_count.to_u32().to_u64() << 2u64)})")
+    }
+    if heard.on && (b60) {
+        heard.call(">memcpy(${ark_place(6, 0)},${this.blend_weights_data},${((this.blend_weights_count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
+    }
+    if heard.on && (b58) {
+        heard.call(">GetMaxSupportedFeatureLevel(${0u64})")
+    }
+    this.remote_role = (if this.b_replicates { 1u8 } else { 0u8 })
+    this.owned_components_data = ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 8u64) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 16u64) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 24u64) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 32u64) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 40u64) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 48u64) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_data.to_u8() } else { (if b1 { this.owned_components_data.to_u8() } else { 0u8 }) }).to_u64() << 56u64))
+    this.owned_components_count = ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_count.to_u8() } else { 0u8 }).to_u32() | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_count.to_u8() } else { 0u8 }).to_u32() << 8u32) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_count.to_u8() } else { 0u8 }).to_u32() << 16u32) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_count.to_u8() } else { 0u8 }).to_u32() << 24u32)).to_i32()
+    this.owned_components_room = ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_room.to_u8() } else { (if b1 { this.owned_components_room.to_u8() } else { 0u8 }) }).to_u32() | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_room.to_u8() } else { (if b1 { this.owned_components_room.to_u8() } else { 0u8 }) }).to_u32() << 8u32) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_room.to_u8() } else { (if b1 { this.owned_components_room.to_u8() } else { 0u8 }) }).to_u32() << 16u32) | ((if ((this.object_flags & 0x10u32) != 0u32) { this.owned_components_room.to_u8() } else { (if b1 { this.owned_components_room.to_u8() } else { 0u8 }) }).to_u32() << 24u32)).to_i32()
+}
+
+/// @derived pure-blood UExponentialHeightFogComponent::PostInterpChange
+pub fn u_exponential_height_fog_component_post_interp_change(mut this: Nl_UExponentialHeightFogComponent, arg1: u64, arg3: u64, world: Nl_UWorld, n14_35: Nl_FSetElementId, arr_297_u64: Vec<u64>, arr_568_u32: Vec<u32>, arr_2651_u32: Vec<u32>, mut heard: Heard) {
+    let b1 = ((this.b_render_state_dirty || !this.b_registered) || !this.b_render_state_created)
+    let b2 = ((!this.b_render_state_dirty && this.b_registered) && this.b_render_state_created)
+    let b3 = !this.b_never_needs_render_update
+    let b4 = (b2 && b3)
+    let b5 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices == 0i32)
+    let b6 = (b2 && (b3 && b5))
+    let b7 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_data_room.to_u32().wrapping_sub(world.components_that_need_end_of_frame_update_on_game_thread_elements_data_count.to_u32()) == 0u32)
+    let b8 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits < world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.wrapping_add(1i32))
+    let b9 = (b2 && (b3 && (b5 && b8)))
+    let v10 = world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.to_u32().wrapping_add(31u32)
+    let v11 = v10.wrapping_add(((if ((v10 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v12 = (v11 >> 5u32)
+    let v13 = world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.to_u32().wrapping_add(32u32)
+    let v14 = (v13.wrapping_add(((if ((v13 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32()) & 0xffffffe0u32)
+    let v15 = v14.wrapping_add(31u32)
+    let v16 = v15.wrapping_add(((if ((v15 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v17 = (((v16 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let v18 = (if ((this.internal_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32()
+    let v19 = this.internal_index.to_u32().wrapping_add(v18)
+    let v20 = (arr_297_u64.get_cloned((v19 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64)
+    let v21 = (((v19 & 0xffffu32).to_i32().wrapping_sub(v18.to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v20)
+    let v22 = (if b7 { 16u64 } else { (if ((this.internal_index.to_u32() & 0x80000000u32) != 0u32) { (if (v21 == 0u64) { 0x14473fcc8u64 } else { (if (v20 == 0u64) { 0x14473fcc8u64 } else { (if ((v19 & 0x80000000u32) != 0u32) { 0x1447402c0u64 } else { 0x144740300u64 }) }) }) } else { (if world.b_post_tick_component_update { 0x1441824ccu64 } else { arg3 }) }) })
+    let b23 = (4u32 < v17)
+    let b24 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data == 0u64)
+    let b25 = (b23 && (world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data != 0u64))
+    let b26 = ((!b23 && b24) || b25)
+    let v27 = (v17.to_u64() << 2u64)
+    let b28 = !b26
+    let b29 = (b23 && b24)
+    let b30 = (b2 && (b3 && (b5 && (b8 && (b28 && b29)))))
+    let v31 = ((((v12 << 5u32).to_i32() >> 5i32).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)
+    let b32 = !b29
+    let v33 = ((v16 >> 5u32) & 0xffffffu32)
+    let v34 = (((v16 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let b35 = (b3 && (b5 && (b8 && !((v33 == 0u32) && (v34 == 0u8)))))
+    let v36 = (if b25 { ark_place(6, 0).to_u8() } else { this.f_0x530 })
+    let v37 = (if b25 { (ark_place(6, 0) >> 8u64).to_u8() } else { this.f_0x531 })
+    let v38 = (if b25 { (ark_place(6, 0) >> 16u64).to_u8() } else { this.f_0x532 })
+    let v39 = (if b25 { (ark_place(6, 0) >> 24u64).to_u8() } else { this.f_0x533 })
+    let v40 = (if b25 { (ark_place(6, 0) >> 32u64).to_u8() } else { this.f_0x534 })
+    let v41 = (if b25 { (ark_place(6, 0) >> 40u64).to_u8() } else { this.f_0x535 })
+    let b42 = ((((((v36 == 0u8) && (v37 == 0u8)) && (v38 == 0u8)) && (v39 == 0u8)) && (v40 == 0u8)) && (v41 == 0u8))
+    let v43 = (if b25 { (ark_place(6, 0) >> 48u64).to_u8() } else { this.f_0x536 })
+    let v44 = (if b25 { (ark_place(6, 0) >> 56u64).to_u8() } else { this.f_0x537 })
+    let b45 = ((((b32 || (ark_place(6, 0).to_u8() == 0u8)) && (b32 || ((ark_place(6, 0) >> 8u64).to_u8() == 0u8))) && (b32 || ((ark_place(6, 0) >> 16u64).to_u8() == 0u8))) && (b32 || ((ark_place(6, 0) >> 24u64).to_u8() == 0u8)))
+    let b46 = (((b45 && (b32 || ((ark_place(6, 0) >> 32u64).to_u8() == 0u8))) && (b32 || ((ark_place(6, 0) >> 40u64).to_u8() == 0u8))) && (b32 || ((ark_place(6, 0) >> 48u64).to_u8() == 0u8)))
+    let v47 = (if (if b26 { ((b42 && (v43 == 0u8)) && (v44 == 0u8)) } else { (b46 && (b32 || ((ark_place(6, 0) >> 56u64).to_u8() == 0u8))) }) { ark_place(16, 1312) } else { ((if b26 { v36 } else { (if b29 { ark_place(6, 0).to_u8() } else { 0u8 }) }).to_u64() | ((if b26 { v37 } else { (if b29 { (ark_place(6, 0) >> 8u64).to_u8() } else { 0u8 }) }).to_u64() << 8u64) | ((if b26 { v38 } else { (if b29 { (ark_place(6, 0) >> 16u64).to_u8() } else { 0u8 }) }).to_u64() << 16u64) | ((if b26 { v39 } else { (if b29 { (ark_place(6, 0) >> 24u64).to_u8() } else { 0u8 }) }).to_u64() << 24u64) | ((if b26 { v40 } else { (if b29 { (ark_place(6, 0) >> 32u64).to_u8() } else { 0u8 }) }).to_u64() << 32u64) | ((if b26 { v41 } else { (if b29 { (ark_place(6, 0) >> 40u64).to_u8() } else { 0u8 }) }).to_u64() << 40u64) | ((if b26 { v43 } else { (if b29 { (ark_place(6, 0) >> 48u64).to_u8() } else { 0u8 }) }).to_u64() << 48u64) | ((if b26 { v44 } else { (if b29 { (ark_place(6, 0) >> 56u64).to_u8() } else { 0u8 }) }).to_u64() << 56u64)) })
+    let v48 = ((v11 >> 5u32) & 0xffffffu32)
+    let v49 = (v11 >> 29u32).to_u8()
+    let b50 = (world.components_that_need_end_of_frame_update_on_game_thread_hash_size == 0i32)
+    let v51 = (if (world.components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data == 0u64) { world.components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0.to_u32() } else { n14_35.index.to_u32() })
+    let b52 = (b50 || (v51 == 0xffffffffu32))
+    let b53 = !b52
+    let v54 = v51.to_i32().to_i64().to_u64()
+    let v55 = (arr_2651_u32.get_cloned(v54) ?? 0u32)
+    let v56 = (if b5 { world.components_that_need_end_of_frame_update_on_game_thread_elements_data_count.to_u32() } else { world.components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index.to_u32() })
+    let v57 = v56.to_i32().to_i64().to_u64()
+    let v58 = (arr_2651_u32.get_cloned(v57) ?? 0u32)
+    let b59 = (b53 && ((if b5 { (if b7 { (arr_568_u32.get_cloned(v54) ?? 0u32) } else { v55 }) } else { v55 }) != (if b5 { (if b7 { (arr_568_u32.get_cloned(v57) ?? 0u32) } else { v58 }) } else { v58 })))
+    let b60 = (b2 && (b3 && b59))
+    let v61 = world.components_that_need_end_of_frame_update_on_game_thread_elements_data_count.to_u32().wrapping_add(1u32)
+    let v62 = world.components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices.to_u32().wrapping_add(0xffffffffu32)
+    let v63 = ((if b5 { v61.to_u8() } else { this.f_0x518 }).to_u32() | ((if b5 { (v61 >> 8u32).to_u8() } else { this.f_0x519 }).to_u32() << 8u32) | ((if b5 { (v61 >> 16u32).to_u8() } else { this.f_0x51a }).to_u32() << 16u32) | ((if b5 { (v61 >> 24u32).to_u8() } else { this.f_0x51b }).to_u32() << 24u32)).wrapping_sub(((if b5 { this.f_0x544 } else { v62.to_u8() }).to_u32() | ((if b5 { this.f_0x545 } else { (v62 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b5 { this.f_0x546 } else { (v62 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b5 { this.f_0x547 } else { (v62 >> 24u32).to_u8() }).to_u32() << 24u32)))
+    let b64 = ((v63 == 0u32) || ((v63 & 0x80000000u32) != 0u32))
+    let b65 = (world.components_that_need_end_of_frame_update_on_game_thread_hash_size != 0i32)
+    let b66 = (v63 < 4u32)
+    let v67 = (v63 >> 1u32)
+    let v68 = (0xffffffffu32 ^ (if ((31u32.wrapping_sub(ark_bsr(v67.wrapping_add(8u32).to_u64()).to_u32()) & 0x20u32) != 0u32) { -1i32 } else { 0i32 }).to_u32())
+    let v69 = ((v68 & 32u32.wrapping_sub(31u32.wrapping_sub(ark_bsr(v67.wrapping_add(7u32).to_u64()).to_u32()))).to_u8() & 0x1fu8)
+    let v70 = (1u32 << ((v68 & 32u32.wrapping_sub(31u32.wrapping_sub(ark_bsr(v67.wrapping_add(7u32).to_u64()).to_u32()))) & 0x1fu32))
+    let v71 = ((if (b66 || ((v70 & 0x1u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() | ((if b66 { 0u32 } else { (v70 >> 1u32) }) << 1u32))
+    let b72 = !(world.components_that_need_end_of_frame_update_on_game_thread_hash_size < v71.to_i32())
+    let b73 = (b65 && b72)
+    let b74 = (v71.to_i32() < world.components_that_need_end_of_frame_update_on_game_thread_hash_size)
+    let b75 = !b74
+    let b76 = ((b64 || (b73 && b75)) || (b73 && b74))
+    let b77 = (b52 && b76)
+    let b78 = ((!b64 && b65) && b72)
+    let b79 = !((b64 || (b78 && b75)) || (b78 && b74))
+    let v80 = v63.to_u64()
+    let b81 = !b77
+    let b82 = (b52 && !b76)
+    if heard.on { heard.call(">USceneComponent::PostInterpChange(${ark_place(1, 0)},${arg1})") }
+    if heard.on && (b2) {
+        heard.call(">UActorComponent::MarkForNeededEndOfFrameRecreate(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b4) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing((if world.b_post_tick_component_update { 0x14446c6e0u64 } else { ark_place(1, 0) }))},${this.internal_index.to_u32().to_u64()})")
+    }
+    if heard.on && (b4) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e %3e/+3%5d()")
+    }
+    if heard.on && (b6) {
+        heard.call(">folded%5bTArray<FAbilityCooldownEntry%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+37%5d()")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && b7)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${world.components_that_need_end_of_frame_update_on_game_thread_elements_data_data},${(ark_place(16, 1296).to_u32().to_u64() << 4u64)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Add(${heard.thing(ark_place(16, 1312))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b9) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(16, 1312))},${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.to_u32().to_u64()})")
+    }
+    if heard.on && (b9) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(16, 1312))},${((v12 << 5u32).to_i32() >> 5i32).to_u32().to_u64()},${v17.to_u64()},${v22})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b8 && (b26 && b25)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data},${v27})")
+    }
+    if heard.on && (b30) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data},${v27})")
+    }
+    if heard.on && (b30) {
+        heard.call(">memmove(${ark_place(6, 0)},${ark_place(16, 1312)},${v31})")
+    }
+    if heard.on && ((b2 && (b3 && (b5 && (b8 && (b28 && b32)))))) {
+        heard.call(">memmove(${ark_place(16, 1312)},${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data},${v31})")
+    }
+    if heard.on && ((b2 && b35)) {
+        heard.call(">memset(${v47.wrapping_add(((v48.to_u64() << 2u64) | ((((v49 << 5u8).to_i8() >> 5i8).to_i64().to_u64() & 0x3fffffffffu64) << 26u64)))},${0u8},${(((v33 | (v34.to_u32() << 24u32)).to_i32().wrapping_sub((v48 | (((v49 << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32()).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
+    }
+    if heard.on && (b4) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor const * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+42%5d()")
+    }
+    if heard.on && (b4) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId/TSet<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId%5d(${heard.thing(ark_place(16, 1296))},${ark_place(4, -24)},${ark_place(4, -48)})")
+    }
+    if heard.on && ((b2 && (b3 && b53))) {
+        heard.call(">folded%5boperator%3d%3d<ACameraActor%2cACameraActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+15%5d()")
+    }
+    if heard.on && (b60) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -104))})")
+    }
+    if heard.on && (b60) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -128))})")
+    }
+    if heard.on && ((b2 && (b3 && b77))) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+2%5d()")
+    }
+    if heard.on && ((b2 && (b3 && (b77 && b79)))) {
+        heard.call(">TSet<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,DefaultKeyFuncs<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,0>,FDefaultSetAllocator>::Rehash(${ark_place(16, 1296)},${v80})")
+    }
+    if heard.on && ((b2 && (b3 && (b81 && b82)))) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+2%5d()")
+    }
+    if heard.on && ((b2 && (b3 && (b81 && (b82 && b79))))) {
+        heard.call(">TSet<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,DefaultKeyFuncs<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,0>,FDefaultSetAllocator>::Rehash(${ark_place(16, 1296)},${v80})")
+    }
+    if heard.on && ((b2 && (b3 && (b81 && (b53 || b76))))) {
+        heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${ark_place(16, 1296)},${v56.to_u64()})")
+    }
+    this.b_registered = (if b1 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
+    this.b_render_state_dirty = (b2 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_transform_dirty = (if b1 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
+    this.b_render_dynamic_data_dirty = (if b1 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
+    this.b_auto_register = (if b1 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })
+    this.b_tick_in_editor = (if b1 { ((this.f_0xa8 & 0x20u8) != 0u8) } else { this.b_tick_in_editor })
+    this.b_never_needs_render_update = (if b1 { ((this.f_0xa8 & 0x40u8) != 0u8) } else { this.b_never_needs_render_update })
+    this.b_allow_concurrent_tick = (if b1 { ((this.f_0xa8 & 0x80u8) != 0u8) } else { this.b_allow_concurrent_tick })
+    this.b_created_by_construction_script = (if b1 { ((this.f_0xa9 & 0x1u8) != 0u8) } else { this.b_created_by_construction_script })
+    this.b_auto_activate = (if b1 { ((this.f_0xa9 & 0x2u8) != 0u8) } else { this.b_auto_activate })
+    this.b_is_active = (if b1 { ((this.f_0xa9 & 0x4u8) != 0u8) } else { this.b_is_active })
+    this.b_wants_initialize_component = (if b1 { ((this.f_0xa9 & 0x8u8) != 0u8) } else { this.b_wants_initialize_component })
+    this.b_has_been_created = (if b1 { ((this.f_0xa9 & 0x10u8) != 0u8) } else { this.b_has_been_created })
+    this.b_has_been_initialized = (if b1 { ((this.f_0xa9 & 0x20u8) != 0u8) } else { this.b_has_been_initialized })
+    this.b_always_replicate_property_conditional = (if b1 { ((this.f_0xa9 & 0x40u8) != 0u8) } else { this.b_always_replicate_property_conditional })
+    this.b_use_bp_on_component_tick = (if b1 { ((this.f_0xa9 & 0x80u8) != 0u8) } else { this.b_use_bp_on_component_tick })
+    this.b_use_bp_on_component_destroyed = (if b1 { ((this.f_0xaa & 0x1u8) != 0u8) } else { this.b_use_bp_on_component_destroyed })
+    this.b_use_bp_on_component_created = (if b1 { ((this.f_0xaa & 0x2u8) != 0u8) } else { this.b_use_bp_on_component_created })
+    this.b_only_initial_replication = (if b1 { ((this.f_0xaa & 0x4u8) != 0u8) } else { this.b_only_initial_replication })
+}
+
+/// @derived pure-blood USkyLightComponent::DestroyRenderState_Concurrent
+pub fn u_sky_light_component_destroy_render_state_concurrent(mut this: Nl_USkyLightComponent, heard: Heard) {
+    this.b_render_state_created = false
+}
+
+/// @derived pure-blood USkyLightComponent::SetOcclusionTint
+pub fn u_sky_light_component_set_occlusion_tint(mut this: Nl_USkyLightComponent, arg3: u64, arg1_obj: Nl_FColor, world: Nl_UWorld, n14_44: Nl_FSetElementId, arr_568_u64: Vec<u64>, arr_840_u32: Vec<u32>, arr_2921_u32: Vec<u32>, mut heard: Heard) {
+    let b1 = !this.b_registered
+    let b2 = (this.mobility == 0u8)
+    let b3 = (this.mobility != 0u8)
+    let b4 = (b1 || b3)
+    let b5 = ((((this.occlusion_tint_b == arg1_obj.b) && (this.occlusion_tint_g == arg1_obj.g)) && (this.occlusion_tint_r == arg1_obj.r)) && (this.occlusion_tint_a == arg1_obj.a))
+    let b6 = (b4 && !b5)
+    let b7 = (b6 && !this.b_render_state_dirty)
+    let b8 = (b7 && this.b_registered)
+    let b9 = (b8 && this.b_render_state_created)
+    let b10 = (b8 && !this.b_render_state_created)
+    let b11 = (b7 && b1)
+    let b12 = (b6 && this.b_render_state_dirty)
+    let b13 = (this.b_registered && b3)
+    let b14 = !this.b_never_needs_render_update
+    let b15 = (b9 && b14)
+    let b16 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices == 0i32)
+    let b17 = (b9 && (b14 && b16))
+    let b18 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_data_room.to_u32().wrapping_sub(world.components_that_need_end_of_frame_update_on_game_thread_elements_data_count.to_u32()) == 0u32)
+    let b19 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits < world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.wrapping_add(1i32))
+    let b20 = (b9 && (b14 && (b16 && b19)))
+    let v21 = world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.to_u32().wrapping_add(31u32)
+    let v22 = v21.wrapping_add(((if ((v21 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v23 = (v22 >> 5u32)
+    let v24 = world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.to_u32().wrapping_add(32u32)
+    let v25 = (v24.wrapping_add(((if ((v24 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32()) & 0xffffffe0u32)
+    let v26 = v25.wrapping_add(31u32)
+    let v27 = v26.wrapping_add(((if ((v26 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32())
+    let v28 = (((v27 >> 5u32) << 5u32).to_i32() >> 5i32).to_u32()
+    let v29 = (if ((this.internal_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32()
+    let v30 = this.internal_index.to_u32().wrapping_add(v29)
+    let v31 = (arr_568_u64.get_cloned((v30 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64)
+    let v32 = (((v30 & 0xffffu32).to_i32().wrapping_sub(v29.to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v31)
+    let v33 = (if b18 { 16u64 } else { (if ((this.internal_index.to_u32() & 0x80000000u32) != 0u32) { (if (v32 == 0u64) { 0x14473fcc8u64 } else { (if (v31 == 0u64) { 0x14473fcc8u64 } else { (if ((v30 & 0x80000000u32) != 0u32) { 0x1447402c0u64 } else { 0x144740300u64 }) }) }) } else { (if world.b_post_tick_component_update { 0x1441824ccu64 } else { arg3 }) }) })
+    let b34 = (4u32 < v28)
+    let b35 = (world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data == 0u64)
+    let b36 = (b34 && (world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data != 0u64))
+    let b37 = ((!b34 && b35) || b36)
+    let v38 = (v28.to_u64() << 2u64)
+    let b39 = !b37
+    let b40 = (b34 && b35)
+    let b41 = (b9 && (b14 && (b16 && (b19 && (b39 && b40)))))
+    let v42 = ((((v23 << 5u32).to_i32() >> 5i32).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)
+    let b43 = !b40
+    let v44 = ((v27 >> 5u32) & 0xffffffu32)
+    let v45 = (((v27 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8()
+    let b46 = (b14 && (b16 && (b19 && !((v44 == 0u32) && (v45 == 0u8)))))
+    let v47 = (if b36 { ark_place(6, 0).to_u8() } else { this.f_0x530 })
+    let v48 = (if b36 { (ark_place(6, 0) >> 8u64).to_u8() } else { this.f_0x531 })
+    let v49 = (if b36 { (ark_place(6, 0) >> 16u64).to_u8() } else { this.f_0x532 })
+    let v50 = (if b36 { (ark_place(6, 0) >> 24u64).to_u8() } else { this.f_0x533 })
+    let v51 = (if b36 { (ark_place(6, 0) >> 32u64).to_u8() } else { this.f_0x534 })
+    let v52 = (if b36 { (ark_place(6, 0) >> 40u64).to_u8() } else { this.f_0x535 })
+    let b53 = ((((((v47 == 0u8) && (v48 == 0u8)) && (v49 == 0u8)) && (v50 == 0u8)) && (v51 == 0u8)) && (v52 == 0u8))
+    let v54 = (if b36 { (ark_place(6, 0) >> 48u64).to_u8() } else { this.f_0x536 })
+    let v55 = (if b36 { (ark_place(6, 0) >> 56u64).to_u8() } else { this.f_0x537 })
+    let b56 = ((((b43 || (ark_place(6, 0).to_u8() == 0u8)) && (b43 || ((ark_place(6, 0) >> 8u64).to_u8() == 0u8))) && (b43 || ((ark_place(6, 0) >> 16u64).to_u8() == 0u8))) && (b43 || ((ark_place(6, 0) >> 24u64).to_u8() == 0u8)))
+    let b57 = (((b56 && (b43 || ((ark_place(6, 0) >> 32u64).to_u8() == 0u8))) && (b43 || ((ark_place(6, 0) >> 40u64).to_u8() == 0u8))) && (b43 || ((ark_place(6, 0) >> 48u64).to_u8() == 0u8)))
+    let v58 = (if (if b37 { ((b53 && (v54 == 0u8)) && (v55 == 0u8)) } else { (b57 && (b43 || ((ark_place(6, 0) >> 56u64).to_u8() == 0u8))) }) { ark_place(16, 1312) } else { ((if b37 { v47 } else { (if b40 { ark_place(6, 0).to_u8() } else { 0u8 }) }).to_u64() | ((if b37 { v48 } else { (if b40 { (ark_place(6, 0) >> 8u64).to_u8() } else { 0u8 }) }).to_u64() << 8u64) | ((if b37 { v49 } else { (if b40 { (ark_place(6, 0) >> 16u64).to_u8() } else { 0u8 }) }).to_u64() << 16u64) | ((if b37 { v50 } else { (if b40 { (ark_place(6, 0) >> 24u64).to_u8() } else { 0u8 }) }).to_u64() << 24u64) | ((if b37 { v51 } else { (if b40 { (ark_place(6, 0) >> 32u64).to_u8() } else { 0u8 }) }).to_u64() << 32u64) | ((if b37 { v52 } else { (if b40 { (ark_place(6, 0) >> 40u64).to_u8() } else { 0u8 }) }).to_u64() << 40u64) | ((if b37 { v54 } else { (if b40 { (ark_place(6, 0) >> 48u64).to_u8() } else { 0u8 }) }).to_u64() << 48u64) | ((if b37 { v55 } else { (if b40 { (ark_place(6, 0) >> 56u64).to_u8() } else { 0u8 }) }).to_u64() << 56u64)) })
+    let v59 = ((v22 >> 5u32) & 0xffffffu32)
+    let v60 = (v22 >> 29u32).to_u8()
+    let b61 = (world.components_that_need_end_of_frame_update_on_game_thread_hash_size == 0i32)
+    let v62 = (if (world.components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data == 0u64) { world.components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0.to_u32() } else { n14_44.index.to_u32() })
+    let b63 = (b61 || (v62 == 0xffffffffu32))
+    let b64 = !b63
+    let v65 = v62.to_i32().to_i64().to_u64()
+    let v66 = (arr_2921_u32.get_cloned(v65) ?? 0u32)
+    let v67 = (if b16 { world.components_that_need_end_of_frame_update_on_game_thread_elements_data_count.to_u32() } else { world.components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index.to_u32() })
+    let v68 = v67.to_i32().to_i64().to_u64()
+    let v69 = (arr_2921_u32.get_cloned(v68) ?? 0u32)
+    let b70 = (b64 && ((if b16 { (if b18 { (arr_840_u32.get_cloned(v65) ?? 0u32) } else { v66 }) } else { v66 }) != (if b16 { (if b18 { (arr_840_u32.get_cloned(v68) ?? 0u32) } else { v69 }) } else { v69 })))
+    let b71 = (b9 && (b14 && b70))
+    let v72 = world.components_that_need_end_of_frame_update_on_game_thread_elements_data_count.to_u32().wrapping_add(1u32)
+    let v73 = world.components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices.to_u32().wrapping_add(0xffffffffu32)
+    let v74 = ((if b16 { v72.to_u8() } else { this.f_0x518 }).to_u32() | ((if b16 { (v72 >> 8u32).to_u8() } else { this.f_0x519 }).to_u32() << 8u32) | ((if b16 { (v72 >> 16u32).to_u8() } else { this.f_0x51a }).to_u32() << 16u32) | ((if b16 { (v72 >> 24u32).to_u8() } else { this.f_0x51b }).to_u32() << 24u32)).wrapping_sub(((if b16 { this.f_0x544 } else { v73.to_u8() }).to_u32() | ((if b16 { this.f_0x545 } else { (v73 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b16 { this.f_0x546 } else { (v73 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b16 { this.f_0x547 } else { (v73 >> 24u32).to_u8() }).to_u32() << 24u32)))
+    let b75 = ((v74 == 0u32) || ((v74 & 0x80000000u32) != 0u32))
+    let b76 = (world.components_that_need_end_of_frame_update_on_game_thread_hash_size != 0i32)
+    let b77 = (v74 < 4u32)
+    let v78 = (v74 >> 1u32)
+    let v79 = (0xffffffffu32 ^ (if ((31u32.wrapping_sub(ark_bsr(v78.wrapping_add(8u32).to_u64()).to_u32()) & 0x20u32) != 0u32) { -1i32 } else { 0i32 }).to_u32())
+    let v80 = ((v79 & 32u32.wrapping_sub(31u32.wrapping_sub(ark_bsr(v78.wrapping_add(7u32).to_u64()).to_u32()))).to_u8() & 0x1fu8)
+    let v81 = (1u32 << ((v79 & 32u32.wrapping_sub(31u32.wrapping_sub(ark_bsr(v78.wrapping_add(7u32).to_u64()).to_u32()))) & 0x1fu32))
+    let v82 = ((if (b77 || ((v81 & 0x1u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() | ((if b77 { 0u32 } else { (v81 >> 1u32) }) << 1u32))
+    let b83 = !(world.components_that_need_end_of_frame_update_on_game_thread_hash_size < v82.to_i32())
+    let b84 = (b76 && b83)
+    let b85 = (v82.to_i32() < world.components_that_need_end_of_frame_update_on_game_thread_hash_size)
+    let b86 = !b85
+    let b87 = ((b75 || (b84 && b86)) || (b84 && b85))
+    let b88 = (b63 && b87)
+    let b89 = ((!b75 && b76) && b83)
+    let b90 = !((b75 || (b89 && b86)) || (b89 && b85))
+    let v91 = v74.to_u64()
+    let b92 = !b88
+    let b93 = (b63 && !b87)
+    let b94 = !b9
+    let b95 = (!b8 || this.b_render_state_created)
+    let b96 = ((((this.b_registered && b2) || b5) || this.b_render_state_dirty) || this.b_registered)
+    let b97 = !b12
+    let b98 = (b4 && b5)
+    if heard.on && ((b9 && b13)) {
+        heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
+    }
+    if heard.on && (b9) {
+        heard.call(">UActorComponent::MarkForNeededEndOfFrameRecreate(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b15) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing((if world.b_post_tick_component_update { 0x14446c6e0u64 } else { ark_place(1, 0) }))},${this.internal_index.to_u32().to_u64()})")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e %3e/+3%5d()")
+    }
+    if heard.on && (b17) {
+        heard.call(">folded%5bTArray<FAbilityCooldownEntry%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+37%5d()")
+    }
+    if heard.on && ((b9 && (b14 && (b16 && b18)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${world.components_that_need_end_of_frame_update_on_game_thread_elements_data_data},${(ark_place(16, 1296).to_u32().to_u64() << 4u64)})")
+    }
+    if heard.on && (b17) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Add(${heard.thing(ark_place(16, 1312))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b20) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(ark_place(16, 1312))},${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits.to_u32().to_u64()})")
+    }
+    if heard.on && (b20) {
+        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(ark_place(16, 1312))},${((v23 << 5u32).to_i32() >> 5i32).to_u32().to_u64()},${v28.to_u64()},${v33})")
+    }
+    if heard.on && ((b9 && (b14 && (b16 && (b19 && (b37 && b36)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data},${v38})")
+    }
+    if heard.on && (b41) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data},${v38})")
+    }
+    if heard.on && (b41) {
+        heard.call(">memmove(${ark_place(6, 0)},${ark_place(16, 1312)},${v42})")
+    }
+    if heard.on && ((b9 && (b14 && (b16 && (b19 && (b39 && b43)))))) {
+        heard.call(">memmove(${ark_place(16, 1312)},${world.components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data},${v42})")
+    }
+    if heard.on && ((b9 && b46)) {
+        heard.call(">memset(${v58.wrapping_add(((v59.to_u64() << 2u64) | ((((v60 << 5u8).to_i8() >> 5i8).to_i64().to_u64() & 0x3fffffffffu64) << 26u64)))},${0u8},${(((v44 | (v45.to_u32() << 24u32)).to_i32().wrapping_sub((v59 | (((v60 << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32()).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSparseArray<TSetElement<AActor const * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+42%5d()")
+    }
+    if heard.on && (b15) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId/TSet<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId%5d(${heard.thing(ark_place(16, 1296))},${ark_place(4, -64)},${ark_place(4, -88)})")
+    }
+    if heard.on && ((b9 && (b14 && b64))) {
+        heard.call(">folded%5boperator%3d%3d<ACameraActor%2cACameraActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+15%5d()")
+    }
+    if heard.on && (b71) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -144))})")
+    }
+    if heard.on && (b71) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -168))})")
+    }
+    if heard.on && ((b9 && (b14 && b88))) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+2%5d()")
+    }
+    if heard.on && ((b9 && (b14 && (b88 && b90)))) {
+        heard.call(">TSet<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,DefaultKeyFuncs<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,0>,FDefaultSetAllocator>::Rehash(${ark_place(16, 1296)},${v91})")
+    }
+    if heard.on && ((b9 && (b14 && (b92 && b93)))) {
+        heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+2%5d()")
+    }
+    if heard.on && ((b9 && (b14 && (b92 && (b93 && b90))))) {
+        heard.call(">TSet<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,DefaultKeyFuncs<TWeakObjectPtr<UActorComponent,FWeakObjectPtr,FIndexToObject>,0>,FDefaultSetAllocator>::Rehash(${ark_place(16, 1296)},${v91})")
+    }
+    if heard.on && ((b9 && (b14 && (b92 && (b64 || b87))))) {
+        heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${ark_place(16, 1296)},${v67.to_u64()})")
+    }
+    if heard.on && ((b94 && (b10 && b13))) {
+        heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
+    }
+    if heard.on && ((b94 && (b95 && (b11 && b13)))) {
+        heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
+    }
+    if heard.on && ((b94 && (b95 && (b96 && (b12 && b13))))) {
+        heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
+    }
+    if heard.on && ((b94 && (b95 && (b96 && (b97 && (b98 && b13)))))) {
+        heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
+    }
+    if heard.on && ((b94 && (b95 && (b96 && (b97 && !b98))))) {
+        heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
+    }
+    this.b_registered = (if b9 { this.b_registered } else { ((this.f_0xa8 & 0x1u8) != 0u8) })
+    this.b_render_state_dirty = (b9 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_transform_dirty = (if b9 { this.b_render_transform_dirty } else { ((this.f_0xa8 & 0x4u8) != 0u8) })
+    this.b_render_dynamic_data_dirty = (if b9 { this.b_render_dynamic_data_dirty } else { ((this.f_0xa8 & 0x8u8) != 0u8) })
+    this.b_auto_register = (if b9 { this.b_auto_register } else { ((this.f_0xa8 & 0x10u8) != 0u8) })
+    this.b_tick_in_editor = (if b9 { this.b_tick_in_editor } else { ((this.f_0xa8 & 0x20u8) != 0u8) })
+    this.b_never_needs_render_update = (if b9 { this.b_never_needs_render_update } else { ((this.f_0xa8 & 0x40u8) != 0u8) })
+    this.b_allow_concurrent_tick = (if b9 { this.b_allow_concurrent_tick } else { ((this.f_0xa8 & 0x80u8) != 0u8) })
+    this.b_created_by_construction_script = (if b9 { this.b_created_by_construction_script } else { ((this.f_0xa9 & 0x1u8) != 0u8) })
+    this.b_auto_activate = (if b9 { this.b_auto_activate } else { ((this.f_0xa9 & 0x2u8) != 0u8) })
+    this.b_is_active = (if b9 { this.b_is_active } else { ((this.f_0xa9 & 0x4u8) != 0u8) })
+    this.b_wants_initialize_component = (if b9 { this.b_wants_initialize_component } else { ((this.f_0xa9 & 0x8u8) != 0u8) })
+    this.b_has_been_created = (if b9 { this.b_has_been_created } else { ((this.f_0xa9 & 0x10u8) != 0u8) })
+    this.b_has_been_initialized = (if b9 { this.b_has_been_initialized } else { ((this.f_0xa9 & 0x20u8) != 0u8) })
+    this.b_always_replicate_property_conditional = (if b9 { this.b_always_replicate_property_conditional } else { ((this.f_0xa9 & 0x40u8) != 0u8) })
+    this.b_use_bp_on_component_tick = (if b9 { this.b_use_bp_on_component_tick } else { ((this.f_0xa9 & 0x80u8) != 0u8) })
+    this.b_use_bp_on_component_destroyed = (if b9 { this.b_use_bp_on_component_destroyed } else { ((this.f_0xaa & 0x1u8) != 0u8) })
+    this.b_use_bp_on_component_created = (if b9 { this.b_use_bp_on_component_created } else { ((this.f_0xaa & 0x2u8) != 0u8) })
+    this.b_only_initial_replication = (if b9 { this.b_only_initial_replication } else { ((this.f_0xaa & 0x4u8) != 0u8) })
+    this.occlusion_tint_b = (if b9 { arg1_obj.b } else { (if b10 { arg1_obj.b } else { (if b11 { arg1_obj.b } else { (if b12 { arg1_obj.b } else { this.occlusion_tint_b }) }) }) })
+    this.occlusion_tint_g = (if b9 { arg1_obj.g } else { (if b10 { arg1_obj.g } else { (if b11 { arg1_obj.g } else { (if b12 { arg1_obj.g } else { this.occlusion_tint_g }) }) }) })
+    this.occlusion_tint_r = (if b9 { arg1_obj.r } else { (if b10 { arg1_obj.r } else { (if b11 { arg1_obj.r } else { (if b12 { arg1_obj.r } else { this.occlusion_tint_r }) }) }) })
+    this.occlusion_tint_a = (if b9 { arg1_obj.a } else { (if b10 { arg1_obj.a } else { (if b11 { arg1_obj.a } else { (if b12 { arg1_obj.a } else { this.occlusion_tint_a }) }) }) })
+}

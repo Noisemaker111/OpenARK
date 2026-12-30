@@ -1,0 +1,182 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_hud".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_hud_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AHUD::DrawDebugTextList" => {
+            let this = Nl_AHUD { debug_text_list_count: f.number(["this.DebugTextList#num"]).to_i32(), debug_canvas: f.thing(["this.DebugCanvas"]), player_owner: f.thing(["this.PlayerOwner"]) }
+            let engine = Nl_UEngine { small_font: f.thing(["engine.SmallFont"]) }
+            ahud_draw_debug_text_list(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetForceDemolishTime" => {
+            let this = Nl_APrimalStructure { last_in_ally_range_time: f.f64(["this.LastInAllyRangeTime"]), spawn_emitter_location_offset_x: f.f32(["this.SpawnEmitterLocationOffset.X"]), b_is_core_structure: f.bool(["this.bIsCoreStructure"]), b_only_foundation_if_snapped_to_foundation: f.bool(["this.bOnlyFoundationIfSnappedToFoundation"]), b_requires_grounded_placement: f.bool(["this.bRequiresGroundedPlacement"]), b_attach_to_static_mesh_socket: f.bool(["this.bAttachToStaticMeshSocket"]), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32(), fast_decay_linked_structure_classes_count: f.number(["this.FastDecayLinkedStructureClasses#num"]).to_i32(), decay_destruction_period: f.f32(["this.DecayDestructionPeriod"]), decay_destruction_period_multiplier: f.f32(["this.DecayDestructionPeriodMultiplier"]), my_structure_settings_cdo: f.thing(["this.MyStructureSettingsCDO"]), spawn_emitter_rotation_offset_yaw: f.f32(["this.SpawnEmitterRotationOffset.Yaw"]) }
+            let world = Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n1_36 = Nl_UPrimalStructureSettings {}
+            let n14_0 = Nl_AShooterGameState {}
+            let cdo_u_object = Nl_APrimalStructure {}
+            let given = a_primal_structure_get_force_demolish_time(this, world, n1_36, n14_0, cdo_u_object, mut f.heard)
+            f.give(f.heard.f64(given))
+        }
+        "AShooterGameState::DrawHUD" => {
+            let this = Nl_AShooterGameState { unique_guid_id_b: f.number(["this.UniqueGuidId.B"]).to_u32(), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]), replicated_components_data: f.number(["this.ReplicatedComponents#data"]), spectator_class_class: f.number(["this.SpectatorClass.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_AShooterHUD { canvas: f.thing(["arg0*.Canvas"]), normal_font: f.thing(["arg0*.NormalFont"]) }
+            let n2_2 = Nl_APlayerController {}
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_3 = Nl_UGameUserSettings {}
+            let obj_7 = Nl_UGameUserSettings {}
+            let world = Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n48_38 = Nl_AShooterGameState {}
+            let n48_36 = Nl_AShooterGameMode {}
+            let n2_1 = Nl_UCanvas {}
+            let heap11 = Nl_FTextHistory_Base {}
+            let n57_42 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_41 = Nl_UFont {}
+            let arr_2960_u32: Vec<u32> = []
+            let arr_3749_u32: Vec<u32> = []
+            let arr_3810_u16: Vec<u16> = []
+            let arr_3945_u8: Vec<u8> = []
+            let arr_4630_u64: Vec<u64> = []
+            let arr_3945_i32: Vec<i32> = []
+            a_shooter_game_state_draw_hud(this, arg1, arg1_obj, n2_2, engine, obj_3, obj_7, world, n48_38, n48_36, n2_1, heap11, n57_42, n2_41, arr_2960_u32, arr_3749_u32, arr_3810_u16, arr_3945_u8, arr_4630_u64, arr_3945_i32, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::BPRemoveHUDRichTextOverlay" => {
+            let this = Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]), b_show_all_players_when_spectating: f.bool(["this.bShowAllPlayersWhenSpectating"]), b_show_all_players_when_spectating_local: f.bool(["this.bShowAllPlayersWhenSpectatingLocal"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_UPlayerHUDUI {}
+            let n13_25 = Nl_UCanvasPanel {}
+            a_shooter_hud_bp_remove_hud_rich_text_overlay(this, arg1, n1_0, n13_25, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::BPSetHUDRichTextOverlayScale" => {
+            let this = Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let arg3_obj = Nl_FHUDRichTextOverlayData { display_text_data: f.thing(["arg2*.DisplayText#data"]) }
+            let arg1_obj = Nl_FHUDRichTextOverlayData { display_text_count: f.number(["arg0*.DisplayText#num"]).to_i32(), display_text_data: f.thing(["arg0*.DisplayText#data"]) }
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            a_shooter_hud_bp_set_hud_rich_text_overlay_scale(this, arg1, arg3, xmm2, arg3_obj, arg1_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::BPUpdateHUDRichTextOverlaysByInstigator" => {
+            let this = Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_hud_bp_update_hud_rich_text_overlays_by_instigator(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::DrawDebugInfoString" => {
+            let this = Nl_AShooterHUD {  }
+            a_shooter_hud_draw_debug_info_string(this, f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::ForceHUDHidden" => {
+            let this = Nl_AShooterHUD { b_hud_hidden: f.bool(["this.bHudHidden"]), extra_hit_test_invisible_hidden_u_is_count: f.number(["this.ExtraHitTestInvisibleHiddenUIs#num"]).to_i32(), extra_hit_test_invisible_hidden_u_is_room: f.number(["this.ExtraHitTestInvisibleHiddenUIs#max"]).to_i32(), extra_hit_test_invisible_hidden_u_is_data: f.number(["this.ExtraHitTestInvisibleHiddenUIs#data"]), hud_notifications_count: f.number(["this.HUDNotifications#num"]).to_i32(), hud_notifications_room: f.number(["this.HUDNotifications#max"]).to_i32(), hud_notifications_data: f.number(["this.HUDNotifications#data"]), my_player_hud: f.thing(["this.MyPlayerHUD"]), my_player_custom_status_hud: f.thing(["this.MyPlayerCustomStatusHUD"]), my_player_active_mission_hud: f.thing(["this.MyPlayerActiveMissionHUD"]), my_player_points_of_interest_hud: f.thing(["this.MyPlayerPointsOfInterestHUD"]), my_player_ping_hud: f.thing(["this.MyPlayerPingHUD"]), my_player_leaderboard_hud: f.thing(["this.MyPlayerLeaderboardHUD"]), my_subtitles_hud: f.thing(["this.MySubtitlesHUD"]), player_owner: f.thing(["this.PlayerOwner"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_18 = Nl_APlayerController {}
+            a_shooter_hud_force_hud_hidden(mut this, arg1, n1_18, mut f.heard)
+            f.put(["this.HUDNotifications#data"], f.heard.thing(this.hud_notifications_data))
+            f.put(["this.HUDNotifications#num"], "${this.hud_notifications_count}")
+            f.put(["this.HUDNotifications#max"], "${this.hud_notifications_room}")
+            f.put(["this.bHudHidden"], if this.b_hud_hidden { "T" } else { "F" })
+            f.put(["this.bForceHUDHidden"], if this.b_force_hud_hidden { "T" } else { "F" })
+            f.put(["this.ExtraHitTestInvisibleHiddenUIs#data"], f.heard.thing(this.extra_hit_test_invisible_hidden_u_is_data))
+            f.put(["this.ExtraHitTestInvisibleHiddenUIs#num"], "${this.extra_hit_test_invisible_hidden_u_is_count}")
+            f.put(["this.ExtraHitTestInvisibleHiddenUIs#max"], "${this.extra_hit_test_invisible_hidden_u_is_room}")
+            f.give("-")
+        }
+        "AShooterHUD::GetSelectedCustomWheelEntry" => {
+            let this = Nl_AShooterHUD { custom_radial_selector: f.thing(["this.CustomRadialSelector"]), name: f.number(["this.Name"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_6 = Nl_URadialSelectorHUD_Custom {}
+            let arr_627 = Nl_FCustomWheelEntry {}
+            let arr_627_f32: Vec<f32> = []
+            let arr_627_i32: Vec<i32> = []
+            let arr_627_u64: Vec<u64> = []
+            let given = a_shooter_hud_get_selected_custom_wheel_entry(this, arg1, n1_6, arr_627, arr_627_f32, arr_627_i32, arr_627_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterHUD::OnPlayerTalkingStateChanged" => {
+            let this = Nl_AShooterHUD {  }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            a_shooter_hud_on_player_talking_state_changed(this, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::ShowInfoItems" => {
+            let this = Nl_AShooterHUD { attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let obj_3 = Nl_UGameUserSettings {}
+            let obj_12 = Nl_UGameUserSettings {}
+            let arr_1599_u64: Vec<u64> = []
+            let arr_1799_u64: Vec<u64> = []
+            let given = a_shooter_hud_show_info_items(this, xmm2, engine, obj_3, obj_12, arr_1599_u64, arr_1799_u64, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterHUD::StartInventoryRadialSelector" => {
+            let this = Nl_AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            a_shooter_hud_start_inventory_radial_selector(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::IsInTribeWar" => {
+            let this = Nl_AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_state_is_in_tribe_war(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCanvas::Clear" => {
+            let this = Nl_FCanvas { render_target: f.thing(["this.RenderTarget"]) }
+            f_canvas_clear(this, mut f.heard)
+            f.give("-")
+        }
+        "FCanvas::GetOrthoProjectionMatrices" => {
+            let this = Nl_FCanvas {  }
+            let given = f_canvas_get_ortho_projection_matrices(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCanvas::Update" => {
+            let this = Nl_UCanvas { org_x: f.f32(["this.OrgX"]), org_y: f.f32(["this.OrgY"]), draw_color_b: f.number(["this.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.DrawColor.A"]).to_u8(), size_x: f.number(["this.SizeX"]).to_i32(), size_y: f.number(["this.SizeY"]).to_i32() }
+            u_canvas_update(mut this, mut f.heard)
+            f.put(["this.OrgX"], f.heard.f32(this.org_x))
+            f.put(["this.OrgY"], f.heard.f32(this.org_y))
+            f.put(["this.ClipX"], f.heard.f32(this.clip_x))
+            f.put(["this.ClipY"], f.heard.f32(this.clip_y))
+            f.put(["this.bCenterX"], if this.b_center_x { "T" } else { "F" })
+            f.put(["this.bCenterY"], if this.b_center_y { "T" } else { "F" })
+            f.put(["this.bNoSmooth"], if this.b_no_smooth { "T" } else { "F" })
+            f.give("-")
+        }
+        "UHUDActiveMissionWidget::CreateChildWidgetInContainer" => {
+            let this = Nl_UHUDActiveMissionWidget {  }
+            let given = uhud_active_mission_widget_create_child_widget_in_container(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UHUDActiveMissionWidget::SyncPhaseRequirementWidget" => {
+            let this = Nl_UHUDActiveMissionWidget { phase_rich_text_block_name: f.number(["this.PhaseRichTextBlockName"]), phase_value_container_name: f.number(["this.PhaseValueContainerName"]), phase_value_text_block_name: f.number(["this.PhaseValueTextBlockName"]), phase_value_slash_text_block_name: f.number(["this.PhaseValueSlashTextBlockName"]), phase_max_value_text_block_name: f.number(["this.PhaseMaxValueTextBlockName"]), phase_progress_container_name: f.number(["this.PhaseProgressContainerName"]), phase_progress_bar_name: f.number(["this.PhaseProgressBarName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let arg5 = f.thing(["arg4"])
+            uhud_active_mission_widget_sync_phase_requirement_widget(this, arg1, arg4, arg5, mut f.heard)
+            f.give("-")
+        }
+        "UHUDPressureBarWidget::UpdatePressure" => {
+            let this = Nl_UHUDPressureBarWidget { acclimation_meter_image: f.thing(["this.AcclimationMeterImage"]), data_list_entries_count: f.number(["this.DataListEntries#num"]).to_i32(), data_panel: f.thing(["this.DataPanel"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            let n1_4 = Nl_UVerticalBox {}
+            let n17_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n17_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_2 = Nl_UImage {}
+            let n17_10 = Nl_SWidget {}
+            let n17_5 = Nl_SWidget {}
+            uhud_pressure_bar_widget_update_pressure(this, xmm1, world, n1_4, n17_6, n17_8, n1_2, n17_10, n17_5, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

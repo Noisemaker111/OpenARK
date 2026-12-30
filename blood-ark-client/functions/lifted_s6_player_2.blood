@@ -1,0 +1,1184 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_player_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived pure-blood UPrimalItem::GetItemStatsString
+pub fn u_primal_item_get_item_stats_string(this: Nl_UPrimalItem, arg1: u64, mut heard: Heard) -> u64 {
+    let b1 = !this.item_stat_infos_0_b_hide_stat_from_tooltip
+    let b2 = (((((((if this.item_stat_infos_1_b_requires_submerged { 1u8 } else { 0u8 }) == 0u8) && ((if this.item_stat_infos_1_b_prevent_if_submerged { 1u8 } else { 0u8 }) == 0u8)) && ((if this.item_stat_infos_1_b_hide_stat_from_tooltip { 1u8 } else { 0u8 }) == 0u8)) && (this.item_stat_values_1.to_u8() == 0u8)) && (std.f32.to_bits(this.item_stat_infos_1_absolute_max_value).to_u8() == 0u8)) && (std.f32.to_bits(this.item_stat_infos_1_initial_value_constant).to_u8() == 0u8))
+    let b3 = ((b2 && (std.f32.to_bits(this.item_stat_infos_1_randomizer_range_multiplier).to_u8() == 0u8)) && (std.f32.to_bits(this.item_stat_infos_1_state_modifier_scale).to_u8() == 0u8))
+    let v4 = (if b3 { this.steam_item_user_i_ds_count.to_u8() } else { this.steam_item_user_i_ds_count.to_u8() })
+    let v5 = (if b3 { this.steam_item_user_i_ds_count.to_u8() } else { this.steam_item_user_i_ds_count.to_u8() })
+    let v6 = (if b3 { this.steam_item_user_i_ds_count.to_u8() } else { this.steam_item_user_i_ds_count.to_u8() })
+    let v7 = (if b3 { this.steam_item_user_i_ds_count.to_u8() } else { this.steam_item_user_i_ds_count.to_u8() })
+    let v8 = (v4.to_u32() | (v5.to_u32() << 8u32) | (v6.to_u32() << 16u32) | (v7.to_u32() << 24u32))
+    let b9 = (1i32 < v8.to_i32())
+    let v10 = (if b9 { v4 } else { 0u8 })
+    let v11 = (if b9 { v5 } else { 0u8 })
+    let v12 = (if b9 { v6 } else { 0u8 })
+    let v13 = (if b9 { v7 } else { 0u8 })
+    let v14 = (v10.to_u32() | (v11.to_u32() << 8u32) | (v12.to_u32() << 16u32) | (v13.to_u32() << 24u32))
+    let b15 = (1i32 < v14.to_i32())
+    let b16 = (b1 && b15)
+    let b17 = !b9
+    let b18 = (b17 || (v4 == 0u8))
+    let b19 = (b17 || (v5 == 0u8))
+    let b20 = (b17 || (v6 == 0u8))
+    let b21 = (b17 || (v7 == 0u8))
+    let b22 = (((b18 && b19) && b20) && b21)
+    let b23 = (b16 && b22)
+    let b24 = !b22
+    let b25 = !this.item_stat_infos_0_b_display_as_percent
+    let b26 = (b23 && b25)
+    let b27 = ((b16 && b24) || b26)
+    let b28 = ((b23 && this.item_stat_infos_0_b_display_as_percent) || b27)
+    let b29 = ((b1 && !b15) || b28)
+    let b30 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && b9)))
+    let v31 = ((if b3 { this.item_stat_values_0.to_u8() } else { (if this.item_stat_infos_1_b_requires_submerged { 1u8 } else { 0u8 }) }).to_u64() | ((if b3 { std.f32.to_bits(this.item_stat_infos_0_absolute_max_value).to_u8() } else { (if this.item_stat_infos_1_b_prevent_if_submerged { 1u8 } else { 0u8 }) }).to_u64() << 8u64) | ((if b3 { std.f32.to_bits(this.item_stat_infos_0_initial_value_constant).to_u8() } else { (if this.item_stat_infos_1_b_hide_stat_from_tooltip { 1u8 } else { 0u8 }) }).to_u64() << 16u64) | ((if b3 { std.f32.to_bits(this.item_stat_infos_0_randomizer_range_multiplier).to_u8() } else { this.item_stat_values_1.to_u8() }).to_u64() << 24u64) | ((if b3 { std.f32.to_bits(this.item_stat_infos_0_state_modifier_scale).to_u8() } else { std.f32.to_bits(this.item_stat_infos_1_absolute_max_value).to_u8() }).to_u64() << 32u64) | ((if b3 { (if this.item_stat_infos_1_b_used { 1u8 } else { 0u8 }) } else { std.f32.to_bits(this.item_stat_infos_1_initial_value_constant).to_u8() }).to_u64() << 40u64) | ((if b3 { (if this.item_stat_infos_1_b_calculate_as_percent { 1u8 } else { 0u8 }) } else { std.f32.to_bits(this.item_stat_infos_1_randomizer_range_multiplier).to_u8() }).to_u64() << 48u64) | ((if b3 { (if this.item_stat_infos_1_b_display_as_percent { 1u8 } else { 0u8 }) } else { std.f32.to_bits(this.item_stat_infos_1_state_modifier_scale).to_u8() }).to_u64() << 56u64))
+    let v32 = v31.wrapping_add(1632u64)
+    let v33 = v8.to_i32().to_i64().to_u64()
+    let b34 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && b29))
+    let b35 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && this.item_stat_infos_0_b_display_as_percent)))
+    let b36 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && b28)))
+    let v37 = (if this.item_stat_infos_0_b_display_as_percent { 2u8 } else { 0u8 })
+    let v38 = v37.to_u32().wrapping_add(0xffffffffu32)
+    let v39 = (if this.item_stat_infos_0_b_display_as_percent { v38 } else { 0u32 })
+    let v40 = v39.wrapping_add((if b27 { 0u8 } else { 1u8 }).to_u32()).wrapping_add(v14)
+    let b41 = (v14.to_i32() < v40.to_i32())
+    let v42 = (if b9 { ark_place(6, 0) } else { 0u64 })
+    let b43 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b28 && this.item_stat_infos_0_b_display_as_percent))))
+    let v44 = (if b22 { 1u8 } else { 0u8 }).to_u32()
+    let v45 = v39.wrapping_add(v44)
+    let v46 = (if b41 { v40.to_u8() } else { v10 })
+    let v47 = (if b41 { (v40 >> 8u32).to_u8() } else { v11 })
+    let v48 = (if b41 { (v40 >> 16u32).to_u8() } else { v12 })
+    let v49 = (if b41 { (v40 >> 24u32).to_u8() } else { v13 })
+    let b50 = ((v46.to_u32() | (v47.to_u32() << 8u32) | (v48.to_u32() << 16u32) | (v49.to_u32() << 24u32)).wrapping_sub(v14) < v38.wrapping_add(v44))
+    let v51 = (if b41 { ark_place(6, 0) } else { v42 })
+    let v52 = v14.wrapping_add(v45)
+    let v53 = (if b50 { ark_place(6, 0) } else { v51 })
+    let v54 = (if this.item_stat_infos_0_b_display_as_percent { ark_place(6, 0) } else { 0u64 })
+    let v55 = v52.to_u8()
+    let v56 = (if b28 { (if this.item_stat_infos_0_b_display_as_percent { v55 } else { v10 }) } else { v37 })
+    let v57 = (v52 >> 8u32).to_u8()
+    let v58 = (if b28 { (if this.item_stat_infos_0_b_display_as_percent { v57 } else { v11 }) } else { 0u8 })
+    let v59 = (v52 >> 16u32).to_u8()
+    let v60 = (if b28 { (if this.item_stat_infos_0_b_display_as_percent { v59 } else { v12 }) } else { 0u8 })
+    let v61 = (v52 >> 24u32).to_u8()
+    let v62 = (if b28 { (if this.item_stat_infos_0_b_display_as_percent { v61 } else { v13 }) } else { 0u8 })
+    let v63 = (v56.to_u32() | (v58.to_u32() << 8u32) | (v60.to_u32() << 16u32) | (v62.to_u32() << 24u32))
+    let b64 = (1i32 < v63.to_i32())
+    let b65 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && b64)))
+    let b66 = (((if b28 { (if this.item_stat_infos_0_b_display_as_percent { (if b50 { v55 } else { v46 }) } else { v46 }) } else { v37 }).to_u32() | ((if b28 { (if this.item_stat_infos_0_b_display_as_percent { (if b50 { v57 } else { v47 }) } else { v47 }) } else { 0u8 }).to_u32() << 8u32) | ((if b28 { (if this.item_stat_infos_0_b_display_as_percent { (if b50 { v59 } else { v48 }) } else { v48 }) } else { 0u8 }).to_u32() << 16u32) | ((if b28 { (if this.item_stat_infos_0_b_display_as_percent { (if b50 { v61 } else { v49 }) } else { v49 }) } else { 0u8 }).to_u32() << 24u32)).to_i32() < v63.to_i32())
+    let v67 = (if b28 { (if this.item_stat_infos_0_b_display_as_percent { v53 } else { v51 }) } else { v54 })
+    let b68 = !b64
+    let b69 = !b28
+    let b70 = (if this.item_stat_infos_0_b_display_as_percent { (v57 == 0u8) } else { b19 })
+    let b71 = (if this.item_stat_infos_0_b_display_as_percent { (v59 == 0u8) } else { b20 })
+    let b72 = (((b68 || (if b28 { (if this.item_stat_infos_0_b_display_as_percent { (v55 == 0u8) } else { b18 }) } else { b25 })) && (b68 || (b69 || b70))) && (b68 || (b69 || b71)))
+    let b73 = (b15 && b22)
+    let b74 = (b73 && this.item_stat_infos_0_b_display_as_percent)
+    let b75 = (b15 && b24)
+    let b76 = (if this.item_stat_infos_0_b_display_as_percent { (v61 == 0u8) } else { b21 })
+    let b77 = (b72 && (b68 || (!(b74 || (b75 || b26)) || b76)))
+    let b78 = ((b64 && (b28 && (if this.item_stat_infos_0_b_display_as_percent { (v55 == 1u8) } else { (b9 && (v4 == 1u8)) }))) && b70)
+    let b79 = (b77 || ((b78 && b71) && b76))
+    let b80 = !b79
+    let b81 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && b80)))
+    let v82 = (if b64 { v56 } else { 0u8 })
+    let v83 = (if b64 { v58 } else { 0u8 })
+    let v84 = (if b64 { v60 } else { 0u8 })
+    let v85 = (if b64 { v62 } else { 0u8 })
+    let v86 = (if b77 { 0u32 } else { (v82.to_u32() | (v83.to_u32() << 8u32) | (v84.to_u32() << 16u32) | (v85.to_u32() << 24u32)).wrapping_add(0xffffffffu32) })
+    let v87 = v86.wrapping_add(1u32)
+    let b88 = (b72 && (b68 || (b69 || b76)))
+    let v89 = (if b88 { 0u64 } else { ark_place(6, 0) })
+    let v90 = (if b64 { (if b66 { ark_place(6, 0) } else { v67 }) } else { 0u64 })
+    let b91 = (b74 || (b75 || (b73 && b25)))
+    let b92 = (!b41 && b17)
+    let b93 = (if b91 { (if this.item_stat_infos_0_b_display_as_percent { (!b50 && b92) } else { b92 }) } else { b25 })
+    let b94 = (this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b64 && (b66 || !b93)))))
+    let b95 = !this.item_stat_infos_1_b_hide_stat_from_tooltip
+    let v96 = (if b3 { this.give_item_when_used_class.to_u8() } else { this.give_item_when_used_class.to_u8() })
+    let v97 = (if b3 { this.give_item_when_used_class.to_u8() } else { this.give_item_when_used_class.to_u8() })
+    let v98 = (if b3 { this.give_item_when_used_class.to_u8() } else { this.give_item_when_used_class.to_u8() })
+    let v99 = (if b3 { this.give_item_when_used_class.to_u8() } else { this.give_item_when_used_class.to_u8() })
+    let v100 = (v96.to_u32() | (v97.to_u32() << 8u32) | (v98.to_u32() << 16u32) | (v99.to_u32() << 24u32))
+    let b101 = (1i32 < v100.to_i32())
+    let v102 = (if b101 { v96 } else { 0u8 })
+    let v103 = (if b101 { v97 } else { 0u8 })
+    let v104 = (if b101 { v98 } else { 0u8 })
+    let v105 = (if b101 { v99 } else { 0u8 })
+    let v106 = (v102.to_u32() | (v103.to_u32() << 8u32) | (v104.to_u32() << 16u32) | (v105.to_u32() << 24u32))
+    let b107 = (1i32 < v106.to_i32())
+    let b108 = (b95 && b107)
+    let b109 = !b101
+    let b110 = (b109 || (v96 == 0u8))
+    let b111 = (b109 || (v97 == 0u8))
+    let b112 = (b109 || (v98 == 0u8))
+    let b113 = (b109 || (v99 == 0u8))
+    let b114 = (((b110 && b111) && b112) && b113)
+    let b115 = (b108 && b114)
+    let b116 = !b114
+    let b117 = !this.item_stat_infos_1_b_display_as_percent
+    let b118 = (b115 && b117)
+    let b119 = ((b108 && b116) || b118)
+    let b120 = ((b115 && this.item_stat_infos_1_b_display_as_percent) || b119)
+    let b121 = ((b95 && !b107) || b120)
+    let v122 = (if this.item_stat_infos_1_b_display_as_percent { 2u8 } else { 0u8 })
+    let v123 = v122.to_u32().wrapping_add(0xffffffffu32)
+    let v124 = (if this.item_stat_infos_1_b_display_as_percent { v123 } else { 0u32 })
+    let v125 = (if b114 { 1u8 } else { 0u8 }).to_u32()
+    let v126 = v124.wrapping_add(v125)
+    let v127 = v106.wrapping_add(v126)
+    let v128 = v127.to_u8()
+    let v129 = (if b120 { (if this.item_stat_infos_1_b_display_as_percent { v128 } else { v102 }) } else { v122 })
+    let v130 = (v127 >> 8u32).to_u8()
+    let v131 = (if b120 { (if this.item_stat_infos_1_b_display_as_percent { v130 } else { v103 }) } else { 0u8 })
+    let v132 = (v127 >> 16u32).to_u8()
+    let v133 = (if b120 { (if this.item_stat_infos_1_b_display_as_percent { v132 } else { v104 }) } else { 0u8 })
+    let v134 = (v127 >> 24u32).to_u8()
+    let v135 = (if b120 { (if this.item_stat_infos_1_b_display_as_percent { v134 } else { v105 }) } else { 0u8 })
+    let v136 = (v129.to_u32() | (v131.to_u32() << 8u32) | (v133.to_u32() << 16u32) | (v135.to_u32() << 24u32))
+    let b137 = (1i32 < v136.to_i32())
+    let b138 = !b137
+    let b139 = !b120
+    let b140 = (if this.item_stat_infos_1_b_display_as_percent { (v130 == 0u8) } else { b111 })
+    let b141 = (if this.item_stat_infos_1_b_display_as_percent { (v132 == 0u8) } else { b112 })
+    let b142 = (((b138 || (if b120 { (if this.item_stat_infos_1_b_display_as_percent { (v128 == 0u8) } else { b110 }) } else { b117 })) && (b138 || (b139 || b140))) && (b138 || (b139 || b141)))
+    let b143 = (b107 && b114)
+    let b144 = (b143 && this.item_stat_infos_1_b_display_as_percent)
+    let b145 = (b107 && b116)
+    let b146 = (if this.item_stat_infos_1_b_display_as_percent { (v134 == 0u8) } else { b113 })
+    let b147 = (b142 && (b138 || (!(b144 || (b145 || b118)) || b146)))
+    let b148 = ((b137 && (b120 && (if this.item_stat_infos_1_b_display_as_percent { (v128 == 1u8) } else { (b101 && (v96 == 1u8)) }))) && b140)
+    let b149 = (b147 || ((b148 && b141) && b146))
+    let b150 = (b121 && !b149)
+    let b151 = (b79 || b88)
+    let b152 = (this.item_stat_infos_0_b_used && (b29 && !b151))
+    let b153 = (!this.item_stat_infos_0_b_used || (!b29 || b151))
+    let b154 = (b150 && b153)
+    let b155 = ((b150 && b152) || b154)
+    let b156 = (b155 && b153)
+    let b157 = ((b155 && b152) || b156)
+    let b158 = ((b121 && b149) || b157)
+    let b159 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && b101)))
+    let v160 = v31.wrapping_add(1656u64)
+    let v161 = v100.to_i32().to_i64().to_u64()
+    let b162 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && b158))
+    let b163 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && this.item_stat_infos_1_b_display_as_percent)))
+    let b164 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && b120)))
+    let v165 = v124.wrapping_add((if b119 { 0u8 } else { 1u8 }).to_u32()).wrapping_add(v106)
+    let b166 = (v106.to_i32() < v165.to_i32())
+    let v167 = (if b101 { ark_place(6, 0) } else { 0u64 })
+    let b168 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b120 && this.item_stat_infos_1_b_display_as_percent))))
+    let v169 = (if b166 { v165.to_u8() } else { v102 })
+    let v170 = (if b166 { (v165 >> 8u32).to_u8() } else { v103 })
+    let v171 = (if b166 { (v165 >> 16u32).to_u8() } else { v104 })
+    let v172 = (if b166 { (v165 >> 24u32).to_u8() } else { v105 })
+    let b173 = ((v169.to_u32() | (v170.to_u32() << 8u32) | (v171.to_u32() << 16u32) | (v172.to_u32() << 24u32)).wrapping_sub(v106) < v123.wrapping_add(v125))
+    let v174 = (if b166 { ark_place(6, 0) } else { v167 })
+    let v175 = (if b173 { ark_place(6, 0) } else { v174 })
+    let v176 = (if this.item_stat_infos_1_b_display_as_percent { ark_place(6, 0) } else { 0u64 })
+    let b177 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && b137)))
+    let b178 = (((if b120 { (if this.item_stat_infos_1_b_display_as_percent { (if b173 { v128 } else { v169 }) } else { v169 }) } else { v122 }).to_u32() | ((if b120 { (if this.item_stat_infos_1_b_display_as_percent { (if b173 { v130 } else { v170 }) } else { v170 }) } else { 0u8 }).to_u32() << 8u32) | ((if b120 { (if this.item_stat_infos_1_b_display_as_percent { (if b173 { v132 } else { v171 }) } else { v171 }) } else { 0u8 }).to_u32() << 16u32) | ((if b120 { (if this.item_stat_infos_1_b_display_as_percent { (if b173 { v134 } else { v172 }) } else { v172 }) } else { 0u8 }).to_u32() << 24u32)).to_i32() < v136.to_i32())
+    let v179 = (if b120 { (if this.item_stat_infos_1_b_display_as_percent { v175 } else { v174 }) } else { v176 })
+    let b180 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && b157)))
+    let v181 = ((if b137 { v129 } else { 0u8 }).to_u32() | ((if b137 { v131 } else { 0u8 }).to_u32() << 8u32) | ((if b137 { v133 } else { 0u8 }).to_u32() << 16u32) | ((if b137 { v135 } else { 0u8 }).to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let v182 = (if b147 { 0u32 } else { v181 })
+    let v183 = (if b154 { 1u8 } else { 0u8 }).to_u32()
+    let v184 = v182.wrapping_add(v183)
+    let v185 = (if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u32 } else { (if b88 { 0u32 } else { v87 }) }) } else { 0u32 }) } else { 0u32 })
+    let b186 = (v185.wrapping_sub(((if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u8 } else { v82 }) } else { 0u8 }) } else { 0u8 }).to_u32() | ((if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u8 } else { v83 }) } else { 0u8 }) } else { 0u8 }).to_u32() << 8u32) | ((if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u8 } else { v84 }) } else { 0u8 }) } else { 0u8 }).to_u32() << 16u32) | ((if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u8 } else { v85 }) } else { 0u8 }) } else { 0u8 }).to_u32() << 24u32))) < v181.wrapping_add(v183))
+    let v187 = (if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u64 } else { v89 }) } else { 0u64 }) } else { 0u64 })
+    let v188 = (if this.item_stat_infos_0_b_used { (if b29 { (if b79 { 0u32 } else { v87 }) } else { 0u32 }) } else { 0u32 })
+    let v189 = v188.wrapping_add(v184)
+    let v190 = (if b186 { ark_place(6, 0) } else { v187 })
+    let v191 = (if b137 { (if b178 { ark_place(6, 0) } else { v179 }) } else { 0u64 })
+    let b192 = (b144 || (b145 || (b143 && b117)))
+    let b193 = (!b166 && b109)
+    let b194 = (if b192 { (if this.item_stat_infos_1_b_display_as_percent { (!b173 && b193) } else { b193 }) } else { b117 })
+    let b195 = (this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b137 && (b178 || !b194)))))
+    let b196 = !this.item_stat_infos_2_b_hide_stat_from_tooltip
+    let v197 = (if b3 { this.dropped_item_template_override_class.to_u8() } else { this.dropped_item_template_override_class.to_u8() })
+    let v198 = (if b3 { this.dropped_item_template_override_class.to_u8() } else { this.dropped_item_template_override_class.to_u8() })
+    let v199 = (if b3 { this.dropped_item_template_override_class.to_u8() } else { this.dropped_item_template_override_class.to_u8() })
+    let v200 = (if b3 { this.dropped_item_template_override_class.to_u8() } else { this.dropped_item_template_override_class.to_u8() })
+    let v201 = (v197.to_u32() | (v198.to_u32() << 8u32) | (v199.to_u32() << 16u32) | (v200.to_u32() << 24u32))
+    let b202 = (1i32 < v201.to_i32())
+    let v203 = (if b202 { v197 } else { 0u8 })
+    let v204 = (if b202 { v198 } else { 0u8 })
+    let v205 = (if b202 { v199 } else { 0u8 })
+    let v206 = (if b202 { v200 } else { 0u8 })
+    let v207 = (v203.to_u32() | (v204.to_u32() << 8u32) | (v205.to_u32() << 16u32) | (v206.to_u32() << 24u32))
+    let b208 = (1i32 < v207.to_i32())
+    let b209 = (b196 && b208)
+    let b210 = !b202
+    let b211 = (b210 || (v197 == 0u8))
+    let b212 = (b210 || (v198 == 0u8))
+    let b213 = (b210 || (v199 == 0u8))
+    let b214 = (b210 || (v200 == 0u8))
+    let b215 = (((b211 && b212) && b213) && b214)
+    let b216 = (b209 && b215)
+    let b217 = !b215
+    let b218 = !this.item_stat_infos_2_b_display_as_percent
+    let b219 = (b216 && b218)
+    let b220 = ((b209 && b217) || b219)
+    let b221 = ((b216 && this.item_stat_infos_2_b_display_as_percent) || b220)
+    let b222 = ((b196 && !b208) || b221)
+    let b223 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && b202)))
+    let v224 = v31.wrapping_add(1680u64)
+    let v225 = v201.to_i32().to_i64().to_u64()
+    let b226 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && b222))
+    let b227 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && this.item_stat_infos_2_b_display_as_percent)))
+    let b228 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && b221)))
+    let v229 = (if this.item_stat_infos_2_b_display_as_percent { 2u8 } else { 0u8 })
+    let v230 = v229.to_u32().wrapping_add(0xffffffffu32)
+    let v231 = (if this.item_stat_infos_2_b_display_as_percent { v230 } else { 0u32 })
+    let v232 = v231.wrapping_add((if b220 { 0u8 } else { 1u8 }).to_u32()).wrapping_add(v207)
+    let b233 = (v207.to_i32() < v232.to_i32())
+    let v234 = (if b202 { ark_place(6, 0) } else { 0u64 })
+    let b235 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b221 && this.item_stat_infos_2_b_display_as_percent))))
+    let v236 = (if b215 { 1u8 } else { 0u8 }).to_u32()
+    let v237 = v231.wrapping_add(v236)
+    let v238 = (if b233 { v232.to_u8() } else { v203 })
+    let v239 = (if b233 { (v232 >> 8u32).to_u8() } else { v204 })
+    let v240 = (if b233 { (v232 >> 16u32).to_u8() } else { v205 })
+    let v241 = (if b233 { (v232 >> 24u32).to_u8() } else { v206 })
+    let b242 = ((v238.to_u32() | (v239.to_u32() << 8u32) | (v240.to_u32() << 16u32) | (v241.to_u32() << 24u32)).wrapping_sub(v207) < v230.wrapping_add(v236))
+    let v243 = (if b233 { ark_place(6, 0) } else { v234 })
+    let v244 = v207.wrapping_add(v237)
+    let v245 = (if b242 { ark_place(6, 0) } else { v243 })
+    let v246 = (if this.item_stat_infos_2_b_display_as_percent { ark_place(6, 0) } else { 0u64 })
+    let v247 = v244.to_u8()
+    let v248 = (if b221 { (if this.item_stat_infos_2_b_display_as_percent { v247 } else { v203 }) } else { v229 })
+    let v249 = (v244 >> 8u32).to_u8()
+    let v250 = (if b221 { (if this.item_stat_infos_2_b_display_as_percent { v249 } else { v204 }) } else { 0u8 })
+    let v251 = (v244 >> 16u32).to_u8()
+    let v252 = (if b221 { (if this.item_stat_infos_2_b_display_as_percent { v251 } else { v205 }) } else { 0u8 })
+    let v253 = (v244 >> 24u32).to_u8()
+    let v254 = (if b221 { (if this.item_stat_infos_2_b_display_as_percent { v253 } else { v206 }) } else { 0u8 })
+    let v255 = (v248.to_u32() | (v250.to_u32() << 8u32) | (v252.to_u32() << 16u32) | (v254.to_u32() << 24u32))
+    let b256 = (1i32 < v255.to_i32())
+    let b257 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && b256)))
+    let b258 = (((if b221 { (if this.item_stat_infos_2_b_display_as_percent { (if b242 { v247 } else { v238 }) } else { v238 }) } else { v229 }).to_u32() | ((if b221 { (if this.item_stat_infos_2_b_display_as_percent { (if b242 { v249 } else { v239 }) } else { v239 }) } else { 0u8 }).to_u32() << 8u32) | ((if b221 { (if this.item_stat_infos_2_b_display_as_percent { (if b242 { v251 } else { v240 }) } else { v240 }) } else { 0u8 }).to_u32() << 16u32) | ((if b221 { (if this.item_stat_infos_2_b_display_as_percent { (if b242 { v253 } else { v241 }) } else { v241 }) } else { 0u8 }).to_u32() << 24u32)).to_i32() < v255.to_i32())
+    let v259 = (if b221 { (if this.item_stat_infos_2_b_display_as_percent { v245 } else { v243 }) } else { v246 })
+    let b260 = !b256
+    let b261 = !b221
+    let b262 = (if this.item_stat_infos_2_b_display_as_percent { (v249 == 0u8) } else { b212 })
+    let b263 = (if this.item_stat_infos_2_b_display_as_percent { (v251 == 0u8) } else { b213 })
+    let b264 = (((b260 || (if b221 { (if this.item_stat_infos_2_b_display_as_percent { (v247 == 0u8) } else { b211 }) } else { b218 })) && (b260 || (b261 || b262))) && (b260 || (b261 || b263)))
+    let b265 = (b208 && b215)
+    let b266 = (b265 && this.item_stat_infos_2_b_display_as_percent)
+    let b267 = (b208 && b217)
+    let b268 = (if this.item_stat_infos_2_b_display_as_percent { (v253 == 0u8) } else { b214 })
+    let b269 = (b264 && (b260 || (!(b266 || (b267 || b219)) || b268)))
+    let b270 = ((b256 && (b221 && (if this.item_stat_infos_2_b_display_as_percent { (v247 == 1u8) } else { (b202 && (v197 == 1u8)) }))) && b262)
+    let b271 = !(b269 || ((b270 && b263) && b268))
+    let b272 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && b271)))
+    let v273 = ((if b256 { v248 } else { 0u8 }).to_u32() | ((if b256 { v250 } else { 0u8 }).to_u32() << 8u32) | ((if b256 { v252 } else { 0u8 }).to_u32() << 16u32) | ((if b256 { v254 } else { 0u8 }).to_u32() << 24u32)).wrapping_add(0xffffffffu32)
+    let v274 = (if b269 { 0u32 } else { v273 })
+    let b275 = (if this.item_stat_infos_1_b_used { (if b158 { (if b157 { (v189 == 0u32) } else { b153 }) } else { b153 }) } else { b153 })
+    let v276 = (if b275 { 1u8 } else { 0u8 }).to_u32()
+    let v277 = v274.wrapping_add(v276)
+    let v278 = (if this.item_stat_infos_1_b_used { (if b158 { (if b157 { v189 } else { v188 }) } else { v188 }) } else { v188 })
+    let b279 = ((if this.item_stat_infos_1_b_used { (if b158 { (if b157 { (if b186 { v189 } else { v185 }) } else { v185 }) } else { v185 }) } else { v185 }).wrapping_sub(v278) < v273.wrapping_add(v276))
+    let v280 = (if this.item_stat_infos_1_b_used { (if b158 { (if b157 { v190 } else { v187 }) } else { v187 }) } else { v187 })
+    let v281 = (if b256 { (if b258 { ark_place(6, 0) } else { v259 }) } else { 0u64 })
+    let b282 = (b266 || (b267 || (b265 && b218)))
+    let b283 = (!b233 && b210)
+    let b284 = (if b282 { (if this.item_stat_infos_2_b_display_as_percent { (!b242 && b283) } else { b283 }) } else { b218 })
+    let b285 = (this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b256 && (b258 || !b284)))))
+    let b286 = (!this.item_stat_infos_3_b_hide_stat_from_tooltip && !this.b_allow_equpping_item)
+    let v287 = (if b3 { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() } else { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() })
+    let v288 = (if b3 { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() } else { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() })
+    let v289 = (if b3 { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() } else { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() })
+    let v290 = (if b3 { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() } else { std.f32.to_bits(this.preview_camera_rotation_pitch).to_u8() })
+    let v291 = (v287.to_u32() | (v288.to_u32() << 8u32) | (v289.to_u32() << 16u32) | (v290.to_u32() << 24u32))
+    let b292 = (1i32 < v291.to_i32())
+    let b293 = (1i32 < ((if b292 { v287 } else { 0u8 }).to_u32() | ((if b292 { v288 } else { 0u8 }).to_u32() << 8u32) | ((if b292 { v289 } else { 0u8 }).to_u32() << 16u32) | ((if b292 { v290 } else { 0u8 }).to_u32() << 24u32)).to_i32())
+    let b294 = (b286 && b293)
+    let b295 = !b292
+    let b296 = ((((b295 || (v287 == 0u8)) && (b295 || (v288 == 0u8))) && (b295 || (v289 == 0u8))) && (b295 || (v290 == 0u8)))
+    let b297 = (b294 && b296)
+    let b298 = (((b286 && !b293) || ((b297 && this.item_stat_infos_3_b_display_as_percent) || ((b294 && !b296) || (b297 && !this.item_stat_infos_3_b_display_as_percent)))) && b292)
+    let b299 = (this.b_use_item_stats && (this.item_stat_infos_3_b_used && b298))
+    let v300 = v31.wrapping_add(1704u64)
+    let v301 = v291.to_i32().to_i64().to_u64()
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on && (b30) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v32)},${0u64})")
+    }
+    if heard.on && (b30) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v32)},${0u64})")
+    }
+    if heard.on && (b30) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${((v4.to_u64() << 1u64) | (v5.to_u64() << 9u64) | (v6.to_u64() << 17u64) | (v7.to_u64() << 25u64))})")
+    }
+    if heard.on && (b30) {
+        heard.call(">memcpy(${ark_place(6, 0)},${((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 8u64) | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 16u64) | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 24u64) | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 32u64) | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 40u64) | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 48u64) | ((if b3 { this.steam_item_user_i_ds_data.to_u8() } else { this.steam_item_user_i_ds_data.to_u8() }).to_u64() << 56u64))},${v33.wrapping_add(v33)})")
+    }
+    if heard.on && (b30) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && b17)))) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b34) {
+        heard.call(">UPrimalItem::GetItemStatString(${heard.thing(ark_place(1, 0))},${ark_place(4, -40)})")
+    }
+    if heard.on && (b34) {
+        heard.call(">FItemStatInfo::GetItemStatModifier(${heard.thing(ark_place(1, 1160))},${this.item_stat_values_0.to_u64()})")
+    }
+    if heard.on && (b34) {
+        heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
+    }
+    if heard.on && (b34) {
+        heard.call(">FString::Printf__VA(${heard.thing(ark_place(4, -3752))})")
+    }
+    if heard.on && (b35) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b35) {
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()")
+    }
+    if heard.on && (b35) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3776))},${2u64})")
+    }
+    if heard.on && (b35) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b35) {
+        heard.call(">FGenericPlatformString::Memcpy(${heard.thing(ark_place(6, 0))},${0x14404bca4u64},${4u64})")
+    }
+    if heard.on && (b35) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3752))},${2u64})")
+    }
+    if heard.on && (b35) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b35) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b35) {
+        heard.call(">FMalloc::Free(${ark_place(6, 0)})")
+    }
+    if heard.on && (b34) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b36) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -1040))})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b28 && b41))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v42},${(v40.to_u64() << 1u64)})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1040))},${v45.to_u64()})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b28 && (this.item_stat_infos_0_b_display_as_percent && b50)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v51},${(v52.to_u64() << 1u64)})")
+    }
+    if heard.on && (b43) {
+        heard.call(">memcpy(${v53.wrapping_add(((v14.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)).wrapping_sub(((if b22 { 0u8 } else { 1u8 }).to_u64() << 1u64))},${v54},${((v39.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)})")
+    }
+    if heard.on && (b36) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b65) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -1480))})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b64 && b66))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v67},${((v56.to_u64() << 1u64) | (v58.to_u64() << 9u64) | (v60.to_u64() << 17u64) | (v62.to_u64() << 25u64))})")
+    }
+    if heard.on && (b65) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && b68)))) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b81) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3464))},${v87.to_u64()})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b80 && !b88))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v87.to_u64() << 1u64)})")
+    }
+    if heard.on && (b81) {
+        heard.call(">memcpy(${v89},${v90},${((v86.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)})")
+    }
+    if heard.on && (b34) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b94) {
+        heard.call(">FMalloc::Free(${v90})")
+    }
+    if heard.on && (b34) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && !(b64 || b93))))) {
+        heard.call(">FMalloc::Free(${(if b64 { 0u64 } else { v67 })})")
+    }
+    if heard.on && (b34) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (!b91 && b9))))) {
+        heard.call(">FMalloc::Free(${(if b28 { 0u64 } else { v42 })})")
+    }
+    if heard.on && (b34) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_0_b_used && (b29 && (b91 && this.item_stat_infos_0_b_display_as_percent))))) {
+        heard.call(">FMalloc::Free(${(if b28 { v54 } else { 0u64 })})")
+    }
+    if heard.on && (b159) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v160)},${0u64})")
+    }
+    if heard.on && (b159) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v160)},${0u64})")
+    }
+    if heard.on && (b159) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${((v96.to_u64() << 1u64) | (v97.to_u64() << 9u64) | (v98.to_u64() << 17u64) | (v99.to_u64() << 25u64))})")
+    }
+    if heard.on && (b159) {
+        heard.call(">memcpy(${ark_place(6, 0)},${((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 8u64) | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 16u64) | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 24u64) | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 32u64) | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 40u64) | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 48u64) | ((if b3 { this.structure_to_build_class.to_u8() } else { this.structure_to_build_class.to_u8() }).to_u64() << 56u64))},${v161.wrapping_add(v161)})")
+    }
+    if heard.on && (b159) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && b109)))) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b162) {
+        heard.call(">UPrimalItem::GetItemStatString(${heard.thing(ark_place(1, 0))},${ark_place(4, -40)})")
+    }
+    if heard.on && (b162) {
+        heard.call(">FItemStatInfo::GetItemStatModifier(${heard.thing(ark_place(1, 1196))},${this.item_stat_values_1.to_u64()})")
+    }
+    if heard.on && (b162) {
+        heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
+    }
+    if heard.on && (b162) {
+        heard.call(">FString::Printf__VA(${heard.thing(ark_place(4, -3752))})")
+    }
+    if heard.on && (b163) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b163) {
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()")
+    }
+    if heard.on && (b163) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3776))},${2u64})")
+    }
+    if heard.on && (b163) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b163) {
+        heard.call(">FGenericPlatformString::Memcpy(${heard.thing(ark_place(6, 0))},${0x14404bca4u64},${4u64})")
+    }
+    if heard.on && (b163) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3752))},${2u64})")
+    }
+    if heard.on && (b163) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b163) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b163) {
+        heard.call(">FMalloc::Free(${ark_place(6, 0)})")
+    }
+    if heard.on && (b162) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b164) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -1040))})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b120 && b166))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v167},${(v165.to_u64() << 1u64)})")
+    }
+    if heard.on && (b168) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1040))},${v126.to_u64()})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b120 && (this.item_stat_infos_1_b_display_as_percent && b173)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v174},${(v127.to_u64() << 1u64)})")
+    }
+    if heard.on && (b168) {
+        heard.call(">memcpy(${v175.wrapping_add(((v106.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)).wrapping_sub(((if b114 { 0u8 } else { 1u8 }).to_u64() << 1u64))},${v176},${((v124.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)})")
+    }
+    if heard.on && (b164) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b177) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -1480))})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b137 && b178))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v179},${((v129.to_u64() << 1u64) | (v131.to_u64() << 9u64) | (v133.to_u64() << 17u64) | (v135.to_u64() << 25u64))})")
+    }
+    if heard.on && (b177) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && b138)))) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b180) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3464))},${v184.to_u64()})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b157 && b186))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v187},${(v189.to_u64() << 1u64)})")
+    }
+    if heard.on && (b180) {
+        heard.call(">memcpy(${v190.wrapping_add(((v188.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)).wrapping_sub(((if b156 { 0u8 } else { 1u8 }).to_u64() << 1u64))},${v191},${((v182.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)})")
+    }
+    if heard.on && (b162) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b195) {
+        heard.call(">FMalloc::Free(${v191})")
+    }
+    if heard.on && (b162) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && !(b137 || b194))))) {
+        heard.call(">FMalloc::Free(${(if b137 { 0u64 } else { v179 })})")
+    }
+    if heard.on && (b162) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (!b192 && b101))))) {
+        heard.call(">FMalloc::Free(${(if b120 { 0u64 } else { v167 })})")
+    }
+    if heard.on && (b162) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_1_b_used && (b158 && (b192 && this.item_stat_infos_1_b_display_as_percent))))) {
+        heard.call(">FMalloc::Free(${(if b120 { v176 } else { 0u64 })})")
+    }
+    if heard.on && (b223) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v224)},${0u64})")
+    }
+    if heard.on && (b223) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v224)},${0u64})")
+    }
+    if heard.on && (b223) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${((v197.to_u64() << 1u64) | (v198.to_u64() << 9u64) | (v199.to_u64() << 17u64) | (v200.to_u64() << 25u64))})")
+    }
+    if heard.on && (b223) {
+        heard.call(">memcpy(${ark_place(6, 0)},${((if b3 { this.crafting_requires_inventory_component_count.to_u8() } else { this.crafting_requires_inventory_component_count.to_u8() }).to_u64() | ((if b3 { this.crafting_requires_inventory_component_count.to_u8() } else { this.crafting_requires_inventory_component_count.to_u8() }).to_u64() << 8u64) | ((if b3 { this.crafting_requires_inventory_component_count.to_u8() } else { this.crafting_requires_inventory_component_count.to_u8() }).to_u64() << 16u64) | ((if b3 { this.crafting_requires_inventory_component_count.to_u8() } else { this.crafting_requires_inventory_component_count.to_u8() }).to_u64() << 24u64) | ((if b3 { this.crafting_requires_inventory_component_room.to_u8() } else { this.crafting_requires_inventory_component_room.to_u8() }).to_u64() << 32u64) | ((if b3 { this.crafting_requires_inventory_component_room.to_u8() } else { this.crafting_requires_inventory_component_room.to_u8() }).to_u64() << 40u64) | ((if b3 { this.crafting_requires_inventory_component_room.to_u8() } else { this.crafting_requires_inventory_component_room.to_u8() }).to_u64() << 48u64) | ((if b3 { this.crafting_requires_inventory_component_room.to_u8() } else { this.crafting_requires_inventory_component_room.to_u8() }).to_u64() << 56u64))},${v225.wrapping_add(v225)})")
+    }
+    if heard.on && (b223) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && b210)))) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b226) {
+        heard.call(">UPrimalItem::GetItemStatString(${heard.thing(ark_place(1, 0))},${ark_place(4, -40)})")
+    }
+    if heard.on && (b226) {
+        heard.call(">FItemStatInfo::GetItemStatModifier(${heard.thing(ark_place(1, 1232))},${this.item_stat_values_2.to_u64()})")
+    }
+    if heard.on && (b226) {
+        heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
+    }
+    if heard.on && (b226) {
+        heard.call(">FString::Printf__VA(${heard.thing(ark_place(4, -3752))})")
+    }
+    if heard.on && (b227) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b227) {
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()")
+    }
+    if heard.on && (b227) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3776))},${2u64})")
+    }
+    if heard.on && (b227) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b227) {
+        heard.call(">FGenericPlatformString::Memcpy(${heard.thing(ark_place(6, 0))},${0x14404bca4u64},${4u64})")
+    }
+    if heard.on && (b227) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3752))},${2u64})")
+    }
+    if heard.on && (b227) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b227) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b227) {
+        heard.call(">FMalloc::Free(${ark_place(6, 0)})")
+    }
+    if heard.on && (b226) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b228) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -1040))})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b221 && b233))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v234},${(v232.to_u64() << 1u64)})")
+    }
+    if heard.on && (b235) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -1040))},${v237.to_u64()})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b221 && (this.item_stat_infos_2_b_display_as_percent && b242)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v243},${(v244.to_u64() << 1u64)})")
+    }
+    if heard.on && (b235) {
+        heard.call(">memcpy(${v245.wrapping_add(((v207.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)).wrapping_sub(((if b215 { 0u8 } else { 1u8 }).to_u64() << 1u64))},${v246},${((v231.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)})")
+    }
+    if heard.on && (b228) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b257) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -1480))})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b256 && b258))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v259},${((v248.to_u64() << 1u64) | (v250.to_u64() << 9u64) | (v252.to_u64() << 17u64) | (v254.to_u64() << 25u64))})")
+    }
+    if heard.on && (b257) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && b260)))) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b272) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -3464))},${v277.to_u64()})")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b271 && b279))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v280},${(v278.wrapping_add(v277).to_u64() << 1u64)})")
+    }
+    if heard.on && (b272) {
+        heard.call(">memcpy(${(if b279 { ark_place(6, 0) } else { v280 }).wrapping_add(((v278.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)).wrapping_sub(((if b275 { 0u8 } else { 1u8 }).to_u64() << 1u64))},${v281},${((v274.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)})")
+    }
+    if heard.on && (b226) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b285) {
+        heard.call(">FMalloc::Free(${v281})")
+    }
+    if heard.on && (b226) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && !(b256 || b284))))) {
+        heard.call(">FMalloc::Free(${(if b256 { 0u64 } else { v259 })})")
+    }
+    if heard.on && (b226) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (!b282 && b202))))) {
+        heard.call(">FMalloc::Free(${(if b221 { 0u64 } else { v234 })})")
+    }
+    if heard.on && (b226) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && ((this.b_use_item_stats && (this.item_stat_infos_2_b_used && (b222 && (b282 && this.item_stat_infos_2_b_display_as_percent))))) {
+        heard.call(">FMalloc::Free(${(if b221 { v246 } else { 0u64 })})")
+    }
+    if heard.on && (b299) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v300)},${0u64})")
+    }
+    if heard.on && (b299) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1064))},${heard.thing(v300)},${0u64})")
+    }
+    if heard.on && (b299) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${((v287.to_u64() << 1u64) | (v288.to_u64() << 9u64) | (v289.to_u64() << 17u64) | (v290.to_u64() << 25u64))})")
+    }
+    if heard.on && (b299) {
+        heard.call(">memcpy(${ark_place(6, 0)},${((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 8u64) | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 16u64) | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 24u64) | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 32u64) | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 40u64) | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 48u64) | ((if b3 { this.buff_to_give_owner_character_class.to_u8() } else { this.buff_to_give_owner_character_class.to_u8() }).to_u64() << 56u64))},${v301.wrapping_add(v301)})")
+    }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    arg1
+}
+
+/// @derived pure-blood UPrimalItem::GetMiscInfoString
+pub fn u_primal_item_get_misc_info_string(this: Nl_UPrimalItem, arg1: u64, n1_0: Nl_UPrimalItem, n1_34: Nl_UPrimalItem, n1_106: Nl_UClass, mut heard: Heard) -> u64 {
+    let round4_0: u64 = 0u64
+    let round3_3: u64 = 0u64
+    let round2_0: u64 = 0u64
+    let round1_3: u64 = 0u64
+    let b1 = ((this.my_item_skin == 0u64) || !n1_0.b_use_skinned_bp_custom_inventory_widget_text)
+    let b2 = (this.my_map_override_item_skin == 0u64)
+    let b3 = (b1 && (this.my_map_override_item_skin != 0u64))
+    let b4 = ((b1 && b2) || (b3 && !n1_34.b_use_skinned_bp_custom_inventory_widget_text))
+    let b5 = (b4 && !this.b_use_bp_custom_inventory_widget_text)
+    let b6 = (this.my_item_type == 2u8)
+    let b7 = (b5 && b6)
+    let v8 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) * this.max_item_quantity.to_f32()))
+    let v9 = ark_whole_32_32(std.f32.round_ties_even(((std.f32.from_bits(v8) + std.f32.from_bits(v8)) - std.f32.from_bits(0x3f000000u32)))).to_u32()
+    let v10 = ((v9 >> 1u32) & 0xffffffu32)
+    let v11 = (((v9 >> 25u32).to_u8() << 1u8).to_i8() >> 1i8).to_u8()
+    let b12 = !(1i32 < (v10 | (v11.to_u32() << 24u32)).to_i32())
+    let b13 = (if (1i32 < this.max_item_quantity) { ((b12 || (v10 == 1u32)) && (b12 || (v11 == 0u8))) } else { (((this.max_item_quantity.to_u32() & 0xffffffu32) == 1u32) && ((this.max_item_quantity.to_u32() >> 24u32).to_u8() == 0u8)) })
+    let b14 = (b7 && b13)
+    let b15 = (this.weapon_template_class == 0u64)
+    let b16 = (this.weapon_template_class != 0u64)
+    let b17 = (b14 && b16)
+    let b18 = (std.f32.to_bits(this.durability_bar_color_background_a).to_u8() == 0u8)
+    let b19 = (b7 && !b13)
+    let b20 = ((b5 && (this.my_item_type != 2u8)) || b19)
+    let b21 = (((b14 && b15) || (b17 && b18)) || b20)
+    let b22 = (b21 && (b20 && b19))
+    let b23 = (((((((if n1_34.b_prevent_use_by_humans { 1u8 } else { 0u8 }) == 0u8) && ((if n1_34.b_bp_can_use { 1u8 } else { 0u8 }) == 0u8)) && ((if n1_34.b_allow_override_item_auto_decrease_durability { 1u8 } else { 0u8 }) == 0u8)) && ((if n1_34.b_copy_item_durability_from_crafting_resource { 1u8 } else { 0u8 }) == 0u8)) && ((if n1_34.b_is_initial_item { 1u8 } else { 0u8 }) == 0u8)) && ((if n1_34.b_pickup_egg_force_aggro { 1u8 } else { 0u8 }) == 0u8))
+    let b24 = ((b23 && ((if n1_34.b_clear_skin_on_inventory_removal { 1u8 } else { 0u8 }) == 0u8)) && ((if n1_34.b_use_bp_custom_auto_decrease_durability_per_interval { 1u8 } else { 0u8 }) == 0u8))
+    let v25 = (if b24 { (if n1_34.b_equipment_hat_hide_item_facial_hair { 1u8 } else { 0u8 }) } else { (if n1_34.b_prevent_use_by_humans { 1u8 } else { 0u8 }) })
+    let v26 = (if b24 { (if n1_34.b_equipment_force_hair_hiding { 1u8 } else { 0u8 }) } else { (if n1_34.b_bp_can_use { 1u8 } else { 0u8 }) })
+    let v27 = (if b24 { (if n1_34.b_allow_remove_from_steam_inventory { 1u8 } else { 0u8 }) } else { (if n1_34.b_allow_override_item_auto_decrease_durability { 1u8 } else { 0u8 }) })
+    let v28 = (if b24 { (if n1_34.b_bp_inventory_notify_crafting_finished { 1u8 } else { 0u8 }) } else { (if n1_34.b_copy_item_durability_from_crafting_resource { 1u8 } else { 0u8 }) })
+    let v29 = (if b24 { (if n1_34.b_check_bp_allow_crafting { 1u8 } else { 0u8 }) } else { (if n1_34.b_is_initial_item { 1u8 } else { 0u8 }) })
+    let v30 = (if b24 { (if n1_34.b_use_bp_allow_add_to_inventory { 1u8 } else { 0u8 }) } else { (if n1_34.b_pickup_egg_force_aggro { 1u8 } else { 0u8 }) })
+    let b31 = ((((((v25 == 0u8) && (v26 == 0u8)) && (v27 == 0u8)) && (v28 == 0u8)) && (v29 == 0u8)) && (v30 == 0u8))
+    let v32 = (if b24 { (if n1_34.b_prevent_item_blueprint { 1u8 } else { 0u8 }) } else { (if n1_34.b_clear_skin_on_inventory_removal { 1u8 } else { 0u8 }) })
+    let v33 = (if b24 { (if n1_34.b_prevent_use_by_dinos { 1u8 } else { 0u8 }) } else { (if n1_34.b_use_bp_custom_auto_decrease_durability_per_interval { 1u8 } else { 0u8 }) })
+    let b34 = !((b31 && (v32 == 0u8)) && (v33 == 0u8))
+    let b35 = (b21 && (b20 && (b19 && b34)))
+    let v36 = (v25.to_u64() | (v26.to_u64() << 8u64) | (v27.to_u64() << 16u64) | (v28.to_u64() << 24u64) | (v29.to_u64() << 32u64) | (v30.to_u64() << 40u64) | (v32.to_u64() << 48u64) | (v33.to_u64() << 56u64))
+    let b37 = (b34 && (this.class != 0u64))
+    let v38 = n1_106.internal_index.to_u32().to_u64()
+    let b39 = !b20
+    let b40 = (b21 && b39)
+    let b41 = (b21 && (b39 && b34))
+    let v42 = ark_place(5, 0)
+    let b43 = !b21
+    let b44 = (b17 && (std.f32.to_bits(this.durability_bar_color_background_a).to_u8() != 0u8))
+    let b45 = (this.f_0x805 == 0u8)
+    let b46 = (b44 && b45)
+    let b47 = (b43 && b46)
+    let b48 = (b43 && (b46 && b34))
+    let b49 = (this.slot_index != (-1i32))
+    let b50 = (b43 && (b46 && b49))
+    let v51 = this.weapon_clip_ammo.to_u64()
+    let v52 = round4_0.to_u32()
+    let b53 = (v52 != 0u32)
+    let b54 = (v52 == 0xffffffffu32)
+    let v55 = round3_3.to_u32()
+    let v56 = v52.to_i32().to_i64().to_u64()
+    let b57 = !b46
+    let b58 = (b44 && (this.f_0x805 != 0u8))
+    let b59 = (b43 && (b57 && b58))
+    let b60 = (b43 && (b57 && (b58 && b34)))
+    let b61 = (b43 && (b57 && (b58 && b49)))
+    let v62 = ark_whole_32_32(((v51.to_i64().to_f32() * std.f32.from_bits(0x42c80000u32)) / (this.override_cooldown_time_item_class_class.to_u8().to_u32() | (this.override_cooldown_time_item_class_class.to_u8().to_u32() << 8u32) | (this.override_cooldown_time_item_class_class.to_u8().to_u32() << 16u32) | (this.override_cooldown_time_item_class_class.to_u8().to_u32() << 24u32)).to_i32().to_f32())).to_u32()
+    let v63 = round2_0.to_u32()
+    let b64 = (v63 == 0u32)
+    let b65 = (v63 != 0u32)
+    let b66 = (v63 == 0xffffffffu32)
+    let v67 = v63.wrapping_add(1u32)
+    let v68 = (if b66 { 0u64 } else { ark_place(6, 0) })
+    let v69 = round1_3.to_u32()
+    let v70 = v63.to_i32().to_i64().to_u64()
+    let v71 = (if b64 { 0u32 } else { (if b66 { 0u32 } else { v67 }) })
+    let v72 = (if (b64 || b66) { 1u8 } else { 0u8 }).to_u32().wrapping_add(1u32)
+    let v73 = (if b64 { 0u32 } else { v67 })
+    let v74 = v72.wrapping_add(v73)
+    let b75 = (v71.to_i32() < v74.to_i32())
+    let v76 = (if b64 { 0u64 } else { v68 })
+    let b77 = (b43 && (b57 && (b58 && ((if b75 { v74 } else { v71 }).wrapping_sub(v73) < v72))))
+    let b78 = (((!b14 || b15) || b18) || b45)
+    let b79 = (b4 && this.b_use_bp_custom_inventory_widget_text)
+    let b80 = (b43 && (b57 && (b78 && b79)))
+    let v81 = ark_place(3, 0)
+    let b82 = !b79
+    let b83 = (b3 && n1_34.b_use_skinned_bp_custom_inventory_widget_text)
+    let b84 = (b43 && (b57 && (b78 && (b82 && b83))))
+    let b85 = (b43 && (b57 && (b78 && (b82 && !b83))))
+    if heard.on && (b22) {
+        heard.call(">UPrimalItem::GetMaxItemQuantity(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b22) {
+        heard.call(">UPrimalItem::GetWorldHelper(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b22) {
+        heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(ark_place(16, 0))},${heard.thing(0u64)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b22) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b35) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b35) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b35) {
+        heard.call(">FClassMapKey::FClassMapKey(${heard.thing(ark_place(4, -2656))},${heard.thing(this.class)})")
+    }
+    if heard.on && ((b21 && (b20 && (b19 && b37)))) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(ark_place(4, -2656))},${v38})")
+    }
+    if heard.on && (b35) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -2656))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b40) {
+        heard.call(">UPrimalItem::GetMaxItemQuantity(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b40) {
+        heard.call(">UPrimalItem::GetWorldHelper(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b40) {
+        heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(ark_place(16, 0))},${heard.thing(0u64)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b40) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b41) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b41) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b41) {
+        heard.call(">FClassMapKey::FClassMapKey(${heard.thing(ark_place(4, -2656))},${heard.thing(this.class)})")
+    }
+    if heard.on && ((b21 && (b39 && b37))) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(ark_place(4, -2656))},${v38})")
+    }
+    if heard.on && (b41) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -2656))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && ((b21 && (b39 && b16))) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v42)})")
+    }
+    if heard.on && (b21) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b47) {
+        heard.call(">UPrimalItem::GetMaxItemQuantity(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b47) {
+        heard.call(">UPrimalItem::GetWorldHelper(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b47) {
+        heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(ark_place(16, 0))},${heard.thing(0u64)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b47) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b48) {
+        heard.call(">FClassMapKey::FClassMapKey(${heard.thing(ark_place(4, -2656))},${heard.thing(this.class)})")
+    }
+    if heard.on && ((b43 && (b46 && b37))) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(ark_place(4, -2656))},${v38})")
+    }
+    if heard.on && (b48) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -2656))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && ((b43 && (b46 && b16))) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v42)})")
+    }
+    if heard.on && (b50) {
+        heard.call(">folded%5boperator%3d%3d<AActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+23%5d()")
+    }
+    if heard.on && (b50) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b47) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b47) {
+        heard.call(">FString::AppendInt(${heard.thing(ark_place(4, -192))},${v51})")
+    }
+    if heard.on && ((b43 && (b46 && (b53 && (v52 != 0xffffffffu32))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v52.wrapping_add(1u32).to_u64() << 1u64)})")
+    }
+    if heard.on && ((b43 && (b46 && b53))) {
+        heard.call(">memcpy(${(if b54 { 0u64 } else { ark_place(6, 0) })},${ark_place(4, -2632).wrapping_add((((if ((this.weapon_clip_ammo & 0x80000000u32) != 0u32) { v55.to_i32().wrapping_add((-1i32)) } else { v55.to_i32() }).to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64))},${v56.wrapping_add(v56)})")
+    }
+    if heard.on && (b47) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b59) {
+        heard.call(">UPrimalItem::GetMaxItemQuantity(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b59) {
+        heard.call(">UPrimalItem::GetWorldHelper(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b59) {
+        heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(ark_place(16, 0))},${heard.thing(0u64)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b59) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b60) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b60) {
+        heard.call(">UObject::GetWorld(${v36})")
+    }
+    if heard.on && (b60) {
+        heard.call(">FClassMapKey::FClassMapKey(${heard.thing(ark_place(4, -2656))},${heard.thing(this.class)})")
+    }
+    if heard.on && ((b43 && (b57 && (b58 && b37)))) {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(ark_place(4, -2656))},${v38})")
+    }
+    if heard.on && (b60) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(4, -2656))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && ((b43 && (b57 && (b58 && b16)))) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v42)})")
+    }
+    if heard.on && (b61) {
+        heard.call(">folded%5boperator%3d%3d<AActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+23%5d()")
+    }
+    if heard.on && (b61) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b59) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b59) {
+        heard.call(">FString::AppendInt(${heard.thing(ark_place(4, -216))},${v62.to_u64()})")
+    }
+    if heard.on && ((b43 && (b57 && (b58 && (b65 && (v63 != 0xffffffffu32)))))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v67.to_u64() << 1u64)})")
+    }
+    if heard.on && ((b43 && (b57 && (b58 && b65)))) {
+        heard.call(">memcpy(${v68},${ark_place(4, -2632).wrapping_add((((if ((v62 & 0x80000000u32) != 0u32) { v69.to_i32().wrapping_add((-1i32)) } else { v69.to_i32() }).to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64))},${v70.wrapping_add(v70)})")
+    }
+    if heard.on && (b59) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b59) {
+        heard.call(">folded%5b??$$?0_W@?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAA@$$$$QEAV0@H@Z/TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e<wchar_t%3e%5d(${heard.thing(ark_place(4, -856))})")
+    }
+    if heard.on && ((b43 && (b57 && (b58 && b75)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v76},${(v74.to_u64() << 1u64)})")
+    }
+    if heard.on && (b59) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -856))},${v72.to_u64()})")
+    }
+    if heard.on && (b77) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${(if b75 { ark_place(6, 0) } else { v76 })},${(v73.wrapping_add(v72).to_u64() << 1u64)})")
+    }
+    if heard.on && (b59) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b59) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b80) {
+        heard.call(">UPrimalItem::BPGetCustomInventoryWidgetText(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b80) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4b9c720})")
+    }
+    if heard.on && (b80) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v81},${ark_place(4, -2584)})")
+    }
+    if heard.on && (b80) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b80) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b84) {
+        heard.call(">UPrimalItem::BPGetSkinnedCustomInventoryWidgetText(${heard.thing(this.my_map_override_item_skin)})")
+    }
+    if heard.on && (b84) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b84) {
+        heard.call(">UObject::FindFunction(${this.my_map_override_item_skin},${this.f_0x4b9c8b8})")
+    }
+    if heard.on && (b84) {
+        heard.call(">UObject::ProcessEvent(${this.my_map_override_item_skin},${v81},${ark_place(4, -2584)})")
+    }
+    if heard.on && (b84) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b84) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    if heard.on && (b85) {
+        heard.call(">UPrimalItem::BPGetSkinnedCustomInventoryWidgetText(${heard.thing(this.my_item_skin)})")
+    }
+    if heard.on && (b85) {
+        heard.call(">folded%5bFAnchors::FAnchors/+24%5d()")
+    }
+    if heard.on && (b85) {
+        heard.call(">UObject::FindFunction(${this.my_item_skin},${this.f_0x4b9c8b8})")
+    }
+    if heard.on && (b85) {
+        heard.call(">UObject::ProcessEvent(${this.my_item_skin},${v81},${ark_place(4, -2584)})")
+    }
+    if heard.on && (b85) {
+        heard.call(">folded%5bFString::FString/+3%5d()")
+    }
+    if heard.on && (b85) {
+        heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
+    }
+    arg1
+}
+
+/// @derived pure-blood UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier
+pub fn u_primal_item_get_weapon_template_harvest_damage_multiplier(this: Nl_UPrimalItem, mut heard: Heard) -> f32 {
+    let b1 = (this.weapon_template_class == 0u64)
+    let b2 = (this.weapon_template_class != 0u64)
+    let v3 = ark_place(5, 0)
+    if heard.on && (b2) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v3)})")
+    }
+    if heard.on && (b2) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v3)})")
+    }
+    std.f32.from_bits(((if b1 { 0u8 } else { this.f_0xc2c }).to_u32() | ((if b1 { 0u8 } else { this.f_0xc2d }).to_u32() << 8u32) | ((if b1 { 0u8 } else { this.f_0xc2e }).to_u32() << 16u32) | ((if b1 { 0u8 } else { this.f_0xc2f }).to_u32() << 24u32)))
+}
+
+/// @derived pure-blood UPrimalItem::InitItemIcon
+pub fn u_primal_item_init_item_icon(this: Nl_UPrimalItem, mut heard: Heard) {
+    if heard.on && ((this.item_icon_material == 0u64)) {
+        heard.call(">UObjectBaseUtility::IsTemplate(${heard.thing(ark_place(1, 0))},${48u64})")
+    }
+}
+
+/// @derived pure-blood UPrimalItem::NotifyEditText
+pub fn u_primal_item_notify_edit_text(this: Nl_UPrimalItem, arg1: u64, mut heard: Heard) {
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">AShooterPlayerController::ClientNotifyEditText(${heard.thing(arg1)},${this.class})") }
+    if heard.on { heard.call(">UObject::FindFunction(${arg1},${this.f_0x4b9d8c0})") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${arg1},${ark_place(3, 0)},${ark_place(4, -232)})") }
+}
+
+/// @derived pure-blood UPrimalItem::RemoveFromSlot
+pub fn u_primal_item_remove_from_slot(this: Nl_UPrimalItem, mut heard: Heard) {
+    if heard.on && (!((this.slot_index.to_u32() & 0x80000000u32) != 0u32)) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+}
+
+/// @derived pure-blood UPrimalItem::SetUnreplicatedEggData
+pub fn u_primal_item_set_unreplicated_egg_data(mut this: Nl_UPrimalItem, arg1_obj: Nl_FUnreplicatedEggData, n2_1: Nl_Int, n2_10: Nl_Int, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on { heard.call(">folded%5bFAnchors::FAnchors/+24%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::operator%3d%5d(${heard.thing(ark_place(1, 2408))},${heard.thing(ark_place(4, -320))})") }
+    if heard.on { heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(1, 2408))},${heard.thing(ark_place(4, -320))},${0u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::Empty%5d(${heard.thing(ark_place(4, -320))},${0u64})") }
+    if heard.on { heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::operator%3d%5d(${heard.thing(ark_place(1, 2424))},${heard.thing(ark_place(4, -320))})") }
+    if heard.on { heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(1, 2424))},${heard.thing(ark_place(4, -320))},${0u64})") }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(4, -320))})") }
+    if heard.on { heard.call(">folded%5bTArray<FAnimNotifyEvent%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+27%5d()") }
+    this.egg_number_of_level_up_points_applied_0 = (if (0i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { n2_10.value.to_u32().to_u8() } else { this.egg_number_of_level_up_points_applied_0 })
+    this.egg_number_of_level_up_points_applied_1 = (if (1i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.egg_dino_ancestors_data.to_u8() } else { this.egg_number_of_level_up_points_applied_1 })
+    this.egg_number_of_level_up_points_applied_2 = (if (2i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.egg_dino_ancestors_male_count.to_u8() } else { this.egg_number_of_level_up_points_applied_2 })
+    this.egg_number_of_level_up_points_applied_3 = (if (3i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { arg1_obj.egg_random_mutations_female.to_u8() } else { this.egg_number_of_level_up_points_applied_3 })
+    this.egg_number_of_level_up_points_applied_4 = (if (4i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.class.to_u8() } else { this.egg_number_of_level_up_points_applied_4 })
+    this.egg_number_of_level_up_points_applied_5 = (if (5i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.class.to_u8() } else { this.egg_number_of_level_up_points_applied_5 })
+    this.egg_number_of_level_up_points_applied_6 = (if (6i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.name.to_u8() } else { this.egg_number_of_level_up_points_applied_6 })
+    this.egg_number_of_level_up_points_applied_7 = (if (7i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.name.to_u8() } else { this.egg_number_of_level_up_points_applied_7 })
+    this.egg_number_of_level_up_points_applied_8 = (if (8i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.outer.to_u8() } else { this.egg_number_of_level_up_points_applied_8 })
+    this.egg_number_of_level_up_points_applied_9 = (if (9i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.outer.to_u8() } else { this.egg_number_of_level_up_points_applied_9 })
+    this.egg_number_of_level_up_points_applied_10 = (if (10i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.f_0x28 } else { this.egg_number_of_level_up_points_applied_10 })
+    this.egg_number_of_level_up_points_applied_11 = (if (11i32 < arg1_obj.egg_number_of_level_up_points_applied_count) { this.f_0x2c } else { this.egg_number_of_level_up_points_applied_11 })
+    this.egg_tamed_ineffectiveness_modifier = arg1_obj.egg_tamed_ineffectiveness_modifier
+    this.egg_color_set_indices_0 = (if (0i32 < arg1_obj.egg_color_set_indices_count) { n2_1.value.to_u32().to_u8() } else { this.egg_color_set_indices_0 })
+    this.egg_color_set_indices_1 = (if (1i32 < arg1_obj.egg_color_set_indices_count) { this.egg_dino_ancestors_data.to_u8() } else { this.egg_color_set_indices_1 })
+    this.egg_color_set_indices_2 = (if (2i32 < arg1_obj.egg_color_set_indices_count) { this.egg_dino_ancestors_male_count.to_u8() } else { this.egg_color_set_indices_2 })
+    this.egg_color_set_indices_3 = (if (3i32 < arg1_obj.egg_color_set_indices_count) { arg1_obj.egg_random_mutations_female.to_u8() } else { this.egg_color_set_indices_3 })
+    this.egg_color_set_indices_4 = (if (4i32 < arg1_obj.egg_color_set_indices_count) { this.class.to_u8() } else { this.egg_color_set_indices_4 })
+    this.egg_color_set_indices_5 = (if (5i32 < arg1_obj.egg_color_set_indices_count) { this.class.to_u8() } else { this.egg_color_set_indices_5 })
+    // UPrimalItem::SetUnreplicatedEggData
+    this.egg_gender_override = arg1_obj.egg_gender_override
+    this.egg_dino_ancestors_data = 0u64
+    this.egg_dino_ancestors_count = 0i32
+    this.egg_dino_ancestors_room = 0i32
+    this.egg_dino_ancestors_male_data = 0u64
+    this.egg_dino_ancestors_male_count = 0i32
+    this.egg_dino_ancestors_male_room = 0i32
+    this.egg_random_mutations_female = arg1_obj.egg_random_mutations_female
+    this.egg_random_mutations_male = arg1_obj.egg_random_mutations_male
+}
+
+/// @derived pure-blood UPrimalShipCostumeItem::ApplyCollisionOverrides
+pub fn u_primal_ship_costume_item_apply_collision_overrides(this: Nl_UPrimalShipCostumeItem, mut heard: Heard) -> bool {
+    if heard.on && (this.b_does_override_collision) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (this.b_does_override_collision) {
+        heard.call(">UPrimalShipCostumeItem::DebugLog(${heard.thing(ark_place(1, 0))},${0x14405ebf0u64})")
+    }
+    if heard.on && ((this.b_does_override_collision && this.b_debug_logging)) {
+        heard.call(">vswprintf()")
+    }
+    if heard.on && (!this.b_does_override_collision) {
+        heard.call(">UPrimalShipCostumeItem::DebugLog(${heard.thing(ark_place(1, 0))},${0x14405ea90u64})")
+    }
+    if heard.on && ((!this.b_does_override_collision && this.b_debug_logging)) {
+        heard.call(">vswprintf()")
+    }
+    !this.b_does_override_collision
+}
+
+/// @derived pure-blood UPrimalShipCostumeItem::ReturnToOriginalState
+pub fn u_primal_ship_costume_item_return_to_original_state(this: Nl_UPrimalShipCostumeItem, mut heard: Heard) {
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">UPrimalShipCostumeItem::DebugLog(${heard.thing(ark_place(1, 0))},${0x14405fb20u64})") }
+    if heard.on && (this.b_debug_logging) {
+        heard.call(">vswprintf()")
+    }
+}
+
+/// @derived pure-blood UScriptStruct::TCppStructOps<FKey>::ExportTextItem
+pub fn u_script_struct_t_cpp_struct_ops_f_key_export_text_item(this: Nl_UScriptStruct_TCppStructOps_FKey, arg1: u64, arg2: u64, arg3: u64, arg2_obj: Nl_FKey, mut heard: Heard) -> bool {
+    let round0_0: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let b1 = (this.f_0x4bf2dc8 == 0u64)
+    let v2 = (if b1 { ark_place(6, 0) } else { this.f_0x4bf2dc8 })
+    let v3 = (arg2_obj.key_name & 0xffffffffu64)
+    let v4 = (if (if b1 { ((arg2_obj.key_name.to_u8() & 0x1u8) != 0u8) } else { ((arg2_obj.key_name.to_u8() & 0x1u8) != 0u8) }) { round0_0.to_u32() } else { round1_0.to_u32() })
+    if heard.on { heard.call(">FKey::ExportTextItem(${heard.thing(arg2)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(arg3)})") }
+    if heard.on { heard.call(">FName::GetNames()") }
+    if heard.on && (b1) {
+        heard.call(">operator new(${2056u64})")
+    }
+    if heard.on { heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::operator[](${heard.thing(v2)},${v3})") }
+    if heard.on { heard.call(">TStaticIndirectArrayThreadSafeRead<FNameEntry%2c4194304%2c16384%3e::GetItemPtr(${heard.thing(v2)},${v3})") }
+    if heard.on && ((v4 != 0xfffffffau32)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v4.wrapping_add(6u32).to_u64() << 1u64)})")
+    }
+    true
+}
+
+/// @derived pure-blood UScriptStruct::TCppStructOps<FSlateColor>::Destruct
+pub fn u_script_struct_t_cpp_struct_ops_f_slate_color_destruct(this: Nl_UScriptStruct_TCppStructOps_FSlateColor, mut heard: Heard) {
+    let b1 = ((((((this.f_0x20 == 0u8) && (this.f_0x21 == 0u8)) && (this.f_0x22 == 0u8)) && (this.f_0x23 == 0u8)) && (this.f_0x24 == 0u8)) && (this.f_0x25 == 0u8))
+    let b2 = ((b1 && (this.f_0x26 == 0u8)) && (this.f_0x27 == 0u8))
+    let b3 = ((((this.f_0x0 == 1u8) && (this.f_0x1 == 0u8)) && (this.f_0x2 == 0u8)) && (this.f_0x3 == 0u8))
+    let b4 = ((((this.f_0x4 == 1u8) && (this.f_0x5 == 0u8)) && (this.f_0x6 == 0u8)) && (this.f_0x7 == 0u8))
+    let b5 = !b4
+    let b6 = (!b2 && b3)
+    let v7 = (this.size.to_u8().to_u64() | (this.size.to_u8().to_u64() << 8u64) | (this.size.to_u8().to_u64() << 16u64) | (this.size.to_u8().to_u64() << 24u64) | (this.alignment.to_u8().to_u64() << 32u64) | (this.alignment.to_u8().to_u64() << 40u64) | (this.alignment.to_u8().to_u64() << 48u64) | (this.alignment.to_u8().to_u64() << 56u64))
+    let b8 = (b6 && b4)
+    if heard.on && ((((b2 || !b3) || b5) && (b6 && b5))) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v7})")
+    }
+    if heard.on && (b8) {
+        heard.call(">FReferenceControllerBase::DestroyObject(${v7})")
+    }
+    if heard.on && (b8) {
+        heard.call(">operator delete(${(this.f_0x20.to_u64() | (this.f_0x21.to_u64() << 8u64) | (this.f_0x22.to_u64() << 16u64) | (this.f_0x23.to_u64() << 24u64) | (this.f_0x24.to_u64() << 32u64) | (this.f_0x25.to_u64() << 40u64) | (this.f_0x26.to_u64() << 48u64) | (this.f_0x27.to_u64() << 56u64))})")
+    }
+}
+
+/// @derived pure-blood UShooterGameViewportClient::NotifyInventoryPrimalItemRemoved
+pub fn u_shooter_game_viewport_client_notify_inventory_primal_item_removed(this: Nl_UShooterGameViewportClient, mut heard: Heard) {
+    if heard.on { heard.call(">UShooterGameViewportClient::GetOpenedScenes(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()") }
+}

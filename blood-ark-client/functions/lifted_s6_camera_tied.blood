@@ -1,0 +1,53 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s6_camera_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerCameraManager::HandleWheeledVehicle" => {
+            let this = Nl_AShooterPlayerCameraManager { pc_owner: f.thing(["this.PCOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_2 = Nl_APlayerController {}
+            let n16_6 = Nl_USceneComponent {}
+            a_shooter_player_camera_manager_handle_wheeled_vehicle(this, arg1, n1_2, n16_6, mut f.heard)
+            f.give("-")
+        }
+        "ASkeletalMeshActor::PreviewSetAnimPosition" => {
+            let this = Nl_ASkeletalMeshActor { on_input_touch_end_invocation_list_data: f.number(["this.OnInputTouchEnd.InvocationList#data"]), class: f.thing(["this.Class"]) }
+            let arg3 = f.thing(["arg2"])
+            let n13_2480 = Nl_UObject {}
+            let n13_2480_u_anim_single_node_instance = Nl_UAnimSingleNodeInstance {}
+            let arg5 = (if f.bool(["arg4"]) { 1u64 } else { 0u64 })
+            let arg3_obj = Nl_UAnimSequence { skeleton: f.thing(["arg2*.Skeleton"]), curve_data_deprecated_data: f.thing(["arg2*.CurveData_DEPRECATED#data"]), raw_animation_data_count: f.number(["arg2*.RawAnimationData#num"]).to_i32(), class: f.thing(["arg2*.Class"]), raw_animation_data_room: f.number(["arg2*.RawAnimationData#max"]).to_i32(), num_frames: f.number(["arg2*.NumFrames"]).to_i32(), raw_animation_data_data: f.thing(["arg2*.RawAnimationData#data"]), translation_data_data: f.thing(["arg2*.TranslationData#data"]) }
+            let n14_832 = Nl_UBlendSpace {}
+            let n14_832_u_anim_montage = Nl_UAnimMontage {}
+            let n18_24 = Nl_FCompositeSection {}
+            let n14_30 = Nl_FAnimMontageInstance {}
+            let n30_31 = Nl_FAnimMontageInstance {}
+            let n31_32 = Nl_UAnimMontage {}
+            let arg4 = f.number(["arg3"])
+            let arg6 = (if f.bool(["arg5"]) { 1u64 } else { 0u64 })
+            let n1_0 = Nl_USkinnedMeshComponent {}
+            let arr_3933_u64: Vec<u64> = []
+            a_skeletal_mesh_actor_preview_set_anim_position(this, arg3, n13_2480, n13_2480_u_anim_single_node_instance, arg5, arg3_obj, n14_832, n14_832_u_anim_montage, n18_24, n14_30, n30_31, n31_32, arg4, arg6, n1_0, arr_3933_u64, mut f.heard)
+            f.give("-")
+        }
+        "FSceneView::DeprojectScreenToWorld" => {
+            let this = Nl_FSceneView {  }
+            f_scene_view_deproject_screen_to_world(this, f.heard)
+            f.give("-")
+        }
+        "UCameraAnimInst::AdvanceAnim" => {
+            let this = Nl_UCameraAnimInst { cam_anim: f.thing(["this.CamAnim"]), b_finished: f.bool(["this.bFinished"]), b_looping: f.bool(["this.bLooping"]), play_rate: f.f32(["this.PlayRate"]), cur_time: f.f32(["this.CurTime"]), blend_out_time: f.f32(["this.BlendOutTime"]), b_blending_in: f.bool(["this.bBlendingIn"]), blend_in_time: f.f32(["this.BlendInTime"]), cur_blend_in_time: f.f32(["this.CurBlendInTime"]), b_blending_out: f.bool(["this.bBlendingOut"]), cur_blend_out_time: f.f32(["this.CurBlendOutTime"]), remaining_time: f.f32(["this.RemainingTime"]), base_play_scale: f.f32(["this.BasePlayScale"]), transient_scale_modifier: f.f32(["this.TransientScaleModifier"]), current_blend_weight: f.f32(["this.CurrentBlendWeight"]), b_auto_release_when_finished: f.bool(["this.bAutoReleaseWhenFinished"]), move_inst: f.number(["this.MoveInst"]), move_track: f.number(["this.MoveTrack"]), interp_group_inst_object: f.thing(["this.InterpGroupInst.Object"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = Nl_UCameraAnim {}
+            let n1_14 = Nl_UInterpGroupInst {}
+            let n15_36 = Nl_AActor {}
+            u_camera_anim_inst_advance_anim(this, xmm1, n1_0, n1_14, n15_36, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

@@ -1,0 +1,1123 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_widget_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s2_widget_0_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FAtlasVisualizer::OnGetCheckerboardVisibility" => {
+            let this = Nl_FAtlasVisualizer {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_atlas_visualizer_on_get_checkerboard_visibility(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FCheckBoxStyle::SetUncheckedImage" => {
+            let this = Nl_FCheckBoxStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_check_box_style_set_unchecked_image(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.UncheckedImage.ImageSize.X"], f.heard.f32(this.unchecked_image_image_size_x))
+            f.put(["this.UncheckedImage.ImageSize.Y"], f.heard.f32(this.unchecked_image_image_size_y))
+            f.put(["this.UncheckedImage.DrawAs"], "${this.unchecked_image_draw_as}")
+            f.put(["this.UncheckedImage.Margin.Left"], f.heard.f32(this.unchecked_image_margin_left))
+            f.put(["this.UncheckedImage.Margin.Top"], f.heard.f32(this.unchecked_image_margin_top))
+            f.put(["this.UncheckedImage.Margin.Right"], f.heard.f32(this.unchecked_image_margin_right))
+            f.put(["this.UncheckedImage.Margin.Bottom"], f.heard.f32(this.unchecked_image_margin_bottom))
+            f.put(["this.UncheckedImage.Tint_DEPRECATED.R"], f.heard.f32(this.unchecked_image_tint_deprecated_r))
+            f.put(["this.UncheckedImage.Tint_DEPRECATED.G"], f.heard.f32(this.unchecked_image_tint_deprecated_g))
+            f.put(["this.UncheckedImage.Tint_DEPRECATED.B"], f.heard.f32(this.unchecked_image_tint_deprecated_b))
+            f.put(["this.UncheckedImage.Tint_DEPRECATED.A"], f.heard.f32(this.unchecked_image_tint_deprecated_a))
+            f.put(["this.UncheckedImage.Tiling"], "${this.unchecked_image_tiling}")
+            f.put(["this.UncheckedImage.Mirroring"], "${this.unchecked_image_mirroring}")
+            f.put(["this.UncheckedImage.ImageType"], "${this.unchecked_image_image_type}")
+            f.put(["this.UncheckedImage.ResourceObject"], f.heard.thing(this.unchecked_image_resource_object))
+            f.put(["this.UncheckedImage.ResourceName"], f.heard.name(this.unchecked_image_resource_name))
+            f.put(["this.UncheckedImage.bIsDynamicallyLoaded"], if this.unchecked_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.UncheckedImage.bHasUObject_DEPRECATED"], if this.unchecked_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FDockTabStyle::SetCloseButtonStyle" => {
+            let this = Nl_FDockTabStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FButtonStyle { normal_image_size_x: f.f32(["arg0*.Normal.ImageSize.X"]), normal_image_size_y: f.f32(["arg0*.Normal.ImageSize.Y"]), normal_draw_as: f.number(["arg0*.Normal.DrawAs"]).to_u8(), normal_margin_left: f.f32(["arg0*.Normal.Margin.Left"]), normal_margin_top: f.f32(["arg0*.Normal.Margin.Top"]), normal_margin_right: f.f32(["arg0*.Normal.Margin.Right"]), normal_margin_bottom: f.f32(["arg0*.Normal.Margin.Bottom"]), normal_tint_deprecated_r: f.f32(["arg0*.Normal.Tint_DEPRECATED.R"]), normal_tint_deprecated_g: f.f32(["arg0*.Normal.Tint_DEPRECATED.G"]), normal_tint_deprecated_b: f.f32(["arg0*.Normal.Tint_DEPRECATED.B"]), normal_tint_deprecated_a: f.f32(["arg0*.Normal.Tint_DEPRECATED.A"]), normal_tiling: f.number(["arg0*.Normal.Tiling"]).to_u8(), normal_mirroring: f.number(["arg0*.Normal.Mirroring"]).to_u8(), normal_image_type: f.number(["arg0*.Normal.ImageType"]).to_u8(), normal_resource_object: f.thing(["arg0*.Normal.ResourceObject"]), normal_resource_name: f.name(["arg0*.Normal.ResourceName"]), normal_b_is_dynamically_loaded: f.bool(["arg0*.Normal.bIsDynamicallyLoaded"]), normal_b_has_u_object_deprecated: f.bool(["arg0*.Normal.bHasUObject_DEPRECATED"]), hovered_image_size_x: f.f32(["arg0*.Hovered.ImageSize.X"]), hovered_image_size_y: f.f32(["arg0*.Hovered.ImageSize.Y"]), hovered_draw_as: f.number(["arg0*.Hovered.DrawAs"]).to_u8(), hovered_margin_left: f.f32(["arg0*.Hovered.Margin.Left"]), hovered_margin_top: f.f32(["arg0*.Hovered.Margin.Top"]), hovered_margin_right: f.f32(["arg0*.Hovered.Margin.Right"]), hovered_margin_bottom: f.f32(["arg0*.Hovered.Margin.Bottom"]), hovered_tint_deprecated_r: f.f32(["arg0*.Hovered.Tint_DEPRECATED.R"]), hovered_tint_deprecated_g: f.f32(["arg0*.Hovered.Tint_DEPRECATED.G"]), hovered_tint_deprecated_b: f.f32(["arg0*.Hovered.Tint_DEPRECATED.B"]), hovered_tint_deprecated_a: f.f32(["arg0*.Hovered.Tint_DEPRECATED.A"]), hovered_tiling: f.number(["arg0*.Hovered.Tiling"]).to_u8(), hovered_mirroring: f.number(["arg0*.Hovered.Mirroring"]).to_u8(), hovered_image_type: f.number(["arg0*.Hovered.ImageType"]).to_u8(), hovered_resource_object: f.thing(["arg0*.Hovered.ResourceObject"]), hovered_resource_name: f.name(["arg0*.Hovered.ResourceName"]), hovered_b_is_dynamically_loaded: f.bool(["arg0*.Hovered.bIsDynamicallyLoaded"]), hovered_b_has_u_object_deprecated: f.bool(["arg0*.Hovered.bHasUObject_DEPRECATED"]), pressed_image_size_x: f.f32(["arg0*.Pressed.ImageSize.X"]), pressed_image_size_y: f.f32(["arg0*.Pressed.ImageSize.Y"]), pressed_draw_as: f.number(["arg0*.Pressed.DrawAs"]).to_u8(), pressed_margin_left: f.f32(["arg0*.Pressed.Margin.Left"]), pressed_margin_top: f.f32(["arg0*.Pressed.Margin.Top"]), pressed_margin_right: f.f32(["arg0*.Pressed.Margin.Right"]), pressed_margin_bottom: f.f32(["arg0*.Pressed.Margin.Bottom"]), pressed_tint_deprecated_r: f.f32(["arg0*.Pressed.Tint_DEPRECATED.R"]), pressed_tint_deprecated_g: f.f32(["arg0*.Pressed.Tint_DEPRECATED.G"]), pressed_tint_deprecated_b: f.f32(["arg0*.Pressed.Tint_DEPRECATED.B"]), pressed_tint_deprecated_a: f.f32(["arg0*.Pressed.Tint_DEPRECATED.A"]), pressed_tiling: f.number(["arg0*.Pressed.Tiling"]).to_u8(), pressed_mirroring: f.number(["arg0*.Pressed.Mirroring"]).to_u8(), pressed_image_type: f.number(["arg0*.Pressed.ImageType"]).to_u8(), pressed_resource_object: f.thing(["arg0*.Pressed.ResourceObject"]), pressed_resource_name: f.name(["arg0*.Pressed.ResourceName"]), pressed_b_is_dynamically_loaded: f.bool(["arg0*.Pressed.bIsDynamicallyLoaded"]), pressed_b_has_u_object_deprecated: f.bool(["arg0*.Pressed.bHasUObject_DEPRECATED"]), disabled_image_size_x: f.f32(["arg0*.Disabled.ImageSize.X"]), disabled_image_size_y: f.f32(["arg0*.Disabled.ImageSize.Y"]), disabled_draw_as: f.number(["arg0*.Disabled.DrawAs"]).to_u8(), disabled_margin_left: f.f32(["arg0*.Disabled.Margin.Left"]), disabled_margin_top: f.f32(["arg0*.Disabled.Margin.Top"]), disabled_margin_right: f.f32(["arg0*.Disabled.Margin.Right"]), disabled_margin_bottom: f.f32(["arg0*.Disabled.Margin.Bottom"]), disabled_tint_deprecated_r: f.f32(["arg0*.Disabled.Tint_DEPRECATED.R"]), disabled_tint_deprecated_g: f.f32(["arg0*.Disabled.Tint_DEPRECATED.G"]), disabled_tint_deprecated_b: f.f32(["arg0*.Disabled.Tint_DEPRECATED.B"]), disabled_tint_deprecated_a: f.f32(["arg0*.Disabled.Tint_DEPRECATED.A"]), disabled_tiling: f.number(["arg0*.Disabled.Tiling"]).to_u8(), disabled_mirroring: f.number(["arg0*.Disabled.Mirroring"]).to_u8(), disabled_image_type: f.number(["arg0*.Disabled.ImageType"]).to_u8(), disabled_resource_object: f.thing(["arg0*.Disabled.ResourceObject"]), disabled_resource_name: f.name(["arg0*.Disabled.ResourceName"]), disabled_b_is_dynamically_loaded: f.bool(["arg0*.Disabled.bIsDynamicallyLoaded"]), disabled_b_has_u_object_deprecated: f.bool(["arg0*.Disabled.bHasUObject_DEPRECATED"]), normal_padding_left: f.f32(["arg0*.NormalPadding.Left"]), normal_padding_top: f.f32(["arg0*.NormalPadding.Top"]), normal_padding_right: f.f32(["arg0*.NormalPadding.Right"]), normal_padding_bottom: f.f32(["arg0*.NormalPadding.Bottom"]), pressed_padding_left: f.f32(["arg0*.PressedPadding.Left"]), pressed_padding_top: f.f32(["arg0*.PressedPadding.Top"]), pressed_padding_right: f.f32(["arg0*.PressedPadding.Right"]), pressed_padding_bottom: f.f32(["arg0*.PressedPadding.Bottom"]), pressed_slate_sound_resource_object: f.thing(["arg0*.PressedSlateSound.ResourceObject"]), pressed_slate_sound_legacy_resource_name_deprecated: f.name(["arg0*.PressedSlateSound.LegacyResourceName_DEPRECATED"]), pressed_slate_sound_legacy_resource_object_deprecated_object_index: f.number(["arg0*.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"]).to_i32(), pressed_slate_sound_legacy_resource_object_deprecated_object_serial_number: f.number(["arg0*.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"]).to_i32(), hovered_slate_sound_resource_object: f.thing(["arg0*.HoveredSlateSound.ResourceObject"]), hovered_slate_sound_legacy_resource_name_deprecated: f.name(["arg0*.HoveredSlateSound.LegacyResourceName_DEPRECATED"]), hovered_slate_sound_legacy_resource_object_deprecated_object_index: f.number(["arg0*.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"]).to_i32(), hovered_slate_sound_legacy_resource_object_deprecated_object_serial_number: f.number(["arg0*.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"]).to_i32(), pressed_sound_deprecated: f.name(["arg0*.PressedSound_DEPRECATED"]), hovered_sound_deprecated: f.name(["arg0*.HoveredSound_DEPRECATED"]) }
+            let given = f_dock_tab_style_set_close_button_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.CloseButtonStyle.Normal.ImageSize.X"], f.heard.f32(this.close_button_style_normal_image_size_x))
+            f.put(["this.CloseButtonStyle.Normal.ImageSize.Y"], f.heard.f32(this.close_button_style_normal_image_size_y))
+            f.put(["this.CloseButtonStyle.Normal.DrawAs"], "${this.close_button_style_normal_draw_as}")
+            f.put(["this.CloseButtonStyle.Normal.Margin.Left"], f.heard.f32(this.close_button_style_normal_margin_left))
+            f.put(["this.CloseButtonStyle.Normal.Margin.Top"], f.heard.f32(this.close_button_style_normal_margin_top))
+            f.put(["this.CloseButtonStyle.Normal.Margin.Right"], f.heard.f32(this.close_button_style_normal_margin_right))
+            f.put(["this.CloseButtonStyle.Normal.Margin.Bottom"], f.heard.f32(this.close_button_style_normal_margin_bottom))
+            f.put(["this.CloseButtonStyle.Normal.Tint_DEPRECATED.R"], f.heard.f32(this.close_button_style_normal_tint_deprecated_r))
+            f.put(["this.CloseButtonStyle.Normal.Tint_DEPRECATED.G"], f.heard.f32(this.close_button_style_normal_tint_deprecated_g))
+            f.put(["this.CloseButtonStyle.Normal.Tint_DEPRECATED.B"], f.heard.f32(this.close_button_style_normal_tint_deprecated_b))
+            f.put(["this.CloseButtonStyle.Normal.Tint_DEPRECATED.A"], f.heard.f32(this.close_button_style_normal_tint_deprecated_a))
+            f.put(["this.CloseButtonStyle.Normal.Tiling"], "${this.close_button_style_normal_tiling}")
+            f.put(["this.CloseButtonStyle.Normal.Mirroring"], "${this.close_button_style_normal_mirroring}")
+            f.put(["this.CloseButtonStyle.Normal.ImageType"], "${this.close_button_style_normal_image_type}")
+            f.put(["this.CloseButtonStyle.Normal.ResourceObject"], f.heard.thing(this.close_button_style_normal_resource_object))
+            f.put(["this.CloseButtonStyle.Normal.ResourceName"], f.heard.name(this.close_button_style_normal_resource_name))
+            f.put(["this.CloseButtonStyle.Normal.bIsDynamicallyLoaded"], if this.close_button_style_normal_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Normal.bHasUObject_DEPRECATED"], if this.close_button_style_normal_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Hovered.ImageSize.X"], f.heard.f32(this.close_button_style_hovered_image_size_x))
+            f.put(["this.CloseButtonStyle.Hovered.ImageSize.Y"], f.heard.f32(this.close_button_style_hovered_image_size_y))
+            f.put(["this.CloseButtonStyle.Hovered.DrawAs"], "${this.close_button_style_hovered_draw_as}")
+            f.put(["this.CloseButtonStyle.Hovered.Margin.Left"], f.heard.f32(this.close_button_style_hovered_margin_left))
+            f.put(["this.CloseButtonStyle.Hovered.Margin.Top"], f.heard.f32(this.close_button_style_hovered_margin_top))
+            f.put(["this.CloseButtonStyle.Hovered.Margin.Right"], f.heard.f32(this.close_button_style_hovered_margin_right))
+            f.put(["this.CloseButtonStyle.Hovered.Margin.Bottom"], f.heard.f32(this.close_button_style_hovered_margin_bottom))
+            f.put(["this.CloseButtonStyle.Hovered.Tint_DEPRECATED.R"], f.heard.f32(this.close_button_style_hovered_tint_deprecated_r))
+            f.put(["this.CloseButtonStyle.Hovered.Tint_DEPRECATED.G"], f.heard.f32(this.close_button_style_hovered_tint_deprecated_g))
+            f.put(["this.CloseButtonStyle.Hovered.Tint_DEPRECATED.B"], f.heard.f32(this.close_button_style_hovered_tint_deprecated_b))
+            f.put(["this.CloseButtonStyle.Hovered.Tint_DEPRECATED.A"], f.heard.f32(this.close_button_style_hovered_tint_deprecated_a))
+            f.put(["this.CloseButtonStyle.Hovered.Tiling"], "${this.close_button_style_hovered_tiling}")
+            f.put(["this.CloseButtonStyle.Hovered.Mirroring"], "${this.close_button_style_hovered_mirroring}")
+            f.put(["this.CloseButtonStyle.Hovered.ImageType"], "${this.close_button_style_hovered_image_type}")
+            f.put(["this.CloseButtonStyle.Hovered.ResourceObject"], f.heard.thing(this.close_button_style_hovered_resource_object))
+            f.put(["this.CloseButtonStyle.Hovered.ResourceName"], f.heard.name(this.close_button_style_hovered_resource_name))
+            f.put(["this.CloseButtonStyle.Hovered.bIsDynamicallyLoaded"], if this.close_button_style_hovered_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Hovered.bHasUObject_DEPRECATED"], if this.close_button_style_hovered_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Pressed.ImageSize.X"], f.heard.f32(this.close_button_style_pressed_image_size_x))
+            f.put(["this.CloseButtonStyle.Pressed.ImageSize.Y"], f.heard.f32(this.close_button_style_pressed_image_size_y))
+            f.put(["this.CloseButtonStyle.Pressed.DrawAs"], "${this.close_button_style_pressed_draw_as}")
+            f.put(["this.CloseButtonStyle.Pressed.Margin.Left"], f.heard.f32(this.close_button_style_pressed_margin_left))
+            f.put(["this.CloseButtonStyle.Pressed.Margin.Top"], f.heard.f32(this.close_button_style_pressed_margin_top))
+            f.put(["this.CloseButtonStyle.Pressed.Margin.Right"], f.heard.f32(this.close_button_style_pressed_margin_right))
+            f.put(["this.CloseButtonStyle.Pressed.Margin.Bottom"], f.heard.f32(this.close_button_style_pressed_margin_bottom))
+            f.put(["this.CloseButtonStyle.Pressed.Tint_DEPRECATED.R"], f.heard.f32(this.close_button_style_pressed_tint_deprecated_r))
+            f.put(["this.CloseButtonStyle.Pressed.Tint_DEPRECATED.G"], f.heard.f32(this.close_button_style_pressed_tint_deprecated_g))
+            f.put(["this.CloseButtonStyle.Pressed.Tint_DEPRECATED.B"], f.heard.f32(this.close_button_style_pressed_tint_deprecated_b))
+            f.put(["this.CloseButtonStyle.Pressed.Tint_DEPRECATED.A"], f.heard.f32(this.close_button_style_pressed_tint_deprecated_a))
+            f.put(["this.CloseButtonStyle.Pressed.Tiling"], "${this.close_button_style_pressed_tiling}")
+            f.put(["this.CloseButtonStyle.Pressed.Mirroring"], "${this.close_button_style_pressed_mirroring}")
+            f.put(["this.CloseButtonStyle.Pressed.ImageType"], "${this.close_button_style_pressed_image_type}")
+            f.put(["this.CloseButtonStyle.Pressed.ResourceObject"], f.heard.thing(this.close_button_style_pressed_resource_object))
+            f.put(["this.CloseButtonStyle.Pressed.ResourceName"], f.heard.name(this.close_button_style_pressed_resource_name))
+            f.put(["this.CloseButtonStyle.Pressed.bIsDynamicallyLoaded"], if this.close_button_style_pressed_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Pressed.bHasUObject_DEPRECATED"], if this.close_button_style_pressed_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Disabled.ImageSize.X"], f.heard.f32(this.close_button_style_disabled_image_size_x))
+            f.put(["this.CloseButtonStyle.Disabled.ImageSize.Y"], f.heard.f32(this.close_button_style_disabled_image_size_y))
+            f.put(["this.CloseButtonStyle.Disabled.DrawAs"], "${this.close_button_style_disabled_draw_as}")
+            f.put(["this.CloseButtonStyle.Disabled.Margin.Left"], f.heard.f32(this.close_button_style_disabled_margin_left))
+            f.put(["this.CloseButtonStyle.Disabled.Margin.Top"], f.heard.f32(this.close_button_style_disabled_margin_top))
+            f.put(["this.CloseButtonStyle.Disabled.Margin.Right"], f.heard.f32(this.close_button_style_disabled_margin_right))
+            f.put(["this.CloseButtonStyle.Disabled.Margin.Bottom"], f.heard.f32(this.close_button_style_disabled_margin_bottom))
+            f.put(["this.CloseButtonStyle.Disabled.Tint_DEPRECATED.R"], f.heard.f32(this.close_button_style_disabled_tint_deprecated_r))
+            f.put(["this.CloseButtonStyle.Disabled.Tint_DEPRECATED.G"], f.heard.f32(this.close_button_style_disabled_tint_deprecated_g))
+            f.put(["this.CloseButtonStyle.Disabled.Tint_DEPRECATED.B"], f.heard.f32(this.close_button_style_disabled_tint_deprecated_b))
+            f.put(["this.CloseButtonStyle.Disabled.Tint_DEPRECATED.A"], f.heard.f32(this.close_button_style_disabled_tint_deprecated_a))
+            f.put(["this.CloseButtonStyle.Disabled.Tiling"], "${this.close_button_style_disabled_tiling}")
+            f.put(["this.CloseButtonStyle.Disabled.Mirroring"], "${this.close_button_style_disabled_mirroring}")
+            f.put(["this.CloseButtonStyle.Disabled.ImageType"], "${this.close_button_style_disabled_image_type}")
+            f.put(["this.CloseButtonStyle.Disabled.ResourceObject"], f.heard.thing(this.close_button_style_disabled_resource_object))
+            f.put(["this.CloseButtonStyle.Disabled.ResourceName"], f.heard.name(this.close_button_style_disabled_resource_name))
+            f.put(["this.CloseButtonStyle.Disabled.bIsDynamicallyLoaded"], if this.close_button_style_disabled_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.Disabled.bHasUObject_DEPRECATED"], if this.close_button_style_disabled_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.CloseButtonStyle.NormalPadding.Left"], f.heard.f32(this.close_button_style_normal_padding_left))
+            f.put(["this.CloseButtonStyle.NormalPadding.Top"], f.heard.f32(this.close_button_style_normal_padding_top))
+            f.put(["this.CloseButtonStyle.NormalPadding.Right"], f.heard.f32(this.close_button_style_normal_padding_right))
+            f.put(["this.CloseButtonStyle.NormalPadding.Bottom"], f.heard.f32(this.close_button_style_normal_padding_bottom))
+            f.put(["this.CloseButtonStyle.PressedPadding.Left"], f.heard.f32(this.close_button_style_pressed_padding_left))
+            f.put(["this.CloseButtonStyle.PressedPadding.Top"], f.heard.f32(this.close_button_style_pressed_padding_top))
+            f.put(["this.CloseButtonStyle.PressedPadding.Right"], f.heard.f32(this.close_button_style_pressed_padding_right))
+            f.put(["this.CloseButtonStyle.PressedPadding.Bottom"], f.heard.f32(this.close_button_style_pressed_padding_bottom))
+            f.put(["this.CloseButtonStyle.PressedSlateSound.ResourceObject"], f.heard.thing(this.close_button_style_pressed_slate_sound_resource_object))
+            f.put(["this.CloseButtonStyle.PressedSlateSound.LegacyResourceName_DEPRECATED"], f.heard.name(this.close_button_style_pressed_slate_sound_legacy_resource_name_deprecated))
+            f.put(["this.CloseButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"], "${this.close_button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_index}")
+            f.put(["this.CloseButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"], "${this.close_button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_serial_number}")
+            f.put(["this.CloseButtonStyle.HoveredSlateSound.ResourceObject"], f.heard.thing(this.close_button_style_hovered_slate_sound_resource_object))
+            f.put(["this.CloseButtonStyle.HoveredSlateSound.LegacyResourceName_DEPRECATED"], f.heard.name(this.close_button_style_hovered_slate_sound_legacy_resource_name_deprecated))
+            f.put(["this.CloseButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"], "${this.close_button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_index}")
+            f.put(["this.CloseButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"], "${this.close_button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_serial_number}")
+            f.put(["this.CloseButtonStyle.PressedSound_DEPRECATED"], f.heard.name(this.close_button_style_pressed_sound_deprecated))
+            f.put(["this.CloseButtonStyle.HoveredSound_DEPRECATED"], f.heard.name(this.close_button_style_hovered_sound_deprecated))
+            f.give(f.heard.thing(given))
+        }
+        "FDynamicResourceMap::AddDynamicTextureResource" => {
+            let this = Nl_FDynamicResourceMap { native_texture_map_pairs_elements_num_free_indices: f.number(["this.NativeTextureMap.Pairs.Elements.NumFreeIndices"]).to_i32(), native_texture_map_pairs_elements_data_count: f.number(["this.NativeTextureMap.Pairs.Elements.Data#num"]).to_i32(), native_texture_map_pairs_elements_data_room: f.number(["this.NativeTextureMap.Pairs.Elements.Data#max"]).to_i32(), native_texture_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.NativeTextureMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), native_texture_map_pairs_hash_size: f.number(["this.NativeTextureMap.Pairs.HashSize"]).to_i32(), native_texture_map_pairs_hash_secondary_data_data: f.thing(["this.NativeTextureMap.Pairs.Hash.SecondaryData.Data"]), native_texture_map_pairs_elements_data_data: f.number(["this.NativeTextureMap.Pairs.Elements.Data#data"]), native_texture_map_pairs_elements_allocation_flags_num_bits: f.number(["this.NativeTextureMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), native_texture_map_pairs_elements_allocation_flags_max_bits: f.number(["this.NativeTextureMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), native_texture_map_pairs_elements_first_free_index: f.number(["this.NativeTextureMap.Pairs.Elements.FirstFreeIndex"]).to_i32() }
+            let arg3 = f.number(["arg2"])
+            let arr_2614 = Nl_FSetElementId {}
+            let n3_8 = Nl_Unsigned_int {}
+            let arr_181 = Nl_TSetElement_TPair_FName_TSharedPtr_FSlateDynamicTextureResource_0 {}
+            let arr_181_u64: Vec<u64> = []
+            let arr_297_u64: Vec<u64> = []
+            let arr_2409_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_2614_i32: Vec<i32> = []
+            let arr_297_u32: Vec<u32> = []
+            let arr_2409_u32: Vec<u32> = []
+            f_dynamic_resource_map_add_dynamic_texture_resource(mut this, arg3, arr_2614, n3_8, arr_181, arr_181_u64, arr_297_u64, arr_2409_u64, arr_3_u32, arr_2614_i32, arr_297_u32, arr_2409_u32, mut f.heard)
+            f.put(["this.NativeTextureMap.Pairs.Elements.Data#data"], f.heard.thing(this.native_texture_map_pairs_elements_data_data))
+            f.put(["this.NativeTextureMap.Pairs.Elements.Data#num"], "${this.native_texture_map_pairs_elements_data_count}")
+            f.put(["this.NativeTextureMap.Pairs.Elements.Data#max"], "${this.native_texture_map_pairs_elements_data_room}")
+            f.put(["this.NativeTextureMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.native_texture_map_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.NativeTextureMap.Pairs.Elements.AllocationFlags.NumBits"], "${this.native_texture_map_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.NativeTextureMap.Pairs.Elements.AllocationFlags.MaxBits"], "${this.native_texture_map_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.NativeTextureMap.Pairs.Elements.FirstFreeIndex"], "${this.native_texture_map_pairs_elements_first_free_index}")
+            f.put(["this.NativeTextureMap.Pairs.Elements.NumFreeIndices"], "${this.native_texture_map_pairs_elements_num_free_indices}")
+            f.put(["this.NativeTextureMap.Pairs.HashSize"], "${this.native_texture_map_pairs_hash_size}")
+            f.give("-")
+        }
+        "FEditableTextBoxStyle::SetScrollBarStyle" => {
+            let this = Nl_FEditableTextBoxStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FScrollBarStyle { horizontal_background_image_image_size_x: f.f32(["arg0*.HorizontalBackgroundImage.ImageSize.X"]), horizontal_background_image_image_size_y: f.f32(["arg0*.HorizontalBackgroundImage.ImageSize.Y"]), horizontal_background_image_draw_as: f.number(["arg0*.HorizontalBackgroundImage.DrawAs"]).to_u8(), horizontal_background_image_margin_left: f.f32(["arg0*.HorizontalBackgroundImage.Margin.Left"]), horizontal_background_image_margin_top: f.f32(["arg0*.HorizontalBackgroundImage.Margin.Top"]), horizontal_background_image_margin_right: f.f32(["arg0*.HorizontalBackgroundImage.Margin.Right"]), horizontal_background_image_margin_bottom: f.f32(["arg0*.HorizontalBackgroundImage.Margin.Bottom"]), horizontal_background_image_tint_deprecated_r: f.f32(["arg0*.HorizontalBackgroundImage.Tint_DEPRECATED.R"]), horizontal_background_image_tint_deprecated_g: f.f32(["arg0*.HorizontalBackgroundImage.Tint_DEPRECATED.G"]), horizontal_background_image_tint_deprecated_b: f.f32(["arg0*.HorizontalBackgroundImage.Tint_DEPRECATED.B"]), horizontal_background_image_tint_deprecated_a: f.f32(["arg0*.HorizontalBackgroundImage.Tint_DEPRECATED.A"]), horizontal_background_image_tiling: f.number(["arg0*.HorizontalBackgroundImage.Tiling"]).to_u8(), horizontal_background_image_mirroring: f.number(["arg0*.HorizontalBackgroundImage.Mirroring"]).to_u8(), horizontal_background_image_image_type: f.number(["arg0*.HorizontalBackgroundImage.ImageType"]).to_u8(), horizontal_background_image_resource_object: f.thing(["arg0*.HorizontalBackgroundImage.ResourceObject"]), horizontal_background_image_resource_name: f.name(["arg0*.HorizontalBackgroundImage.ResourceName"]), horizontal_background_image_b_is_dynamically_loaded: f.bool(["arg0*.HorizontalBackgroundImage.bIsDynamicallyLoaded"]), horizontal_background_image_b_has_u_object_deprecated: f.bool(["arg0*.HorizontalBackgroundImage.bHasUObject_DEPRECATED"]), vertical_background_image_image_size_x: f.f32(["arg0*.VerticalBackgroundImage.ImageSize.X"]), vertical_background_image_image_size_y: f.f32(["arg0*.VerticalBackgroundImage.ImageSize.Y"]), vertical_background_image_draw_as: f.number(["arg0*.VerticalBackgroundImage.DrawAs"]).to_u8(), vertical_background_image_margin_left: f.f32(["arg0*.VerticalBackgroundImage.Margin.Left"]), vertical_background_image_margin_top: f.f32(["arg0*.VerticalBackgroundImage.Margin.Top"]), vertical_background_image_margin_right: f.f32(["arg0*.VerticalBackgroundImage.Margin.Right"]), vertical_background_image_margin_bottom: f.f32(["arg0*.VerticalBackgroundImage.Margin.Bottom"]), vertical_background_image_tint_deprecated_r: f.f32(["arg0*.VerticalBackgroundImage.Tint_DEPRECATED.R"]), vertical_background_image_tint_deprecated_g: f.f32(["arg0*.VerticalBackgroundImage.Tint_DEPRECATED.G"]), vertical_background_image_tint_deprecated_b: f.f32(["arg0*.VerticalBackgroundImage.Tint_DEPRECATED.B"]), vertical_background_image_tint_deprecated_a: f.f32(["arg0*.VerticalBackgroundImage.Tint_DEPRECATED.A"]), vertical_background_image_tiling: f.number(["arg0*.VerticalBackgroundImage.Tiling"]).to_u8(), vertical_background_image_mirroring: f.number(["arg0*.VerticalBackgroundImage.Mirroring"]).to_u8(), vertical_background_image_image_type: f.number(["arg0*.VerticalBackgroundImage.ImageType"]).to_u8(), vertical_background_image_resource_object: f.thing(["arg0*.VerticalBackgroundImage.ResourceObject"]), vertical_background_image_resource_name: f.name(["arg0*.VerticalBackgroundImage.ResourceName"]), vertical_background_image_b_is_dynamically_loaded: f.bool(["arg0*.VerticalBackgroundImage.bIsDynamicallyLoaded"]), vertical_background_image_b_has_u_object_deprecated: f.bool(["arg0*.VerticalBackgroundImage.bHasUObject_DEPRECATED"]), normal_thumb_image_image_size_x: f.f32(["arg0*.NormalThumbImage.ImageSize.X"]), normal_thumb_image_image_size_y: f.f32(["arg0*.NormalThumbImage.ImageSize.Y"]), normal_thumb_image_draw_as: f.number(["arg0*.NormalThumbImage.DrawAs"]).to_u8(), normal_thumb_image_margin_left: f.f32(["arg0*.NormalThumbImage.Margin.Left"]), normal_thumb_image_margin_top: f.f32(["arg0*.NormalThumbImage.Margin.Top"]), normal_thumb_image_margin_right: f.f32(["arg0*.NormalThumbImage.Margin.Right"]), normal_thumb_image_margin_bottom: f.f32(["arg0*.NormalThumbImage.Margin.Bottom"]), normal_thumb_image_tint_deprecated_r: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.R"]), normal_thumb_image_tint_deprecated_g: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.G"]), normal_thumb_image_tint_deprecated_b: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.B"]), normal_thumb_image_tint_deprecated_a: f.f32(["arg0*.NormalThumbImage.Tint_DEPRECATED.A"]), normal_thumb_image_tiling: f.number(["arg0*.NormalThumbImage.Tiling"]).to_u8(), normal_thumb_image_mirroring: f.number(["arg0*.NormalThumbImage.Mirroring"]).to_u8(), normal_thumb_image_image_type: f.number(["arg0*.NormalThumbImage.ImageType"]).to_u8(), normal_thumb_image_resource_object: f.thing(["arg0*.NormalThumbImage.ResourceObject"]), normal_thumb_image_resource_name: f.name(["arg0*.NormalThumbImage.ResourceName"]), normal_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.NormalThumbImage.bIsDynamicallyLoaded"]), normal_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.NormalThumbImage.bHasUObject_DEPRECATED"]), hovered_thumb_image_image_size_x: f.f32(["arg0*.HoveredThumbImage.ImageSize.X"]), hovered_thumb_image_image_size_y: f.f32(["arg0*.HoveredThumbImage.ImageSize.Y"]), hovered_thumb_image_draw_as: f.number(["arg0*.HoveredThumbImage.DrawAs"]).to_u8(), hovered_thumb_image_margin_left: f.f32(["arg0*.HoveredThumbImage.Margin.Left"]), hovered_thumb_image_margin_top: f.f32(["arg0*.HoveredThumbImage.Margin.Top"]), hovered_thumb_image_margin_right: f.f32(["arg0*.HoveredThumbImage.Margin.Right"]), hovered_thumb_image_margin_bottom: f.f32(["arg0*.HoveredThumbImage.Margin.Bottom"]), hovered_thumb_image_tint_deprecated_r: f.f32(["arg0*.HoveredThumbImage.Tint_DEPRECATED.R"]), hovered_thumb_image_tint_deprecated_g: f.f32(["arg0*.HoveredThumbImage.Tint_DEPRECATED.G"]), hovered_thumb_image_tint_deprecated_b: f.f32(["arg0*.HoveredThumbImage.Tint_DEPRECATED.B"]), hovered_thumb_image_tint_deprecated_a: f.f32(["arg0*.HoveredThumbImage.Tint_DEPRECATED.A"]), hovered_thumb_image_tiling: f.number(["arg0*.HoveredThumbImage.Tiling"]).to_u8(), hovered_thumb_image_mirroring: f.number(["arg0*.HoveredThumbImage.Mirroring"]).to_u8(), hovered_thumb_image_image_type: f.number(["arg0*.HoveredThumbImage.ImageType"]).to_u8(), hovered_thumb_image_resource_object: f.thing(["arg0*.HoveredThumbImage.ResourceObject"]), hovered_thumb_image_resource_name: f.name(["arg0*.HoveredThumbImage.ResourceName"]), hovered_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.HoveredThumbImage.bIsDynamicallyLoaded"]), hovered_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.HoveredThumbImage.bHasUObject_DEPRECATED"]), dragged_thumb_image_image_size_x: f.f32(["arg0*.DraggedThumbImage.ImageSize.X"]), dragged_thumb_image_image_size_y: f.f32(["arg0*.DraggedThumbImage.ImageSize.Y"]), dragged_thumb_image_draw_as: f.number(["arg0*.DraggedThumbImage.DrawAs"]).to_u8(), dragged_thumb_image_margin_left: f.f32(["arg0*.DraggedThumbImage.Margin.Left"]), dragged_thumb_image_margin_top: f.f32(["arg0*.DraggedThumbImage.Margin.Top"]), dragged_thumb_image_margin_right: f.f32(["arg0*.DraggedThumbImage.Margin.Right"]), dragged_thumb_image_margin_bottom: f.f32(["arg0*.DraggedThumbImage.Margin.Bottom"]), dragged_thumb_image_tint_deprecated_r: f.f32(["arg0*.DraggedThumbImage.Tint_DEPRECATED.R"]), dragged_thumb_image_tint_deprecated_g: f.f32(["arg0*.DraggedThumbImage.Tint_DEPRECATED.G"]), dragged_thumb_image_tint_deprecated_b: f.f32(["arg0*.DraggedThumbImage.Tint_DEPRECATED.B"]), dragged_thumb_image_tint_deprecated_a: f.f32(["arg0*.DraggedThumbImage.Tint_DEPRECATED.A"]), dragged_thumb_image_tiling: f.number(["arg0*.DraggedThumbImage.Tiling"]).to_u8(), dragged_thumb_image_mirroring: f.number(["arg0*.DraggedThumbImage.Mirroring"]).to_u8(), dragged_thumb_image_image_type: f.number(["arg0*.DraggedThumbImage.ImageType"]).to_u8(), dragged_thumb_image_resource_object: f.thing(["arg0*.DraggedThumbImage.ResourceObject"]), dragged_thumb_image_resource_name: f.name(["arg0*.DraggedThumbImage.ResourceName"]), dragged_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.DraggedThumbImage.bIsDynamicallyLoaded"]), dragged_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.DraggedThumbImage.bHasUObject_DEPRECATED"]) }
+            let given = f_editable_text_box_style_set_scroll_bar_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.ImageSize.X"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_image_size_x))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.ImageSize.Y"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_image_size_y))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.DrawAs"], "${this.scroll_bar_style_horizontal_background_image_draw_as}")
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Margin.Left"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_margin_left))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Margin.Top"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_margin_top))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Margin.Right"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_margin_right))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Margin.Bottom"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_margin_bottom))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.R"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_tint_deprecated_r))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.G"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_tint_deprecated_g))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.B"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_tint_deprecated_b))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.A"], f.heard.f32(this.scroll_bar_style_horizontal_background_image_tint_deprecated_a))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Tiling"], "${this.scroll_bar_style_horizontal_background_image_tiling}")
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.Mirroring"], "${this.scroll_bar_style_horizontal_background_image_mirroring}")
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.ImageType"], "${this.scroll_bar_style_horizontal_background_image_image_type}")
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.ResourceObject"], f.heard.thing(this.scroll_bar_style_horizontal_background_image_resource_object))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.ResourceName"], f.heard.name(this.scroll_bar_style_horizontal_background_image_resource_name))
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.bIsDynamicallyLoaded"], if this.scroll_bar_style_horizontal_background_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.HorizontalBackgroundImage.bHasUObject_DEPRECATED"], if this.scroll_bar_style_horizontal_background_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.ImageSize.X"], f.heard.f32(this.scroll_bar_style_vertical_background_image_image_size_x))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.ImageSize.Y"], f.heard.f32(this.scroll_bar_style_vertical_background_image_image_size_y))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.DrawAs"], "${this.scroll_bar_style_vertical_background_image_draw_as}")
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Margin.Left"], f.heard.f32(this.scroll_bar_style_vertical_background_image_margin_left))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Margin.Top"], f.heard.f32(this.scroll_bar_style_vertical_background_image_margin_top))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Margin.Right"], f.heard.f32(this.scroll_bar_style_vertical_background_image_margin_right))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Margin.Bottom"], f.heard.f32(this.scroll_bar_style_vertical_background_image_margin_bottom))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.R"], f.heard.f32(this.scroll_bar_style_vertical_background_image_tint_deprecated_r))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.G"], f.heard.f32(this.scroll_bar_style_vertical_background_image_tint_deprecated_g))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.B"], f.heard.f32(this.scroll_bar_style_vertical_background_image_tint_deprecated_b))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.A"], f.heard.f32(this.scroll_bar_style_vertical_background_image_tint_deprecated_a))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Tiling"], "${this.scroll_bar_style_vertical_background_image_tiling}")
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.Mirroring"], "${this.scroll_bar_style_vertical_background_image_mirroring}")
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.ImageType"], "${this.scroll_bar_style_vertical_background_image_image_type}")
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.ResourceObject"], f.heard.thing(this.scroll_bar_style_vertical_background_image_resource_object))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.ResourceName"], f.heard.name(this.scroll_bar_style_vertical_background_image_resource_name))
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.bIsDynamicallyLoaded"], if this.scroll_bar_style_vertical_background_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.VerticalBackgroundImage.bHasUObject_DEPRECATED"], if this.scroll_bar_style_vertical_background_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.NormalThumbImage.ImageSize.X"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_image_size_x))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.ImageSize.Y"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_image_size_y))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.DrawAs"], "${this.scroll_bar_style_normal_thumb_image_draw_as}")
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Margin.Left"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_margin_left))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Margin.Top"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_margin_top))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Margin.Right"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_margin_right))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Margin.Bottom"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_margin_bottom))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_tint_deprecated_r))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_tint_deprecated_g))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_tint_deprecated_b))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.scroll_bar_style_normal_thumb_image_tint_deprecated_a))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Tiling"], "${this.scroll_bar_style_normal_thumb_image_tiling}")
+            f.put(["this.ScrollBarStyle.NormalThumbImage.Mirroring"], "${this.scroll_bar_style_normal_thumb_image_mirroring}")
+            f.put(["this.ScrollBarStyle.NormalThumbImage.ImageType"], "${this.scroll_bar_style_normal_thumb_image_image_type}")
+            f.put(["this.ScrollBarStyle.NormalThumbImage.ResourceObject"], f.heard.thing(this.scroll_bar_style_normal_thumb_image_resource_object))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.ResourceName"], f.heard.name(this.scroll_bar_style_normal_thumb_image_resource_name))
+            f.put(["this.ScrollBarStyle.NormalThumbImage.bIsDynamicallyLoaded"], if this.scroll_bar_style_normal_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.NormalThumbImage.bHasUObject_DEPRECATED"], if this.scroll_bar_style_normal_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.ImageSize.X"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_image_size_x))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.ImageSize.Y"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_image_size_y))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.DrawAs"], "${this.scroll_bar_style_hovered_thumb_image_draw_as}")
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Margin.Left"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_margin_left))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Margin.Top"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_margin_top))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Margin.Right"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_margin_right))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Margin.Bottom"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_margin_bottom))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_tint_deprecated_r))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_tint_deprecated_g))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_tint_deprecated_b))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.scroll_bar_style_hovered_thumb_image_tint_deprecated_a))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Tiling"], "${this.scroll_bar_style_hovered_thumb_image_tiling}")
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.Mirroring"], "${this.scroll_bar_style_hovered_thumb_image_mirroring}")
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.ImageType"], "${this.scroll_bar_style_hovered_thumb_image_image_type}")
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.ResourceObject"], f.heard.thing(this.scroll_bar_style_hovered_thumb_image_resource_object))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.ResourceName"], f.heard.name(this.scroll_bar_style_hovered_thumb_image_resource_name))
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.bIsDynamicallyLoaded"], if this.scroll_bar_style_hovered_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.HoveredThumbImage.bHasUObject_DEPRECATED"], if this.scroll_bar_style_hovered_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.ImageSize.X"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_image_size_x))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.ImageSize.Y"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_image_size_y))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.DrawAs"], "${this.scroll_bar_style_dragged_thumb_image_draw_as}")
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Margin.Left"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_margin_left))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Margin.Top"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_margin_top))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Margin.Right"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_margin_right))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Margin.Bottom"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_margin_bottom))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_tint_deprecated_r))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_tint_deprecated_g))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_tint_deprecated_b))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.scroll_bar_style_dragged_thumb_image_tint_deprecated_a))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Tiling"], "${this.scroll_bar_style_dragged_thumb_image_tiling}")
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.Mirroring"], "${this.scroll_bar_style_dragged_thumb_image_mirroring}")
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.ImageType"], "${this.scroll_bar_style_dragged_thumb_image_image_type}")
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.ResourceObject"], f.heard.thing(this.scroll_bar_style_dragged_thumb_image_resource_object))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.ResourceName"], f.heard.name(this.scroll_bar_style_dragged_thumb_image_resource_name))
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.bIsDynamicallyLoaded"], if this.scroll_bar_style_dragged_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ScrollBarStyle.DraggedThumbImage.bHasUObject_DEPRECATED"], if this.scroll_bar_style_dragged_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FGenericPlatformTextField::ShowVirtualKeyboard" => {
+            let this = Nl_FGenericPlatformTextField {  }
+            f_generic_platform_text_field_show_virtual_keyboard(this, mut f.heard)
+            f.give("-")
+        }
+        "FHeaderRowStyle::SetLastColumnStyle" => {
+            let this = Nl_FHeaderRowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FTableColumnHeaderStyle { sort_primary_ascending_image_image_size_x: f.f32(["arg0*.SortPrimaryAscendingImage.ImageSize.X"]), sort_primary_ascending_image_image_size_y: f.f32(["arg0*.SortPrimaryAscendingImage.ImageSize.Y"]), sort_primary_ascending_image_draw_as: f.number(["arg0*.SortPrimaryAscendingImage.DrawAs"]).to_u8(), sort_primary_ascending_image_margin_left: f.f32(["arg0*.SortPrimaryAscendingImage.Margin.Left"]), sort_primary_ascending_image_margin_top: f.f32(["arg0*.SortPrimaryAscendingImage.Margin.Top"]), sort_primary_ascending_image_margin_right: f.f32(["arg0*.SortPrimaryAscendingImage.Margin.Right"]), sort_primary_ascending_image_margin_bottom: f.f32(["arg0*.SortPrimaryAscendingImage.Margin.Bottom"]), sort_primary_ascending_image_tint_deprecated_r: f.f32(["arg0*.SortPrimaryAscendingImage.Tint_DEPRECATED.R"]), sort_primary_ascending_image_tint_deprecated_g: f.f32(["arg0*.SortPrimaryAscendingImage.Tint_DEPRECATED.G"]), sort_primary_ascending_image_tint_deprecated_b: f.f32(["arg0*.SortPrimaryAscendingImage.Tint_DEPRECATED.B"]), sort_primary_ascending_image_tint_deprecated_a: f.f32(["arg0*.SortPrimaryAscendingImage.Tint_DEPRECATED.A"]), sort_primary_ascending_image_tiling: f.number(["arg0*.SortPrimaryAscendingImage.Tiling"]).to_u8(), sort_primary_ascending_image_mirroring: f.number(["arg0*.SortPrimaryAscendingImage.Mirroring"]).to_u8(), sort_primary_ascending_image_image_type: f.number(["arg0*.SortPrimaryAscendingImage.ImageType"]).to_u8(), sort_primary_ascending_image_resource_object: f.thing(["arg0*.SortPrimaryAscendingImage.ResourceObject"]), sort_primary_ascending_image_resource_name: f.name(["arg0*.SortPrimaryAscendingImage.ResourceName"]), sort_primary_ascending_image_b_is_dynamically_loaded: f.bool(["arg0*.SortPrimaryAscendingImage.bIsDynamicallyLoaded"]), sort_primary_ascending_image_b_has_u_object_deprecated: f.bool(["arg0*.SortPrimaryAscendingImage.bHasUObject_DEPRECATED"]), sort_primary_descending_image_image_size_x: f.f32(["arg0*.SortPrimaryDescendingImage.ImageSize.X"]), sort_primary_descending_image_image_size_y: f.f32(["arg0*.SortPrimaryDescendingImage.ImageSize.Y"]), sort_primary_descending_image_draw_as: f.number(["arg0*.SortPrimaryDescendingImage.DrawAs"]).to_u8(), sort_primary_descending_image_margin_left: f.f32(["arg0*.SortPrimaryDescendingImage.Margin.Left"]), sort_primary_descending_image_margin_top: f.f32(["arg0*.SortPrimaryDescendingImage.Margin.Top"]), sort_primary_descending_image_margin_right: f.f32(["arg0*.SortPrimaryDescendingImage.Margin.Right"]), sort_primary_descending_image_margin_bottom: f.f32(["arg0*.SortPrimaryDescendingImage.Margin.Bottom"]), sort_primary_descending_image_tint_deprecated_r: f.f32(["arg0*.SortPrimaryDescendingImage.Tint_DEPRECATED.R"]), sort_primary_descending_image_tint_deprecated_g: f.f32(["arg0*.SortPrimaryDescendingImage.Tint_DEPRECATED.G"]), sort_primary_descending_image_tint_deprecated_b: f.f32(["arg0*.SortPrimaryDescendingImage.Tint_DEPRECATED.B"]), sort_primary_descending_image_tint_deprecated_a: f.f32(["arg0*.SortPrimaryDescendingImage.Tint_DEPRECATED.A"]), sort_primary_descending_image_tiling: f.number(["arg0*.SortPrimaryDescendingImage.Tiling"]).to_u8(), sort_primary_descending_image_mirroring: f.number(["arg0*.SortPrimaryDescendingImage.Mirroring"]).to_u8(), sort_primary_descending_image_image_type: f.number(["arg0*.SortPrimaryDescendingImage.ImageType"]).to_u8(), sort_primary_descending_image_resource_object: f.thing(["arg0*.SortPrimaryDescendingImage.ResourceObject"]), sort_primary_descending_image_resource_name: f.name(["arg0*.SortPrimaryDescendingImage.ResourceName"]), sort_primary_descending_image_b_is_dynamically_loaded: f.bool(["arg0*.SortPrimaryDescendingImage.bIsDynamicallyLoaded"]), sort_primary_descending_image_b_has_u_object_deprecated: f.bool(["arg0*.SortPrimaryDescendingImage.bHasUObject_DEPRECATED"]), sort_secondary_ascending_image_image_size_x: f.f32(["arg0*.SortSecondaryAscendingImage.ImageSize.X"]), sort_secondary_ascending_image_image_size_y: f.f32(["arg0*.SortSecondaryAscendingImage.ImageSize.Y"]), sort_secondary_ascending_image_draw_as: f.number(["arg0*.SortSecondaryAscendingImage.DrawAs"]).to_u8(), sort_secondary_ascending_image_margin_left: f.f32(["arg0*.SortSecondaryAscendingImage.Margin.Left"]), sort_secondary_ascending_image_margin_top: f.f32(["arg0*.SortSecondaryAscendingImage.Margin.Top"]), sort_secondary_ascending_image_margin_right: f.f32(["arg0*.SortSecondaryAscendingImage.Margin.Right"]), sort_secondary_ascending_image_margin_bottom: f.f32(["arg0*.SortSecondaryAscendingImage.Margin.Bottom"]), sort_secondary_ascending_image_tint_deprecated_r: f.f32(["arg0*.SortSecondaryAscendingImage.Tint_DEPRECATED.R"]), sort_secondary_ascending_image_tint_deprecated_g: f.f32(["arg0*.SortSecondaryAscendingImage.Tint_DEPRECATED.G"]), sort_secondary_ascending_image_tint_deprecated_b: f.f32(["arg0*.SortSecondaryAscendingImage.Tint_DEPRECATED.B"]), sort_secondary_ascending_image_tint_deprecated_a: f.f32(["arg0*.SortSecondaryAscendingImage.Tint_DEPRECATED.A"]), sort_secondary_ascending_image_tiling: f.number(["arg0*.SortSecondaryAscendingImage.Tiling"]).to_u8(), sort_secondary_ascending_image_mirroring: f.number(["arg0*.SortSecondaryAscendingImage.Mirroring"]).to_u8(), sort_secondary_ascending_image_image_type: f.number(["arg0*.SortSecondaryAscendingImage.ImageType"]).to_u8(), sort_secondary_ascending_image_resource_object: f.thing(["arg0*.SortSecondaryAscendingImage.ResourceObject"]), sort_secondary_ascending_image_resource_name: f.name(["arg0*.SortSecondaryAscendingImage.ResourceName"]), sort_secondary_ascending_image_b_is_dynamically_loaded: f.bool(["arg0*.SortSecondaryAscendingImage.bIsDynamicallyLoaded"]), sort_secondary_ascending_image_b_has_u_object_deprecated: f.bool(["arg0*.SortSecondaryAscendingImage.bHasUObject_DEPRECATED"]), sort_secondary_descending_image_image_size_x: f.f32(["arg0*.SortSecondaryDescendingImage.ImageSize.X"]), sort_secondary_descending_image_image_size_y: f.f32(["arg0*.SortSecondaryDescendingImage.ImageSize.Y"]), sort_secondary_descending_image_draw_as: f.number(["arg0*.SortSecondaryDescendingImage.DrawAs"]).to_u8(), sort_secondary_descending_image_margin_left: f.f32(["arg0*.SortSecondaryDescendingImage.Margin.Left"]), sort_secondary_descending_image_margin_top: f.f32(["arg0*.SortSecondaryDescendingImage.Margin.Top"]), sort_secondary_descending_image_margin_right: f.f32(["arg0*.SortSecondaryDescendingImage.Margin.Right"]), sort_secondary_descending_image_margin_bottom: f.f32(["arg0*.SortSecondaryDescendingImage.Margin.Bottom"]), sort_secondary_descending_image_tint_deprecated_r: f.f32(["arg0*.SortSecondaryDescendingImage.Tint_DEPRECATED.R"]), sort_secondary_descending_image_tint_deprecated_g: f.f32(["arg0*.SortSecondaryDescendingImage.Tint_DEPRECATED.G"]), sort_secondary_descending_image_tint_deprecated_b: f.f32(["arg0*.SortSecondaryDescendingImage.Tint_DEPRECATED.B"]), sort_secondary_descending_image_tint_deprecated_a: f.f32(["arg0*.SortSecondaryDescendingImage.Tint_DEPRECATED.A"]), sort_secondary_descending_image_tiling: f.number(["arg0*.SortSecondaryDescendingImage.Tiling"]).to_u8(), sort_secondary_descending_image_mirroring: f.number(["arg0*.SortSecondaryDescendingImage.Mirroring"]).to_u8(), sort_secondary_descending_image_image_type: f.number(["arg0*.SortSecondaryDescendingImage.ImageType"]).to_u8(), sort_secondary_descending_image_resource_object: f.thing(["arg0*.SortSecondaryDescendingImage.ResourceObject"]), sort_secondary_descending_image_resource_name: f.name(["arg0*.SortSecondaryDescendingImage.ResourceName"]), sort_secondary_descending_image_b_is_dynamically_loaded: f.bool(["arg0*.SortSecondaryDescendingImage.bIsDynamicallyLoaded"]), sort_secondary_descending_image_b_has_u_object_deprecated: f.bool(["arg0*.SortSecondaryDescendingImage.bHasUObject_DEPRECATED"]), normal_brush_image_size_x: f.f32(["arg0*.NormalBrush.ImageSize.X"]), normal_brush_image_size_y: f.f32(["arg0*.NormalBrush.ImageSize.Y"]), normal_brush_draw_as: f.number(["arg0*.NormalBrush.DrawAs"]).to_u8(), normal_brush_margin_left: f.f32(["arg0*.NormalBrush.Margin.Left"]), normal_brush_margin_top: f.f32(["arg0*.NormalBrush.Margin.Top"]), normal_brush_margin_right: f.f32(["arg0*.NormalBrush.Margin.Right"]), normal_brush_margin_bottom: f.f32(["arg0*.NormalBrush.Margin.Bottom"]), normal_brush_tint_deprecated_r: f.f32(["arg0*.NormalBrush.Tint_DEPRECATED.R"]), normal_brush_tint_deprecated_g: f.f32(["arg0*.NormalBrush.Tint_DEPRECATED.G"]), normal_brush_tint_deprecated_b: f.f32(["arg0*.NormalBrush.Tint_DEPRECATED.B"]), normal_brush_tint_deprecated_a: f.f32(["arg0*.NormalBrush.Tint_DEPRECATED.A"]), normal_brush_tiling: f.number(["arg0*.NormalBrush.Tiling"]).to_u8(), normal_brush_mirroring: f.number(["arg0*.NormalBrush.Mirroring"]).to_u8(), normal_brush_image_type: f.number(["arg0*.NormalBrush.ImageType"]).to_u8(), normal_brush_resource_object: f.thing(["arg0*.NormalBrush.ResourceObject"]), normal_brush_resource_name: f.name(["arg0*.NormalBrush.ResourceName"]), normal_brush_b_is_dynamically_loaded: f.bool(["arg0*.NormalBrush.bIsDynamicallyLoaded"]), normal_brush_b_has_u_object_deprecated: f.bool(["arg0*.NormalBrush.bHasUObject_DEPRECATED"]), hovered_brush_image_size_x: f.f32(["arg0*.HoveredBrush.ImageSize.X"]), hovered_brush_image_size_y: f.f32(["arg0*.HoveredBrush.ImageSize.Y"]), hovered_brush_draw_as: f.number(["arg0*.HoveredBrush.DrawAs"]).to_u8(), hovered_brush_margin_left: f.f32(["arg0*.HoveredBrush.Margin.Left"]), hovered_brush_margin_top: f.f32(["arg0*.HoveredBrush.Margin.Top"]), hovered_brush_margin_right: f.f32(["arg0*.HoveredBrush.Margin.Right"]), hovered_brush_margin_bottom: f.f32(["arg0*.HoveredBrush.Margin.Bottom"]), hovered_brush_tint_deprecated_r: f.f32(["arg0*.HoveredBrush.Tint_DEPRECATED.R"]), hovered_brush_tint_deprecated_g: f.f32(["arg0*.HoveredBrush.Tint_DEPRECATED.G"]), hovered_brush_tint_deprecated_b: f.f32(["arg0*.HoveredBrush.Tint_DEPRECATED.B"]), hovered_brush_tint_deprecated_a: f.f32(["arg0*.HoveredBrush.Tint_DEPRECATED.A"]), hovered_brush_tiling: f.number(["arg0*.HoveredBrush.Tiling"]).to_u8(), hovered_brush_mirroring: f.number(["arg0*.HoveredBrush.Mirroring"]).to_u8(), hovered_brush_image_type: f.number(["arg0*.HoveredBrush.ImageType"]).to_u8(), hovered_brush_resource_object: f.thing(["arg0*.HoveredBrush.ResourceObject"]), hovered_brush_resource_name: f.name(["arg0*.HoveredBrush.ResourceName"]), hovered_brush_b_is_dynamically_loaded: f.bool(["arg0*.HoveredBrush.bIsDynamicallyLoaded"]), hovered_brush_b_has_u_object_deprecated: f.bool(["arg0*.HoveredBrush.bHasUObject_DEPRECATED"]), menu_dropdown_image_image_size_x: f.f32(["arg0*.MenuDropdownImage.ImageSize.X"]), menu_dropdown_image_image_size_y: f.f32(["arg0*.MenuDropdownImage.ImageSize.Y"]), menu_dropdown_image_draw_as: f.number(["arg0*.MenuDropdownImage.DrawAs"]).to_u8(), menu_dropdown_image_margin_left: f.f32(["arg0*.MenuDropdownImage.Margin.Left"]), menu_dropdown_image_margin_top: f.f32(["arg0*.MenuDropdownImage.Margin.Top"]), menu_dropdown_image_margin_right: f.f32(["arg0*.MenuDropdownImage.Margin.Right"]), menu_dropdown_image_margin_bottom: f.f32(["arg0*.MenuDropdownImage.Margin.Bottom"]), menu_dropdown_image_tint_deprecated_r: f.f32(["arg0*.MenuDropdownImage.Tint_DEPRECATED.R"]), menu_dropdown_image_tint_deprecated_g: f.f32(["arg0*.MenuDropdownImage.Tint_DEPRECATED.G"]), menu_dropdown_image_tint_deprecated_b: f.f32(["arg0*.MenuDropdownImage.Tint_DEPRECATED.B"]), menu_dropdown_image_tint_deprecated_a: f.f32(["arg0*.MenuDropdownImage.Tint_DEPRECATED.A"]), menu_dropdown_image_tiling: f.number(["arg0*.MenuDropdownImage.Tiling"]).to_u8(), menu_dropdown_image_mirroring: f.number(["arg0*.MenuDropdownImage.Mirroring"]).to_u8(), menu_dropdown_image_image_type: f.number(["arg0*.MenuDropdownImage.ImageType"]).to_u8(), menu_dropdown_image_resource_object: f.thing(["arg0*.MenuDropdownImage.ResourceObject"]), menu_dropdown_image_resource_name: f.name(["arg0*.MenuDropdownImage.ResourceName"]), menu_dropdown_image_b_is_dynamically_loaded: f.bool(["arg0*.MenuDropdownImage.bIsDynamicallyLoaded"]), menu_dropdown_image_b_has_u_object_deprecated: f.bool(["arg0*.MenuDropdownImage.bHasUObject_DEPRECATED"]), menu_dropdown_normal_border_brush_image_size_x: f.f32(["arg0*.MenuDropdownNormalBorderBrush.ImageSize.X"]), menu_dropdown_normal_border_brush_image_size_y: f.f32(["arg0*.MenuDropdownNormalBorderBrush.ImageSize.Y"]), menu_dropdown_normal_border_brush_draw_as: f.number(["arg0*.MenuDropdownNormalBorderBrush.DrawAs"]).to_u8(), menu_dropdown_normal_border_brush_margin_left: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Margin.Left"]), menu_dropdown_normal_border_brush_margin_top: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Margin.Top"]), menu_dropdown_normal_border_brush_margin_right: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Margin.Right"]), menu_dropdown_normal_border_brush_margin_bottom: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Margin.Bottom"]), menu_dropdown_normal_border_brush_tint_deprecated_r: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.R"]), menu_dropdown_normal_border_brush_tint_deprecated_g: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.G"]), menu_dropdown_normal_border_brush_tint_deprecated_b: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.B"]), menu_dropdown_normal_border_brush_tint_deprecated_a: f.f32(["arg0*.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.A"]), menu_dropdown_normal_border_brush_tiling: f.number(["arg0*.MenuDropdownNormalBorderBrush.Tiling"]).to_u8(), menu_dropdown_normal_border_brush_mirroring: f.number(["arg0*.MenuDropdownNormalBorderBrush.Mirroring"]).to_u8(), menu_dropdown_normal_border_brush_image_type: f.number(["arg0*.MenuDropdownNormalBorderBrush.ImageType"]).to_u8(), menu_dropdown_normal_border_brush_resource_object: f.thing(["arg0*.MenuDropdownNormalBorderBrush.ResourceObject"]), menu_dropdown_normal_border_brush_resource_name: f.name(["arg0*.MenuDropdownNormalBorderBrush.ResourceName"]), menu_dropdown_normal_border_brush_b_is_dynamically_loaded: f.bool(["arg0*.MenuDropdownNormalBorderBrush.bIsDynamicallyLoaded"]), menu_dropdown_normal_border_brush_b_has_u_object_deprecated: f.bool(["arg0*.MenuDropdownNormalBorderBrush.bHasUObject_DEPRECATED"]), menu_dropdown_hovered_border_brush_image_size_x: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.ImageSize.X"]), menu_dropdown_hovered_border_brush_image_size_y: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.ImageSize.Y"]), menu_dropdown_hovered_border_brush_draw_as: f.number(["arg0*.MenuDropdownHoveredBorderBrush.DrawAs"]).to_u8(), menu_dropdown_hovered_border_brush_margin_left: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Margin.Left"]), menu_dropdown_hovered_border_brush_margin_top: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Margin.Top"]), menu_dropdown_hovered_border_brush_margin_right: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Margin.Right"]), menu_dropdown_hovered_border_brush_margin_bottom: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Margin.Bottom"]), menu_dropdown_hovered_border_brush_tint_deprecated_r: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.R"]), menu_dropdown_hovered_border_brush_tint_deprecated_g: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.G"]), menu_dropdown_hovered_border_brush_tint_deprecated_b: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.B"]), menu_dropdown_hovered_border_brush_tint_deprecated_a: f.f32(["arg0*.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.A"]), menu_dropdown_hovered_border_brush_tiling: f.number(["arg0*.MenuDropdownHoveredBorderBrush.Tiling"]).to_u8(), menu_dropdown_hovered_border_brush_mirroring: f.number(["arg0*.MenuDropdownHoveredBorderBrush.Mirroring"]).to_u8(), menu_dropdown_hovered_border_brush_image_type: f.number(["arg0*.MenuDropdownHoveredBorderBrush.ImageType"]).to_u8(), menu_dropdown_hovered_border_brush_resource_object: f.thing(["arg0*.MenuDropdownHoveredBorderBrush.ResourceObject"]), menu_dropdown_hovered_border_brush_resource_name: f.name(["arg0*.MenuDropdownHoveredBorderBrush.ResourceName"]), menu_dropdown_hovered_border_brush_b_is_dynamically_loaded: f.bool(["arg0*.MenuDropdownHoveredBorderBrush.bIsDynamicallyLoaded"]), menu_dropdown_hovered_border_brush_b_has_u_object_deprecated: f.bool(["arg0*.MenuDropdownHoveredBorderBrush.bHasUObject_DEPRECATED"]) }
+            let given = f_header_row_style_set_last_column_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.ImageSize.X"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_image_size_x))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.ImageSize.Y"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_image_size_y))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.DrawAs"], "${this.last_column_style_sort_primary_ascending_image_draw_as}")
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Margin.Left"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_margin_left))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Margin.Top"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_margin_top))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Margin.Right"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_margin_right))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Margin.Bottom"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_margin_bottom))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_sort_primary_ascending_image_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Tiling"], "${this.last_column_style_sort_primary_ascending_image_tiling}")
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.Mirroring"], "${this.last_column_style_sort_primary_ascending_image_mirroring}")
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.ImageType"], "${this.last_column_style_sort_primary_ascending_image_image_type}")
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.ResourceObject"], f.heard.thing(this.last_column_style_sort_primary_ascending_image_resource_object))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.ResourceName"], f.heard.name(this.last_column_style_sort_primary_ascending_image_resource_name))
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.bIsDynamicallyLoaded"], if this.last_column_style_sort_primary_ascending_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortPrimaryAscendingImage.bHasUObject_DEPRECATED"], if this.last_column_style_sort_primary_ascending_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.ImageSize.X"], f.heard.f32(this.last_column_style_sort_primary_descending_image_image_size_x))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.ImageSize.Y"], f.heard.f32(this.last_column_style_sort_primary_descending_image_image_size_y))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.DrawAs"], "${this.last_column_style_sort_primary_descending_image_draw_as}")
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Margin.Left"], f.heard.f32(this.last_column_style_sort_primary_descending_image_margin_left))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Margin.Top"], f.heard.f32(this.last_column_style_sort_primary_descending_image_margin_top))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Margin.Right"], f.heard.f32(this.last_column_style_sort_primary_descending_image_margin_right))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Margin.Bottom"], f.heard.f32(this.last_column_style_sort_primary_descending_image_margin_bottom))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_sort_primary_descending_image_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_sort_primary_descending_image_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_sort_primary_descending_image_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_sort_primary_descending_image_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Tiling"], "${this.last_column_style_sort_primary_descending_image_tiling}")
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.Mirroring"], "${this.last_column_style_sort_primary_descending_image_mirroring}")
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.ImageType"], "${this.last_column_style_sort_primary_descending_image_image_type}")
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.ResourceObject"], f.heard.thing(this.last_column_style_sort_primary_descending_image_resource_object))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.ResourceName"], f.heard.name(this.last_column_style_sort_primary_descending_image_resource_name))
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.bIsDynamicallyLoaded"], if this.last_column_style_sort_primary_descending_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortPrimaryDescendingImage.bHasUObject_DEPRECATED"], if this.last_column_style_sort_primary_descending_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.ImageSize.X"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_image_size_x))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.ImageSize.Y"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_image_size_y))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.DrawAs"], "${this.last_column_style_sort_secondary_ascending_image_draw_as}")
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Margin.Left"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_margin_left))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Margin.Top"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_margin_top))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Margin.Right"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_margin_right))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Margin.Bottom"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_margin_bottom))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_sort_secondary_ascending_image_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Tiling"], "${this.last_column_style_sort_secondary_ascending_image_tiling}")
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.Mirroring"], "${this.last_column_style_sort_secondary_ascending_image_mirroring}")
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.ImageType"], "${this.last_column_style_sort_secondary_ascending_image_image_type}")
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.ResourceObject"], f.heard.thing(this.last_column_style_sort_secondary_ascending_image_resource_object))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.ResourceName"], f.heard.name(this.last_column_style_sort_secondary_ascending_image_resource_name))
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.bIsDynamicallyLoaded"], if this.last_column_style_sort_secondary_ascending_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortSecondaryAscendingImage.bHasUObject_DEPRECATED"], if this.last_column_style_sort_secondary_ascending_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.ImageSize.X"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_image_size_x))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.ImageSize.Y"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_image_size_y))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.DrawAs"], "${this.last_column_style_sort_secondary_descending_image_draw_as}")
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Margin.Left"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_margin_left))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Margin.Top"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_margin_top))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Margin.Right"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_margin_right))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Margin.Bottom"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_margin_bottom))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_sort_secondary_descending_image_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Tiling"], "${this.last_column_style_sort_secondary_descending_image_tiling}")
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.Mirroring"], "${this.last_column_style_sort_secondary_descending_image_mirroring}")
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.ImageType"], "${this.last_column_style_sort_secondary_descending_image_image_type}")
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.ResourceObject"], f.heard.thing(this.last_column_style_sort_secondary_descending_image_resource_object))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.ResourceName"], f.heard.name(this.last_column_style_sort_secondary_descending_image_resource_name))
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.bIsDynamicallyLoaded"], if this.last_column_style_sort_secondary_descending_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.SortSecondaryDescendingImage.bHasUObject_DEPRECATED"], if this.last_column_style_sort_secondary_descending_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.NormalBrush.ImageSize.X"], f.heard.f32(this.last_column_style_normal_brush_image_size_x))
+            f.put(["this.LastColumnStyle.NormalBrush.ImageSize.Y"], f.heard.f32(this.last_column_style_normal_brush_image_size_y))
+            f.put(["this.LastColumnStyle.NormalBrush.DrawAs"], "${this.last_column_style_normal_brush_draw_as}")
+            f.put(["this.LastColumnStyle.NormalBrush.Margin.Left"], f.heard.f32(this.last_column_style_normal_brush_margin_left))
+            f.put(["this.LastColumnStyle.NormalBrush.Margin.Top"], f.heard.f32(this.last_column_style_normal_brush_margin_top))
+            f.put(["this.LastColumnStyle.NormalBrush.Margin.Right"], f.heard.f32(this.last_column_style_normal_brush_margin_right))
+            f.put(["this.LastColumnStyle.NormalBrush.Margin.Bottom"], f.heard.f32(this.last_column_style_normal_brush_margin_bottom))
+            f.put(["this.LastColumnStyle.NormalBrush.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_normal_brush_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.NormalBrush.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_normal_brush_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.NormalBrush.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_normal_brush_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.NormalBrush.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_normal_brush_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.NormalBrush.Tiling"], "${this.last_column_style_normal_brush_tiling}")
+            f.put(["this.LastColumnStyle.NormalBrush.Mirroring"], "${this.last_column_style_normal_brush_mirroring}")
+            f.put(["this.LastColumnStyle.NormalBrush.ImageType"], "${this.last_column_style_normal_brush_image_type}")
+            f.put(["this.LastColumnStyle.NormalBrush.ResourceObject"], f.heard.thing(this.last_column_style_normal_brush_resource_object))
+            f.put(["this.LastColumnStyle.NormalBrush.ResourceName"], f.heard.name(this.last_column_style_normal_brush_resource_name))
+            f.put(["this.LastColumnStyle.NormalBrush.bIsDynamicallyLoaded"], if this.last_column_style_normal_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.NormalBrush.bHasUObject_DEPRECATED"], if this.last_column_style_normal_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.HoveredBrush.ImageSize.X"], f.heard.f32(this.last_column_style_hovered_brush_image_size_x))
+            f.put(["this.LastColumnStyle.HoveredBrush.ImageSize.Y"], f.heard.f32(this.last_column_style_hovered_brush_image_size_y))
+            f.put(["this.LastColumnStyle.HoveredBrush.DrawAs"], "${this.last_column_style_hovered_brush_draw_as}")
+            f.put(["this.LastColumnStyle.HoveredBrush.Margin.Left"], f.heard.f32(this.last_column_style_hovered_brush_margin_left))
+            f.put(["this.LastColumnStyle.HoveredBrush.Margin.Top"], f.heard.f32(this.last_column_style_hovered_brush_margin_top))
+            f.put(["this.LastColumnStyle.HoveredBrush.Margin.Right"], f.heard.f32(this.last_column_style_hovered_brush_margin_right))
+            f.put(["this.LastColumnStyle.HoveredBrush.Margin.Bottom"], f.heard.f32(this.last_column_style_hovered_brush_margin_bottom))
+            f.put(["this.LastColumnStyle.HoveredBrush.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_hovered_brush_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.HoveredBrush.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_hovered_brush_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.HoveredBrush.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_hovered_brush_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.HoveredBrush.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_hovered_brush_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.HoveredBrush.Tiling"], "${this.last_column_style_hovered_brush_tiling}")
+            f.put(["this.LastColumnStyle.HoveredBrush.Mirroring"], "${this.last_column_style_hovered_brush_mirroring}")
+            f.put(["this.LastColumnStyle.HoveredBrush.ImageType"], "${this.last_column_style_hovered_brush_image_type}")
+            f.put(["this.LastColumnStyle.HoveredBrush.ResourceObject"], f.heard.thing(this.last_column_style_hovered_brush_resource_object))
+            f.put(["this.LastColumnStyle.HoveredBrush.ResourceName"], f.heard.name(this.last_column_style_hovered_brush_resource_name))
+            f.put(["this.LastColumnStyle.HoveredBrush.bIsDynamicallyLoaded"], if this.last_column_style_hovered_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.HoveredBrush.bHasUObject_DEPRECATED"], if this.last_column_style_hovered_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.MenuDropdownImage.ImageSize.X"], f.heard.f32(this.last_column_style_menu_dropdown_image_image_size_x))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.ImageSize.Y"], f.heard.f32(this.last_column_style_menu_dropdown_image_image_size_y))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.DrawAs"], "${this.last_column_style_menu_dropdown_image_draw_as}")
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Margin.Left"], f.heard.f32(this.last_column_style_menu_dropdown_image_margin_left))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Margin.Top"], f.heard.f32(this.last_column_style_menu_dropdown_image_margin_top))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Margin.Right"], f.heard.f32(this.last_column_style_menu_dropdown_image_margin_right))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Margin.Bottom"], f.heard.f32(this.last_column_style_menu_dropdown_image_margin_bottom))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_menu_dropdown_image_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_menu_dropdown_image_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_menu_dropdown_image_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_menu_dropdown_image_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Tiling"], "${this.last_column_style_menu_dropdown_image_tiling}")
+            f.put(["this.LastColumnStyle.MenuDropdownImage.Mirroring"], "${this.last_column_style_menu_dropdown_image_mirroring}")
+            f.put(["this.LastColumnStyle.MenuDropdownImage.ImageType"], "${this.last_column_style_menu_dropdown_image_image_type}")
+            f.put(["this.LastColumnStyle.MenuDropdownImage.ResourceObject"], f.heard.thing(this.last_column_style_menu_dropdown_image_resource_object))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.ResourceName"], f.heard.name(this.last_column_style_menu_dropdown_image_resource_name))
+            f.put(["this.LastColumnStyle.MenuDropdownImage.bIsDynamicallyLoaded"], if this.last_column_style_menu_dropdown_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.MenuDropdownImage.bHasUObject_DEPRECATED"], if this.last_column_style_menu_dropdown_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.ImageSize.X"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_image_size_x))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.ImageSize.Y"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_image_size_y))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.DrawAs"], "${this.last_column_style_menu_dropdown_normal_border_brush_draw_as}")
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Margin.Left"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_margin_left))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Margin.Top"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_margin_top))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Margin.Right"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_margin_right))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Margin.Bottom"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_margin_bottom))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_menu_dropdown_normal_border_brush_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Tiling"], "${this.last_column_style_menu_dropdown_normal_border_brush_tiling}")
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.Mirroring"], "${this.last_column_style_menu_dropdown_normal_border_brush_mirroring}")
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.ImageType"], "${this.last_column_style_menu_dropdown_normal_border_brush_image_type}")
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.ResourceObject"], f.heard.thing(this.last_column_style_menu_dropdown_normal_border_brush_resource_object))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.ResourceName"], f.heard.name(this.last_column_style_menu_dropdown_normal_border_brush_resource_name))
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.bIsDynamicallyLoaded"], if this.last_column_style_menu_dropdown_normal_border_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.MenuDropdownNormalBorderBrush.bHasUObject_DEPRECATED"], if this.last_column_style_menu_dropdown_normal_border_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.ImageSize.X"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_image_size_x))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.ImageSize.Y"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_image_size_y))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.DrawAs"], "${this.last_column_style_menu_dropdown_hovered_border_brush_draw_as}")
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Margin.Left"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_margin_left))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Margin.Top"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_margin_top))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Margin.Right"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_margin_right))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Margin.Bottom"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_margin_bottom))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.R"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_tint_deprecated_r))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.G"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_tint_deprecated_g))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.B"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_tint_deprecated_b))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Tint_DEPRECATED.A"], f.heard.f32(this.last_column_style_menu_dropdown_hovered_border_brush_tint_deprecated_a))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Tiling"], "${this.last_column_style_menu_dropdown_hovered_border_brush_tiling}")
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.Mirroring"], "${this.last_column_style_menu_dropdown_hovered_border_brush_mirroring}")
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.ImageType"], "${this.last_column_style_menu_dropdown_hovered_border_brush_image_type}")
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.ResourceObject"], f.heard.thing(this.last_column_style_menu_dropdown_hovered_border_brush_resource_object))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.ResourceName"], f.heard.name(this.last_column_style_menu_dropdown_hovered_border_brush_resource_name))
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.bIsDynamicallyLoaded"], if this.last_column_style_menu_dropdown_hovered_border_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LastColumnStyle.MenuDropdownHoveredBorderBrush.bHasUObject_DEPRECATED"], if this.last_column_style_menu_dropdown_hovered_border_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FInputModeGameAndUI::ApplyInputMode" => {
+            let this = Nl_FInputModeGameAndUI { widget_to_focus_object: f.thing(["this.WidgetToFocus.Object"]), widget_to_focus_shared_reference_count_reference_controller: f.thing(["this.WidgetToFocus.SharedReferenceCount.ReferenceController"]), b_lock_mouse_to_viewport: f.bool(["this.bLockMouseToViewport"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg2_obj = Nl_UGameViewportClient { viewport: f.thing(["arg1*.Viewport"]) }
+            let arg1_obj = Nl_FReply { event_handler_shared_reference_count_reference_controller: f.thing(["arg0*.EventHandler.SharedReferenceCount.ReferenceController"]), mouse_captor_shared_reference_count_reference_controller: f.thing(["arg0*.MouseCaptor.SharedReferenceCount.ReferenceController"]), joystick_captor_shared_reference_count_reference_controller: f.thing(["arg0*.JoystickCaptor.SharedReferenceCount.ReferenceController"]), focus_recipient_shared_reference_count_reference_controller: f.thing(["arg0*.FocusRecipient.SharedReferenceCount.ReferenceController"]), mouse_lock_widget_shared_reference_count_reference_controller: f.thing(["arg0*.MouseLockWidget.SharedReferenceCount.ReferenceController"]), detect_drag_for_widget_shared_reference_count_reference_controller: f.thing(["arg0*.DetectDragForWidget.SharedReferenceCount.ReferenceController"]), drag_drop_content_shared_reference_count_reference_controller: f.thing(["arg0*.DragDropContent.SharedReferenceCount.ReferenceController"]), requested_mouse_pos_b_is_set: f.bool(["arg0*.RequestedMousePos.bIsSet"]) }
+            let n2_4 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n14_568 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_12 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_16 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_20 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_24 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_28 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_41 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_input_mode_game_and_ui_apply_input_mode(this, arg1, arg2, arg3, arg2_obj, arg1_obj, n2_4, n14_568, n2_8, n2_12, n2_16, n2_20, n2_24, n2_28, n1_41, mut f.heard)
+            f.give("-")
+        }
+        "FPopupSupport::SendNotifications" => {
+            let this = Nl_FPopupSupport {  }
+            f_popup_support_send_notifications(this, f.heard)
+            f.give("-")
+        }
+        "FSearchBoxStyle::SetTextBoxStyle" => {
+            let this = Nl_FSearchBoxStyle { active_font_info_font_name: f.number(["this.ActiveFontInfo.FontName"]), active_font_info_font_object: f.number(["this.ActiveFontInfo.FontObject"]), active_font_info_font_draw_scalar: f.f32(["this.ActiveFontInfo.FontDrawScalar"]), active_font_info_enable_outline_and_glow_in_shader: f.bool(["this.ActiveFontInfo.EnableOutlineAndGlowInShader"]), active_font_info_size: f.number(["this.ActiveFontInfo.Size"]).to_i32(), active_font_info_hinting: f.number(["this.ActiveFontInfo.Hinting"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FEditableTextBoxStyle { background_image_normal_image_size_x: f.f32(["arg0*.BackgroundImageNormal.ImageSize.X"]), background_image_normal_image_size_y: f.f32(["arg0*.BackgroundImageNormal.ImageSize.Y"]), background_image_normal_draw_as: f.number(["arg0*.BackgroundImageNormal.DrawAs"]).to_u8(), background_image_normal_margin_left: f.f32(["arg0*.BackgroundImageNormal.Margin.Left"]), background_image_normal_margin_top: f.f32(["arg0*.BackgroundImageNormal.Margin.Top"]), background_image_normal_margin_right: f.f32(["arg0*.BackgroundImageNormal.Margin.Right"]), background_image_normal_margin_bottom: f.f32(["arg0*.BackgroundImageNormal.Margin.Bottom"]), background_image_normal_tint_deprecated_r: f.f32(["arg0*.BackgroundImageNormal.Tint_DEPRECATED.R"]), background_image_normal_tint_deprecated_g: f.f32(["arg0*.BackgroundImageNormal.Tint_DEPRECATED.G"]), background_image_normal_tint_deprecated_b: f.f32(["arg0*.BackgroundImageNormal.Tint_DEPRECATED.B"]), background_image_normal_tint_deprecated_a: f.f32(["arg0*.BackgroundImageNormal.Tint_DEPRECATED.A"]), background_image_normal_tiling: f.number(["arg0*.BackgroundImageNormal.Tiling"]).to_u8(), background_image_normal_mirroring: f.number(["arg0*.BackgroundImageNormal.Mirroring"]).to_u8(), background_image_normal_image_type: f.number(["arg0*.BackgroundImageNormal.ImageType"]).to_u8(), background_image_normal_resource_object: f.thing(["arg0*.BackgroundImageNormal.ResourceObject"]), background_image_normal_resource_name: f.name(["arg0*.BackgroundImageNormal.ResourceName"]), background_image_normal_b_is_dynamically_loaded: f.bool(["arg0*.BackgroundImageNormal.bIsDynamicallyLoaded"]), background_image_normal_b_has_u_object_deprecated: f.bool(["arg0*.BackgroundImageNormal.bHasUObject_DEPRECATED"]), background_image_hovered_image_size_x: f.f32(["arg0*.BackgroundImageHovered.ImageSize.X"]), background_image_hovered_image_size_y: f.f32(["arg0*.BackgroundImageHovered.ImageSize.Y"]), background_image_hovered_draw_as: f.number(["arg0*.BackgroundImageHovered.DrawAs"]).to_u8(), background_image_hovered_margin_left: f.f32(["arg0*.BackgroundImageHovered.Margin.Left"]), background_image_hovered_margin_top: f.f32(["arg0*.BackgroundImageHovered.Margin.Top"]), background_image_hovered_margin_right: f.f32(["arg0*.BackgroundImageHovered.Margin.Right"]), background_image_hovered_margin_bottom: f.f32(["arg0*.BackgroundImageHovered.Margin.Bottom"]), background_image_hovered_tint_deprecated_r: f.f32(["arg0*.BackgroundImageHovered.Tint_DEPRECATED.R"]), background_image_hovered_tint_deprecated_g: f.f32(["arg0*.BackgroundImageHovered.Tint_DEPRECATED.G"]), background_image_hovered_tint_deprecated_b: f.f32(["arg0*.BackgroundImageHovered.Tint_DEPRECATED.B"]), background_image_hovered_tint_deprecated_a: f.f32(["arg0*.BackgroundImageHovered.Tint_DEPRECATED.A"]), background_image_hovered_tiling: f.number(["arg0*.BackgroundImageHovered.Tiling"]).to_u8(), background_image_hovered_mirroring: f.number(["arg0*.BackgroundImageHovered.Mirroring"]).to_u8(), background_image_hovered_image_type: f.number(["arg0*.BackgroundImageHovered.ImageType"]).to_u8(), background_image_hovered_resource_object: f.thing(["arg0*.BackgroundImageHovered.ResourceObject"]), background_image_hovered_resource_name: f.name(["arg0*.BackgroundImageHovered.ResourceName"]), background_image_hovered_b_is_dynamically_loaded: f.bool(["arg0*.BackgroundImageHovered.bIsDynamicallyLoaded"]), background_image_hovered_b_has_u_object_deprecated: f.bool(["arg0*.BackgroundImageHovered.bHasUObject_DEPRECATED"]), background_image_focused_image_size_x: f.f32(["arg0*.BackgroundImageFocused.ImageSize.X"]), background_image_focused_image_size_y: f.f32(["arg0*.BackgroundImageFocused.ImageSize.Y"]), background_image_focused_draw_as: f.number(["arg0*.BackgroundImageFocused.DrawAs"]).to_u8(), background_image_focused_margin_left: f.f32(["arg0*.BackgroundImageFocused.Margin.Left"]), background_image_focused_margin_top: f.f32(["arg0*.BackgroundImageFocused.Margin.Top"]), background_image_focused_margin_right: f.f32(["arg0*.BackgroundImageFocused.Margin.Right"]), background_image_focused_margin_bottom: f.f32(["arg0*.BackgroundImageFocused.Margin.Bottom"]), background_image_focused_tint_deprecated_r: f.f32(["arg0*.BackgroundImageFocused.Tint_DEPRECATED.R"]), background_image_focused_tint_deprecated_g: f.f32(["arg0*.BackgroundImageFocused.Tint_DEPRECATED.G"]), background_image_focused_tint_deprecated_b: f.f32(["arg0*.BackgroundImageFocused.Tint_DEPRECATED.B"]), background_image_focused_tint_deprecated_a: f.f32(["arg0*.BackgroundImageFocused.Tint_DEPRECATED.A"]), background_image_focused_tiling: f.number(["arg0*.BackgroundImageFocused.Tiling"]).to_u8(), background_image_focused_mirroring: f.number(["arg0*.BackgroundImageFocused.Mirroring"]).to_u8(), background_image_focused_image_type: f.number(["arg0*.BackgroundImageFocused.ImageType"]).to_u8(), background_image_focused_resource_object: f.thing(["arg0*.BackgroundImageFocused.ResourceObject"]), background_image_focused_resource_name: f.name(["arg0*.BackgroundImageFocused.ResourceName"]), background_image_focused_b_is_dynamically_loaded: f.bool(["arg0*.BackgroundImageFocused.bIsDynamicallyLoaded"]), background_image_focused_b_has_u_object_deprecated: f.bool(["arg0*.BackgroundImageFocused.bHasUObject_DEPRECATED"]), background_image_read_only_image_size_x: f.f32(["arg0*.BackgroundImageReadOnly.ImageSize.X"]), background_image_read_only_image_size_y: f.f32(["arg0*.BackgroundImageReadOnly.ImageSize.Y"]), background_image_read_only_draw_as: f.number(["arg0*.BackgroundImageReadOnly.DrawAs"]).to_u8(), background_image_read_only_margin_left: f.f32(["arg0*.BackgroundImageReadOnly.Margin.Left"]), background_image_read_only_margin_top: f.f32(["arg0*.BackgroundImageReadOnly.Margin.Top"]), background_image_read_only_margin_right: f.f32(["arg0*.BackgroundImageReadOnly.Margin.Right"]), background_image_read_only_margin_bottom: f.f32(["arg0*.BackgroundImageReadOnly.Margin.Bottom"]), background_image_read_only_tint_deprecated_r: f.f32(["arg0*.BackgroundImageReadOnly.Tint_DEPRECATED.R"]), background_image_read_only_tint_deprecated_g: f.f32(["arg0*.BackgroundImageReadOnly.Tint_DEPRECATED.G"]), background_image_read_only_tint_deprecated_b: f.f32(["arg0*.BackgroundImageReadOnly.Tint_DEPRECATED.B"]), background_image_read_only_tint_deprecated_a: f.f32(["arg0*.BackgroundImageReadOnly.Tint_DEPRECATED.A"]), background_image_read_only_tiling: f.number(["arg0*.BackgroundImageReadOnly.Tiling"]).to_u8(), background_image_read_only_mirroring: f.number(["arg0*.BackgroundImageReadOnly.Mirroring"]).to_u8(), background_image_read_only_image_type: f.number(["arg0*.BackgroundImageReadOnly.ImageType"]).to_u8(), background_image_read_only_resource_object: f.thing(["arg0*.BackgroundImageReadOnly.ResourceObject"]), background_image_read_only_resource_name: f.name(["arg0*.BackgroundImageReadOnly.ResourceName"]), background_image_read_only_b_is_dynamically_loaded: f.bool(["arg0*.BackgroundImageReadOnly.bIsDynamicallyLoaded"]), background_image_read_only_b_has_u_object_deprecated: f.bool(["arg0*.BackgroundImageReadOnly.bHasUObject_DEPRECATED"]), padding_left: f.f32(["arg0*.Padding.Left"]), padding_top: f.f32(["arg0*.Padding.Top"]), padding_right: f.f32(["arg0*.Padding.Right"]), padding_bottom: f.f32(["arg0*.Padding.Bottom"]), font_font_object: f.thing(["arg0*.Font.FontObject"]), font_font_draw_scalar: f.f32(["arg0*.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["arg0*.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["arg0*.Font.FontName"]), font_size: f.number(["arg0*.Font.Size"]).to_i32(), font_hinting: f.number(["arg0*.Font.Hinting"]).to_u8(), h_scroll_bar_padding_left: f.f32(["arg0*.HScrollBarPadding.Left"]), h_scroll_bar_padding_top: f.f32(["arg0*.HScrollBarPadding.Top"]), h_scroll_bar_padding_right: f.f32(["arg0*.HScrollBarPadding.Right"]), h_scroll_bar_padding_bottom: f.f32(["arg0*.HScrollBarPadding.Bottom"]), v_scroll_bar_padding_left: f.f32(["arg0*.VScrollBarPadding.Left"]), v_scroll_bar_padding_top: f.f32(["arg0*.VScrollBarPadding.Top"]), v_scroll_bar_padding_right: f.f32(["arg0*.VScrollBarPadding.Right"]), v_scroll_bar_padding_bottom: f.f32(["arg0*.VScrollBarPadding.Bottom"]), scroll_bar_style_horizontal_background_image_image_size_x: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.ImageSize.X"]), scroll_bar_style_horizontal_background_image_image_size_y: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.ImageSize.Y"]), scroll_bar_style_horizontal_background_image_draw_as: f.number(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.DrawAs"]).to_u8(), scroll_bar_style_horizontal_background_image_margin_left: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Margin.Left"]), scroll_bar_style_horizontal_background_image_margin_top: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Margin.Top"]), scroll_bar_style_horizontal_background_image_margin_right: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Margin.Right"]), scroll_bar_style_horizontal_background_image_margin_bottom: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Margin.Bottom"]), scroll_bar_style_horizontal_background_image_tint_deprecated_r: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.R"]), scroll_bar_style_horizontal_background_image_tint_deprecated_g: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.G"]), scroll_bar_style_horizontal_background_image_tint_deprecated_b: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.B"]), scroll_bar_style_horizontal_background_image_tint_deprecated_a: f.f32(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.A"]), scroll_bar_style_horizontal_background_image_tiling: f.number(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Tiling"]).to_u8(), scroll_bar_style_horizontal_background_image_mirroring: f.number(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.Mirroring"]).to_u8(), scroll_bar_style_horizontal_background_image_image_type: f.number(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.ImageType"]).to_u8(), scroll_bar_style_horizontal_background_image_resource_object: f.thing(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.ResourceObject"]), scroll_bar_style_horizontal_background_image_resource_name: f.name(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.ResourceName"]), scroll_bar_style_horizontal_background_image_b_is_dynamically_loaded: f.bool(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.bIsDynamicallyLoaded"]), scroll_bar_style_horizontal_background_image_b_has_u_object_deprecated: f.bool(["arg0*.ScrollBarStyle.HorizontalBackgroundImage.bHasUObject_DEPRECATED"]), scroll_bar_style_vertical_background_image_image_size_x: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.ImageSize.X"]), scroll_bar_style_vertical_background_image_image_size_y: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.ImageSize.Y"]), scroll_bar_style_vertical_background_image_draw_as: f.number(["arg0*.ScrollBarStyle.VerticalBackgroundImage.DrawAs"]).to_u8(), scroll_bar_style_vertical_background_image_margin_left: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Margin.Left"]), scroll_bar_style_vertical_background_image_margin_top: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Margin.Top"]), scroll_bar_style_vertical_background_image_margin_right: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Margin.Right"]), scroll_bar_style_vertical_background_image_margin_bottom: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Margin.Bottom"]), scroll_bar_style_vertical_background_image_tint_deprecated_r: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.R"]), scroll_bar_style_vertical_background_image_tint_deprecated_g: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.G"]), scroll_bar_style_vertical_background_image_tint_deprecated_b: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.B"]), scroll_bar_style_vertical_background_image_tint_deprecated_a: f.f32(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.A"]), scroll_bar_style_vertical_background_image_tiling: f.number(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Tiling"]).to_u8(), scroll_bar_style_vertical_background_image_mirroring: f.number(["arg0*.ScrollBarStyle.VerticalBackgroundImage.Mirroring"]).to_u8(), scroll_bar_style_vertical_background_image_image_type: f.number(["arg0*.ScrollBarStyle.VerticalBackgroundImage.ImageType"]).to_u8(), scroll_bar_style_vertical_background_image_resource_object: f.thing(["arg0*.ScrollBarStyle.VerticalBackgroundImage.ResourceObject"]), scroll_bar_style_vertical_background_image_resource_name: f.name(["arg0*.ScrollBarStyle.VerticalBackgroundImage.ResourceName"]), scroll_bar_style_vertical_background_image_b_is_dynamically_loaded: f.bool(["arg0*.ScrollBarStyle.VerticalBackgroundImage.bIsDynamicallyLoaded"]), scroll_bar_style_vertical_background_image_b_has_u_object_deprecated: f.bool(["arg0*.ScrollBarStyle.VerticalBackgroundImage.bHasUObject_DEPRECATED"]), scroll_bar_style_normal_thumb_image_image_size_x: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.ImageSize.X"]), scroll_bar_style_normal_thumb_image_image_size_y: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.ImageSize.Y"]), scroll_bar_style_normal_thumb_image_draw_as: f.number(["arg0*.ScrollBarStyle.NormalThumbImage.DrawAs"]).to_u8(), scroll_bar_style_normal_thumb_image_margin_left: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Margin.Left"]), scroll_bar_style_normal_thumb_image_margin_top: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Margin.Top"]), scroll_bar_style_normal_thumb_image_margin_right: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Margin.Right"]), scroll_bar_style_normal_thumb_image_margin_bottom: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Margin.Bottom"]), scroll_bar_style_normal_thumb_image_tint_deprecated_r: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.R"]), scroll_bar_style_normal_thumb_image_tint_deprecated_g: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.G"]), scroll_bar_style_normal_thumb_image_tint_deprecated_b: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.B"]), scroll_bar_style_normal_thumb_image_tint_deprecated_a: f.f32(["arg0*.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.A"]), scroll_bar_style_normal_thumb_image_tiling: f.number(["arg0*.ScrollBarStyle.NormalThumbImage.Tiling"]).to_u8(), scroll_bar_style_normal_thumb_image_mirroring: f.number(["arg0*.ScrollBarStyle.NormalThumbImage.Mirroring"]).to_u8(), scroll_bar_style_normal_thumb_image_image_type: f.number(["arg0*.ScrollBarStyle.NormalThumbImage.ImageType"]).to_u8(), scroll_bar_style_normal_thumb_image_resource_object: f.thing(["arg0*.ScrollBarStyle.NormalThumbImage.ResourceObject"]), scroll_bar_style_normal_thumb_image_resource_name: f.name(["arg0*.ScrollBarStyle.NormalThumbImage.ResourceName"]), scroll_bar_style_normal_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.ScrollBarStyle.NormalThumbImage.bIsDynamicallyLoaded"]), scroll_bar_style_normal_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.ScrollBarStyle.NormalThumbImage.bHasUObject_DEPRECATED"]), scroll_bar_style_hovered_thumb_image_image_size_x: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.ImageSize.X"]), scroll_bar_style_hovered_thumb_image_image_size_y: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.ImageSize.Y"]), scroll_bar_style_hovered_thumb_image_draw_as: f.number(["arg0*.ScrollBarStyle.HoveredThumbImage.DrawAs"]).to_u8(), scroll_bar_style_hovered_thumb_image_margin_left: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Margin.Left"]), scroll_bar_style_hovered_thumb_image_margin_top: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Margin.Top"]), scroll_bar_style_hovered_thumb_image_margin_right: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Margin.Right"]), scroll_bar_style_hovered_thumb_image_margin_bottom: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Margin.Bottom"]), scroll_bar_style_hovered_thumb_image_tint_deprecated_r: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.R"]), scroll_bar_style_hovered_thumb_image_tint_deprecated_g: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.G"]), scroll_bar_style_hovered_thumb_image_tint_deprecated_b: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.B"]), scroll_bar_style_hovered_thumb_image_tint_deprecated_a: f.f32(["arg0*.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.A"]), scroll_bar_style_hovered_thumb_image_tiling: f.number(["arg0*.ScrollBarStyle.HoveredThumbImage.Tiling"]).to_u8(), scroll_bar_style_hovered_thumb_image_mirroring: f.number(["arg0*.ScrollBarStyle.HoveredThumbImage.Mirroring"]).to_u8(), scroll_bar_style_hovered_thumb_image_image_type: f.number(["arg0*.ScrollBarStyle.HoveredThumbImage.ImageType"]).to_u8(), scroll_bar_style_hovered_thumb_image_resource_object: f.thing(["arg0*.ScrollBarStyle.HoveredThumbImage.ResourceObject"]), scroll_bar_style_hovered_thumb_image_resource_name: f.name(["arg0*.ScrollBarStyle.HoveredThumbImage.ResourceName"]), scroll_bar_style_hovered_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.ScrollBarStyle.HoveredThumbImage.bIsDynamicallyLoaded"]), scroll_bar_style_hovered_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.ScrollBarStyle.HoveredThumbImage.bHasUObject_DEPRECATED"]), scroll_bar_style_dragged_thumb_image_image_size_x: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.ImageSize.X"]), scroll_bar_style_dragged_thumb_image_image_size_y: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.ImageSize.Y"]), scroll_bar_style_dragged_thumb_image_draw_as: f.number(["arg0*.ScrollBarStyle.DraggedThumbImage.DrawAs"]).to_u8(), scroll_bar_style_dragged_thumb_image_margin_left: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Margin.Left"]), scroll_bar_style_dragged_thumb_image_margin_top: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Margin.Top"]), scroll_bar_style_dragged_thumb_image_margin_right: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Margin.Right"]), scroll_bar_style_dragged_thumb_image_margin_bottom: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Margin.Bottom"]), scroll_bar_style_dragged_thumb_image_tint_deprecated_r: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.R"]), scroll_bar_style_dragged_thumb_image_tint_deprecated_g: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.G"]), scroll_bar_style_dragged_thumb_image_tint_deprecated_b: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.B"]), scroll_bar_style_dragged_thumb_image_tint_deprecated_a: f.f32(["arg0*.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.A"]), scroll_bar_style_dragged_thumb_image_tiling: f.number(["arg0*.ScrollBarStyle.DraggedThumbImage.Tiling"]).to_u8(), scroll_bar_style_dragged_thumb_image_mirroring: f.number(["arg0*.ScrollBarStyle.DraggedThumbImage.Mirroring"]).to_u8(), scroll_bar_style_dragged_thumb_image_image_type: f.number(["arg0*.ScrollBarStyle.DraggedThumbImage.ImageType"]).to_u8(), scroll_bar_style_dragged_thumb_image_resource_object: f.thing(["arg0*.ScrollBarStyle.DraggedThumbImage.ResourceObject"]), scroll_bar_style_dragged_thumb_image_resource_name: f.name(["arg0*.ScrollBarStyle.DraggedThumbImage.ResourceName"]), scroll_bar_style_dragged_thumb_image_b_is_dynamically_loaded: f.bool(["arg0*.ScrollBarStyle.DraggedThumbImage.bIsDynamicallyLoaded"]), scroll_bar_style_dragged_thumb_image_b_has_u_object_deprecated: f.bool(["arg0*.ScrollBarStyle.DraggedThumbImage.bHasUObject_DEPRECATED"]) }
+            let given = f_search_box_style_set_text_box_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.ImageSize.X"], f.heard.f32(this.text_box_style_background_image_normal_image_size_x))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.ImageSize.Y"], f.heard.f32(this.text_box_style_background_image_normal_image_size_y))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.DrawAs"], "${this.text_box_style_background_image_normal_draw_as}")
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Margin.Left"], f.heard.f32(this.text_box_style_background_image_normal_margin_left))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Margin.Top"], f.heard.f32(this.text_box_style_background_image_normal_margin_top))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Margin.Right"], f.heard.f32(this.text_box_style_background_image_normal_margin_right))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Margin.Bottom"], f.heard.f32(this.text_box_style_background_image_normal_margin_bottom))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_background_image_normal_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_background_image_normal_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_background_image_normal_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_background_image_normal_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Tiling"], "${this.text_box_style_background_image_normal_tiling}")
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.Mirroring"], "${this.text_box_style_background_image_normal_mirroring}")
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.ImageType"], "${this.text_box_style_background_image_normal_image_type}")
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.ResourceObject"], f.heard.thing(this.text_box_style_background_image_normal_resource_object))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.ResourceName"], f.heard.name(this.text_box_style_background_image_normal_resource_name))
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.bIsDynamicallyLoaded"], if this.text_box_style_background_image_normal_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageNormal.bHasUObject_DEPRECATED"], if this.text_box_style_background_image_normal_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.ImageSize.X"], f.heard.f32(this.text_box_style_background_image_hovered_image_size_x))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.ImageSize.Y"], f.heard.f32(this.text_box_style_background_image_hovered_image_size_y))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.DrawAs"], "${this.text_box_style_background_image_hovered_draw_as}")
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Margin.Left"], f.heard.f32(this.text_box_style_background_image_hovered_margin_left))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Margin.Top"], f.heard.f32(this.text_box_style_background_image_hovered_margin_top))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Margin.Right"], f.heard.f32(this.text_box_style_background_image_hovered_margin_right))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Margin.Bottom"], f.heard.f32(this.text_box_style_background_image_hovered_margin_bottom))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_background_image_hovered_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_background_image_hovered_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_background_image_hovered_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_background_image_hovered_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Tiling"], "${this.text_box_style_background_image_hovered_tiling}")
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.Mirroring"], "${this.text_box_style_background_image_hovered_mirroring}")
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.ImageType"], "${this.text_box_style_background_image_hovered_image_type}")
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.ResourceObject"], f.heard.thing(this.text_box_style_background_image_hovered_resource_object))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.ResourceName"], f.heard.name(this.text_box_style_background_image_hovered_resource_name))
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.bIsDynamicallyLoaded"], if this.text_box_style_background_image_hovered_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageHovered.bHasUObject_DEPRECATED"], if this.text_box_style_background_image_hovered_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.ImageSize.X"], f.heard.f32(this.text_box_style_background_image_focused_image_size_x))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.ImageSize.Y"], f.heard.f32(this.text_box_style_background_image_focused_image_size_y))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.DrawAs"], "${this.text_box_style_background_image_focused_draw_as}")
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Margin.Left"], f.heard.f32(this.text_box_style_background_image_focused_margin_left))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Margin.Top"], f.heard.f32(this.text_box_style_background_image_focused_margin_top))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Margin.Right"], f.heard.f32(this.text_box_style_background_image_focused_margin_right))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Margin.Bottom"], f.heard.f32(this.text_box_style_background_image_focused_margin_bottom))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_background_image_focused_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_background_image_focused_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_background_image_focused_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_background_image_focused_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Tiling"], "${this.text_box_style_background_image_focused_tiling}")
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.Mirroring"], "${this.text_box_style_background_image_focused_mirroring}")
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.ImageType"], "${this.text_box_style_background_image_focused_image_type}")
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.ResourceObject"], f.heard.thing(this.text_box_style_background_image_focused_resource_object))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.ResourceName"], f.heard.name(this.text_box_style_background_image_focused_resource_name))
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.bIsDynamicallyLoaded"], if this.text_box_style_background_image_focused_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageFocused.bHasUObject_DEPRECATED"], if this.text_box_style_background_image_focused_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.ImageSize.X"], f.heard.f32(this.text_box_style_background_image_read_only_image_size_x))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.ImageSize.Y"], f.heard.f32(this.text_box_style_background_image_read_only_image_size_y))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.DrawAs"], "${this.text_box_style_background_image_read_only_draw_as}")
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Margin.Left"], f.heard.f32(this.text_box_style_background_image_read_only_margin_left))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Margin.Top"], f.heard.f32(this.text_box_style_background_image_read_only_margin_top))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Margin.Right"], f.heard.f32(this.text_box_style_background_image_read_only_margin_right))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Margin.Bottom"], f.heard.f32(this.text_box_style_background_image_read_only_margin_bottom))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_background_image_read_only_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_background_image_read_only_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_background_image_read_only_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_background_image_read_only_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Tiling"], "${this.text_box_style_background_image_read_only_tiling}")
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.Mirroring"], "${this.text_box_style_background_image_read_only_mirroring}")
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.ImageType"], "${this.text_box_style_background_image_read_only_image_type}")
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.ResourceObject"], f.heard.thing(this.text_box_style_background_image_read_only_resource_object))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.ResourceName"], f.heard.name(this.text_box_style_background_image_read_only_resource_name))
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.bIsDynamicallyLoaded"], if this.text_box_style_background_image_read_only_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.BackgroundImageReadOnly.bHasUObject_DEPRECATED"], if this.text_box_style_background_image_read_only_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.Padding.Left"], f.heard.f32(this.text_box_style_padding_left))
+            f.put(["this.TextBoxStyle.Padding.Top"], f.heard.f32(this.text_box_style_padding_top))
+            f.put(["this.TextBoxStyle.Padding.Right"], f.heard.f32(this.text_box_style_padding_right))
+            f.put(["this.TextBoxStyle.Padding.Bottom"], f.heard.f32(this.text_box_style_padding_bottom))
+            f.put(["this.TextBoxStyle.Font.FontObject"], f.heard.thing(this.text_box_style_font_font_object))
+            f.put(["this.TextBoxStyle.Font.FontDrawScalar"], f.heard.f32(this.text_box_style_font_font_draw_scalar))
+            f.put(["this.TextBoxStyle.Font.EnableOutlineAndGlowInShader"], if this.text_box_style_font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.Font.FontName"], f.heard.name(this.text_box_style_font_font_name))
+            f.put(["this.TextBoxStyle.Font.Size"], "${this.text_box_style_font_size}")
+            f.put(["this.TextBoxStyle.Font.Hinting"], "${this.text_box_style_font_hinting}")
+            f.put(["this.TextBoxStyle.HScrollBarPadding.Left"], f.heard.f32(this.text_box_style_h_scroll_bar_padding_left))
+            f.put(["this.TextBoxStyle.HScrollBarPadding.Top"], f.heard.f32(this.text_box_style_h_scroll_bar_padding_top))
+            f.put(["this.TextBoxStyle.HScrollBarPadding.Right"], f.heard.f32(this.text_box_style_h_scroll_bar_padding_right))
+            f.put(["this.TextBoxStyle.HScrollBarPadding.Bottom"], f.heard.f32(this.text_box_style_h_scroll_bar_padding_bottom))
+            f.put(["this.TextBoxStyle.VScrollBarPadding.Left"], f.heard.f32(this.text_box_style_v_scroll_bar_padding_left))
+            f.put(["this.TextBoxStyle.VScrollBarPadding.Top"], f.heard.f32(this.text_box_style_v_scroll_bar_padding_top))
+            f.put(["this.TextBoxStyle.VScrollBarPadding.Right"], f.heard.f32(this.text_box_style_v_scroll_bar_padding_right))
+            f.put(["this.TextBoxStyle.VScrollBarPadding.Bottom"], f.heard.f32(this.text_box_style_v_scroll_bar_padding_bottom))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.ImageSize.X"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_image_size_x))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.ImageSize.Y"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_image_size_y))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.DrawAs"], "${this.text_box_style_scroll_bar_style_horizontal_background_image_draw_as}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Margin.Left"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_margin_left))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Margin.Top"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_margin_top))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Margin.Right"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_margin_right))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Margin.Bottom"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_margin_bottom))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_scroll_bar_style_horizontal_background_image_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Tiling"], "${this.text_box_style_scroll_bar_style_horizontal_background_image_tiling}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.Mirroring"], "${this.text_box_style_scroll_bar_style_horizontal_background_image_mirroring}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.ImageType"], "${this.text_box_style_scroll_bar_style_horizontal_background_image_image_type}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.ResourceObject"], f.heard.thing(this.text_box_style_scroll_bar_style_horizontal_background_image_resource_object))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.ResourceName"], f.heard.name(this.text_box_style_scroll_bar_style_horizontal_background_image_resource_name))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.bIsDynamicallyLoaded"], if this.text_box_style_scroll_bar_style_horizontal_background_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HorizontalBackgroundImage.bHasUObject_DEPRECATED"], if this.text_box_style_scroll_bar_style_horizontal_background_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.ImageSize.X"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_image_size_x))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.ImageSize.Y"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_image_size_y))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.DrawAs"], "${this.text_box_style_scroll_bar_style_vertical_background_image_draw_as}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Margin.Left"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_margin_left))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Margin.Top"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_margin_top))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Margin.Right"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_margin_right))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Margin.Bottom"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_margin_bottom))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_scroll_bar_style_vertical_background_image_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Tiling"], "${this.text_box_style_scroll_bar_style_vertical_background_image_tiling}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.Mirroring"], "${this.text_box_style_scroll_bar_style_vertical_background_image_mirroring}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.ImageType"], "${this.text_box_style_scroll_bar_style_vertical_background_image_image_type}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.ResourceObject"], f.heard.thing(this.text_box_style_scroll_bar_style_vertical_background_image_resource_object))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.ResourceName"], f.heard.name(this.text_box_style_scroll_bar_style_vertical_background_image_resource_name))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.bIsDynamicallyLoaded"], if this.text_box_style_scroll_bar_style_vertical_background_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.VerticalBackgroundImage.bHasUObject_DEPRECATED"], if this.text_box_style_scroll_bar_style_vertical_background_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.ImageSize.X"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_image_size_x))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.ImageSize.Y"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_image_size_y))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.DrawAs"], "${this.text_box_style_scroll_bar_style_normal_thumb_image_draw_as}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Margin.Left"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_margin_left))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Margin.Top"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_margin_top))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Margin.Right"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_margin_right))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Margin.Bottom"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_margin_bottom))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_scroll_bar_style_normal_thumb_image_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Tiling"], "${this.text_box_style_scroll_bar_style_normal_thumb_image_tiling}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.Mirroring"], "${this.text_box_style_scroll_bar_style_normal_thumb_image_mirroring}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.ImageType"], "${this.text_box_style_scroll_bar_style_normal_thumb_image_image_type}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.ResourceObject"], f.heard.thing(this.text_box_style_scroll_bar_style_normal_thumb_image_resource_object))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.ResourceName"], f.heard.name(this.text_box_style_scroll_bar_style_normal_thumb_image_resource_name))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.bIsDynamicallyLoaded"], if this.text_box_style_scroll_bar_style_normal_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.NormalThumbImage.bHasUObject_DEPRECATED"], if this.text_box_style_scroll_bar_style_normal_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.ImageSize.X"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_image_size_x))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.ImageSize.Y"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_image_size_y))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.DrawAs"], "${this.text_box_style_scroll_bar_style_hovered_thumb_image_draw_as}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Margin.Left"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_margin_left))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Margin.Top"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_margin_top))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Margin.Right"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_margin_right))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Margin.Bottom"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_margin_bottom))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_scroll_bar_style_hovered_thumb_image_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Tiling"], "${this.text_box_style_scroll_bar_style_hovered_thumb_image_tiling}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.Mirroring"], "${this.text_box_style_scroll_bar_style_hovered_thumb_image_mirroring}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.ImageType"], "${this.text_box_style_scroll_bar_style_hovered_thumb_image_image_type}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.ResourceObject"], f.heard.thing(this.text_box_style_scroll_bar_style_hovered_thumb_image_resource_object))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.ResourceName"], f.heard.name(this.text_box_style_scroll_bar_style_hovered_thumb_image_resource_name))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.bIsDynamicallyLoaded"], if this.text_box_style_scroll_bar_style_hovered_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.HoveredThumbImage.bHasUObject_DEPRECATED"], if this.text_box_style_scroll_bar_style_hovered_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.ImageSize.X"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_image_size_x))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.ImageSize.Y"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_image_size_y))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.DrawAs"], "${this.text_box_style_scroll_bar_style_dragged_thumb_image_draw_as}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Margin.Left"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_margin_left))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Margin.Top"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_margin_top))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Margin.Right"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_margin_right))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Margin.Bottom"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_margin_bottom))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.R"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_tint_deprecated_r))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.G"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_tint_deprecated_g))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.B"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_tint_deprecated_b))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Tint_DEPRECATED.A"], f.heard.f32(this.text_box_style_scroll_bar_style_dragged_thumb_image_tint_deprecated_a))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Tiling"], "${this.text_box_style_scroll_bar_style_dragged_thumb_image_tiling}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.Mirroring"], "${this.text_box_style_scroll_bar_style_dragged_thumb_image_mirroring}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.ImageType"], "${this.text_box_style_scroll_bar_style_dragged_thumb_image_image_type}")
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.ResourceObject"], f.heard.thing(this.text_box_style_scroll_bar_style_dragged_thumb_image_resource_object))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.ResourceName"], f.heard.name(this.text_box_style_scroll_bar_style_dragged_thumb_image_resource_name))
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.bIsDynamicallyLoaded"], if this.text_box_style_scroll_bar_style_dragged_thumb_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.TextBoxStyle.ScrollBarStyle.DraggedThumbImage.bHasUObject_DEPRECATED"], if this.text_box_style_scroll_bar_style_dragged_thumb_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ActiveFontInfo.FontObject"], f.heard.thing(this.active_font_info_font_object))
+            f.put(["this.ActiveFontInfo.FontDrawScalar"], f.heard.f32(this.active_font_info_font_draw_scalar))
+            f.put(["this.ActiveFontInfo.EnableOutlineAndGlowInShader"], if this.active_font_info_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["this.ActiveFontInfo.FontName"], f.heard.name(this.active_font_info_font_name))
+            f.put(["this.ActiveFontInfo.Size"], "${this.active_font_info_size}")
+            f.put(["this.ActiveFontInfo.Hinting"], "${this.active_font_info_hinting}")
+            f.give(f.heard.thing(given))
+        }
+        "FSlateApplication::ArrangeWindowToFrontVirtual" => {
+            let this = Nl_FSlateApplication { renderer_object: f.number(["this.Renderer.Object"]), slate_sound_device_shared_reference_count_reference_controller: f.number(["this.SlateSoundDevice.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            f_slate_application_arrange_window_to_front_virtual(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "FSlateApplication::GetAllVisibleWindowsOrdered" => {
+            let this = Nl_FSlateApplication {  }
+            f_slate_application_get_all_visible_windows_ordered(this, f.heard)
+            f.give("-")
+        }
+        "FSlateApplication::MouseCaptorHelper::ToWeakPath" => {
+            let this = Nl_FSlateApplication_MouseCaptorHelper { pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.HashSize"]).to_i32(), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.SecondaryData.Data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_3_u32: Vec<u32> = []
+            let arr_70_i32: Vec<i32> = []
+            let arr_127_u64: Vec<u64> = []
+            let arr_127_i32: Vec<i32> = []
+            let given = f_slate_application_mouse_captor_helper_to_weak_path(this, arg1, arg2, arr_3_u32, arr_70_i32, arr_127_u64, arr_127_i32, mut f.heard)
+            f.give("${given}")
+        }
+        "FSlateApplication::RegisterGameViewport" => {
+            let this = Nl_FSlateApplication { game_viewport_widget_weak_reference_count_reference_controller: f.thing(["this.GameViewportWidget.WeakReferenceCount.ReferenceController"]), slate_windows_count: f.number(["this.SlateWindows#num"]).to_i32(), slate_windows_data: f.thing(["this.SlateWindows#data"]), renderer_object: f.number(["this.Renderer.Object"]) }
+            let n2_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_5 = Nl_TSharedRef_SWindow_0 {}
+            let n17_7 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_application_register_game_viewport(mut this, n2_8, n1_0, n1_5, n17_7, mut f.heard)
+            f.put(["this.GameViewportWidget.Object"], f.heard.thing(this.game_viewport_widget_object))
+            f.put(["this.GameViewportWidget.WeakReferenceCount.ReferenceController"], f.heard.thing(this.game_viewport_widget_weak_reference_count_reference_controller))
+            f.give("-")
+        }
+        "FSlateApplication::ShouldProcessUserInputMessages" => {
+            let this = Nl_FSlateApplication { pressed_mouse_buttons_hash_size: f.number(["this.PressedMouseButtons.HashSize"]).to_i32(), pressed_mouse_buttons_hash_secondary_data_data: f.thing(["this.PressedMouseButtons.Hash.SecondaryData.Data"]), active_top_level_window_object: f.thing(["this.ActiveTopLevelWindow.Object"]), slate_windows_count: f.number(["this.SlateWindows#num"]).to_i32(), slate_windows_room: f.number(["this.SlateWindows#max"]).to_i32(), renderer_object: f.number(["this.Renderer.Object"]) }
+            let n1_1 = Nl_FSetElementId {}
+            let lvar_0_4 = Nl_SWindow {}
+            let n22_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_2561_u64: Vec<u64> = []
+            let given = f_slate_application_should_process_user_input_messages(this, n1_1, lvar_0_4, n22_6, arr_2561_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateApplicationBase::GetPlatformApplication" => {
+            let this = Nl_FSlateApplicationBase {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_slate_application_base_get_platform_application(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FSlateElementBatcher::AddBorderElement" => {
+            let this = Nl_FSlateElementBatcher {  }
+            let arg1 = f.thing(["arg0"])
+            f_slate_element_batcher_add_border_element(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "FSlateElementBatcher::AddSplineElement" => {
+            let this = Nl_FSlateElementBatcher {  }
+            let arg1 = f.thing(["arg0"])
+            f_slate_element_batcher_add_spline_element(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "FSlateHyperlinkRun::Move" => {
+            let this = Nl_FSlateHyperlinkRun { text_object: f.thing(["this.Text.Object"]), text_shared_reference_count_reference_controller: f.thing(["this.Text.SharedReferenceCount.ReferenceController"]), weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_hyperlink_run_move(mut this, n1_1, mut f.heard)
+            f.put(["this.Text.Object"], f.heard.thing(this.text_object))
+            f.put(["this.Text.SharedReferenceCount.ReferenceController"], f.heard.thing(this.text_shared_reference_count_reference_controller))
+            f.put(["this.Range.BeginIndex"], "${this.range_begin_index}")
+            f.put(["this.Range.EndIndex"], "${this.range_end_index}")
+            f.give("-")
+        }
+        "FSlateImageRun::GetMaxHeight" => {
+            let this = Nl_FSlateImageRun {  }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = Nl_FSlateBrush {}
+            let given = f_slate_image_run_get_max_height(this, xmm1, n1_0, f.heard)
+            f.give("${given}")
+        }
+        "FSlateNotificationManager::ForceNotificationsInFront" => {
+            let this = Nl_FSlateNotificationManager { root_window_ptr_weak_reference_count_reference_controller: f.number(["this.RootWindowPtr.WeakReferenceCount.ReferenceController"]), regional_lists_count: f.number(["this.RegionalLists#num"]).to_i32(), root_window_ptr_object: f.number(["this.RootWindowPtr.Object"]) }
+            f_slate_notification_manager_force_notifications_in_front(this, mut f.heard)
+            f.give("-")
+        }
+        "FSlateRHIResourceManager::LoadTexture#1" => {
+            let this = Nl_FSlateRHIResourceManager {  }
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = Nl_FSlateBrush { resource_name: f.name(["arg0*.ResourceName"]), resource_object: f.thing(["arg0*.ResourceObject"]) }
+            let n2_1 = Nl_UObject {}
+            let given = f_slate_rhi_resource_manager_load_texture_1(this, arg2, arg1_obj, n2_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateRHIResourceManager::LoadTexture#2" => {
+            let this = Nl_FSlateRHIResourceManager {  }
+            let arg2_obj = Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let given = f_slate_rhi_resource_manager_load_texture_2(this, arg2_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateRenderer::GetFontMeasureService" => {
+            let this = Nl_FSlateRenderer {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_slate_renderer_get_font_measure_service(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FSlateStyleSet::Set<FEditableTextStyle>" => {
+            let this = Nl_FSlateStyleSet { widget_style_values_pairs_elements_num_free_indices: f.number(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"]).to_i32(), widget_style_values_pairs_elements_data_count: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#num"]).to_i32(), widget_style_values_pairs_elements_data_room: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#max"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_num_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_max_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), widget_style_values_pairs_elements_first_free_index: f.number(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"]).to_i32(), widget_style_values_pairs_hash_size: f.number(["this.WidgetStyleValues.Pairs.HashSize"]).to_i32(), widget_style_values_pairs_elements_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.Data#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FEditableTextStyle { background_image_selection_target_tint_color_specified_color_b: f.f32(["arg1*.BackgroundImageSelectionTarget.TintColor.SpecifiedColor.B"]), background_image_selection_target_tint_color_specified_color_a: f.f32(["arg1*.BackgroundImageSelectionTarget.TintColor.SpecifiedColor.A"]), background_image_selection_target_tint_color_color_use_rule: f.number(["arg1*.BackgroundImageSelectionTarget.TintColor.ColorUseRule"]).to_u8(), background_image_selection_target_tint_color_linked_specified_color_object: f.thing(["arg1*.BackgroundImageSelectionTarget.TintColor.LinkedSpecifiedColor.Object"]), background_image_selection_target_tint_color_linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg1*.BackgroundImageSelectionTarget.TintColor.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]), background_image_selection_target_tiling: f.number(["arg1*.BackgroundImageSelectionTarget.Tiling"]).to_u8(), background_image_selection_target_mirroring: f.number(["arg1*.BackgroundImageSelectionTarget.Mirroring"]).to_u8(), background_image_selection_target_margin_right: f.f32(["arg1*.BackgroundImageSelectionTarget.Margin.Right"]), background_image_selection_target_margin_bottom: f.f32(["arg1*.BackgroundImageSelectionTarget.Margin.Bottom"]), background_image_selection_target_tint_deprecated_r: f.f32(["arg1*.BackgroundImageSelectionTarget.Tint_DEPRECATED.R"]), background_image_selection_target_tint_deprecated_g: f.f32(["arg1*.BackgroundImageSelectionTarget.Tint_DEPRECATED.G"]), background_image_selection_target_tint_deprecated_b: f.f32(["arg1*.BackgroundImageSelectionTarget.Tint_DEPRECATED.B"]), background_image_selection_target_tint_deprecated_a: f.f32(["arg1*.BackgroundImageSelectionTarget.Tint_DEPRECATED.A"]), background_image_selection_target_tint_color_specified_color_r: f.f32(["arg1*.BackgroundImageSelectionTarget.TintColor.SpecifiedColor.R"]), background_image_selection_target_tint_color_specified_color_g: f.f32(["arg1*.BackgroundImageSelectionTarget.TintColor.SpecifiedColor.G"]), background_image_composing_tiling: f.number(["arg1*.BackgroundImageComposing.Tiling"]).to_u8(), background_image_composing_mirroring: f.number(["arg1*.BackgroundImageComposing.Mirroring"]).to_u8(), background_image_composing_image_type: f.number(["arg1*.BackgroundImageComposing.ImageType"]).to_u8(), background_image_composing_resource_object: f.thing(["arg1*.BackgroundImageComposing.ResourceObject"]), background_image_composing_resource_name: f.name(["arg1*.BackgroundImageComposing.ResourceName"]), background_image_composing_b_is_dynamically_loaded: f.bool(["arg1*.BackgroundImageComposing.bIsDynamicallyLoaded"]), background_image_composing_b_has_u_object_deprecated: f.bool(["arg1*.BackgroundImageComposing.bHasUObject_DEPRECATED"]), caret_image_image_size_x: f.f32(["arg1*.CaretImage.ImageSize.X"]), background_image_composing_tint_color_specified_color_r: f.f32(["arg1*.BackgroundImageComposing.TintColor.SpecifiedColor.R"]), background_image_composing_tint_color_specified_color_g: f.f32(["arg1*.BackgroundImageComposing.TintColor.SpecifiedColor.G"]), background_image_composing_tint_color_specified_color_b: f.f32(["arg1*.BackgroundImageComposing.TintColor.SpecifiedColor.B"]), background_image_composing_tint_color_specified_color_a: f.f32(["arg1*.BackgroundImageComposing.TintColor.SpecifiedColor.A"]), background_image_composing_tint_color_color_use_rule: f.number(["arg1*.BackgroundImageComposing.TintColor.ColorUseRule"]).to_u8(), background_image_composing_tint_color_linked_specified_color_object: f.thing(["arg1*.BackgroundImageComposing.TintColor.LinkedSpecifiedColor.Object"]), background_image_composing_tint_color_linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg1*.BackgroundImageComposing.TintColor.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]), caret_image_image_size_y: f.f32(["arg1*.CaretImage.ImageSize.Y"]), caret_image_draw_as: f.number(["arg1*.CaretImage.DrawAs"]).to_u8(), caret_image_margin_left: f.f32(["arg1*.CaretImage.Margin.Left"]), caret_image_margin_top: f.f32(["arg1*.CaretImage.Margin.Top"]), caret_image_margin_right: f.f32(["arg1*.CaretImage.Margin.Right"]), caret_image_margin_bottom: f.f32(["arg1*.CaretImage.Margin.Bottom"]), caret_image_tint_deprecated_r: f.f32(["arg1*.CaretImage.Tint_DEPRECATED.R"]), caret_image_tint_deprecated_g: f.f32(["arg1*.CaretImage.Tint_DEPRECATED.G"]), caret_image_b_has_u_object_deprecated: f.bool(["arg1*.CaretImage.bHasUObject_DEPRECATED"]) }
+            let n2_60 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_86 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_1437_u64: Vec<u64> = []
+            f_slate_style_set_set_f_editable_text_style(mut this, arg2, arg2_obj, n2_60, n2_86, arr_1437_u64, mut f.heard)
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#data"], f.heard.thing(this.widget_style_values_pairs_elements_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#num"], "${this.widget_style_values_pairs_elements_data_count}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#max"], "${this.widget_style_values_pairs_elements_data_room}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.widget_style_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.widget_style_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.widget_style_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"], "${this.widget_style_values_pairs_elements_first_free_index}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"], "${this.widget_style_values_pairs_elements_num_free_indices}")
+            f.put(["this.WidgetStyleValues.Pairs.HashSize"], "${this.widget_style_values_pairs_hash_size}")
+            f.give("-")
+        }
+        "FSlateStyleSet::Set<FSearchBoxStyle>" => {
+            let this = Nl_FSlateStyleSet { widget_style_values_pairs_elements_num_free_indices: f.number(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"]).to_i32(), widget_style_values_pairs_elements_data_count: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#num"]).to_i32(), widget_style_values_pairs_elements_data_room: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#max"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_num_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_max_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), widget_style_values_pairs_elements_first_free_index: f.number(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"]).to_i32(), widget_style_values_pairs_hash_size: f.number(["this.WidgetStyleValues.Pairs.HashSize"]).to_i32(), widget_style_values_pairs_elements_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.Data#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FSearchBoxStyle { text_box_style_background_image_focused_image_size_y: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.ImageSize.Y"]), text_box_style_background_image_focused_draw_as: f.number(["arg1*.TextBoxStyle.BackgroundImageFocused.DrawAs"]).to_u8(), text_box_style_background_image_focused_margin_left: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.Margin.Left"]), text_box_style_background_image_focused_margin_top: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.Margin.Top"]), text_box_style_background_image_focused_margin_right: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.Margin.Right"]), text_box_style_background_image_focused_margin_bottom: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.Margin.Bottom"]), text_box_style_background_image_focused_tint_deprecated_r: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.Tint_DEPRECATED.R"]), text_box_style_background_image_focused_tint_deprecated_g: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.Tint_DEPRECATED.G"]), text_box_style_background_image_hovered_tiling: f.number(["arg1*.TextBoxStyle.BackgroundImageHovered.Tiling"]).to_u8(), text_box_style_background_image_hovered_mirroring: f.number(["arg1*.TextBoxStyle.BackgroundImageHovered.Mirroring"]).to_u8(), text_box_style_background_image_hovered_image_type: f.number(["arg1*.TextBoxStyle.BackgroundImageHovered.ImageType"]).to_u8(), text_box_style_background_image_hovered_resource_object: f.thing(["arg1*.TextBoxStyle.BackgroundImageHovered.ResourceObject"]), text_box_style_background_image_hovered_resource_name: f.name(["arg1*.TextBoxStyle.BackgroundImageHovered.ResourceName"]), text_box_style_background_image_hovered_b_is_dynamically_loaded: f.bool(["arg1*.TextBoxStyle.BackgroundImageHovered.bIsDynamicallyLoaded"]), text_box_style_background_image_hovered_b_has_u_object_deprecated: f.bool(["arg1*.TextBoxStyle.BackgroundImageHovered.bHasUObject_DEPRECATED"]), text_box_style_background_image_focused_image_size_x: f.f32(["arg1*.TextBoxStyle.BackgroundImageFocused.ImageSize.X"]), text_box_style_background_image_read_only_tint_deprecated_r: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.R"]), text_box_style_background_image_read_only_tint_deprecated_g: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.G"]), text_box_style_background_image_read_only_tint_deprecated_b: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.B"]), text_box_style_background_image_read_only_tint_deprecated_a: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Tint_DEPRECATED.A"]), text_box_style_background_image_read_only_tint_color_specified_color_r: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.SpecifiedColor.R"]), text_box_style_background_image_read_only_tint_color_specified_color_g: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.SpecifiedColor.G"]), text_box_style_background_image_read_only_tint_color_specified_color_b: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.SpecifiedColor.B"]), text_box_style_background_image_read_only_tint_color_specified_color_a: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.SpecifiedColor.A"]), text_box_style_background_image_focused_b_has_u_object_deprecated: f.bool(["arg1*.TextBoxStyle.BackgroundImageFocused.bHasUObject_DEPRECATED"]), text_box_style_background_image_read_only_image_size_x: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.ImageSize.X"]), text_box_style_background_image_read_only_image_size_y: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.ImageSize.Y"]), text_box_style_background_image_read_only_draw_as: f.number(["arg1*.TextBoxStyle.BackgroundImageReadOnly.DrawAs"]).to_u8(), text_box_style_background_image_read_only_margin_left: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Margin.Left"]), text_box_style_background_image_read_only_margin_top: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Margin.Top"]), text_box_style_background_image_read_only_margin_right: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Margin.Right"]), text_box_style_background_image_read_only_margin_bottom: f.f32(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Margin.Bottom"]), text_box_style_background_image_read_only_tint_color_color_use_rule: f.number(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.ColorUseRule"]).to_u8(), text_box_style_background_image_read_only_tint_color_linked_specified_color_object: f.thing(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.LinkedSpecifiedColor.Object"]), text_box_style_background_image_read_only_tint_color_linked_specified_color_shared_reference_count_referenc_ee9cb97d: f.thing(["arg1*.TextBoxStyle.BackgroundImageReadOnly.TintColor.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]), text_box_style_background_image_read_only_tiling: f.number(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Tiling"]).to_u8(), text_box_style_background_image_read_only_mirroring: f.number(["arg1*.TextBoxStyle.BackgroundImageReadOnly.Mirroring"]).to_u8(), text_box_style_background_image_read_only_image_type: f.number(["arg1*.TextBoxStyle.BackgroundImageReadOnly.ImageType"]).to_u8(), text_box_style_background_image_read_only_resource_object: f.thing(["arg1*.TextBoxStyle.BackgroundImageReadOnly.ResourceObject"]), text_box_style_foreground_color_specified_color_a: f.f32(["arg1*.TextBoxStyle.ForegroundColor.SpecifiedColor.A"]), text_box_style_foreground_color_color_use_rule: f.number(["arg1*.TextBoxStyle.ForegroundColor.ColorUseRule"]).to_u8(), text_box_style_foreground_color_linked_specified_color_object: f.thing(["arg1*.TextBoxStyle.ForegroundColor.LinkedSpecifiedColor.Object"]), text_box_style_foreground_color_linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg1*.TextBoxStyle.ForegroundColor.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]) }
+            let n2_98 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_3521_u64: Vec<u64> = []
+            f_slate_style_set_set_f_search_box_style(mut this, arg2, arg2_obj, n2_98, arr_3521_u64, mut f.heard)
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#data"], f.heard.thing(this.widget_style_values_pairs_elements_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#num"], "${this.widget_style_values_pairs_elements_data_count}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#max"], "${this.widget_style_values_pairs_elements_data_room}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.widget_style_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.widget_style_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.widget_style_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"], "${this.widget_style_values_pairs_elements_first_free_index}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"], "${this.widget_style_values_pairs_elements_num_free_indices}")
+            f.put(["this.WidgetStyleValues.Pairs.HashSize"], "${this.widget_style_values_pairs_hash_size}")
+            f.give("-")
+        }
+        "FSlateTextureAtlas::InitAtlasData" => {
+            let this = Nl_FSlateTextureAtlas { atlas_data_room: f.number(["this.AtlasData#max"]).to_i32(), atlas_height: f.number(["this.AtlasHeight"]).to_u32(), stride: f.number(["this.Stride"]).to_u32(), atlas_width: f.number(["this.AtlasWidth"]).to_u32(), atlas_data_count: f.number(["this.AtlasData#num"]).to_i32(), atlas_data_data: f.number(["this.AtlasData#data"]) }
+            f_slate_texture_atlas_init_atlas_data(mut this, mut f.heard)
+            f.put(["this.AtlasData#data"], f.heard.thing(this.atlas_data_data))
+            f.put(["this.AtlasData#num"], "${this.atlas_data_count}")
+            f.put(["this.AtlasData#max"], "${this.atlas_data_room}")
+            f.put(["this.RootNode"], f.heard.thing(this.root_node))
+            f.give("-")
+        }
+        "FSlateWidgetRun::GetBaseLine" => {
+            let this = Nl_FSlateWidgetRun { info_baseline: f.number(["this.Info.Baseline"]).to_i16() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let given = f_slate_widget_run_get_base_line(this, xmm1, f.heard)
+            f.give("${given}")
+        }
+        "FSlateWindowElementList::QueueDeferredPainting" => {
+            let this = Nl_FSlateWindowElementList { deferred_paint_list_count: f.number(["this.DeferredPaintList#num"]).to_i32(), deferred_paint_list_room: f.number(["this.DeferredPaintList#max"]).to_i32(), deferred_paint_list_data: f.number(["this.DeferredPaintList#data"]) }
+            let arg1 = f.thing(["arg0"])
+            f_slate_window_element_list_queue_deferred_painting(mut this, arg1, mut f.heard)
+            f.put(["this.DeferredPaintList#data"], f.heard.thing(this.deferred_paint_list_data))
+            f.put(["this.DeferredPaintList#num"], "${this.deferred_paint_list_count}")
+            f.put(["this.DeferredPaintList#max"], "${this.deferred_paint_list_room}")
+            f.give("-")
+        }
+        "FSpinBoxStyle::SetForegroundColor" => {
+            let this = Nl_FSpinBoxStyle {  }
+            let given = f_spin_box_style_set_foreground_color(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FTableRowStyle::SetEvenRowBackgroundBrush" => {
+            let this = Nl_FTableRowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_table_row_style_set_even_row_background_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.EvenRowBackgroundBrush.ImageSize.X"], f.heard.f32(this.even_row_background_brush_image_size_x))
+            f.put(["this.EvenRowBackgroundBrush.ImageSize.Y"], f.heard.f32(this.even_row_background_brush_image_size_y))
+            f.put(["this.EvenRowBackgroundBrush.DrawAs"], "${this.even_row_background_brush_draw_as}")
+            f.put(["this.EvenRowBackgroundBrush.Margin.Left"], f.heard.f32(this.even_row_background_brush_margin_left))
+            f.put(["this.EvenRowBackgroundBrush.Margin.Top"], f.heard.f32(this.even_row_background_brush_margin_top))
+            f.put(["this.EvenRowBackgroundBrush.Margin.Right"], f.heard.f32(this.even_row_background_brush_margin_right))
+            f.put(["this.EvenRowBackgroundBrush.Margin.Bottom"], f.heard.f32(this.even_row_background_brush_margin_bottom))
+            f.put(["this.EvenRowBackgroundBrush.Tint_DEPRECATED.R"], f.heard.f32(this.even_row_background_brush_tint_deprecated_r))
+            f.put(["this.EvenRowBackgroundBrush.Tint_DEPRECATED.G"], f.heard.f32(this.even_row_background_brush_tint_deprecated_g))
+            f.put(["this.EvenRowBackgroundBrush.Tint_DEPRECATED.B"], f.heard.f32(this.even_row_background_brush_tint_deprecated_b))
+            f.put(["this.EvenRowBackgroundBrush.Tint_DEPRECATED.A"], f.heard.f32(this.even_row_background_brush_tint_deprecated_a))
+            f.put(["this.EvenRowBackgroundBrush.Tiling"], "${this.even_row_background_brush_tiling}")
+            f.put(["this.EvenRowBackgroundBrush.Mirroring"], "${this.even_row_background_brush_mirroring}")
+            f.put(["this.EvenRowBackgroundBrush.ImageType"], "${this.even_row_background_brush_image_type}")
+            f.put(["this.EvenRowBackgroundBrush.ResourceObject"], f.heard.thing(this.even_row_background_brush_resource_object))
+            f.put(["this.EvenRowBackgroundBrush.ResourceName"], f.heard.name(this.even_row_background_brush_resource_name))
+            f.put(["this.EvenRowBackgroundBrush.bIsDynamicallyLoaded"], if this.even_row_background_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.EvenRowBackgroundBrush.bHasUObject_DEPRECATED"], if this.even_row_background_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FTextLayout::ClearRunRenderers" => {
+            let this = Nl_FTextLayout {  }
+            f_text_layout_clear_run_renderers(this, f.heard)
+            f.give("-")
+        }
+        "FTextLayout::EndLineLayout" => {
+            let this = Nl_FTextLayout {  }
+            f_text_layout_end_line_layout(this, f.heard)
+            f.give("-")
+        }
+        "FTextLayout::SetVisibleRegion" => {
+            let this = Nl_FTextLayout { view_size_x: f.f32(["this.ViewSize.X"]), view_size_y: f.f32(["this.ViewSize.Y"]), justification: f.number(["this.Justification"]).to_u32(), center_vertically: f.bool(["this.CenterVertically"]), dirty_flags: f.number(["this.DirtyFlags"]).to_u8(), scroll_offset_x: f.f32(["this.ScrollOffset.X"]), scroll_offset_y: f.f32(["this.ScrollOffset.Y"]) }
+            let arg1_obj = Nl_FVector2D { x: f.f32(["arg0*.X"]), y: f.f32(["arg0*.Y"]) }
+            let arg2_obj = Nl_FVector2D { x: f.f32(["arg1*.X"]), y: f.f32(["arg1*.Y"]) }
+            f_text_layout_set_visible_region(mut this, arg1_obj, arg2_obj, f.heard)
+            f.put(["this.DirtyFlags"], "${this.dirty_flags}")
+            f.put(["this.ViewSize.X"], f.heard.f32(this.view_size_x))
+            f.put(["this.ViewSize.Y"], f.heard.f32(this.view_size_y))
+            f.put(["this.ScrollOffset.X"], f.heard.f32(this.scroll_offset_x))
+            f.put(["this.ScrollOffset.Y"], f.heard.f32(this.scroll_offset_y))
+            f.give("-")
+        }
+        "FUMGDragDropOp::IsOfTypeImpl" => {
+            let this = Nl_FUMGDragDropOp {  }
+            let given = fumg_drag_drop_op_is_of_type_impl(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FWindowStyle::SetBackgroundBrush" => {
+            let this = Nl_FWindowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_window_style_set_background_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.BackgroundBrush.ImageSize.X"], f.heard.f32(this.background_brush_image_size_x))
+            f.put(["this.BackgroundBrush.ImageSize.Y"], f.heard.f32(this.background_brush_image_size_y))
+            f.put(["this.BackgroundBrush.DrawAs"], "${this.background_brush_draw_as}")
+            f.put(["this.BackgroundBrush.Margin.Left"], f.heard.f32(this.background_brush_margin_left))
+            f.put(["this.BackgroundBrush.Margin.Top"], f.heard.f32(this.background_brush_margin_top))
+            f.put(["this.BackgroundBrush.Margin.Right"], f.heard.f32(this.background_brush_margin_right))
+            f.put(["this.BackgroundBrush.Margin.Bottom"], f.heard.f32(this.background_brush_margin_bottom))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.R"], f.heard.f32(this.background_brush_tint_deprecated_r))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.G"], f.heard.f32(this.background_brush_tint_deprecated_g))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.B"], f.heard.f32(this.background_brush_tint_deprecated_b))
+            f.put(["this.BackgroundBrush.Tint_DEPRECATED.A"], f.heard.f32(this.background_brush_tint_deprecated_a))
+            f.put(["this.BackgroundBrush.Tiling"], "${this.background_brush_tiling}")
+            f.put(["this.BackgroundBrush.Mirroring"], "${this.background_brush_mirroring}")
+            f.put(["this.BackgroundBrush.ImageType"], "${this.background_brush_image_type}")
+            f.put(["this.BackgroundBrush.ResourceObject"], f.heard.thing(this.background_brush_resource_object))
+            f.put(["this.BackgroundBrush.ResourceName"], f.heard.name(this.background_brush_resource_name))
+            f.put(["this.BackgroundBrush.bIsDynamicallyLoaded"], if this.background_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.BackgroundBrush.bHasUObject_DEPRECATED"], if this.background_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FWindowStyle::SetOutlineColor" => {
+            let this = Nl_FWindowStyle {  }
+            let given = f_window_style_set_outline_color(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FWindowsApplication::MakeWindow" => {
+            let this = Nl_FWindowsApplication {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_windows_application_make_window(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FWindowsApplication::SetMessageHandler" => {
+            let this = Nl_FWindowsApplication { message_handler_shared_reference_count_reference_controller: f.thing(["this.MessageHandler.SharedReferenceCount.ReferenceController"]), x_input_object: f.thing(["this.XInput.Object"]), external_input_devices_count: f.number(["this.ExternalInputDevices#num"]).to_i32(), cursor_object: f.number(["this.Cursor.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_4 = Nl_XInputInterface {}
+            let n15_5 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_windows_application_set_message_handler(mut this, arg1, n1_0, n1_4, n15_5, mut f.heard)
+            f.put(["this.MessageHandler.Object"], f.heard.thing(this.message_handler_object))
+            f.put(["this.MessageHandler.SharedReferenceCount.ReferenceController"], f.heard.thing(this.message_handler_shared_reference_count_reference_controller))
+            f.give("-")
+        }
+        "FWindowsWindow::AddRef" => {
+            let this = Nl_FWindowsWindow { owning_application: f.thing(["this.OwningApplication"]) }
+            let given = f_windows_window_add_ref(this, f.heard)
+            f.give("${given}")
+        }
+        "SBorder::FArguments::BorderImage<SCustomButtonWidget>" => {
+            let this = Nl_SBorder_FArguments {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_SCustomButtonWidget { weak_this_weak_reference_count_reference_controller: f.thing(["arg0*.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            let n2_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_border_f_arguments_border_image_s_custom_button_widget(mut this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.put(["this._BorderImage.Value"], f.heard.thing(this.border_image_value))
+            f.put(["this._BorderImage.Getter.DelegateInstance"], f.heard.thing(this.border_image_getter_delegate_instance))
+            f.put(["this._BorderImage.bIsSet"], if this.border_image_b_is_set { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "SMultiLineEditableText::OnPaint" => {
+            let this = Nl_SMultiLineEditableText { weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]), text_layout_object: f.thing(["this.TextLayout.Object"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg6 = f.number(["arg5"])
+            let arg2_obj = Nl_FGeometry { size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), absolute_position_x: f.f32(["arg1*.AbsolutePosition.X"]), scale: f.f32(["arg1*.Scale"]), absolute_position_y: f.f32(["arg1*.AbsolutePosition.Y"]) }
+            let n1_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_multi_line_editable_text_on_paint(mut this, arg2, arg3, arg6, arg2_obj, n1_8, mut f.heard)
+            f.put(["this.CachedSize.X"], f.heard.f32(this.cached_size_x))
+            f.put(["this.CachedSize.Y"], f.heard.f32(this.cached_size_y))
+            f.give("${given}")
+        }
+        "SObjectWidget::OnMouseMove" => {
+            let this = Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_mouse_move(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnTouchStarted" => {
+            let this = Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_touch_started(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SRichTextBlock::SetJustification" => {
+            let this = Nl_SRichTextBlock { weak_this_object: f.number(["this.WeakThis.Object"]), weak_this_weak_reference_count_reference_controller: f.number(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            s_rich_text_block_set_justification(mut this, f.heard)
+            f.put(["this.Justification.Value"], "${this.justification_value}")
+            f.put(["this.Justification.Getter.DelegateInstance"], f.heard.thing(this.justification_getter_delegate_instance))
+            f.put(["this.Justification.bIsSet"], if this.justification_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SScrollBox::OnMouseMove" => {
+            let this = Nl_SScrollBox { weak_this_object: f.number(["this.WeakThis.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]) }
+            let n4_0 = Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arr_299 = Nl_FSetElementId {}
+            let arg1_obj = Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let given = s_scroll_box_on_mouse_move(this, arg1, arg3_obj, n4_0, arr_299, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "SSlider::OnPaint" => {
+            let this = Nl_SSlider { orientation: f.number(["this.Orientation"]).to_u32(), style: f.thing(["this.Style"]), locked_attribute_value: f.bool(["this.LockedAttribute.Value"]), slider_bar_color_getter_delegate_instance: f.thing(["this.SliderBarColor.Getter.DelegateInstance"]), slider_bar_color_value_color_use_rule: f.number(["this.SliderBarColor.Value.ColorUseRule"]).to_u8(), slider_bar_color_value_linked_specified_color_object: f.thing(["this.SliderBarColor.Value.LinkedSpecifiedColor.Object"]) }
+            let arg6 = f.number(["arg5"])
+            let arg2_obj = Nl_FGeometry { scale: f.f32(["arg1*.Scale"]), absolute_position_x: f.f32(["arg1*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg1*.AbsolutePosition.Y"]), size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), accumulated_render_transform_trans_y: f.f32(["arg1*.AccumulatedRenderTransform.Trans.Y"]), position_x: f.f32(["arg1*.Position.X"]), position_y: f.f32(["arg1*.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg1*.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg1*.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg1*.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg1*.AccumulatedRenderTransform.M.M.3"]) }
+            let arg3_obj = Nl_FSlateRect { top: f.f32(["arg2*.Top"]), left: f.f32(["arg2*.Left"]), right: f.f32(["arg2*.Right"]), bottom: f.f32(["arg2*.Bottom"]) }
+            let arg7 = f.thing(["arg6"])
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = Nl_FSlateWindowElementList {}
+            let given = s_slider_on_paint(this, arg6, arg2_obj, arg3_obj, arg7, arg5, arg5_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "SSpinBox<float>::OnMouseButtonDown" => {
+            let this = Nl_SSpinBox_float { distance_dragged: f.f32(["this.DistanceDragged"]), pre_drag_value: f.f64(["this.PreDragValue"]), internal_value: f.f64(["this.InternalValue"]), cached_mouse_position_b_is_set: f.bool(["this.CachedMousePosition.bIsSet"]), cached_mouse_position_value_padding_pad_0: f.number(["this.CachedMousePosition.Value.Padding.Pad.0"]).to_u8(), cached_mouse_position_value_padding_pad_1: f.number(["this.CachedMousePosition.Value.Padding.Pad.1"]).to_u8(), cached_mouse_position_value_padding_pad_2: f.number(["this.CachedMousePosition.Value.Padding.Pad.2"]).to_u8(), cached_mouse_position_value_padding_pad_3: f.number(["this.CachedMousePosition.Value.Padding.Pad.3"]).to_u8(), cached_mouse_position_value_padding_pad_4: f.number(["this.CachedMousePosition.Value.Padding.Pad.4"]).to_u8(), cached_mouse_position_value_padding_pad_5: f.number(["this.CachedMousePosition.Value.Padding.Pad.5"]).to_u8(), cached_mouse_position_value_padding_pad_6: f.number(["this.CachedMousePosition.Value.Padding.Pad.6"]).to_u8(), cached_mouse_position_value_padding_pad_7: f.number(["this.CachedMousePosition.Value.Padding.Pad.7"]).to_u8(), weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = Nl_FPointerEvent { effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg2.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), effecting_button_key_name: f.name(["arg2.EffectingButton.KeyName"]), screen_space_position_x: f.f32(["arg2.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg2.ScreenSpacePosition.Y"]) }
+            let n4_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_9 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_spin_box_float_on_mouse_button_down(mut this, arg1, arg3_obj, n4_0, n1_9, mut f.heard)
+            f.put(["this.DistanceDragged"], f.heard.f32(this.distance_dragged))
+            f.put(["this.CachedMousePosition.bIsSet"], if this.cached_mouse_position_b_is_set { "T" } else { "F" })
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.0"], "${this.cached_mouse_position_value_padding_pad_0}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.1"], "${this.cached_mouse_position_value_padding_pad_1}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.2"], "${this.cached_mouse_position_value_padding_pad_2}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.3"], "${this.cached_mouse_position_value_padding_pad_3}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.4"], "${this.cached_mouse_position_value_padding_pad_4}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.5"], "${this.cached_mouse_position_value_padding_pad_5}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.6"], "${this.cached_mouse_position_value_padding_pad_6}")
+            f.put(["this.CachedMousePosition.Value.Padding.Pad.7"], "${this.cached_mouse_position_value_padding_pad_7}")
+            f.put(["this.PreDragValue"], f.heard.f64(this.pre_drag_value))
+            f.give("${given}")
+        }
+        "STableViewBase::OnMouseWheel" => {
+            let this = Nl_STableViewBase {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_table_view_base_on_mouse_wheel(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "STextBlock::SetColorAndOpacity" => {
+            let this = Nl_STextBlock { user_data: f.number(["this.UserData"]), u_widget_pointer_object_index: f.number(["this.UWidgetPointer.ObjectIndex"]).to_i32() }
+            s_text_block_set_color_and_opacity(mut this, f.heard)
+            f.put(["this.ColorAndOpacity.Getter.DelegateInstance"], f.heard.thing(this.color_and_opacity_getter_delegate_instance))
+            f.put(["this.ColorAndOpacity.bIsSet"], if this.color_and_opacity_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SToolTip::FArguments::Text_Local::PassThroughAttribute" => {
+            let this = Nl_SToolTip_FArguments_Text_Local {  }
+            let arg1 = f.number(["arg1"])
+            let arg1_obj = Nl_TAttribute_FString {}
+            let heap3 = Nl_FTextHistory_Base {}
+            let n18_3 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_tool_tip_f_arguments_text_local_pass_through_attribute(this, arg1, arg1_obj, heap3, n18_3, mut f.heard)
+            f.give("${given}")
+        }
+        "SViewport::OnKeyboardFocusReceived" => {
+            let this = Nl_SViewport { widget_to_focus_on_activate_object: f.thing(["this.WidgetToFocusOnActivate.Object"]), widget_to_focus_on_activate_weak_reference_count_reference_controller: f.thing(["this.WidgetToFocusOnActivate.WeakReferenceCount.ReferenceController"]), viewport_interface_object: f.thing(["this.ViewportInterface.Object"]), viewport_interface_weak_reference_count_reference_controller: f.thing(["this.ViewportInterface.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_13 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg3_obj = Nl_FKeyboardFocusEvent { cause: f.number(["arg2.Cause"]).to_u32() }
+            let arg1_obj = Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let given = s_viewport_on_keyboard_focus_received(this, arg1, n1_1, n1_13, arg3_obj, arg1_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "SWidget::SetClipChildren" => {
+            let this = Nl_SWidget { weak_this_object: f.number(["this.WeakThis.Object"]), weak_this_weak_reference_count_reference_controller: f.number(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            s_widget_set_clip_children(mut this, f.heard)
+            f.put(["this.ClipChildren.Value"], if this.clip_children_value { "T" } else { "F" })
+            f.put(["this.ClipChildren.Getter.DelegateInstance"], f.heard.thing(this.clip_children_getter_delegate_instance))
+            f.put(["this.ClipChildren.bIsSet"], if this.clip_children_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SWindowTitleBar::GetCloseImage" => {
+            let this = Nl_SWindowTitleBar { owner_window_ptr_weak_reference_count_reference_controller: f.thing(["this.OwnerWindowPtr.WeakReferenceCount.ReferenceController"]), owner_window_ptr_object: f.thing(["this.OwnerWindowPtr.Object"]), style: f.thing(["this.Style"]), close_button_object: f.thing(["this.CloseButton.Object"]) }
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_5 = Nl_SButton {}
+            let n1_2 = Nl_SWindow {}
+            let n14_3 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_window_title_bar_get_close_image(this, n1_0, n1_5, n1_2, n14_3, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "SWindowTitleBar::HandleWindowTitleText" => {
+            let this = Nl_SWindowTitleBar { owner_window_ptr_weak_reference_count_reference_controller: f.thing(["this.OwnerWindowPtr.WeakReferenceCount.ReferenceController"]), owner_window_ptr_object: f.thing(["this.OwnerWindowPtr.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_2 = Nl_SWindow {}
+            let given = s_window_title_bar_handle_window_title_text(this, arg1, n1_0, n1_2, mut f.heard)
+            f.give("${given}")
+        }
+        "UBorder::HandleMouseDoubleClick" => {
+            let this = Nl_UBorder { on_mouse_double_click_event_function_name: f.number(["this.OnMouseDoubleClickEvent.FunctionName"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = u_border_handle_mouse_double_click(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UButtonSlot::SetPadding" => {
+            let this = Nl_UButtonSlot { button_object: f.thing(["this.Button.Object"]) }
+            let arg1_obj = Nl_FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            u_button_slot_set_padding(mut this, arg1_obj, mut f.heard)
+            f.put(["this.Padding.Left"], f.heard.f32(this.padding_left))
+            f.put(["this.Padding.Top"], f.heard.f32(this.padding_top))
+            f.put(["this.Padding.Right"], f.heard.f32(this.padding_right))
+            f.put(["this.Padding.Bottom"], f.heard.f32(this.padding_bottom))
+            f.give("-")
+        }
+        "UComboBox::HandleGenerateWidget" => {
+            let this = Nl_UComboBox { on_generate_widget_event_function_name: f.number(["this.OnGenerateWidgetEvent.FunctionName"]), name: f.number(["this.Name"]) }
+            let arg2 = f.number(["arg1"])
+            let heap4 = Nl_FTextHistory_Base {}
+            let n25_3 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = u_combo_box_handle_generate_widget(this, arg2, heap4, n25_3, mut f.heard)
+            f.give("${given}")
+        }
+        "UContextMenuItem::RebuildWidget" => {
+            let this = Nl_UContextMenuItem { widget_tree: f.thing(["this.WidgetTree"]), submenu_menu_anchor_name: f.number(["this.SubmenuMenuAnchorName"]), submenu_indicator_name: f.number(["this.SubmenuIndicatorName"]), shortcut_key_widget_name: f.number(["this.ShortcutKeyWidgetName"]), switch_name: f.number(["this.SwitchName"]), switch_container_name: f.number(["this.SwitchContainerName"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_UWidgetTree {}
+            let n15_1 = Nl_UPanelWidget {}
+            let given = u_context_menu_item_rebuild_widget(mut this, arg1, n1_0, n15_1, mut f.heard)
+            f.put(["this.SubmenuAnchor"], f.heard.thing(this.submenu_anchor))
+            f.put(["this.LabelTextBlock"], f.heard.thing(this.label_text_block))
+            f.put(["this.SubmenuIndicator"], f.heard.thing(this.submenu_indicator))
+            f.put(["this.Button"], f.heard.thing(this.button))
+            f.put(["this.ShortcutKeyWidget"], f.heard.thing(this.shortcut_key_widget))
+            f.put(["this.Switch"], f.heard.thing(this.switch))
+            f.put(["this.SwitchContainer"], f.heard.thing(this.switch_container))
+            f.give("${given}")
+        }
+        "UContextMenuItem_Spinner::RefreshButtons" => {
+            let this = Nl_UContextMenuItem_Spinner { decrease_button_widget: f.thing(["this.DecreaseButtonWidget"]), min_value: f.number(["this.MinValue"]).to_i32(), value: f.number(["this.Value"]).to_i32(), increase_button_widget: f.thing(["this.IncreaseButtonWidget"]), max_value: f.number(["this.MaxValue"]).to_i32() }
+            u_context_menu_item_spinner_refresh_buttons(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s2_widget_0_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UCustomCanvasWidget::DrawWidget#1" => {
+            let this = Nl_UCustomCanvasWidget {  }
+            u_custom_canvas_widget_draw_widget_1(this, f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

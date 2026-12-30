@@ -1,0 +1,571 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_particles".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_particles_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FComposableFloatDistribution::ScaleByConstant" => {
+            let this = Nl_FComposableFloatDistribution {  }
+            f_composable_float_distribution_scale_by_constant(this, mut f.heard)
+            f.give("-")
+        }
+        "FDistributionHelpers::RestoreDefaultConstant<UDistributionFloatConstant,float>" => {
+            let this = Nl_FDistributionHelpers { class: f.thing(["this.Class"]), name: f.number(["this.Name"]) }
+            let arg1 = f.thing(["arg1"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let e_28_4294967295 = Nl_FNameEntry {}
+            let e_19_4294967295 = Nl_FNameEntry {}
+            let e_29_4294967295 = Nl_FNameEntry {}
+            let arr_7277_u64: Vec<u64> = []
+            let arr_4510_u64: Vec<u64> = []
+            let arr_7279_u64: Vec<u64> = []
+            let given = f_distribution_helpers_restore_default_constant_u_distribution_float_constant_float(this, arg1, xmm2, e_28_4294967295, e_19_4294967295, e_29_4294967295, arr_7277_u64, arr_4510_u64, arr_7279_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FDynamicAnimTrailEmitterData::RenderDebug" => {
+            let this = Nl_FDynamicAnimTrailEmitterData {  }
+            f_dynamic_anim_trail_emitter_data_render_debug(this, f.heard)
+            f.give("-")
+        }
+        "FDynamicBeam2EmitterData::GetIndexAllocInfo" => {
+            let this = Nl_FDynamicBeam2EmitterData {  }
+            f_dynamic_beam2_emitter_data_get_index_alloc_info(this, f.heard)
+            f.give("-")
+        }
+        "FDynamicSpriteEmitterData::GetVertexAndIndexData" => {
+            let this = Nl_FDynamicSpriteEmitterData { source_b_use_local_space: f.bool(["this.Source.bUseLocalSpace"]) }
+            let arg6 = f.thing(["arg5"])
+            let given = f_dynamic_sprite_emitter_data_get_vertex_and_index_data(this, arg6, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FDynamicSpriteEmitterDataBase::DoBufferFill" => {
+            let this = Nl_FDynamicSpriteEmitterDataBase {  }
+            f_dynamic_sprite_emitter_data_base_do_buffer_fill(this, f.heard)
+            f.give("-")
+        }
+        "FDynamicTrailsEmitterData::DoBufferFill" => {
+            let this = Nl_FDynamicTrailsEmitterData {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FAsyncBufferFillData { vertex_count: f.number(["arg0*.VertexCount"]).to_i32(), index_count: f.number(["arg0*.IndexCount"]).to_i32(), vertex_data: f.thing(["arg0*.VertexData"]), index_data: f.thing(["arg0*.IndexData"]) }
+            f_dynamic_trails_emitter_data_do_buffer_fill(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FMeshParticleVertexFactory::SetDynamicParameterBuffer" => {
+            let this = Nl_FMeshParticleVertexFactory {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            f_mesh_particle_vertex_factory_set_dynamic_parameter_buffer(mut this, arg1, arg2, arg3, mut f.heard)
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.0"], "${this.streams_allocator_instance_inline_data_1_padding_pad_0}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.1"], "${this.streams_allocator_instance_inline_data_1_padding_pad_1}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.2"], "${this.streams_allocator_instance_inline_data_1_padding_pad_2}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.3"], "${this.streams_allocator_instance_inline_data_1_padding_pad_3}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.4"], "${this.streams_allocator_instance_inline_data_1_padding_pad_4}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.5"], "${this.streams_allocator_instance_inline_data_1_padding_pad_5}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.6"], "${this.streams_allocator_instance_inline_data_1_padding_pad_6}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.7"], "${this.streams_allocator_instance_inline_data_1_padding_pad_7}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.8"], "${this.streams_allocator_instance_inline_data_1_padding_pad_8}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.9"], "${this.streams_allocator_instance_inline_data_1_padding_pad_9}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.10"], "${this.streams_allocator_instance_inline_data_1_padding_pad_10}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.11"], "${this.streams_allocator_instance_inline_data_1_padding_pad_11}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.12"], "${this.streams_allocator_instance_inline_data_1_padding_pad_12}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.13"], "${this.streams_allocator_instance_inline_data_1_padding_pad_13}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.14"], "${this.streams_allocator_instance_inline_data_1_padding_pad_14}")
+            f.put(["this.Streams.AllocatorInstance.InlineData.1.Padding.Pad.15"], "${this.streams_allocator_instance_inline_data_1_padding_pad_15}")
+            f.give("-")
+        }
+        "FParticleAnimTrailEmitterInstance::GetReplayData" => {
+            let this = Nl_FParticleAnimTrailEmitterInstance { active_particles: f.number(["this.ActiveParticles"]).to_i32(), sprite_template: f.thing(["this.SpriteTemplate"]), current_lod_level: f.thing(["this.CurrentLODLevel"]), vertex_count: f.number(["this.VertexCount"]).to_i32(), triangle_count: f.number(["this.TriangleCount"]).to_i32(), head_only_particles: f.number(["this.HeadOnlyParticles"]).to_i32(), trail_count: f.number(["this.TrailCount"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), module_axis_lock: f.thing(["this.Module_AxisLock"]), module_offset_map_pairs_hash_size: f.number(["this.ModuleOffsetMap.Pairs.HashSize"]).to_i32(), module_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_offset_map_pairs_elements_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Elements.Data#data"]) }
+            let n1_1 = Nl_UParticleSpriteEmitter {}
+            let n15_3 = Nl_UParticleLODLevel {}
+            let n16_4 = Nl_UParticleLODLevel {}
+            let n1_20 = Nl_UParticleLODLevel {}
+            let heap0 = Nl_FDynamicTrailsEmitterReplayData {}
+            let n1_56 = Nl_UParticleModuleOrientationAxisLock {}
+            let arr_1305_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_1347_u32: Vec<u32> = []
+            let given = f_particle_anim_trail_emitter_instance_get_replay_data(mut this, n1_1, n15_3, n16_4, n1_20, heap0, n1_56, arr_1305_u64, arr_3_u32, arr_1347_u32, mut f.heard)
+            f.put(["this.VertexCount"], "${this.vertex_count}")
+            f.put(["this.TriangleCount"], "${this.triangle_count}")
+            f.put(["this.TrailCount"], "${this.trail_count}")
+            f.put(["this.HeadOnlyParticles"], "${this.head_only_particles}")
+            f.give(f.heard.thing(given))
+        }
+        "FParticleAnimTrailEmitterInstance::UpdateBoundingBox" => {
+            let this = Nl_FParticleAnimTrailEmitterInstance { component: f.thing(["this.Component"]), active_particles: f.number(["this.ActiveParticles"]).to_i32(), particle_bounding_box_max_y: f.f32(["this.ParticleBoundingBox.Max.Y"]), particle_bounding_box_min_y: f.f32(["this.ParticleBoundingBox.Min.Y"]), particle_bounding_box_max_x: f.f32(["this.ParticleBoundingBox.Max.X"]), particle_bounding_box_min_x: f.f32(["this.ParticleBoundingBox.Min.X"]), particle_bounding_box_max_z: f.f32(["this.ParticleBoundingBox.Max.Z"]), particle_bounding_box_min_z: f.f32(["this.ParticleBoundingBox.Min.Z"]), particle_bounding_box_is_valid: f.number(["this.ParticleBoundingBox.IsValid"]).to_u8() }
+            let n1_0 = Nl_UParticleSystemComponent {}
+            let n13_2 = Nl_UParticleSystem {}
+            let n17_8 = Nl_UParticleModuleRequired {}
+            f_particle_anim_trail_emitter_instance_update_bounding_box(this, n1_0, n13_2, n17_8, mut f.heard)
+            f.give("-")
+        }
+        "FParticleBeam2EmitterInstance::Init" => {
+            let this = Nl_FParticleBeam2EmitterInstance { lod_beam_type_data_room: f.number(["this.LOD_BeamTypeData#max"]).to_i32(), lod_beam_type_data_data: f.number(["this.LOD_BeamTypeData#data"]), lod_beam_module_source_room: f.number(["this.LOD_BeamModule_Source#max"]).to_i32(), lod_beam_module_source_data: f.number(["this.LOD_BeamModule_Source#data"]), lod_beam_module_target_room: f.number(["this.LOD_BeamModule_Target#max"]).to_i32(), lod_beam_module_target_data: f.number(["this.LOD_BeamModule_Target#data"]), lod_beam_module_noise_room: f.number(["this.LOD_BeamModule_Noise#max"]).to_i32(), lod_beam_module_noise_data: f.number(["this.LOD_BeamModule_Noise#data"]), lod_beam_module_source_modifier_room: f.number(["this.LOD_BeamModule_SourceModifier#max"]).to_i32(), lod_beam_module_source_modifier_data: f.number(["this.LOD_BeamModule_SourceModifier#data"]), lod_beam_module_target_modifier_room: f.number(["this.LOD_BeamModule_TargetModifier#max"]).to_i32(), lod_beam_module_target_modifier_data: f.number(["this.LOD_BeamModule_TargetModifier#data"]), b_requires_sorting: f.bool(["this.bRequiresSorting"]), b_halt_spawning: f.bool(["this.bHaltSpawning"]), b_ignore_component_scale: f.bool(["this.bIgnoreComponentScale"]), b_is_beam: f.bool(["this.bIsBeam"]), instance_data: f.thing(["this.InstanceData"]), instance_payload_size: f.number(["this.InstancePayloadSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["this.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), component: f.thing(["this.Component"]), particle_data: f.thing(["this.ParticleData"]), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), particle_indices: f.number(["this.ParticleIndices"]), burst_fired_count: f.number(["this.BurstFired#num"]).to_i32(), burst_fired_room: f.number(["this.BurstFired#max"]).to_i32(), burst_fired_data: f.number(["this.BurstFired#data"]), module_offset_map_pairs_hash_size: f.number(["this.ModuleOffsetMap.Pairs.HashSize"]).to_i32(), module_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Hash.SecondaryData.Data"]), sprite_template: f.thing(["this.SpriteTemplate"]), lod_beam_type_data_count: f.number(["this.LOD_BeamTypeData#num"]).to_i32(), module_offset_map_pairs_elements_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Elements.Data#data"]), beam_module_source_modifier_offset: f.number(["this.BeamModule_SourceModifier_Offset"]).to_i32(), beam_module_target_modifier_offset: f.number(["this.BeamModule_TargetModifier_Offset"]).to_i32() }
+            let n1_0 = Nl_UParticleSpriteEmitter {}
+            let n34_27 = Nl_UParticleModuleRequired {}
+            let arr_3900 = Nl_TSetElement_TPair_UParticleModule_unsigned_int {}
+            let n1_64 = Nl_UParticleSystemComponent {}
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let n1_26 = Nl_UParticleLODLevel {}
+            let engine = Nl_UEngine { max_particle_resize: f.number(["engine.MaxParticleResize"]).to_i32() }
+            let n13_14 = Nl_UParticleLODLevel {}
+            let n22_15 = Nl_UParticleLODLevel {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_11472_u32: Vec<u32> = []
+            f_particle_beam2_emitter_instance_init(mut this, n1_0, n34_27, arr_3900, n1_64, world, n1_26, engine, n13_14, n22_15, arr_3_u32, arr_11472_u32, mut f.heard)
+            f.put(["this.TypeDataOffset"], "${this.type_data_offset}")
+            f.put(["this.SubUVDataOffset"], "${this.sub_uv_data_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.Location.X"], f.heard.f32(this.location_x))
+            f.put(["this.Location.Y"], f.heard.f32(this.location_y))
+            f.put(["this.Location.Z"], f.heard.f32(this.location_z))
+            f.put(["this.EmitterToSimulation.M.0"], f.heard.f32(this.emitter_to_simulation_m_0))
+            f.put(["this.EmitterToSimulation.M.1"], f.heard.f32(this.emitter_to_simulation_m_1))
+            f.give("-")
+        }
+        "FParticleEmitterInstance::PostSpawn" => {
+            let this = Nl_FParticleEmitterInstance { particle_counter: f.number(["this.ParticleCounter"]).to_u32() }
+            f_particle_emitter_instance_post_spawn(mut this, mut f.heard)
+            f.put(["this.ParticleCounter"], "${this.particle_counter}")
+            f.give("-")
+        }
+        "FParticleMeshEmitterInstance::FillReplayData" => {
+            let this = Nl_FParticleMeshEmitterInstance { sprite_template: f.thing(["this.SpriteTemplate"]), active_particles: f.number(["this.ActiveParticles"]).to_i32(), current_lod_level: f.thing(["this.CurrentLODLevel"]), current_material: f.thing(["this.CurrentMaterial"]), component: f.thing(["this.Component"]), b_ignore_component_scale: f.bool(["this.bIgnoreComponentScale"]), module_axis_lock: f.thing(["this.Module_AxisLock"]), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), module_offset_map_pairs_hash_size: f.number(["this.ModuleOffsetMap.Pairs.HashSize"]).to_i32(), module_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_offset_map_pairs_elements_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_2 = Nl_UParticleLODLevel {}
+            let n13_21 = Nl_UParticleModuleRequired {}
+            let n1_77 = Nl_UParticleModuleTypeDataMesh {}
+            let n1_41 = Nl_UParticleModuleOrientationAxisLock {}
+            let arg1_obj = Nl_FDynamicEmitterReplayDataBase { particle_data_room: f.number(["arg0*.ParticleData#max"]).to_i32(), particle_data_data: f.thing(["arg0*.ParticleData#data"]), particle_indices_room: f.number(["arg0*.ParticleIndices#max"]).to_i32(), particle_indices_data: f.thing(["arg0*.ParticleIndices#data"]) }
+            let n1_0 = Nl_UParticleSpriteEmitter {}
+            let n21_53 = Nl_UParticleLODLevel {}
+            let n23_54 = Nl_UParticleLODLevel {}
+            let arr_1186_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_1229_u32: Vec<u32> = []
+            let given = f_particle_mesh_emitter_instance_fill_replay_data(this, arg1, n1_2, n13_21, n1_77, n1_41, arg1_obj, n1_0, n21_53, n23_54, arr_1186_u64, arr_3_u32, arr_1229_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FParticleMeshEmitterInstance::InitParameters" => {
+            let this = Nl_FParticleMeshEmitterInstance { emitter_durations_count: f.number(["this.EmitterDurations#num"]).to_i32(), emitter_durations_room: f.number(["this.EmitterDurations#max"]).to_i32(), emitter_durations_data: f.number(["this.EmitterDurations#data"]), current_lod_level_index: f.number(["this.CurrentLODLevelIndex"]).to_i32(), emitter_duration: f.f32(["this.EmitterDuration"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = Nl_UParticleEmitter { lod_levels_count: f.number(["arg0*.LODLevels#num"]).to_i32() }
+            let n15_6 = Nl_UParticleLODLevel {}
+            let n16_8 = Nl_UParticleModuleRequired {}
+            let arr_252_u32: Vec<u32> = []
+            let arr_666_u32: Vec<u32> = []
+            f_particle_mesh_emitter_instance_init_parameters(mut this, arg1, arg2, arg1_obj, n15_6, n16_8, arr_252_u32, arr_666_u32, mut f.heard)
+            f.put(["this.SpriteTemplate"], f.heard.thing(this.sprite_template))
+            f.put(["this.Component"], f.heard.thing(this.component))
+            f.put(["this.EmitterDuration"], f.heard.f32(this.emitter_duration))
+            f.put(["this.EmitterDurations#data"], f.heard.thing(this.emitter_durations_data))
+            f.put(["this.EmitterDurations#num"], "${this.emitter_durations_count}")
+            f.put(["this.EmitterDurations#max"], "${this.emitter_durations_room}")
+            f.put(["this.MeshTypeData"], f.heard.thing(this.mesh_type_data))
+            f.put(["this.MeshRotationActive"], if this.mesh_rotation_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "FParticleRibbonEmitterInstance::FillReplayData" => {
+            let this = Nl_FParticleRibbonEmitterInstance { active_particles: f.number(["this.ActiveParticles"]).to_i32(), sprite_template: f.thing(["this.SpriteTemplate"]), current_lod_level: f.thing(["this.CurrentLODLevel"]), vertex_count: f.number(["this.VertexCount"]).to_i32(), triangle_count: f.number(["this.TriangleCount"]).to_i32(), head_only_particles: f.number(["this.HeadOnlyParticles"]).to_i32(), trail_count: f.number(["this.TrailCount"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data: f.thing(["this.ParticleData"]), module_axis_lock: f.thing(["this.Module_AxisLock"]), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), camera_payload_offset: f.number(["this.CameraPayloadOffset"]).to_i32(), sub_uv_data_offset: f.number(["this.SubUVDataOffset"]).to_i32(), particle_indices: f.thing(["this.ParticleIndices"]), module_offset_map_pairs_hash_size: f.number(["this.ModuleOffsetMap.Pairs.HashSize"]).to_i32(), module_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_offset_map_pairs_elements_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_UParticleSpriteEmitter {}
+            let n13_3 = Nl_UParticleLODLevel {}
+            let n14_4 = Nl_UParticleLODLevel {}
+            let n1_17 = Nl_UParticleLODLevel {}
+            let arg1_obj = Nl_FDynamicEmitterReplayDataBase { particle_data_room: f.number(["arg0*.ParticleData#max"]).to_i32(), particle_data_data: f.thing(["arg0*.ParticleData#data"]), particle_data_count: f.number(["arg0*.ParticleData#num"]).to_i32(), particle_indices_data: f.thing(["arg0*.ParticleIndices#data"]), particle_indices_room: f.number(["arg0*.ParticleIndices#max"]).to_i32(), particle_indices_count: f.number(["arg0*.ParticleIndices#num"]).to_i32() }
+            let n20_33 = Nl_UParticleModuleRequired {}
+            let n1_21 = Nl_UParticleSystemComponent {}
+            let n1_53 = Nl_UParticleModuleOrientationAxisLock {}
+            let arr_1442_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_1484_u32: Vec<u32> = []
+            let given = f_particle_ribbon_emitter_instance_fill_replay_data(mut this, arg1, n1_1, n13_3, n14_4, n1_17, arg1_obj, n20_33, n1_21, n1_53, arr_1442_u64, arr_3_u32, arr_1484_u32, mut f.heard)
+            f.put(["this.VertexCount"], "${this.vertex_count}")
+            f.put(["this.TriangleCount"], "${this.triangle_count}")
+            f.put(["this.TrailCount"], "${this.trail_count}")
+            f.put(["this.HeadOnlyParticles"], "${this.head_only_particles}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "FParticleSpriteEmitterInstance::GetReplayData" => {
+            let this = Nl_FParticleSpriteEmitterInstance { active_particles: f.number(["this.ActiveParticles"]).to_i32(), sprite_template: f.thing(["this.SpriteTemplate"]), current_lod_level: f.thing(["this.CurrentLODLevel"]), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), module_axis_lock: f.thing(["this.Module_AxisLock"]), module_offset_map_pairs_hash_size: f.number(["this.ModuleOffsetMap.Pairs.HashSize"]).to_i32(), module_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_offset_map_pairs_elements_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Elements.Data#data"]) }
+            let n1_2 = Nl_UParticleLODLevel {}
+            let heap0 = Nl_FDynamicSpriteEmitterReplayDataBase {}
+            let n1_41 = Nl_UParticleModuleOrientationAxisLock {}
+            let arr_1073_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_1115_u32: Vec<u32> = []
+            let given = f_particle_sprite_emitter_instance_get_replay_data(this, n1_2, heap0, n1_41, arr_1073_u64, arr_3_u32, arr_1115_u32, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FPostConstructInitializeProperties::CreateDefaultSubobject<UBillboardComponent,UBillboardComponent>" => {
+            let this = Nl_FPostConstructInitializeProperties { component_overrides_overrides_array_num: f.number(["this.ComponentOverrides.Overrides.ArrayNum"]).to_i32(), component_overrides_overrides_allocator_instance_secondary_data_data: f.thing(["this.ComponentOverrides.Overrides.AllocatorInstance.SecondaryData.Data"]), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_0: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.0"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_1: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.1"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_2: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.2"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_3: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.3"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_4: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.4"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_5: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.5"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_6: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.6"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_7: f.number(["this.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.7"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.name(["arg1"])
+            let n1_1 = Nl_FPostConstructInitializeProperties_FOverrides_FOverride {}
+            let arg1_obj = Nl_UObject { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32(), class: f.thing(["arg0*.Class"]), outer: f.thing(["arg0*.Outer"]), name: f.name(["arg0*.Name"]) }
+            let n2_17 = Nl_UObject {}
+            let n38_25 = Nl_UClass {}
+            let n31_24 = Nl_UObject {}
+            let n2_18 = Nl_UClass {}
+            let n42_16 = Nl_UClass {}
+            let arr_3_u64: Vec<u64> = []
+            let arr_4920_u64: Vec<u64> = []
+            let given = f_post_construct_initialize_properties_create_default_subobject_u_billboard_component_u_billboard_component(this, arg1, arg2, n1_1, arg1_obj, n2_17, n38_25, n31_24, n2_18, n42_16, arr_3_u64, arr_4920_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UDistributionFloatUniformCurve::DeleteKey" => {
+            let this = Nl_UDistributionFloatUniformCurve { name: f.number(["this.Name"]), class: f.number(["this.Class"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_distribution_float_uniform_curve_delete_key(mut this, arg1, xmm1, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.Class"], f.heard.thing(this.class))
+            f.put(["this.Name"], f.heard.name(this.name))
+            f.give("-")
+        }
+        "UDistributionFloatUniformCurve::GetSubCurveButtonColor" => {
+            let this = Nl_UDistributionFloatUniformCurve {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_distribution_float_uniform_curve_get_sub_curve_button_color(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UDistributionVectorConstant::GetKeyOut" => {
+            let this = Nl_UDistributionVectorConstant { outer: f.thing(["this.Outer"]), class: f.thing(["this.Class"]), name: f.number(["this.Name"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_distribution_vector_constant_get_key_out(this, arg1, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UDistributionVectorUniformCurve::GetInRange" => {
+            let this = Nl_UDistributionVectorUniformCurve {  }
+            u_distribution_vector_uniform_curve_get_in_range(this, f.heard)
+            f.give("-")
+        }
+        "UDistributionVectorUniformCurve::GetRange" => {
+            let this = Nl_UDistributionVectorUniformCurve {  }
+            u_distribution_vector_uniform_curve_get_range(this, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleAcceleration::PostInitProperties" => {
+            let this = Nl_UParticleModuleAcceleration { object_flags: f.number(["this.ObjectFlags"]).to_u32(), acceleration_distribution: f.thing(["this.Acceleration.Distribution"]) }
+            u_particle_module_acceleration_post_init_properties(mut this, mut f.heard)
+            f.put(["this.Acceleration.Distribution"], f.heard.thing(this.acceleration_distribution))
+            f.give("-")
+        }
+        "UParticleModuleAttractorLine::PostInitProperties" => {
+            let this = Nl_UParticleModuleAttractorLine { object_flags: f.number(["this.ObjectFlags"]).to_u32(), strength_distribution: f.number(["this.Strength.Distribution"]), range_distribution: f.number(["this.Range.Distribution"]) }
+            u_particle_module_attractor_line_post_init_properties(mut this, mut f.heard)
+            f.put(["this.Range.Distribution"], f.heard.thing(this.range_distribution))
+            f.put(["this.Strength.Distribution"], f.heard.thing(this.strength_distribution))
+            f.give("-")
+        }
+        "UParticleModuleAttractorPoint::InitializeDefaults" => {
+            let this = Nl_UParticleModuleAttractorPoint { position_distribution: f.thing(["this.Position.Distribution"]), range_distribution: f.thing(["this.Range.Distribution"]), strength_distribution: f.thing(["this.Strength.Distribution"]) }
+            u_particle_module_attractor_point_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.Position.Distribution"], f.heard.thing(this.position_distribution))
+            f.put(["this.Range.Distribution"], f.heard.thing(this.range_distribution))
+            f.put(["this.Strength.Distribution"], f.heard.thing(this.strength_distribution))
+            f.give("-")
+        }
+        "UParticleModuleBeamModifier::PostInitProperties" => {
+            let this = Nl_UParticleModuleBeamModifier { object_flags: f.number(["this.ObjectFlags"]).to_u32(), position_distribution: f.number(["this.Position.Distribution"]), tangent_distribution: f.number(["this.Tangent.Distribution"]), strength_distribution: f.number(["this.Strength.Distribution"]) }
+            u_particle_module_beam_modifier_post_init_properties(mut this, mut f.heard)
+            f.put(["this.Position.Distribution"], f.heard.thing(this.position_distribution))
+            f.put(["this.Tangent.Distribution"], f.heard.thing(this.tangent_distribution))
+            f.put(["this.Strength.Distribution"], f.heard.thing(this.strength_distribution))
+            f.give("-")
+        }
+        "UParticleModuleBeamSource::AutoPopulateInstanceProperties" => {
+            let this = Nl_UParticleModuleBeamSource { source_name: f.number(["this.SourceName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UParticleSystemComponent { instance_parameters_count: f.number(["arg0*.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["arg0*.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.thing(["arg0*.InstanceParameters#data"]) }
+            let n2_1 = Nl_FParticleSysParam {}
+            u_particle_module_beam_source_auto_populate_instance_properties(this, arg1, arg1_obj, n2_1, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleCameraOffset::PostInitProperties" => {
+            let this = Nl_UParticleModuleCameraOffset { object_flags: f.number(["this.ObjectFlags"]).to_u32(), camera_offset_distribution: f.thing(["this.CameraOffset.Distribution"]) }
+            u_particle_module_camera_offset_post_init_properties(mut this, mut f.heard)
+            f.put(["this.CameraOffset.Distribution"], f.heard.thing(this.camera_offset_distribution))
+            f.give("-")
+        }
+        "UParticleModuleColor::InitializeDefaults" => {
+            let this = Nl_UParticleModuleColor { start_color_distribution: f.thing(["this.StartColor.Distribution"]), start_alpha_distribution: f.thing(["this.StartAlpha.Distribution"]) }
+            u_particle_module_color_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.StartColor.Distribution"], f.heard.thing(this.start_color_distribution))
+            f.put(["this.StartAlpha.Distribution"], f.heard.thing(this.start_alpha_distribution))
+            f.give("-")
+        }
+        "UParticleModuleColorScaleOverLife::Spawn" => {
+            let this = Nl_UParticleModuleColorScaleOverLife { b_emitter_time: f.bool(["this.bEmitterTime"]), color_scale_over_life_lookup_table_values_count: f.number(["this.ColorScaleOverLife.LookupTable.Values#num"]).to_i32(), color_scale_over_life_lookup_table_entry_count: f.number(["this.ColorScaleOverLife.LookupTable.EntryCount"]).to_u8(), color_scale_over_life_distribution: f.thing(["this.ColorScaleOverLife.Distribution"]), color_scale_over_life_lookup_table_op: f.number(["this.ColorScaleOverLife.LookupTable.Op"]).to_u8(), alpha_scale_over_life_lookup_table_values_count: f.number(["this.AlphaScaleOverLife.LookupTable.Values#num"]).to_i32(), alpha_scale_over_life_lookup_table_entry_count: f.number(["this.AlphaScaleOverLife.LookupTable.EntryCount"]).to_u8(), alpha_scale_over_life_distribution: f.thing(["this.AlphaScaleOverLife.Distribution"]), alpha_scale_over_life_lookup_table_op: f.number(["this.AlphaScaleOverLife.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let arg1_obj = Nl_FParticleEmitterInstance { component: f.thing(["arg0*.Component"]), emitter_time: f.f32(["arg0*.EmitterTime"]) }
+            let arg4_obj = Nl_FBaseParticle {}
+            u_particle_module_color_scale_over_life_spawn(this, arg1, arg2, xmm1, arg1_obj, arg4_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleEventGenerator::HandleParticleSpawned" => {
+            let this = Nl_UParticleModuleEventGenerator { events_count: f.number(["this.Events#num"]).to_i32() }
+            let given = u_particle_module_event_generator_handle_particle_spawned(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleKillBox::PostInitProperties" => {
+            let this = Nl_UParticleModuleKillBox { object_flags: f.number(["this.ObjectFlags"]).to_u32(), lower_left_corner_distribution: f.number(["this.LowerLeftCorner.Distribution"]), upper_right_corner_distribution: f.number(["this.UpperRightCorner.Distribution"]) }
+            u_particle_module_kill_box_post_init_properties(mut this, mut f.heard)
+            f.put(["this.LowerLeftCorner.Distribution"], f.heard.thing(this.lower_left_corner_distribution))
+            f.put(["this.UpperRightCorner.Distribution"], f.heard.thing(this.upper_right_corner_distribution))
+            f.give("-")
+        }
+        "UParticleModuleLifetime::GetMaxLifetime" => {
+            let this = Nl_UParticleModuleLifetime { lifetime_lookup_table_values_count: f.number(["this.Lifetime.LookupTable.Values#num"]).to_i32(), lifetime_lookup_table_entry_count: f.number(["this.Lifetime.LookupTable.EntryCount"]).to_u8(), lifetime_max_value: f.f32(["this.Lifetime.MaxValue"]) }
+            let given = u_particle_module_lifetime_get_max_lifetime(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UParticleModuleLifetime_Seeded::PrepPerInstanceBlock" => {
+            let this = Nl_UParticleModuleLifetime_Seeded { random_seed_info_b_get_seed_from_instance: f.bool(["this.RandomSeedInfo.bGetSeedFromInstance"]), random_seed_info_parameter_name: f.number(["this.RandomSeedInfo.ParameterName"]), random_seed_info_b_instance_seed_is_index: f.bool(["this.RandomSeedInfo.bInstanceSeedIsIndex"]), random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32(), random_seed_info_b_randomly_select_seed_array: f.bool(["this.RandomSeedInfo.bRandomlySelectSeedArray"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = Nl_FParticleEmitterInstance { component: f.thing(["arg0*.Component"]) }
+            let n2_0 = Nl_UParticleSystemComponent {}
+            let n14_7 = Nl_FParticleSysParam {}
+            let given = u_particle_module_lifetime_seeded_prep_per_instance_block(this, arg1, arg2, arg1_obj, n2_0, n14_7, mut f.heard)
+            f.give("${given}")
+        }
+        "UParticleModuleLight_Seeded::EmitterLoopingNotify" => {
+            let this = Nl_UParticleModuleLight_Seeded { random_seed_info_b_reset_seed_on_emitter_looping: f.bool(["this.RandomSeedInfo.bResetSeedOnEmitterLooping"]), random_seed_info_b_get_seed_from_instance: f.bool(["this.RandomSeedInfo.bGetSeedFromInstance"]), random_seed_info_parameter_name: f.number(["this.RandomSeedInfo.ParameterName"]), random_seed_info_b_instance_seed_is_index: f.bool(["this.RandomSeedInfo.bInstanceSeedIsIndex"]), random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32(), random_seed_info_b_randomly_select_seed_array: f.bool(["this.RandomSeedInfo.bRandomlySelectSeedArray"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]) }
+            let n2_11 = Nl_UParticleSystemComponent {}
+            let n18_14 = Nl_FParticleSysParam {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_120_u32: Vec<u32> = []
+            let arr_534_u32: Vec<u32> = []
+            u_particle_module_light_seeded_emitter_looping_notify(this, arg1, arg1_obj, n2_11, n18_14, arr_4_u32, arr_120_u32, arr_534_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleLocationBoneSocket::FinalUpdate" => {
+            let this = Nl_UParticleModuleLocationBoneSocket {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32() }
+            let arr_4_u32: Vec<u32> = []
+            let arr_117_u32: Vec<u32> = []
+            let arr_536_u32: Vec<u32> = []
+            u_particle_module_location_bone_socket_final_update(this, arg1, arg1_obj, arr_4_u32, arr_117_u32, arr_536_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleLocationPrimitiveCylinder::InitializeDefaults" => {
+            let this = Nl_UParticleModuleLocationPrimitiveCylinder { start_radius_distribution: f.thing(["this.StartRadius.Distribution"]), start_height_distribution: f.thing(["this.StartHeight.Distribution"]) }
+            u_particle_module_location_primitive_cylinder_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.StartRadius.Distribution"], f.heard.thing(this.start_radius_distribution))
+            f.put(["this.StartHeight.Distribution"], f.heard.thing(this.start_height_distribution))
+            f.give("-")
+        }
+        "UParticleModuleLocationPrimitiveSphere::PostInitProperties" => {
+            let this = Nl_UParticleModuleLocationPrimitiveSphere { object_flags: f.number(["this.ObjectFlags"]).to_u32(), velocity_scale_distribution: f.number(["this.VelocityScale.Distribution"]), start_location_distribution: f.number(["this.StartLocation.Distribution"]), start_radius_distribution: f.thing(["this.StartRadius.Distribution"]) }
+            u_particle_module_location_primitive_sphere_post_init_properties(mut this, mut f.heard)
+            f.put(["this.VelocityScale.Distribution"], f.heard.thing(this.velocity_scale_distribution))
+            f.put(["this.StartLocation.Distribution"], f.heard.thing(this.start_location_distribution))
+            f.put(["this.StartRadius.Distribution"], f.heard.thing(this.start_radius_distribution))
+            f.give("-")
+        }
+        "UParticleModuleLocationPrimitiveTriangle::PostInitProperties" => {
+            let this = Nl_UParticleModuleLocationPrimitiveTriangle { object_flags: f.number(["this.ObjectFlags"]).to_u32(), start_offset_distribution: f.number(["this.StartOffset.Distribution"]), height_distribution: f.number(["this.Height.Distribution"]), angle_distribution: f.number(["this.Angle.Distribution"]), thickness_distribution: f.number(["this.Thickness.Distribution"]) }
+            u_particle_module_location_primitive_triangle_post_init_properties(mut this, mut f.heard)
+            f.put(["this.StartOffset.Distribution"], f.heard.thing(this.start_offset_distribution))
+            f.put(["this.Height.Distribution"], f.heard.thing(this.height_distribution))
+            f.put(["this.Angle.Distribution"], f.heard.thing(this.angle_distribution))
+            f.put(["this.Thickness.Distribution"], f.heard.thing(this.thickness_distribution))
+            f.give("-")
+        }
+        "UParticleModuleLocationSkelVertSurface::Spawn" => {
+            let this = Nl_UParticleModuleLocationSkelVertSurface { skel_mesh_actor_param_name: f.number(["this.SkelMeshActorParamName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]) }
+            let n2_8 = Nl_UParticleSystemComponent {}
+            let n18_11 = Nl_FParticleSysParam {}
+            let sarg_0_4294967160 = Nl_UObject {}
+            let n19_14 = Nl_AActor {}
+            let sarg_0_4294967160_a_skeletal_mesh_actor = Nl_ASkeletalMeshActor {}
+            let n20_20 = Nl_UActorComponent {}
+            let n26_21 = Nl_UActorComponent {}
+            let n29_22 = Nl_UActorComponent {}
+            let n30_23 = Nl_UActorComponent {}
+            let n29_22_u_skeletal_mesh_component = Nl_USkeletalMeshComponent {}
+            let n20_17 = Nl_USkeletalMeshComponent {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_224_u32: Vec<u32> = []
+            let arr_639_u32: Vec<u32> = []
+            u_particle_module_location_skel_vert_surface_spawn(this, arg1, arg1_obj, n2_8, n18_11, sarg_0_4294967160, n19_14, sarg_0_4294967160_a_skeletal_mesh_actor, n20_20, n26_21, n29_22, n30_23, n29_22_u_skeletal_mesh_component, n20_17, arr_4_u32, arr_224_u32, arr_639_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleMeshRotation::PostInitProperties" => {
+            let this = Nl_UParticleModuleMeshRotation { object_flags: f.number(["this.ObjectFlags"]).to_u32(), start_rotation_distribution: f.number(["this.StartRotation.Distribution"]) }
+            u_particle_module_mesh_rotation_post_init_properties(mut this, mut f.heard)
+            f.put(["this.StartRotation.Distribution"], f.heard.thing(this.start_rotation_distribution))
+            f.give("-")
+        }
+        "UParticleModuleMeshRotationRateMultiplyLife::PostInitProperties" => {
+            let this = Nl_UParticleModuleMeshRotationRateMultiplyLife { object_flags: f.number(["this.ObjectFlags"]).to_u32(), life_multiplier_distribution: f.number(["this.LifeMultiplier.Distribution"]) }
+            u_particle_module_mesh_rotation_rate_multiply_life_post_init_properties(mut this, mut f.heard)
+            f.put(["this.LifeMultiplier.Distribution"], f.heard.thing(this.life_multiplier_distribution))
+            f.give("-")
+        }
+        "UParticleModuleMeshRotation_Seeded::EmitterLoopingNotify" => {
+            let this = Nl_UParticleModuleMeshRotation_Seeded { random_seed_info_b_reset_seed_on_emitter_looping: f.bool(["this.RandomSeedInfo.bResetSeedOnEmitterLooping"]), random_seed_info_b_get_seed_from_instance: f.bool(["this.RandomSeedInfo.bGetSeedFromInstance"]), random_seed_info_parameter_name: f.number(["this.RandomSeedInfo.ParameterName"]), random_seed_info_b_instance_seed_is_index: f.bool(["this.RandomSeedInfo.bInstanceSeedIsIndex"]), random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32(), random_seed_info_b_randomly_select_seed_array: f.bool(["this.RandomSeedInfo.bRandomlySelectSeedArray"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]) }
+            let n2_11 = Nl_UParticleSystemComponent {}
+            let n18_14 = Nl_FParticleSysParam {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_120_u32: Vec<u32> = []
+            let arr_534_u32: Vec<u32> = []
+            u_particle_module_mesh_rotation_seeded_emitter_looping_notify(this, arg1, arg1_obj, n2_11, n18_14, arr_4_u32, arr_120_u32, arr_534_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleOrbit::Update" => {
+            let this = Nl_UParticleModuleOrbit {  }
+            u_particle_module_orbit_update(this, f.heard)
+            f.give("-")
+        }
+        "UParticleModuleParameterDynamic_Seeded::EmitterLoopingNotify" => {
+            let this = Nl_UParticleModuleParameterDynamic_Seeded { random_seed_info_b_reset_seed_on_emitter_looping: f.bool(["this.RandomSeedInfo.bResetSeedOnEmitterLooping"]), random_seed_info_b_get_seed_from_instance: f.bool(["this.RandomSeedInfo.bGetSeedFromInstance"]), random_seed_info_parameter_name: f.number(["this.RandomSeedInfo.ParameterName"]), random_seed_info_b_instance_seed_is_index: f.bool(["this.RandomSeedInfo.bInstanceSeedIsIndex"]), random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32(), random_seed_info_b_randomly_select_seed_array: f.bool(["this.RandomSeedInfo.bRandomlySelectSeedArray"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]) }
+            let n2_11 = Nl_UParticleSystemComponent {}
+            let n18_14 = Nl_FParticleSysParam {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_120_u32: Vec<u32> = []
+            let arr_534_u32: Vec<u32> = []
+            u_particle_module_parameter_dynamic_seeded_emitter_looping_notify(this, arg1, arg1_obj, n2_11, n18_14, arr_4_u32, arr_120_u32, arr_534_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleRotation::SpawnEx" => {
+            let this = Nl_UParticleModuleRotation { start_rotation_lookup_table_values_count: f.number(["this.StartRotation.LookupTable.Values#num"]).to_i32(), start_rotation_lookup_table_entry_count: f.number(["this.StartRotation.LookupTable.EntryCount"]).to_u8(), start_rotation_distribution: f.thing(["this.StartRotation.Distribution"]), start_rotation_lookup_table_op: f.number(["this.StartRotation.LookupTable.Op"]).to_u8() }
+            let arg1_obj = Nl_FParticleEmitterInstance { emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            let arg4 = f.thing(["arg3"])
+            u_particle_module_rotation_spawn_ex(this, arg1_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleRotationRate::SpawnEx" => {
+            let this = Nl_UParticleModuleRotationRate { start_rotation_rate_lookup_table_values_count: f.number(["this.StartRotationRate.LookupTable.Values#num"]).to_i32(), start_rotation_rate_lookup_table_entry_count: f.number(["this.StartRotationRate.LookupTable.EntryCount"]).to_u8(), start_rotation_rate_distribution: f.thing(["this.StartRotationRate.Distribution"]), start_rotation_rate_lookup_table_op: f.number(["this.StartRotationRate.LookupTable.Op"]).to_u8() }
+            let arg1_obj = Nl_FParticleEmitterInstance { emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            let arg4 = f.thing(["arg3"])
+            u_particle_module_rotation_rate_spawn_ex(this, arg1_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleSize::CompileModule" => {
+            let this = Nl_UParticleModuleSize { start_size_lookup_table_values_count: f.number(["this.StartSize.LookupTable.Values#num"]).to_i32(), start_size_lookup_table_entry_count: f.number(["this.StartSize.LookupTable.EntryCount"]).to_u8(), start_size_distribution: f.thing(["this.StartSize.Distribution"]), start_size_lookup_table_op: f.number(["this.StartSize.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let arg1_obj = Nl_FParticleEmitterBuildInfo { spawn_modules_room: f.number(["arg0*.SpawnModules#max"]).to_i32(), spawn_modules_count: f.number(["arg0*.SpawnModules#num"]).to_i32(), spawn_modules_data: f.thing(["arg0*.SpawnModules#data"]), size_scale_lookup_table_values_room: f.number(["arg0*.SizeScale.LookupTable.Values#max"]).to_i32(), size_scale_lookup_table_values_data: f.thing(["arg0*.SizeScale.LookupTable.Values#data"]) }
+            u_particle_module_size_compile_module(this, arg1, arg2, xmm1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleSizeScaleBySpeed::Update" => {
+            let this = Nl_UParticleModuleSizeScaleBySpeed {  }
+            u_particle_module_size_scale_by_speed_update(this, f.heard)
+            f.give("-")
+        }
+        "UParticleModuleSpawn::InitializeDefaults" => {
+            let this = Nl_UParticleModuleSpawn { rate_distribution: f.thing(["this.Rate.Distribution"]), rate_scale_distribution: f.thing(["this.RateScale.Distribution"]), burst_scale_distribution: f.thing(["this.BurstScale.Distribution"]) }
+            u_particle_module_spawn_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.Rate.Distribution"], f.heard.thing(this.rate_distribution))
+            f.put(["this.RateScale.Distribution"], f.heard.thing(this.rate_scale_distribution))
+            f.put(["this.BurstScale.Distribution"], f.heard.thing(this.burst_scale_distribution))
+            f.give("-")
+        }
+        "UParticleModuleSubUV::PostInitProperties" => {
+            let this = Nl_UParticleModuleSubUV { object_flags: f.number(["this.ObjectFlags"]).to_u32(), sub_image_index_distribution: f.number(["this.SubImageIndex.Distribution"]) }
+            u_particle_module_sub_uv_post_init_properties(mut this, mut f.heard)
+            f.put(["this.SubImageIndex.Distribution"], f.heard.thing(this.sub_image_index_distribution))
+            f.give("-")
+        }
+        "UParticleModuleTypeDataBeam2::GetDataPointerOffsets" => {
+            let this = Nl_UParticleModuleTypeDataBeam2 {  }
+            u_particle_module_type_data_beam2_get_data_pointer_offsets(this, f.heard)
+            f.give("-")
+        }
+        "UParticleModuleVectorFieldScale::PostInitProperties" => {
+            let this = Nl_UParticleModuleVectorFieldScale { object_flags: f.number(["this.ObjectFlags"]).to_u32(), vector_field_scale: f.number(["this.VectorFieldScale"]) }
+            u_particle_module_vector_field_scale_post_init_properties(mut this, mut f.heard)
+            f.put(["this.VectorFieldScale"], f.heard.thing(this.vector_field_scale))
+            f.give("-")
+        }
+        "UParticleModuleVelocity::Spawn" => {
+            let this = Nl_UParticleModuleVelocity { start_velocity_lookup_table_values_count: f.number(["this.StartVelocity.LookupTable.Values#num"]).to_i32(), start_velocity_lookup_table_entry_count: f.number(["this.StartVelocity.LookupTable.EntryCount"]).to_u8(), start_velocity_distribution: f.thing(["this.StartVelocity.Distribution"]), start_velocity_lookup_table_op: f.number(["this.StartVelocity.LookupTable.Op"]).to_u8(), b_apply_owner_scale: f.bool(["this.bApplyOwnerScale"]), b_in_world_space: f.bool(["this.bInWorldSpace"]), start_velocity_radial_lookup_table_values_count: f.number(["this.StartVelocityRadial.LookupTable.Values#num"]).to_i32(), start_velocity_radial_lookup_table_entry_count: f.number(["this.StartVelocityRadial.LookupTable.EntryCount"]).to_u8(), start_velocity_radial_distribution: f.thing(["this.StartVelocityRadial.Distribution"]), start_velocity_radial_lookup_table_op: f.number(["this.StartVelocityRadial.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = Nl_FParticleEmitterInstance { component: f.thing(["arg0*.Component"]), emitter_time: f.f32(["arg0*.EmitterTime"]), emitter_to_simulation_m_13: f.f32(["arg0*.EmitterToSimulation.M.13"]), emitter_to_simulation_m_12: f.f32(["arg0*.EmitterToSimulation.M.12"]), emitter_to_simulation_m_14: f.f32(["arg0*.EmitterToSimulation.M.14"]) }
+            let arg4_obj = Nl_FBaseParticle {}
+            let n17_25 = Nl_UParticleModuleRequired {}
+            u_particle_module_velocity_spawn(this, arg1, arg2, xmm1, xmm3, arg1_obj, arg4_obj, n17_25, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleVelocityInheritParent::PostInitProperties" => {
+            let this = Nl_UParticleModuleVelocityInheritParent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), scale_distribution: f.number(["this.Scale.Distribution"]) }
+            u_particle_module_velocity_inherit_parent_post_init_properties(mut this, mut f.heard)
+            f.put(["this.Scale.Distribution"], f.heard.thing(this.scale_distribution))
+            f.give("-")
+        }
+        "UParticleSystemComponent::ActivateSystem" => {
+            let this = Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            u_particle_system_component_activate_system(this, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::EndTrails" => {
+            let this = Nl_UParticleSystemComponent {  }
+            u_particle_system_component_end_trails(this, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::InitParticles" => {
+            let this = Nl_UParticleSystemComponent {  }
+            u_particle_system_component_init_particles(this, f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::RewindEmitterInstances" => {
+            let this = Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            u_particle_system_component_rewind_emitter_instances(this, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetMaterialParameter" => {
+            let this = Nl_UParticleSystemComponent { instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["this.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.number(["this.InstanceParameters#data"]), b_is_view_relevance_dirty: f.bool(["this.bIsViewRelevanceDirty"]), async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_3 = Nl_FParticleSysParam {}
+            let arr_1619_u64: Vec<u64> = []
+            let arr_561_u64: Vec<u64> = []
+            let arr_476_u64: Vec<u64> = []
+            let arr_2800_u64: Vec<u64> = []
+            u_particle_system_component_set_material_parameter(mut this, arg1, arg2, n1_3, arr_1619_u64, arr_561_u64, arr_476_u64, arr_2800_u64, mut f.heard)
+            f.put(["this.InstanceParameters#data"], f.heard.thing(this.instance_parameters_data))
+            f.put(["this.InstanceParameters#num"], "${this.instance_parameters_count}")
+            f.put(["this.InstanceParameters#max"], "${this.instance_parameters_room}")
+            f.put(["this.bIsViewRelevanceDirty"], if this.b_is_view_relevance_dirty { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Copy" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_particle_event_generate_info_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

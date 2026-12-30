@@ -1,0 +1,250 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_hud".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s2_hud_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterHUD::BPAddHUDRichTextOverlayAtIndex" => {
+            let this = Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]), max_damage_camera_shake_scale: f.f32(["this.MaxDamageCameraShakeScale"]), max_damage_camera_shake_speed_inverse: f.f32(["this.MaxDamageCameraShakeSpeedInverse"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = Nl_UPlayerHUDUI {}
+            let heap1 = Nl_FHUDRichTextOverlayData {}
+            let arg1_obj = Nl_FHUDRichTextOverlayData { display_text_count: f.number(["arg0*.DisplayText#num"]).to_i32(), display_text_data: f.thing(["arg0*.DisplayText#data"]) }
+            let n13_30 = Nl_UCanvasPanel {}
+            a_shooter_hud_bp_add_hud_rich_text_overlay_at_index(this, arg1, arg2, n1_0, heap1, arg1_obj, n13_30, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::BPSetHUDRichTextOverlayHorizontalScreenAnchor" => {
+            let this = Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = Nl_FHUDRichTextOverlayData { display_text_data: f.thing(["arg2.DisplayText#data"]) }
+            let arg1_obj = Nl_FHUDRichTextOverlayData { display_text_count: f.number(["arg0*.DisplayText#num"]).to_i32(), display_text_data: f.thing(["arg0*.DisplayText#data"]) }
+            let arg4 = f.number(["arg3"])
+            a_shooter_hud_bp_set_hud_rich_text_overlay_horizontal_screen_anchor(this, arg1, arg3, arg3_obj, arg1_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::BPUpdateAllHUDRichTextOverlays" => {
+            let this = Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]), b_show_all_players_when_spectating: f.bool(["this.bShowAllPlayersWhenSpectating"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_show_all_players_when_spectating_local: f.bool(["this.bShowAllPlayersWhenSpectatingLocal"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_UPlayerHUDUI {}
+            let n13_1 = Nl_UCanvasPanel {}
+            a_shooter_hud_bp_update_all_hud_rich_text_overlays(this, arg1, n1_0, n13_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::ReplaceKeyboardControlsTextWithXboxControlIconPaths" => {
+            let this = Nl_AShooterHUD {  }
+            let arg1 = f.number(["arg0"])
+            let arg2_obj = Nl_FString { data: f.thing(["arg1#data"]) }
+            let given = a_shooter_hud_replace_keyboard_controls_text_with_xbox_control_icon_paths(this, arg1, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterHUD::ShowChatBox" => {
+            let this = Nl_AShooterHUD { b_prevent_show_chat_box: f.bool(["this.bPreventShowChatBox"]), b_chat_visible: f.bool(["this.bChatVisible"]), chat_box_ui_template_class: f.thing(["this.ChatBoxUITemplate.Class"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), chat_box_ui: f.thing(["this.ChatBoxUI"]), b_auto_show_chat: f.bool(["this.bAutoShowChat"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), owning_game_instance: f.thing(["world.OwningGameInstance"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n14_2 = Nl_UGameInstance {}
+            let n14_2_u_shooter_game_instance = Nl_UShooterGameInstance {}
+            let engine = Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_3 = Nl_UGameUserSettings {}
+            let n1_7 = Nl_UUI_ChatBox {}
+            a_shooter_hud_show_chat_box(mut this, arg1, arg2, world, n14_2, n14_2_u_shooter_game_instance, engine, obj_3, n1_7, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bChatVisible"], if this.b_chat_visible { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterHUD::ShowMultiUseUIFor" => {
+            let this = Nl_AShooterHUD { multi_use_ui_template_class: f.thing(["this.MultiUseUITemplate.Class"]), player_owner: f.thing(["this.PlayerOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = Nl_APlayerController {}
+            let arg1_obj = Nl_AActor { b_blueprint_multi_use_entries: f.bool(["arg0*.bBlueprintMultiUseEntries"]), class: f.thing(["arg0*.Class"]) }
+            a_shooter_hud_show_multi_use_ui_for(this, arg1, n1_1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::ShowUIScene" => {
+            let this = Nl_AShooterHUD { timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), player_owner: f.thing(["this.PlayerOwner"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), canvas: f.number(["this.Canvas"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), net_driver: f.thing(["world.NetDriver"]) }
+            let n1_0 = Nl_APlayerController {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n105_40 = Nl_UScrollBox {}
+            let n64_89 = Nl_UScrollBox {}
+            let n105_40_u_widget_switcher = Nl_UWidgetSwitcher {}
+            let n64_89_u_widget_switcher = Nl_UWidgetSwitcher {}
+            let n107_112 = Nl_UPanelSlot {}
+            let n108_113 = Nl_UPanelSlot {}
+            let n168_114 = Nl_UPanelSlot {}
+            let n169_115 = Nl_UPanelSlot {}
+            let e_26_4294967295 = Nl_FWorldContext {}
+            let n17_3 = Nl_UNetDriver {}
+            let n38_0 = Nl_APlayerController {}
+            let n40_0 = Nl_APlayerController {}
+            let n14_35 = Nl_UPlayer {}
+            let e_27_4294967295 = Nl_FWorldContext {}
+            let obj_0 = Nl_UUserWidget {}
+            let n19_39 = Nl_UWidgetBlueprintGeneratedClass {}
+            let n60_40 = Nl_UWidgetTree {}
+            let n16_79188184 = Nl_UObject {}
+            let obj_6 = Nl_UObject {}
+            let n64_40 = Nl_UPanelWidget {}
+            let arr_594_u64: Vec<u64> = []
+            let arr_799_u64: Vec<u64> = []
+            let given = a_shooter_hud_show_ui_scene(this, arg1, arg2, world, n1_0, engine, n105_40, n64_89, n105_40_u_widget_switcher, n64_89_u_widget_switcher, n107_112, n108_113, n168_114, n169_115, e_26_4294967295, n17_3, n38_0, n40_0, n14_35, e_27_4294967295, obj_0, n19_39, n60_40, n16_79188184, obj_6, n64_40, arr_594_u64, arr_799_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FBatchedElements::DrawPointElements" => {
+            let this = Nl_FBatchedElements { points_count: f.number(["this.Points#num"]).to_i32(), thick_lines_data: f.number(["this.ThickLines#data"]), thick_lines_count: f.number(["this.ThickLines#num"]).to_i32(), thick_lines_room: f.number(["this.ThickLines#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FRHICommandList { draw_up_data_out_vertex_data: f.thing(["arg0*.DrawUPData.OutVertexData"]), mem_manager_end: f.thing(["arg0*.MemManager.End"]), mem_manager_top: f.thing(["arg0*.MemManager.Top"]), mem_manager_top_chunk: f.thing(["arg0*.MemManager.TopChunk"]) }
+            f_batched_elements_draw_point_elements(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FCanvas::SetBaseTransform" => {
+            let this = Nl_FCanvas { transform_stack_count: f.number(["this.TransformStack#num"]).to_i32(), transform_stack_room: f.number(["this.TransformStack#max"]).to_i32(), transform_stack_data: f.number(["this.TransformStack#data"]) }
+            f_canvas_set_base_transform(mut this, mut f.heard)
+            f.put(["this.TransformStack#data"], f.heard.thing(this.transform_stack_data))
+            f.put(["this.TransformStack#num"], "${this.transform_stack_count}")
+            f.put(["this.TransformStack#max"], "${this.transform_stack_room}")
+            f.give("-")
+        }
+        "FText::TrimPrecedingAndTrailing" => {
+            let this = Nl_FText {  }
+            let arg1 = f.number(["arg1"])
+            let arg1_obj = Nl_FText {}
+            let n2_1 = Nl_FString {}
+            let heap4 = Nl_FTextHistory_Base {}
+            let n23_6 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_text_trim_preceding_and_trailing(mut this, arg1, arg1_obj, n2_1, heap4, n23_6, mut f.heard)
+            f.put(["this.History.Object"], f.heard.thing(this.history_object))
+            f.put(["this.History.SharedReferenceCount.ReferenceController"], f.heard.thing(this.history_shared_reference_count_reference_controller))
+            f.put(["this.Flags"], "${this.flags}")
+            f.put(["this.DisplayString.Object"], f.heard.thing(this.display_string_object))
+            f.put(["this.DisplayString.SharedReferenceCount.ReferenceController"], f.heard.thing(this.display_string_shared_reference_count_reference_controller))
+            f.give("${given}")
+        }
+        "UCanvas::Init" => {
+            let this = Nl_UCanvas { org_x: f.f32(["this.OrgX"]), org_y: f.f32(["this.OrgY"]), draw_color_b: f.number(["this.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.DrawColor.A"]).to_u8() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            u_canvas_init(mut this, arg1, arg2, arg3, mut f.heard)
+            f.put(["this.OrgX"], f.heard.f32(this.org_x))
+            f.put(["this.OrgY"], f.heard.f32(this.org_y))
+            f.put(["this.ClipX"], f.heard.f32(this.clip_x))
+            f.put(["this.ClipY"], f.heard.f32(this.clip_y))
+            f.put(["this.bCenterX"], if this.b_center_x { "T" } else { "F" })
+            f.put(["this.bCenterY"], if this.b_center_y { "T" } else { "F" })
+            f.put(["this.bNoSmooth"], if this.b_no_smooth { "T" } else { "F" })
+            f.put(["this.SizeX"], "${this.size_x}")
+            f.put(["this.SizeY"], "${this.size_y}")
+            f.put(["this.UnsafeSizeX"], "${this.unsafe_size_x}")
+            f.put(["this.UnsafeSizeY"], "${this.unsafe_size_y}")
+            f.put(["this.InitSizeX"], "${this.init_size_x}")
+            f.put(["this.InitSizeY"], "${this.init_size_y}")
+            f.put(["this.SceneView"], f.heard.thing(this.scene_view))
+            f.put(["this.HmdOrientation.X"], f.heard.f32(this.hmd_orientation_x))
+            f.put(["this.HmdOrientation.Y"], f.heard.f32(this.hmd_orientation_y))
+            f.put(["this.HmdOrientation.Z"], f.heard.f32(this.hmd_orientation_z))
+            f.put(["this.HmdOrientation.W"], f.heard.f32(this.hmd_orientation_w))
+            f.give("-")
+        }
+        "UCanvas::PopSafeZoneTransform" => {
+            let this = Nl_UCanvas { safe_zone_pad_x: f.number(["this.SafeZonePadX"]).to_i32(), safe_zone_pad_y: f.number(["this.SafeZonePadY"]).to_i32(), unsafe_size_x: f.number(["this.UnsafeSizeX"]).to_i32(), size_x: f.number(["this.SizeX"]).to_i32(), unsafe_size_y: f.number(["this.UnsafeSizeY"]).to_i32(), size_y: f.number(["this.SizeY"]).to_i32(), clip_x: f.f32(["this.ClipX"]), clip_y: f.f32(["this.ClipY"]) }
+            let n1_2 = Nl_FCanvas {}
+            u_canvas_pop_safe_zone_transform(mut this, n1_2, mut f.heard)
+            f.put(["this.ClipX"], f.heard.f32(this.clip_x))
+            f.put(["this.ClipY"], f.heard.f32(this.clip_y))
+            f.put(["this.SizeX"], "${this.size_x}")
+            f.put(["this.SizeY"], "${this.size_y}")
+            f.give("-")
+        }
+        "UHUDActiveMissionWidget::ShowMissionAlert" => {
+            let this = Nl_UHUDActiveMissionWidget { mission_alert_flyout_container: f.thing(["this.MissionAlertFlyoutContainer"]), top_mission_alert_flyout_container: f.thing(["this.TopMissionAlertFlyoutContainer"]), mission_alert_title_text_block: f.thing(["this.MissionAlertTitleTextBlock"]), top_mission_alert_title_text_block: f.thing(["this.TopMissionAlertTitleTextBlock"]), mission_alert_border: f.thing(["this.MissionAlertBorder"]), top_mission_alert_border: f.thing(["this.TopMissionAlertBorder"]), alert_flyout_animation_duration: f.f32(["this.AlertFlyoutAnimationDuration"]), alert_flyout_start_time: f.f64(["this.AlertFlyoutStartTime"]), top_alert_flyout_start_time: f.f64(["this.TopAlertFlyoutStartTime"]), b_alert_flyout_in: f.bool(["this.bAlertFlyoutIn"]), b_top_alert_flyout_in: f.bool(["this.bTopAlertFlyoutIn"]), alert_entries_count: f.number(["this.AlertEntries#num"]).to_i32(), top_alert_entries_count: f.number(["this.TopAlertEntries#num"]).to_i32(), alert_entries_room: f.number(["this.AlertEntries#max"]).to_i32(), alert_entries_data: f.number(["this.AlertEntries#data"]), top_alert_entries_room: f.number(["this.TopAlertEntries#max"]).to_i32(), top_alert_entries_data: f.number(["this.TopAlertEntries#data"]) }
+            let arg5 = f.number(["arg4"])
+            let heap9 = Nl_FTextHistory_Base {}
+            let n25_8 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg4 = f.number(["arg3"])
+            let world = Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n4_0 = Nl_UWidget {}
+            let heap3 = Nl_FTextHistory_Base {}
+            let n16_4 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_13 = Nl_UBorder {}
+            let n1_12 = Nl_UBorder {}
+            uhud_active_mission_widget_show_mission_alert(mut this, arg5, heap9, n25_8, arg4, world, n4_0, heap3, n16_4, n1_13, n1_12, mut f.heard)
+            f.put(["this.bTopAlertFlyoutIn"], if this.b_top_alert_flyout_in { "T" } else { "F" })
+            f.put(["this.AlertEntries#data"], f.heard.thing(this.alert_entries_data))
+            f.put(["this.AlertEntries#num"], "${this.alert_entries_count}")
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::CreateHUDElementWidget" => {
+            let this = Nl_UHUDCustomStatusWidget { custom_status_canvas: f.thing(["this.CustomStatusCanvas"]) }
+            let arg1_obj = Nl_FHUDElement { b_is_editor_only: f.bool(["arg0*.bIsEditorOnly"]) }
+            let world = Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let given = uhud_custom_status_widget_create_hud_element_widget(this, arg1_obj, world, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UHUDElementBarWidget::Tick_Implementation" => {
+            let this = Nl_UHUDElementBarWidget { gloves_bar: f.thing(["this.glovesBar"]), boots_bar: f.thing(["this.bootsBar"]), pants_bar: f.thing(["this.pantsBar"]), shirt_bar: f.thing(["this.shirtBar"]), helmet_bar: f.thing(["this.helmetBar"]), shoulder_cannon_bar: f.thing(["this.shoulderCannonBar"]) }
+            uhud_element_bar_widget_tick_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "UOverlaySlot::SetVerticalAlignment" => {
+            let this = Nl_UOverlaySlot {  }
+            let arg1 = f.number(["arg0"])
+            u_overlay_slot_set_vertical_alignment(mut this, arg1, f.heard)
+            f.put(["this.VerticalAlignment"], "${this.vertical_alignment}")
+            f.give("-")
+        }
+        "UPlayerHUDUI::NotifyHubCreated" => {
+            let this = Nl_UPlayerHUDUI { class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), slot_items_data_list: f.thing(["this.SlotItemsDataList"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]), alt_modifier_ref: f.thing(["this.Alt_ModifierRef"]), gamepad_active_background: f.thing(["this.GamepadActiveBackground"]) }
+            let n1_2 = Nl_UWidgetBlueprintGeneratedClass {}
+            let n1_11 = Nl_UUMGSequencePlayer {}
+            u_player_hudui_notify_hub_created(mut this, n1_2, n1_11, mut f.heard)
+            f.put(["this.bHubVisible"], if this.b_hub_visible { "T" } else { "F" })
+            f.give("-")
+        }
+        "URadialSelectorHUD_MultiUse::GetSelectedMultiUseEntry" => {
+            let this = Nl_URadialSelectorHUD_MultiUse { current_selection: f.number(["this.CurrentSelection"]).to_i32(), multi_use_entries_count: f.number(["this.MultiUseEntries#num"]).to_i32(), multi_use_entries_data: f.thing(["this.MultiUseEntries#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = Nl_FMultiUseEntry { use_string_data: f.thing(["arg0*.UseString#data"]) }
+            let arr_163_f32: Vec<f32> = []
+            let arr_163_i32: Vec<i32> = []
+            let arr_163_u64: Vec<u64> = []
+            let given = u_radial_selector_hud_multi_use_get_selected_multi_use_entry(this, arg1, arg2, arg1_obj, arr_163_f32, arr_163_i32, arr_163_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FCustomWheelSettings>::Copy" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FCustomWheelSettings {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_custom_wheel_settings_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

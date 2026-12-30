@@ -1,0 +1,181 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_movement".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s2_movement_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FNetworkPredictionData_Client_Character::AllocateNewMove" => {
+            let this = Nl_FNetworkPredictionData_Client_Character {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_network_prediction_data_client_character_allocate_new_move(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FSavedMove_Character::PrepMoveFor" => {
+            let this = Nl_FSavedMove_Character {  }
+            f_saved_move_character_prep_move_for(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::AddRadialImpulse" => {
+            let this = Nl_UCharacterMovementComponent { movement_mode: f.number(["this.MovementMode"]).to_u8(), updated_component: f.thing(["this.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.bPreventAddingImpulse"]), pending_impulse_to_apply_x: f.f32(["this.PendingImpulseToApply.X"]), pending_impulse_to_apply_y: f.f32(["this.PendingImpulseToApply.Y"]), pending_impulse_to_apply_z: f.f32(["this.PendingImpulseToApply.Z"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let arg3 = f.number(["arg2"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let n1_0 = Nl_UPrimitiveComponent {}
+            let arg1_obj = Nl_FVector { x: f.f32(["arg0*.X"]), y: f.f32(["arg0*.Y"]), z: f.f32(["arg0*.Z"]) }
+            let arg4 = f.number(["arg3"])
+            let arg5 = (if f.bool(["arg4"]) { 1u64 } else { 0u64 })
+            u_character_movement_component_add_radial_impulse(mut this, arg3, xmm2, n1_0, arg1_obj, arg4, arg5, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.put(["this.PendingImpulseToApply.X"], f.heard.f32(this.pending_impulse_to_apply_x))
+            f.put(["this.PendingImpulseToApply.Y"], f.heard.f32(this.pending_impulse_to_apply_y))
+            f.put(["this.PendingImpulseToApply.Z"], f.heard.f32(this.pending_impulse_to_apply_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::CheckWaterJump" => {
+            let this = Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let given = u_character_movement_component_check_water_jump(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ComputePerchResult" => {
+            let this = Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]) }
+            let arg2 = f.thing(["arg1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg2_obj = Nl_FHitResult { impact_point_z: f.f32(["arg1*.ImpactPoint.Z"]), location_z: f.f32(["arg1*.Location.Z"]) }
+            let n13_1 = Nl_UCapsuleComponent {}
+            let given = u_character_movement_component_compute_perch_result(this, arg2, xmm3, arg2_obj, n13_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::FindGoodSpot" => {
+            let this = Nl_UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), cached_owner: f.thing(["this.CachedOwner"]), updated_component: f.thing(["this.UpdatedComponent"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let world = Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]) }
+            let arg1_obj = Nl_FCollisionShape { shape_type: f.number(["arg0*.ShapeType"]).to_u32(), box_half_extent_x: f.f32(["arg0*.Box.HalfExtentX"]), box_half_extent_y: f.f32(["arg0*.Box.HalfExtentY"]), box_half_extent_z: f.f32(["arg0*.Box.HalfExtentZ"]) }
+            let n1_15 = Nl_UPrimitiveComponent {}
+            let arg7 = (if f.bool(["arg6"]) { 1u64 } else { 0u64 })
+            let n14_84 = Nl_UCapsuleComponent {}
+            let arg6_obj = Nl_FVector {}
+            let given = u_character_movement_component_find_good_spot(this, arg1, arg2, world, arg1_obj, n1_15, arg7, n14_84, arg6_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::GetFallingLateralAcceleration" => {
+            let this = Nl_UCharacterMovementComponent { root_motion_params_b_has_root_motion: f.bool(["this.RootMotionParams.bHasRootMotion"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]), air_control: f.f32(["this.AirControl"]), air_control_boost_multiplier: f.f32(["this.AirControlBoostMultiplier"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), air_control_boost_velocity_threshold: f.f32(["this.AirControlBoostVelocityThreshold"]), updated_component: f.thing(["this.UpdatedComponent"]), gravity_scale: f.f32(["this.GravityScale"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm2 = f.number(["xmm2"])
+            let n1_4 = Nl_ACharacter {}
+            let world = Nl_UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n1_9 = Nl_UPrimitiveComponent {}
+            let n19_14 = Nl_AActor {}
+            let n13_93 = Nl_UCapsuleComponent {}
+            let given = u_character_movement_component_get_falling_lateral_acceleration(this, arg1, xmm2, n1_4, world, n1_9, n19_14, n13_93, mut f.heard)
+            f.give("${given}")
+        }
+        "UCharacterMovementComponent::GetPredictionData_Server" => {
+            let this = Nl_UCharacterMovementComponent { current_floor_hit_result_actor_object_index: f.number(["this.CurrentFloor.HitResult.Actor.ObjectIndex"]).to_i32(), current_floor_hit_result_actor_object_serial_number: f.number(["this.CurrentFloor.HitResult.Actor.ObjectSerialNumber"]).to_i32(), air_control_boost_multiplier: f.f32(["this.AirControlBoostMultiplier"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), plane_constraint_normal_z: f.f32(["this.PlaneConstraintNormal.Z"]), plane_constraint_origin_x: f.f32(["this.PlaneConstraintOrigin.X"]), primary_component_tick_target: f.number(["this.PrimaryComponentTick.Target"]), primary_component_tick_tick_task_level: f.number(["this.PrimaryComponentTick.TickTaskLevel"]) }
+            let n1_4294967168 = Nl_AActor {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let e_23_4294967295 = Nl_FWorldContext {}
+            let n35_0 = Nl_UNetDriver {}
+            let n37_0 = Nl_UNetDriver {}
+            let n16_3 = Nl_UNetDriver {}
+            let arr_448_u64: Vec<u64> = []
+            let arr_656_u64: Vec<u64> = []
+            let given = u_character_movement_component_get_prediction_data_server(mut this, n1_4294967168, engine, world, e_23_4294967295, n35_0, n37_0, n16_3, arr_448_u64, arr_656_u64, mut f.heard)
+            f.put(["this.CurrentFloor.HitResult.Actor.ObjectIndex"], "${this.current_floor_hit_result_actor_object_index}")
+            f.put(["this.CurrentFloor.HitResult.Actor.ObjectSerialNumber"], "${this.current_floor_hit_result_actor_object_serial_number}")
+            f.give(f.heard.thing(given))
+        }
+        "UCharacterMovementComponent::IsWalkable" => {
+            let this = Nl_UCharacterMovementComponent { walkable_floor_z: f.f32(["this.WalkableFloorZ"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FHitResult { b_blocking_hit: f.bool(["arg0*.bBlockingHit"]), b_start_penetrating: f.bool(["arg0*.bStartPenetrating"]), impact_normal_z: f.f32(["arg0*.ImpactNormal.Z"]) }
+            let given = u_character_movement_component_is_walkable(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::MoveUpdatedComponentImpl" => {
+            let this = Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), b_constrain_to_plane: f.bool(["this.bConstrainToPlane"]), plane_constraint_normal_y: f.f32(["this.PlaneConstraintNormal.Y"]), plane_constraint_normal_x: f.f32(["this.PlaneConstraintNormal.X"]), plane_constraint_normal_z: f.f32(["this.PlaneConstraintNormal.Z"]), character_owner: f.thing(["this.CharacterOwner"]), move_component_flags: f.number(["this.MoveComponentFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let n1_3 = Nl_UPrimitiveComponent {}
+            let arg1_obj = Nl_FVector { y: f.f32(["arg0*.Y"]), x: f.f32(["arg0*.X"]), z: f.f32(["arg0*.Z"]) }
+            let arg2_obj = Nl_FQuat { x: f.f32(["arg1*.X"]), y: f.f32(["arg1*.Y"]), z: f.f32(["arg1*.Z"]), w: f.f32(["arg1*.W"]) }
+            let n15_38 = Nl_USceneComponent {}
+            let arg4 = f.thing(["arg3"])
+            let arr_6277_u64: Vec<u64> = []
+            let given = u_character_movement_component_move_updated_component_impl(this, arg1, arg2, arg3, n1_3, arg1_obj, arg2_obj, n15_38, arg4, arr_6277_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::PhysFalling" => {
+            let this = Nl_UCharacterMovementComponent { root_motion_params_b_has_root_motion: f.bool(["this.RootMotionParams.bHasRootMotion"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]), air_control: f.f32(["this.AirControl"]), air_control_boost_multiplier: f.f32(["this.AirControlBoostMultiplier"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), air_control_boost_velocity_threshold: f.f32(["this.AirControlBoostVelocityThreshold"]), updated_component: f.thing(["this.UpdatedComponent"]), gravity_scale: f.f32(["this.GravityScale"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = Nl_ACharacter {}
+            let world = Nl_UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n1_9 = Nl_UPrimitiveComponent {}
+            let n19_14 = Nl_AActor {}
+            let n15_90 = Nl_UCapsuleComponent {}
+            u_character_movement_component_phys_falling(this, xmm1, n1_0, world, n1_9, n19_14, n15_90, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::PreClothTick" => {
+            let this = Nl_UCharacterMovementComponent { b_defer_update_based_movement: f.bool(["this.bDeferUpdateBasedMovement"]), updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), b_last_has_requested_velocity: f.bool(["this.bLastHasRequestedVelocity"]), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), b_requested_move_with_max_speed: f.bool(["this.bRequestedMoveWithMaxSpeed"]), b_was_avoidance_updated: f.bool(["this.bWasAvoidanceUpdated"]), b_use_rvo_post_process: f.bool(["this.bUseRVOPostProcess"]), b_prevent_exiting_water: f.bool(["this.bPreventExitingWater"]), b_force_prevent_exiting_water: f.bool(["this.bForcePreventExitingWater"]), b_prevent_entering_water: f.bool(["this.bPreventEnteringWater"]), b_pending_launch_no_lower_velocity: f.bool(["this.bPendingLaunchNoLowerVelocity"]), b_force_next_tick_update: f.bool(["this.bForceNextTickUpdate"]) }
+            let world = Nl_UWorld { delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]) }
+            u_character_movement_component_pre_cloth_tick(mut this, world, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.put(["this.bLastHasRequestedVelocity"], if this.b_last_has_requested_velocity { "T" } else { "F" })
+            f.put(["this.bHasRequestedVelocity"], if this.b_has_requested_velocity { "T" } else { "F" })
+            f.put(["this.bRequestedMoveWithMaxSpeed"], if this.b_requested_move_with_max_speed { "T" } else { "F" })
+            f.put(["this.bWasAvoidanceUpdated"], if this.b_was_avoidance_updated { "T" } else { "F" })
+            f.put(["this.bUseRVOPostProcess"], if this.b_use_rvo_post_process { "T" } else { "F" })
+            f.put(["this.bDeferUpdateBasedMovement"], if this.b_defer_update_based_movement { "T" } else { "F" })
+            f.put(["this.bPreventExitingWater"], if this.b_prevent_exiting_water { "T" } else { "F" })
+            f.put(["this.bForcePreventExitingWater"], if this.b_force_prevent_exiting_water { "T" } else { "F" })
+            f.put(["this.bPreventEnteringWater"], if this.b_prevent_entering_water { "T" } else { "F" })
+            f.put(["this.bPendingLaunchNoLowerVelocity"], if this.b_pending_launch_no_lower_velocity { "T" } else { "F" })
+            f.put(["this.bForceNextTickUpdate"], if this.b_force_next_tick_update { "T" } else { "F" })
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ServerMoveHandleClientError" => {
+            let this = Nl_UCharacterMovementComponent {  }
+            u_character_movement_component_server_move_handle_client_error(this, f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::SetDefaultMovementMode" => {
+            let this = Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), nav_agent_props_b_can_swim: f.bool(["this.NavAgentProps.bCanSwim"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), default_land_movement_mode: f.number(["this.DefaultLandMovementMode"]).to_u8(), b_cheat_flying: f.bool(["this.bCheatFlying"]), default_water_movement_mode: f.number(["this.DefaultWaterMovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CustomMovementMode"]).to_u8(), b_prevent_physics_mode_change: f.bool(["this.bPreventPhysicsModeChange"]), pending_async_traces_count: f.number(["this.PendingAsyncTraces#num"]).to_i32(), pending_async_traces_room: f.number(["this.PendingAsyncTraces#max"]).to_i32(), pending_async_traces_data: f.number(["this.PendingAsyncTraces#data"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let world = Nl_UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n1_0 = Nl_UPrimitiveComponent {}
+            let n15_2 = Nl_APhysicsVolume {}
+            let n14_1 = Nl_APhysicsVolume {}
+            u_character_movement_component_set_default_movement_mode(mut this, world, n1_0, n15_2, n14_1, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.put(["this.MovementMode"], "${this.movement_mode}")
+            f.put(["this.CustomMovementMode"], "${this.custom_movement_mode}")
+            f.put(["this.PendingAsyncTraces#data"], f.heard.thing(this.pending_async_traces_data))
+            f.put(["this.PendingAsyncTraces#num"], "${this.pending_async_traces_count}")
+            f.give("-")
+        }
+        "UCharacterMovementComponent::TwoWallAdjust" => {
+            let this = Nl_UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), updated_component: f.thing(["this.UpdatedComponent"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), current_floor_floor_dist: f.f32(["this.CurrentFloor.FloorDist"]), current_floor_b_blocking_hit: f.bool(["this.CurrentFloor.bBlockingHit"]), walkable_floor_z: f.f32(["this.WalkableFloorZ"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = Nl_FVector { x: f.f32(["arg2*.X"]), y: f.f32(["arg2*.Y"]), z: f.f32(["arg2*.Z"]) }
+            let arg2_obj = Nl_FHitResult { normal_x: f.f32(["arg1*.Normal.X"]), normal_y: f.f32(["arg1*.Normal.Y"]), normal_z: f.f32(["arg1*.Normal.Z"]), time: f.f32(["arg1*.Time"]), b_blocking_hit: f.bool(["arg1*.bBlockingHit"]), b_start_penetrating: f.bool(["arg1*.bStartPenetrating"]), impact_normal_z: f.f32(["arg1*.ImpactNormal.Z"]) }
+            let arg1_obj = Nl_FVector { y: f.f32(["arg0*.Y"]), x: f.f32(["arg0*.X"]), z: f.f32(["arg0*.Z"]) }
+            u_character_movement_component_two_wall_adjust(this, arg1, arg2, arg3, arg3_obj, arg2_obj, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

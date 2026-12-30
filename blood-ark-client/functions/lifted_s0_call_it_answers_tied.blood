@@ -1,0 +1,216 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_call_it_answers".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_call_it_answers_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AActor::MulticastDrawDebugBox" => {
+            let this = Nl_AActor { class: f.thing(["this.Class"]) }
+            a_actor_multicast_draw_debug_box(this, mut f.heard)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugSphere" => {
+            let this = Nl_AActor { class: f.thing(["this.Class"]) }
+            a_actor_multicast_draw_debug_sphere(this, mut f.heard)
+            f.give("-")
+        }
+        "ABasePlayerController::ClientStartOnlineGame" => {
+            let this = Nl_ABasePlayerController {  }
+            a_base_player_controller_client_start_online_game(this, mut f.heard)
+            f.give("-")
+        }
+        "AMissionType::MultiResetMissionTimer" => {
+            let this = Nl_AMissionType {  }
+            a_mission_type_multi_reset_mission_timer(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientPlayCameraShake" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_play_camera_shake(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientTravelInternal" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_player_controller_client_travel_internal(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::NetResetBuffStart" => {
+            let this = Nl_APrimalBuff {  }
+            a_primal_buff_net_reset_buff_start(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientMissionEligibilityResponse" => {
+            let this = Nl_APrimalBuff_MissionData { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_mission_data_client_mission_eligibility_response(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::MultiUpdateMissionData_Int" => {
+            let this = Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_multi_update_mission_data_int(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientStopAnimation" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_client_stop_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetPlaySoundOnCharacter" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_net_play_sound_on_character(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingRadial" => {
+            let this = Nl_APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_character_play_dying_radial(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ForceUpdateColorSets" => {
+            let this = Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_force_update_color_sets(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_SpawnVFX" => {
+            let this = Nl_APrimalShip {  }
+            a_primal_ship_multicast_spawn_vfx(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::SetEnabledPrimarySnappedStructureParent" => {
+            let this = Nl_APrimalStructure {  }
+            a_primal_structure_set_enabled_primary_snapped_structure_parent(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTurretBallista::ClientsFireProjectile" => {
+            let this = Nl_APrimalStructureTurretBallista {  }
+            a_primal_structure_turret_ballista_clients_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectRadial" => {
+            let this = Nl_APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_targetable_actor_play_hit_effect_radial(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientUpdateTranspondersInfo" => {
+            let this = Nl_AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_character_client_update_transponders_info(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::RenamePlayer" => {
+            let this = Nl_AShooterCharacter {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_character_rename_player(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientChatMessage" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = Nl_FChatMessage { sender_name_count: f.number(["arg0.SenderName#num"]).to_i32(), sender_name_data: f.thing(["arg0.SenderName#data"]), sender_steam_name_count: f.number(["arg0.SenderSteamName#num"]).to_i32(), sender_steam_name_data: f.thing(["arg0.SenderSteamName#data"]), sender_tribe_name_count: f.number(["arg0.SenderTribeName#num"]).to_i32(), sender_tribe_name_data: f.thing(["arg0.SenderTribeName#data"]), message_count: f.number(["arg0.Message#num"]).to_i32(), message_data: f.thing(["arg0.Message#data"]), receiver_count: f.number(["arg0.Receiver#num"]).to_i32(), receiver_data: f.thing(["arg0.Receiver#data"]), user_id_count: f.number(["arg0.UserId#num"]).to_i32(), user_id_data: f.thing(["arg0.UserId#data"]) }
+            a_shooter_player_controller_client_chat_message(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientFailedRemoveSaddle" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_failed_remove_saddle(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientLoginToVivox" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_login_to_vivox(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyPaintFinished" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_notify_paint_finished(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientOnCurrentCharacterAndItemsUploaded" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_on_current_character_and_items_uploaded(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveActiveMissionTags" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_receive_active_mission_tags(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveActorItem" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_remove_actor_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendFolderData" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.thing(["arg1"])
+            a_shooter_player_controller_client_send_folder_data(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetHUDAndInitUIScenes" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_set_hud_and_init_ui_scenes(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingTribeLog" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_start_receiving_tribe_log(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemQuantity" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_update_item_quantity(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnDisableSpectator" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_on_disable_spectator(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ClientNotifyLevelUpAvailable" => {
+            let this = Nl_AShooterPlayerState {  }
+            a_shooter_player_state_client_notify_level_up_available(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyTribememberLeft" => {
+            let this = Nl_AShooterPlayerState {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_tribemember_left(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientStartMuzzleFX" => {
+            let this = Nl_AShooterWeapon {  }
+            a_shooter_weapon_client_start_muzzle_fx(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Climb::SetClimbingAnchorPoint" => {
+            let this = Nl_AShooterWeapon_Climb {  }
+            a_shooter_weapon_climb_set_climbing_anchor_point(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::ClientsFireProjectileEx" => {
+            let this = Nl_AShooterWeapon_Projectile {  }
+            a_shooter_weapon_projectile_clients_fire_projectile_ex(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues" => {
+            let this = Nl_UPrimalCharacterStatusComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            u_primal_character_status_component_client_sync_max_status_values(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

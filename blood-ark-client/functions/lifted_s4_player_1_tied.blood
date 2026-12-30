@@ -1,0 +1,297 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_player_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_player_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterWeapon_Climb::AdjustClimbAnchorDir" => {
+            let this = Nl_AShooterWeapon_Climb { climbing_settings_class_class: f.thing(["this.ClimbingSettingsClass.Class"]), climbing_mode: f.number(["this.ClimbingMode"]).to_u8(), previous_climbing_anchor_normal_x: f.f32(["this.PreviousClimbingAnchorNormal.X"]), climbing_anchor_normal_x: f.f32(["this.ClimbingAnchorNormal.X"]), previous_climbing_anchor_normal_y: f.f32(["this.PreviousClimbingAnchorNormal.Y"]), climbing_anchor_normal_y: f.f32(["this.ClimbingAnchorNormal.Y"]), previous_climbing_anchor_normal_z: f.f32(["this.PreviousClimbingAnchorNormal.Z"]), climbing_anchor_normal_z: f.f32(["this.ClimbingAnchorNormal.Z"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.number(["arg0"])
+            let cdo_u_primal_climbing_settings = Nl_UPrimalClimbingSettings {}
+            let cdo_u_object = Nl_UPrimalClimbingSettings {}
+            let given = a_shooter_weapon_climb_adjust_climb_anchor_dir(this, arg1, cdo_u_primal_climbing_settings, cdo_u_object, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon_Climb::CanLandOnSurface" => {
+            let this = Nl_AShooterWeapon_Climb { my_pawn: f.thing(["this.MyPawn"]), climbing_mode: f.number(["this.ClimbingMode"]).to_u8(), climbing_settings_class_class: f.thing(["this.ClimbingSettingsClass.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = Nl_AShooterCharacter {}
+            let arg1_obj = Nl_FHitResult { b_blocking_hit: f.bool(["arg0*.bBlockingHit"]), b_start_penetrating: f.bool(["arg0*.bStartPenetrating"]), impact_normal_z: f.f32(["arg0*.ImpactNormal.Z"]) }
+            let n18_3 = Nl_UCharacterMovementComponent {}
+            let cdo_u_primal_climbing_settings = Nl_UPrimalClimbingSettings {}
+            let cdo_u_object = Nl_UPrimalClimbingSettings {}
+            let given = a_shooter_weapon_climb_can_land_on_surface(this, arg1, n1_0, arg1_obj, n18_3, cdo_u_primal_climbing_settings, cdo_u_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::GetAimOffsets" => {
+            let this = Nl_AShooterWeapon_Climb { my_pawn: f.thing(["this.MyPawn"]), climbing_mode: f.number(["this.ClimbingMode"]).to_u8(), climbing_settings_class_class: f.thing(["this.ClimbingSettingsClass.Class"]), primary_clip_icon_u: f.f32(["this.PrimaryClipIcon.U"]), primary_clip_icon_v: f.f32(["this.PrimaryClipIcon.V"]), override_prone_in_anim: f.number(["this.OverrideProneInAnim"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n18_3 = Nl_USkeletalMeshComponent {}
+            let n1_0 = Nl_AShooterCharacter {}
+            let n18_24 = Nl_AController {}
+            let n18_24_a_shooter_player_controller = Nl_AShooterPlayerController {}
+            let n22_53 = Nl_APlayerController {}
+            let n22_58 = Nl_USceneComponent {}
+            let n26_86 = Nl_USceneComponent {}
+            let n22_42 = Nl_AShooterPlayerCameraManager {}
+            let n26_82 = Nl_AShooterPlayerCameraManager {}
+            let arg7_obj = Nl_FVector {}
+            let n18_108 = Nl_USceneComponent {}
+            let cdo_u_primal_climbing_settings = Nl_UPrimalClimbingSettings {}
+            let cdo_u_object = Nl_UPrimalClimbingSettings {}
+            let given = a_shooter_weapon_climb_get_aim_offsets(this, xmm1, n18_3, n1_0, n18_24, n18_24_a_shooter_player_controller, n22_53, n22_58, n26_86, n22_42, n26_82, arg7_obj, n18_108, cdo_u_primal_climbing_settings, cdo_u_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::IsClimbingHanging" => {
+            let this = Nl_AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8(), previous_climbing_anchor_normal_x: f.f32(["this.PreviousClimbingAnchorNormal.X"]), climbing_anchor_normal_x: f.f32(["this.ClimbingAnchorNormal.X"]), previous_climbing_anchor_normal_y: f.f32(["this.PreviousClimbingAnchorNormal.Y"]), climbing_anchor_normal_y: f.f32(["this.ClimbingAnchorNormal.Y"]), previous_climbing_anchor_normal_z: f.f32(["this.PreviousClimbingAnchorNormal.Z"]), climbing_anchor_normal_z: f.f32(["this.ClimbingAnchorNormal.Z"]), climbing_settings_class_class: f.thing(["this.ClimbingSettingsClass.Class"]) }
+            let cdo_u_primal_climbing_settings = Nl_UPrimalClimbingSettings {}
+            let cdo_u_object = Nl_UPrimalClimbingSettings {}
+            let given = a_shooter_weapon_climb_is_climbing_hanging(this, cdo_u_primal_climbing_settings, cdo_u_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::SelectClimbAnim" => {
+            let this = Nl_AShooterWeapon_Climb {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_weapon_climb_select_climb_anim(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon_FlameThrower::ResetFXDelay" => {
+            let this = Nl_AShooterWeapon_FlameThrower { internal_index: f.number(["this.InternalIndex"]).to_i32(), timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32() }
+            let world = Nl_UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n14_0 = Nl_FTimerManager {}
+            let e_21_10 = Nl_FTimerData {}
+            let n15_12 = Nl_FTimerData {}
+            let n15_7 = Nl_TSetElement_TPair_void_FTimerDataLink {}
+            let arr_83_u32: Vec<u32> = []
+            let arr_806_i32: Vec<i32> = []
+            let arr_1351_u64: Vec<u64> = []
+            let arr_1351_u32: Vec<u32> = []
+            a_shooter_weapon_flame_thrower_reset_fx_delay(mut this, world, n14_0, e_21_10, n15_12, n15_7, arr_83_u32, arr_806_i32, arr_1351_u64, arr_1351_u32, mut f.heard)
+            f.put(["this.FXDelayCompleted"], if this.fx_delay_completed { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_FlameThrower::StopShootFX_Implementation" => {
+            let this = Nl_AShooterWeapon_FlameThrower { my_pawn: f.thing(["this.MyPawn"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), muzzle_psc_secondary: f.thing(["this.MuzzlePSCSecondary"]), muzzle_psc: f.thing(["this.MuzzlePSC"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let n1_0 = Nl_AShooterCharacter {}
+            let n13_1 = Nl_AController {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let e_23_4294967295 = Nl_FWorldContext {}
+            let n35_0 = Nl_AShooterCharacter {}
+            let n37_0 = Nl_AShooterCharacter {}
+            let n39_34 = Nl_UPrimalCharacterStatusComponent {}
+            let n40_35 = Nl_UPrimalCharacterStatusComponent {}
+            let n16_3 = Nl_UNetDriver {}
+            let arr_377_u64: Vec<u64> = []
+            let arr_586_u64: Vec<u64> = []
+            a_shooter_weapon_flame_thrower_stop_shoot_fx_implementation(this, n1_0, n13_1, engine, world, e_23_4294967295, n35_0, n37_0, n39_34, n40_35, n16_3, arr_377_u64, arr_586_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Instant::ProcessInstantHit_Confirmed" => {
+            let this = Nl_AShooterWeapon_Instant {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_weapon_instant_process_instant_hit_confirmed(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Instant::WeaponTraceForHits" => {
+            let this = Nl_AShooterWeapon_Instant { instant_config_weapon_range: f.f32(["this.InstantConfig.WeaponRange"]), instigator: f.thing(["this.Instigator"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg5 = f.number(["arg4"])
+            let n1_0 = Nl_AShooterCharacter {}
+            let arg4 = f.number(["arg3"])
+            let heap2 = Nl_FHitResult {}
+            let arg3_obj = Nl_FVector { z: f.f32(["arg2.Z"]), x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]) }
+            let n1_0_a_pawn = Nl_APawn {}
+            let arg4_obj = Nl_FVector {}
+            let given = a_shooter_weapon_instant_weapon_trace_for_hits(this, arg1, arg2, arg3, arg5, n1_0, arg4, heap2, arg3_obj, n1_0_a_pawn, arg4_obj, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterWeapon_InstantPenetrating::ShouldDealDamage" => {
+            let this = Nl_AShooterWeapon_InstantPenetrating { b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), hurt_list_elements_data_count: f.number(["this.HurtList.Elements.Data#num"]).to_i32(), hurt_list_elements_num_free_indices: f.number(["this.HurtList.Elements.NumFreeIndices"]).to_i32(), hurt_list_elements_data_room: f.number(["this.HurtList.Elements.Data#max"]).to_i32(), hurt_list_elements_data_data: f.number(["this.HurtList.Elements.Data#data"]), hurt_list_elements_allocation_flags_num_bits: f.number(["this.HurtList.Elements.AllocationFlags.NumBits"]).to_i32(), hurt_list_elements_allocation_flags_max_bits: f.number(["this.HurtList.Elements.AllocationFlags.MaxBits"]).to_i32(), hurt_list_elements_allocation_flags_secondary_data_data: f.number(["this.HurtList.Elements.AllocationFlags.SecondaryData.Data"]), hurt_list_elements_first_free_index: f.number(["this.HurtList.Elements.FirstFreeIndex"]).to_i32(), hurt_list_hash_size: f.number(["this.HurtList.HashSize"]).to_i32(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_AActor { b_can_be_damaged: f.bool(["arg0*.bCanBeDamaged"]), b_auto_destroy_when_finished: f.bool(["arg0*.bAutoDestroyWhenFinished"]), b_only_damage_components: f.bool(["arg0*.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["arg0*.bPendingKillPending"]), b_collide_when_placing: f.bool(["arg0*.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["arg0*.bPreventOnDedicatedServer"]), b_net_multicasting: f.bool(["arg0*.bNetMulticasting"]), b_net_connection_did_initial_sort: f.bool(["arg0*.bNetConnectionDidInitialSort"]), role: f.number(["arg0*.Role"]).to_u8(), b_tear_off: f.bool(["arg0*.bTearOff"]) }
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n33_0 = Nl_UNetDriver {}
+            let n35_0 = Nl_UNetDriver {}
+            let n14_41 = Nl_UNetDriver {}
+            let arr_11649 = Nl_TSetElement_AActor {}
+            let arr_478_u64: Vec<u64> = []
+            let arr_680_u64: Vec<u64> = []
+            let arr_11649_u64: Vec<u64> = []
+            let given = a_shooter_weapon_instant_penetrating_should_deal_damage(mut this, arg1, arg1_obj, engine, world, n33_0, n35_0, n14_41, arr_11649, arr_478_u64, arr_680_u64, arr_11649_u64, mut f.heard)
+            f.put(["this.HurtList.Elements.Data#data"], f.heard.thing(this.hurt_list_elements_data_data))
+            f.put(["this.HurtList.Elements.Data#num"], "${this.hurt_list_elements_data_count}")
+            f.put(["this.HurtList.Elements.Data#max"], "${this.hurt_list_elements_data_room}")
+            f.put(["this.HurtList.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.hurt_list_elements_allocation_flags_secondary_data_data))
+            f.put(["this.HurtList.Elements.AllocationFlags.NumBits"], "${this.hurt_list_elements_allocation_flags_num_bits}")
+            f.put(["this.HurtList.Elements.AllocationFlags.MaxBits"], "${this.hurt_list_elements_allocation_flags_max_bits}")
+            f.put(["this.HurtList.Elements.FirstFreeIndex"], "${this.hurt_list_elements_first_free_index}")
+            f.put(["this.HurtList.Elements.NumFreeIndices"], "${this.hurt_list_elements_num_free_indices}")
+            f.put(["this.HurtList.HashSize"], "${this.hurt_list_hash_size}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_MeleeLock::EndMeleeAttack" => {
+            let this = Nl_AShooterWeapon_MeleeLock { hit_this_attack: f.bool(["this.HitThisAttack"]), lock_value: f.f32(["this.LockValue"]), lock_miss_decrement: f.f32(["this.LockMissDecrement"]), last_sent_lock_value: f.f32(["this.LastSentLockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n14_0 = Nl_UNetDriver {}
+            a_shooter_weapon_melee_lock_end_melee_attack(mut this, world, n14_0, mut f.heard)
+            f.put(["this.LockValue"], f.heard.f32(this.lock_value))
+            f.put(["this.LockVFXValue"], f.heard.f32(this.lock_vfx_value))
+            f.put(["this.HitThisAttack"], if this.hit_this_attack { "T" } else { "F" })
+            f.put(["this.LastSentLockValue"], f.heard.f32(this.last_sent_lock_value))
+            f.give("-")
+        }
+        "AShooterWeapon_Placer::GetPlacementOrigin" => {
+            let this = Nl_AShooterWeapon_Placer { explosive_bone_name: f.number(["this.ExplosiveBoneName"]), my_pawn: f.thing(["this.MyPawn"]), item_to_place3_p_object: f.thing(["this.ItemToPlace3P.Object"]) }
+            let n1_1 = Nl_AShooterCharacter {}
+            let n1_14 = Nl_USkeletalMeshComponent {}
+            a_shooter_weapon_placer_get_placement_origin(this, n1_1, n1_14, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_PlacerTransGPS::SetItemVisibility" => {
+            let this = Nl_AShooterWeapon_PlacerTransGPS { fpv_bone_name_to_hide: f.number(["this.FPVBoneNameToHide"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), my_pawn: f.thing(["this.MyPawn"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]), device_mesh1_p_object: f.thing(["this.DeviceMesh1P.Object"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_2 = Nl_AShooterCharacter {}
+            let n13_3 = Nl_AController {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n35_0 = Nl_UNetDriver {}
+            let n37_0 = Nl_UNetDriver {}
+            let n16_5 = Nl_UNetDriver {}
+            let arr_529_u64: Vec<u64> = []
+            let arr_736_u64: Vec<u64> = []
+            a_shooter_weapon_placer_trans_gps_set_item_visibility(mut this, arg1, n1_2, n13_3, engine, world, n35_0, n37_0, n16_5, arr_529_u64, arr_736_u64, mut f.heard)
+            f.put(["this.bHiddenExplosive"], if this.b_hidden_explosive { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::HideProjectile" => {
+            let this = Nl_AShooterWeapon_Projectile { my_pawn: f.thing(["this.MyPawn"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let n1_0 = Nl_AShooterCharacter {}
+            let n13_1 = Nl_AController {}
+            let engine = Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let e_23_4294967295 = Nl_FWorldContext {}
+            let n35_0 = Nl_AShooterCharacter {}
+            let n37_0 = Nl_AShooterCharacter {}
+            let n39_34 = Nl_UPrimalCharacterStatusComponent {}
+            let n40_35 = Nl_UPrimalCharacterStatusComponent {}
+            let n16_3 = Nl_UNetDriver {}
+            let arr_380_u64: Vec<u64> = []
+            let arr_589_u64: Vec<u64> = []
+            a_shooter_weapon_projectile_hide_projectile(this, n1_0, n13_1, engine, world, e_23_4294967295, n35_0, n37_0, n39_34, n40_35, n16_3, arr_380_u64, arr_589_u64, mut f.heard)
+            f.give("-")
+        }
+        "FInventoryItemAdded::Broadcast" => {
+            let this = Nl_FInventoryItemAdded { invocation_list_count: f.number(["this.InvocationList#num"]).to_i32() }
+            f_inventory_item_added_broadcast(this, mut f.heard)
+            f.give("-")
+        }
+        "UAssetClassProperty::GetCPPMacroType" => {
+            let this = Nl_UAssetClassProperty { meta_class: f.thing(["this.MetaClass"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = Nl_UClass {}
+            let e_28_4294967295 = Nl_FNameEntry {}
+            let e_19_4294967295 = Nl_FNameEntry {}
+            let e_29_4294967295 = Nl_FNameEntry {}
+            let arg2_obj = Nl_FString { data: f.thing(["arg1#data"]) }
+            let arr_7235_u64: Vec<u64> = []
+            let arr_4475_u64: Vec<u64> = []
+            let arr_7237_u64: Vec<u64> = []
+            let given = u_asset_class_property_get_cpp_macro_type(this, arg1, arg2, n1_0, e_28_4294967295, e_19_4294967295, e_29_4294967295, arg2_obj, arr_7235_u64, arr_4475_u64, arr_7237_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UAssetObjectProperty::SetObjectPropertyValue" => {
+            let this = Nl_UAssetObjectProperty {  }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_UObjectBaseUtility { outer: f.thing(["arg1*.Outer"]), internal_index: f.number(["arg1*.InternalIndex"]).to_i32() }
+            let n2_0 = Nl_UObjectBaseUtility {}
+            let n13_2 = Nl_UObject {}
+            u_asset_object_property_set_object_property_value(this, arg2, arg2_obj, n2_0, n13_2, mut f.heard)
+            f.give("-")
+        }
+        "UPlayerInput::AddEngineDefinedAxisMapping" => {
+            let this = Nl_UPlayerInput {  }
+            u_player_input_add_engine_defined_axis_mapping(this, mut f.heard)
+            f.give("-")
+        }
+        "UPlayerInput::FlushPressedKeys" => {
+            let this = Nl_UPlayerInput { key_state_map_pairs_elements_allocation_flags_num_bits: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), key_state_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.KeyStateMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8() }
+            let n1_2 = Nl_Unsigned_int {}
+            u_player_input_flush_pressed_keys(this, n1_2, mut f.heard)
+            f.give("-")
+        }
+        "UPlayerInput::GetTimeDown" => {
+            let this = Nl_UPlayerInput { key_state_map_pairs_hash_size: f.number(["this.KeyStateMap.Pairs.HashSize"]).to_i32(), key_state_map_pairs_hash_secondary_data_data: f.thing(["this.KeyStateMap.Pairs.Hash.SecondaryData.Data"]), key_state_map_pairs_elements_data_data: f.thing(["this.KeyStateMap.Pairs.Elements.Data#data"]) }
+            let arg1_obj = Nl_FKey { key_name: f.name(["arg0.KeyName"]), key_details_shared_reference_count_reference_controller: f.thing(["arg0.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let world = Nl_UWorld { real_time_seconds: f.f64(["world.RealTimeSeconds"]) }
+            let n2_9 = Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_79_i32: Vec<i32> = []
+            let arr_130_u64: Vec<u64> = []
+            let arr_130_i32: Vec<i32> = []
+            let arr_130_u8: Vec<u8> = []
+            let arr_130_f32: Vec<f32> = []
+            let given = u_player_input_get_time_down(this, arg1_obj, world, n2_9, arr_3_u32, arr_79_i32, arr_130_u64, arr_130_i32, arr_130_u8, arr_130_f32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPlayerInput::InvertAxis" => {
+            let this = Nl_UPlayerInput { axis_key_map_pairs_elements_data_count: f.number(["this.AxisKeyMap.Pairs.Elements.Data#num"]).to_i32(), axis_key_map_pairs_elements_num_free_indices: f.number(["this.AxisKeyMap.Pairs.Elements.NumFreeIndices"]).to_i32(), inverted_axis_count: f.number(["this.InvertedAxis#num"]).to_i32(), inverted_axis_data: f.thing(["this.InvertedAxis#data"]), inverted_axis_room: f.number(["this.InvertedAxis#max"]).to_i32(), axis_key_map_pairs_hash_size: f.number(["this.AxisKeyMap.Pairs.HashSize"]).to_i32(), axis_key_map_pairs_hash_secondary_data_data: f.thing(["this.AxisKeyMap.Pairs.Hash.SecondaryData.Data"]), axis_key_map_pairs_elements_data_data: f.thing(["this.AxisKeyMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.name(["arg0"])
+            let arr_3_u32: Vec<u32> = []
+            let arr_96_i32: Vec<i32> = []
+            let arr_155_u64: Vec<u64> = []
+            let arr_155_bool: Vec<bool> = []
+            let arr_155_i32: Vec<i32> = []
+            u_player_input_invert_axis(mut this, arg1, arr_3_u32, arr_96_i32, arr_155_u64, arr_155_bool, arr_155_i32, mut f.heard)
+            f.put(["this.InvertedAxis#data"], f.heard.thing(this.inverted_axis_data))
+            f.put(["this.InvertedAxis#num"], "${this.inverted_axis_count}")
+            f.put(["this.InvertedAxis#max"], "${this.inverted_axis_room}")
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::AddStatusValueModifier" => {
+            let this = Nl_UPrimalCharacterStatusComponent { status_value_modifiers_data: f.thing(["this.StatusValueModifiers#data"]), status_value_modifiers_room: f.number(["this.StatusValueModifiers#max"]).to_i32(), status_value_modifiers_count: f.number(["this.StatusValueModifiers#num"]).to_i32() }
+            let arg6 = f.number(["arg5"])
+            u_primal_character_status_component_add_status_value_modifier(this, arg6, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::GetMovementSpeedModifier" => {
+            let this = Nl_UPrimalCharacterStatusComponent { b_force_default_speed: f.bool(["this.bForceDefaultSpeed"]), b_use_status_speed_modifiers: f.bool(["this.bUseStatusSpeedModifiers"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), b_freeze_status_values: f.bool(["this.bFreezeStatusValues"]), winded_speed_modifier: f.f32(["this.WindedSpeedModifier"]), winded_speed_modifier_swimming_or_flying: f.f32(["this.WindedSpeedModifierSwimmingOrFlying"]), injured_speed_modifier: f.f32(["this.InjuredSpeedModifier"]), additional_status_values_7: f.f32(["this.AdditionalStatusValues.7"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), weight_speed_decrease_power: f.f32(["this.WeightSpeedDecreasePower"]), taming_max_stat_multipliers_7: f.f32(["this.TamingMaxStatMultipliers.7"]), max_gained_per_level_up_value_is_percent_0: f.number(["this.MaxGainedPerLevelUpValueIsPercent.0"]).to_u8(), max_gained_per_level_up_value_is_percent_4: f.number(["this.MaxGainedPerLevelUpValueIsPercent.4"]).to_u8(), max_gained_per_level_up_value_is_percent_5: f.number(["this.MaxGainedPerLevelUpValueIsPercent.5"]).to_u8(), max_gained_per_level_up_value_is_percent_6: f.number(["this.MaxGainedPerLevelUpValueIsPercent.6"]).to_u8(), max_gained_per_level_up_value_is_percent_7: f.number(["this.MaxGainedPerLevelUpValueIsPercent.7"]).to_u8(), b_can_suffocate: f.bool(["this.bCanSuffocate"]), b_status_speed_modifier_only_full_or_none: f.bool(["this.bStatusSpeedModifierOnlyFullOrNone"]), status_state_thresholds_2_high_threshold_status_state_type_data: f.number(["this.StatusStateThresholds.2.HighThresholdStatusStateType#data"]), status_state_thresholds_1_low_threshold_status_state_values_count: f.number(["this.StatusStateThresholds.1.LowThresholdStatusStateValues#num"]).to_i32(), status_state_thresholds_1_low_threshold_status_state_values_room: f.number(["this.StatusStateThresholds.1.LowThresholdStatusStateValues#max"]).to_i32(), status_state_thresholds_5_low_threshold_status_state_values_room: f.number(["this.StatusStateThresholds.5.LowThresholdStatusStateValues#max"]).to_i32(), status_state_thresholds_4_status_state_threshold_values_absolute: f.bool(["this.StatusStateThresholds.4.StatusStateThresholdValuesAbsolute"]), b_dont_use_speed_multiple_as_speed: f.bool(["this.bDontUseSpeedMultipleAsSpeed"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), additional_status_values_9: f.f32(["this.AdditionalStatusValues.9"]), extra_oxygen_speed_stat_multiplier: f.f32(["this.ExtraOxygenSpeedStatMultiplier"]), last_decreased_status_values_times_4: f.f64(["this.LastDecreasedStatusValuesTimes.4"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), default_max_oxygen: f.f32(["this.DefaultMaxOxygen"]), b_ignore_status_speed_modifier_if_swimming: f.bool(["this.bIgnoreStatusSpeedModifierIfSwimming"]), b_running_use_default_speed: f.bool(["this.bRunningUseDefaultSpeed"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let n14_47 = Nl_UCharacterMovementComponent {}
+            let n1_33 = Nl_APrimalCharacter {}
+            let world = Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_135 = Nl_USceneComponent {}
+            let n14_107 = Nl_UPrimalCharacterStatusComponent {}
+            let n14_143 = Nl_AController {}
+            let arr_3_u8: Vec<u8> = []
+            let arr_2839_u8: Vec<u8> = []
+            let given = u_primal_character_status_component_get_movement_speed_modifier(this, n14_47, n1_33, world, n14_135, n14_107, n14_143, arr_3_u8, arr_2839_u8, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalCharacterStatusComponent::IsAtMaxExperience" => {
+            let this = Nl_UPrimalCharacterStatusComponent { b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), dino_tamed_adult_consuming_food_rate_multiplier: f.f32(["this.DinoTamedAdultConsumingFoodRateMultiplier"]), last_increased_status_values_times_0: f.f64(["this.LastIncreasedStatusValuesTimes.0"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), max_experience_points: f.f32(["this.MaxExperiencePoints"]), experience_points: f.f32(["this.ExperiencePoints"]) }
+            let engine = Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]), game_singleton: f.thing(["engine.GameSingleton"]), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32() }
+            let n13_42 = Nl_UShooterGameViewportClient {}
+            let n17_43 = Nl_UWorld {}
+            let n19_45 = Nl_UNetDriver {}
+            let world = Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n27_53 = Nl_AShooterGameState {}
+            let arr_703_u32: Vec<u32> = []
+            let arr_231_u32: Vec<u32> = []
+            let arr_185_u32: Vec<u32> = []
+            let arr_2726_u32: Vec<u32> = []
+            let arr_2727_u32: Vec<u32> = []
+            let arr_2729_u32: Vec<u32> = []
+            let arr_2730_u32: Vec<u32> = []
+            let arr_2732_u32: Vec<u32> = []
+            let given = u_primal_character_status_component_is_at_max_experience(this, engine, n13_42, n17_43, n19_45, world, n27_53, arr_703_u32, arr_231_u32, arr_185_u32, arr_2726_u32, arr_2727_u32, arr_2729_u32, arr_2730_u32, arr_2732_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

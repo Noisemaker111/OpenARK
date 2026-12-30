@@ -1,0 +1,307 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_drawing_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s0_drawing_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UMaterialExpressionClamp::GetCaption" => {
+            let this = Nl_UMaterialExpressionClamp { clamp_mode: f.number(["this.ClampMode"]).to_u8(), min_expression: f.thing(["this.Min.Expression"]), max_expression: f.thing(["this.Max.Expression"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), min_default: f.f32(["this.MinDefault"]), max_default: f.f32(["this.MaxDefault"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_material_expression_clamp_get_caption(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionCustom::GetInput" => {
+            let this = Nl_UMaterialExpressionCustom { inputs_count: f.number(["this.Inputs#num"]).to_i32(), inputs_data: f.thing(["this.Inputs#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_material_expression_custom_get_input(this, arg1, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionDDX::GetCaption" => {
+            let this = Nl_UMaterialExpressionDDX { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_ddx_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionFeatureLevelSwitch::GetCaption" => {
+            let this = Nl_UMaterialExpressionFeatureLevelSwitch { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_feature_level_switch_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionFresnel::GetCaption" => {
+            let this = Nl_UMaterialExpressionFresnel { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_fresnel_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionIf::GetCaption" => {
+            let this = Nl_UMaterialExpressionIf { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_if_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionMaterialFunctionCall::IsInputConnectionRequired" => {
+            let this = Nl_UMaterialExpressionMaterialFunctionCall { function_inputs_count: f.number(["this.FunctionInputs#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let e_13_2 = Nl_UMaterialExpressionFunctionInput {}
+            let arr_147_u64: Vec<u64> = []
+            let given = u_material_expression_material_function_call_is_input_connection_required(this, arg1, e_13_2, arr_147_u64, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionPanner::NeedsRealtimePreview" => {
+            let this = Nl_UMaterialExpressionPanner { time_expression: f.thing(["this.Time.Expression"]), speed_x: f.f32(["this.SpeedX"]), speed_y: f.f32(["this.SpeedY"]) }
+            let given = u_material_expression_panner_needs_realtime_preview(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionPreSkinnedPosition::GetCaption" => {
+            let this = Nl_UMaterialExpressionPreSkinnedPosition { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_pre_skinned_position_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionRotateAboutAxis::GetCaption" => {
+            let this = Nl_UMaterialExpressionRotateAboutAxis { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_rotate_about_axis_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionStaticSwitchParameter::GetInputName" => {
+            let this = Nl_UMaterialExpressionStaticSwitchParameter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = u_material_expression_static_switch_parameter_get_input_name(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionTextureObject::GetCaption" => {
+            let this = Nl_UMaterialExpressionTextureObject { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_texture_object_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionTextureSample::GetInputName" => {
+            let this = Nl_UMaterialExpressionTextureSample { mip_value_mode: f.number(["this.MipValueMode"]).to_u8() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_3 = Nl_UObject {}
+            let given = u_material_expression_texture_sample_get_input_name(this, arg1, arg2, n1_3, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionTextureSampleParameter::GetRequirements" => {
+            let this = Nl_UMaterialExpressionTextureSampleParameter {  }
+            let given = u_material_expression_texture_sample_parameter_get_requirements(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionTextureSampleParameterSubUV::GetCaption" => {
+            let this = Nl_UMaterialExpressionTextureSampleParameterSubUV { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_texture_sample_parameter_sub_uv_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialFunction::GetAllParameterNames<UMaterialExpressionLandscapeLayerSwitch>" => {
+            let this = Nl_UMaterialFunction {  }
+            u_material_function_get_all_parameter_names_u_material_expression_landscape_layer_switch(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialFunction::GetDependentFunctions" => {
+            let this = Nl_UMaterialFunction {  }
+            u_material_function_get_dependent_functions(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInstance::Internal_IsUsedWithGroundClutter" => {
+            let this = Nl_UMaterialInstance { b_override_used_with_flags: f.bool(["this.bOverrideUsedWithFlags"]), used_with_overrides_b_used_with_ground_clutter: f.bool(["this.UsedWithOverrides.bUsedWithGroundClutter"]), reentrant_flag: f.bool(["this.ReentrantFlag"]), parent: f.thing(["this.Parent"]), b_has_static_permutation_resource: f.bool(["this.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["this.bOverrideSubsurfaceProfile"]) }
+            let n13_79241976 = Nl_UMaterial {}
+            let given = u_material_instance_internal_is_used_with_ground_clutter(mut this, n13_79241976, mut f.heard)
+            f.put(["this.bHasStaticPermutationResource"], if this.b_has_static_permutation_resource { "T" } else { "F" })
+            f.put(["this.ReentrantFlag"], if this.reentrant_flag { "T" } else { "F" })
+            f.put(["this.bOverrideSubsurfaceProfile"], if this.b_override_subsurface_profile { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialInstance::IsReadyForFinishDestroy" => {
+            let this = Nl_UMaterialInstance {  }
+            let given = u_material_instance_is_ready_for_finish_destroy(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialInterface::GetMaterial#1" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_get_material_1(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInterface::GetMaterial#2" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_get_material_2(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInterface::GetUsageByFlag" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_get_usage_by_flag(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInterface::OverrideScalarParameterDefault" => {
+            let this = Nl_UMaterialInterface {  }
+            u_material_interface_override_scalar_parameter_default(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialParameterCollectionInstance::GetParameterData" => {
+            let this = Nl_UMaterialParameterCollectionInstance { vector_parameter_values_pairs_hash_size: f.number(["this.VectorParameterValues.Pairs.HashSize"]).to_i32(), collection: f.thing(["this.Collection"]), scalar_parameter_values_pairs_hash_size: f.number(["this.ScalarParameterValues.Pairs.HashSize"]).to_i32(), scalar_parameter_values_pairs_hash_secondary_data_data: f.thing(["this.ScalarParameterValues.Pairs.Hash.SecondaryData.Data"]) }
+            let arr_962 = Nl_TSetElement_TPair_FName_float {}
+            let n1_0 = Nl_UMaterialParameterCollection {}
+            let n13_13 = Nl_FCollectionVectorParameter {}
+            let n13_3 = Nl_FCollectionScalarParameter {}
+            u_material_parameter_collection_instance_get_parameter_data(this, arr_962, n1_0, n13_13, n13_3, mut f.heard)
+            f.give("-")
+        }
+        "USceneComponent::AppendDescendants" => {
+            let this = Nl_USceneComponent { attach_children_count: f.number(["this.AttachChildren#num"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), attach_children_data: f.thing(["this.AttachChildren#data"]) }
+            u_scene_component_append_descendants(this, mut f.heard)
+            f.give("-")
+        }
+        "USceneComponent::GetChildrenComponents" => {
+            let this = Nl_USceneComponent { attach_children_count: f.number(["this.AttachChildren#num"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), attach_children_data: f.thing(["this.AttachChildren#data"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.thing(["arg1"])
+            u_scene_component_get_children_components(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "USceneComponent::PostNetReceive" => {
+            let this = Nl_USceneComponent { attach_parent: f.thing(["this.AttachParent"]), net_old_attach_parent: f.thing(["this.NetOldAttachParent"]), net_old_attach_socket_name: f.number(["this.NetOldAttachSocketName"]), attach_socket_name: f.number(["this.AttachSocketName"]), net_update_transform: f.bool(["this.NetUpdateTransform"]), b_allow_actor_update_callback: f.bool(["this.bAllowActorUpdateCallback"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let n1_4 = Nl_AActor {}
+            u_scene_component_post_net_receive(mut this, n1_4, mut f.heard)
+            f.put(["this.AttachParent"], f.heard.thing(this.attach_parent))
+            f.put(["this.AttachSocketName"], f.heard.name(this.attach_socket_name))
+            f.put(["this.NetUpdateTransform"], if this.net_update_transform { "T" } else { "F" })
+            f.put(["this.NetOldAttachParent"], f.heard.thing(this.net_old_attach_parent))
+            f.put(["this.NetOldAttachSocketName"], f.heard.name(this.net_old_attach_socket_name))
+            f.give("-")
+        }
+        "USceneComponent::SetRelativeScale3D" => {
+            let this = Nl_USceneComponent { relative_scale3_d_x: f.f32(["this.RelativeScale3D.X"]), relative_scale3_d_y: f.f32(["this.RelativeScale3D.Y"]), relative_scale3_d_z: f.f32(["this.RelativeScale3D.Z"]), b_registered: f.bool(["this.bRegistered"]), b_requires_custom_location: f.bool(["this.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.bAbsoluteScale"]), cached_owner: f.thing(["this.CachedOwner"]), attach_parent: f.thing(["this.AttachParent"]), scoped_movement_stack_count: f.number(["this.ScopedMovementStack#num"]).to_i32(), b_update_child_overlaps: f.bool(["this.bUpdateChildOverlaps"]), b_should_update_physics_volume: f.bool(["this.bShouldUpdatePhysicsVolume"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1_obj = Nl_FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let n1_14 = Nl_AActor {}
+            let world = Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            u_scene_component_set_relative_scale3_d(mut this, arg1_obj, n1_14, world, mut f.heard)
+            f.put(["this.RelativeScale3D.X"], f.heard.f32(this.relative_scale3_d_x))
+            f.put(["this.RelativeScale3D.Y"], f.heard.f32(this.relative_scale3_d_y))
+            f.put(["this.RelativeScale3D.Z"], f.heard.f32(this.relative_scale3_d_z))
+            f.give("-")
+        }
+        "USceneComponent::SetWorldTransform" => {
+            let this = Nl_USceneComponent { attach_parent: f.thing(["this.AttachParent"]), b_absolute_scale: f.bool(["this.bAbsoluteScale"]), relative_scale3_d_x: f.f32(["this.RelativeScale3D.X"]), relative_scale3_d_y: f.f32(["this.RelativeScale3D.Y"]), relative_scale3_d_z: f.f32(["this.RelativeScale3D.Z"]), b_registered: f.bool(["this.bRegistered"]), attach_socket_name: f.number(["this.AttachSocketName"]), b_world_to_component_updated: f.bool(["this.bWorldToComponentUpdated"]), b_allow_actor_update_callback: f.bool(["this.bAllowActorUpdateCallback"]), cached_owner: f.thing(["this.CachedOwner"]), scoped_movement_stack_count: f.number(["this.ScopedMovementStack#num"]).to_i32(), b_update_child_overlaps: f.bool(["this.bUpdateChildOverlaps"]), b_should_update_physics_volume: f.bool(["this.bShouldUpdatePhysicsVolume"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_requires_custom_location: f.bool(["this.bRequiresCustomLocation"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = Nl_FTransform { scale3_d_x: f.f32(["arg0*.Scale3D.X"]), scale3_d_y: f.f32(["arg0*.Scale3D.Y"]), scale3_d_z: f.f32(["arg0*.Scale3D.Z"]) }
+            let n1_42 = Nl_AActor {}
+            let world = Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            u_scene_component_set_world_transform(mut this, arg1, arg2, arg1_obj, n1_42, world, mut f.heard)
+            f.put(["this.RelativeScale3D.X"], f.heard.f32(this.relative_scale3_d_x))
+            f.put(["this.RelativeScale3D.Y"], f.heard.f32(this.relative_scale3_d_y))
+            f.put(["this.RelativeScale3D.Z"], f.heard.f32(this.relative_scale3_d_z))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FFunctionExpressionInput>::Copy" => {
+            let this = Nl_UScriptStruct_TCppStructOps_FFunctionExpressionInput {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_function_expression_input_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USkeletalMeshComponent::AddRadialImpulse" => {
+            let this = Nl_USkeletalMeshComponent {  }
+            u_skeletal_mesh_component_add_radial_impulse(this, f.heard)
+            f.give("-")
+        }
+        "USkeletalMeshComponent::ComponentOverlapMultiImpl" => {
+            let this = Nl_USkeletalMeshComponent { body_instance_collision_responses_response_to_channels_game_trace_channel5: f.number(["this.BodyInstance.CollisionResponses.ResponseToChannels.GameTraceChannel5"]).to_u8(), root_body_index: f.number(["this.RootBodyIndex"]).to_i32(), bodies_count: f.number(["this.Bodies#num"]).to_i32() }
+            let given = u_skeletal_mesh_component_component_overlap_multi_impl(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USkeletalMeshComponent::EvaluateAnimation" => {
+            let this = Nl_USkeletalMeshComponent { b_required_bones_up_to_date: f.bool(["this.bRequiredBonesUpToDate"]), b_autonomous_tick_pose: f.bool(["this.bAutonomousTickPose"]), b_force_refpose: f.bool(["this.bForceRefpose"]), b_old_force_ref_pose: f.bool(["this.bOldForceRefPose"]), b_show_pre_phys_bones: f.bool(["this.bShowPrePhysBones"]), b_anim_tree_initialised: f.bool(["this.bAnimTreeInitialised"]), b_enable_line_check_with_bounds: f.bool(["this.bEnableLineCheckWithBounds"]), morph_target_curves_pairs_elements_data_count: f.number(["this.MorphTargetCurves.Pairs.Elements.Data#num"]).to_i32(), morph_target_curves_pairs_elements_num_free_indices: f.number(["this.MorphTargetCurves.Pairs.Elements.NumFreeIndices"]).to_i32(), morph_target_curves_pairs_elements_allocation_flags_num_bits: f.number(["this.MorphTargetCurves.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = Nl_USkeletalMesh { skeleton: f.thing(["arg0*.Skeleton"]), ref_skeleton_ref_bone_pose_count: f.number(["arg0*.RefSkeleton.RefBonePose#num"]).to_i32(), ref_skeleton_ref_bone_pose_data: f.thing(["arg0*.RefSkeleton.RefBonePose#data"]) }
+            let arg4 = f.number(["arg3"])
+            u_skeletal_mesh_component_evaluate_animation(this, arg1, arg2, arg3, arg1_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "USkeletalMeshComponent::GetUObjectInterfaceInterface_CollisionDataProvider" => {
+            let this = Nl_USkeletalMeshComponent {  }
+            let given = u_skeletal_mesh_component_get_u_object_interface_interface_collision_data_provider(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "USkeletalMeshComponent::SetAnimInstanceClass" => {
+            let this = Nl_USkeletalMeshComponent { anim_blueprint_generated_class: f.thing(["this.AnimBlueprintGeneratedClass"]), anim_script_instance: f.number(["this.AnimScriptInstance"]), animation_mode: f.number(["this.AnimationMode"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_UClass { class: f.thing(["arg0*.Class"]) }
+            u_skeletal_mesh_component_set_anim_instance_class(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.AnimationMode"], "${this.animation_mode}")
+            f.put(["this.AnimBlueprintGeneratedClass"], f.heard.thing(this.anim_blueprint_generated_class))
+            f.put(["this.AnimScriptInstance"], f.heard.thing(this.anim_script_instance))
+            f.give("-")
+        }
+        "USkeletalMeshComponent::SetPhysicsBlendWeight" => {
+            let this = Nl_USkeletalMeshComponent { physics_asset_override: f.thing(["this.PhysicsAssetOverride"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]), root_body_index: f.number(["this.RootBodyIndex"]).to_i32(), bodies_count: f.number(["this.Bodies#num"]).to_i32(), body_instance_b_use_ccd: f.bool(["this.BodyInstance.bUseCCD"]), body_instance_b_notify_rigid_body_collision: f.bool(["this.BodyInstance.bNotifyRigidBodyCollision"]), body_instance_b_auto_weld: f.bool(["this.BodyInstance.bAutoWeld"]), body_instance_b_welded: f.bool(["this.BodyInstance.bWelded"]), body_instance_b_start_awake: f.bool(["this.BodyInstance.bStartAwake"]), body_instance_b_enable_gravity: f.bool(["this.BodyInstance.bEnableGravity"]), body_instance_b_use_specific_body_armor_type: f.bool(["this.BodyInstance.bUseSpecificBodyArmorType"]), body_instance_b_is_shield_holder: f.bool(["this.BodyInstance.bIsShieldHolder"]), body_instance_b_use_async_scene: f.bool(["this.BodyInstance.bUseAsyncScene"]), body_instance_b_update_mass_when_scale_changes: f.bool(["this.BodyInstance.bUpdateMassWhenScaleChanges"]), b_enable_physics_on_dedicated_server: f.bool(["this.bEnablePhysicsOnDedicatedServer"]), b_update_joints_from_animation: f.bool(["this.bUpdateJointsFromAnimation"]), b_disable_cloth_simulation: f.bool(["this.bDisableClothSimulation"]), b_collide_with_environment: f.bool(["this.bCollideWithEnvironment"]), b_collide_with_attached_children: f.bool(["this.bCollideWithAttachedChildren"]), b_local_space_simulation: f.bool(["this.bLocalSpaceSimulation"]), b_set_attachment_master_pose_component: f.bool(["this.bSetAttachmentMasterPoseComponent"]), b_force_tick_disabled: f.bool(["this.bForceTickDisabled"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = Nl_USkeletalMesh {}
+            let e_15_6 = Nl_FBodyInstance {}
+            let arr_174_u64: Vec<u64> = []
+            u_skeletal_mesh_component_set_physics_blend_weight(mut this, xmm1, n1_1, e_15_6, arr_174_u64, mut f.heard)
+            f.put(["this.BodyInstance.bUseCCD"], if this.body_instance_b_use_ccd { "T" } else { "F" })
+            f.put(["this.BodyInstance.bNotifyRigidBodyCollision"], if this.body_instance_b_notify_rigid_body_collision { "T" } else { "F" })
+            f.put(["this.BodyInstance.bSimulatePhysics"], if this.body_instance_b_simulate_physics { "T" } else { "F" })
+            f.put(["this.BodyInstance.bAutoWeld"], if this.body_instance_b_auto_weld { "T" } else { "F" })
+            f.put(["this.BodyInstance.bWelded"], if this.body_instance_b_welded { "T" } else { "F" })
+            f.put(["this.BodyInstance.bStartAwake"], if this.body_instance_b_start_awake { "T" } else { "F" })
+            f.put(["this.BodyInstance.bEnableGravity"], if this.body_instance_b_enable_gravity { "T" } else { "F" })
+            f.put(["this.BodyInstance.bUseSpecificBodyArmorType"], if this.body_instance_b_use_specific_body_armor_type { "T" } else { "F" })
+            f.put(["this.BodyInstance.bIsShieldHolder"], if this.body_instance_b_is_shield_holder { "T" } else { "F" })
+            f.put(["this.BodyInstance.bUseAsyncScene"], if this.body_instance_b_use_async_scene { "T" } else { "F" })
+            f.put(["this.BodyInstance.bUpdateMassWhenScaleChanges"], if this.body_instance_b_update_mass_when_scale_changes { "T" } else { "F" })
+            f.put(["this.bBlendPhysics"], if this.b_blend_physics { "T" } else { "F" })
+            f.put(["this.bEnablePhysicsOnDedicatedServer"], if this.b_enable_physics_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bUpdateJointsFromAnimation"], if this.b_update_joints_from_animation { "T" } else { "F" })
+            f.put(["this.bDisableClothSimulation"], if this.b_disable_cloth_simulation { "T" } else { "F" })
+            f.put(["this.bCollideWithEnvironment"], if this.b_collide_with_environment { "T" } else { "F" })
+            f.put(["this.bCollideWithAttachedChildren"], if this.b_collide_with_attached_children { "T" } else { "F" })
+            f.put(["this.bLocalSpaceSimulation"], if this.b_local_space_simulation { "T" } else { "F" })
+            f.put(["this.bSetAttachmentMasterPoseComponent"], if this.b_set_attachment_master_pose_component { "T" } else { "F" })
+            f.put(["this.bForceTickDisabled"], if this.b_force_tick_disabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "USkinnedMeshComponent::DestroyRenderState_Concurrent" => {
+            let this = Nl_USkinnedMeshComponent { b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]), b_replicates: f.bool(["this.bReplicates"]), b_net_addressable: f.bool(["this.bNetAddressable"]) }
+            u_skinned_mesh_component_destroy_render_state_concurrent(mut this, mut f.heard)
+            f.put(["this.bRenderStateCreated"], if this.b_render_state_created { "T" } else { "F" })
+            f.give("-")
+        }
+        "USkinnedMeshComponent::IsBoneHidden" => {
+            let this = Nl_USkinnedMeshComponent {  }
+            let given = u_skinned_mesh_component_is_bone_hidden(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USplineMeshComponent::CalcSliceTransform" => {
+            let this = Nl_USplineMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), b_smooth_interp_roll_scale: f.bool(["this.bSmoothInterpRollScale"]), forward_axis: f.number(["this.ForwardAxis"]).to_u8(), spline_params_start_pos_y: f.f32(["this.SplineParams.StartPos.Y"]), spline_params_start_tangent_y: f.f32(["this.SplineParams.StartTangent.Y"]), spline_params_end_tangent_y: f.f32(["this.SplineParams.EndTangent.Y"]), spline_params_end_pos_y: f.f32(["this.SplineParams.EndPos.Y"]), spline_params_start_pos_x: f.f32(["this.SplineParams.StartPos.X"]), spline_params_start_tangent_x: f.f32(["this.SplineParams.StartTangent.X"]), spline_params_end_tangent_x: f.f32(["this.SplineParams.EndTangent.X"]), spline_params_end_pos_x: f.f32(["this.SplineParams.EndPos.X"]), spline_params_start_pos_z: f.f32(["this.SplineParams.StartPos.Z"]), spline_params_start_tangent_z: f.f32(["this.SplineParams.StartTangent.Z"]), spline_params_end_tangent_z: f.f32(["this.SplineParams.EndTangent.Z"]), spline_params_end_pos_z: f.f32(["this.SplineParams.EndPos.Z"]), spline_up_dir_z: f.f32(["this.SplineUpDir.Z"]), spline_up_dir_x: f.f32(["this.SplineUpDir.X"]), spline_up_dir_y: f.f32(["this.SplineUpDir.Y"]), spline_params_end_offset_x: f.f32(["this.SplineParams.EndOffset.X"]), spline_params_start_offset_x: f.f32(["this.SplineParams.StartOffset.X"]), spline_params_end_offset_y: f.f32(["this.SplineParams.EndOffset.Y"]), spline_params_start_offset_y: f.f32(["this.SplineParams.StartOffset.Y"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm2 = f.number(["xmm2"])
+            let n1_0 = Nl_UStaticMesh {}
+            let n13_1 = Nl_FStaticMeshRenderData {}
+            let given = u_spline_mesh_component_calc_slice_transform(this, arg1, xmm2, n1_0, n13_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UStaticMesh::FindSocket" => {
+            let this = Nl_UStaticMesh { sockets_count: f.number(["this.Sockets#num"]).to_i32() }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = Nl_UStaticMeshSocket {}
+            let given = u_static_mesh_find_socket(this, arg1, n1_1, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UTextureRenderTargetCube::GetDesc" => {
+            let this = Nl_UTextureRenderTargetCube {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_texture_render_target_cube_get_desc(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

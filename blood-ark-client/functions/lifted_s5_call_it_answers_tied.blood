@@ -1,0 +1,212 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_call_it_answers".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s5_call_it_answers_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AActor::MulticastDrawDebugCylinder" => {
+            let this = Nl_AActor { class: f.thing(["this.Class"]) }
+            a_actor_multicast_draw_debug_cylinder(this, mut f.heard)
+            f.give("-")
+        }
+        "ABasePlayerController::ClientGameStarted" => {
+            let this = Nl_ABasePlayerController {  }
+            a_base_player_controller_client_game_started(this, mut f.heard)
+            f.give("-")
+        }
+        "AMissionType::MultiMissionPhaseEnded" => {
+            let this = Nl_AMissionType {  }
+            a_mission_type_multi_mission_phase_ended(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientGotoState" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_goto_state(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientSetHUD" => {
+            let this = Nl_APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_set_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::ClientReceiveRelatedMissionData" => {
+            let this = Nl_APrimalBuff {  }
+            a_primal_buff_client_receive_related_mission_data(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::Multi_SyncGrappleTetherLength" => {
+            let this = Nl_APrimalBuff_Grappled {  }
+            a_primal_buff_grappled_multi_sync_grapple_tether_length(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientUnloadMissionLevels" => {
+            let this = Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_client_unload_mission_levels(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientOrderedMoveTo" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_client_ordered_move_to(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetAddCharacterMovementImpulse" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_net_add_character_movement_impulse(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::OnEndDrag" => {
+            let this = Nl_APrimalCharacter {  }
+            a_primal_character_on_end_drag(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::DinoFireProjectileEx" => {
+            let this = Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_dino_fire_projectile_ex(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_ChangeLightColor" => {
+            let this = Nl_APrimalShip {  }
+            a_primal_ship_multicast_change_light_color(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::NetSpawnCoreStructureDeathActor" => {
+            let this = Nl_APrimalStructure {  }
+            a_primal_structure_net_spawn_core_structure_death_actor(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::NetSetFuelEmitter" => {
+            let this = Nl_APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_net_set_fuel_emitter(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingRadial" => {
+            let this = Nl_APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_targetable_actor_play_dying_radial(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientPlayHarvestAnim" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_client_play_harvest_anim(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::NetSetFacialHairPercent" => {
+            let this = Nl_AShooterCharacter {  }
+            a_shooter_character_net_set_facial_hair_percent(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientAddFloatingText" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_client_add_floating_text(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientDrawBrushComponentInGame" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_draw_brush_component_in_game(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientInsertActorItem" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
+            a_shooter_player_controller_client_insert_actor_item(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyHitHarvest" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_notify_hit_harvest(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_notify_unlocked_all_explorer_notes(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientPlayerIsValidToDownload" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = Nl_FArkTributePlayerData { player_data_bytes_count: f.number(["arg1.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg1.PlayerDataBytes#data"]), player_name_count: f.number(["arg1.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg1.PlayerName#data"]), player_stats_0_count: f.number(["arg1.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg1.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg1.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg1.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg1.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg1.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg1.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg1.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg1.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg1.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg1.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg1.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg1.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg1.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg1.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg1.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg1.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg1.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg1.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg1.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg1.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg1.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg1.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg1.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg1.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg1.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg1.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg1.UploadingServerName#data"]) }
+            a_shooter_player_controller_client_player_is_valid_to_download(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_receive_structures_placed_on_floor(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendArkDataPayload" => {
+            let this = Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = Nl_FGuid { a: f.number(["arg0.A"]).to_u32(), b: f.number(["arg0.B"]).to_u32(), c: f.number(["arg0.C"]).to_u32(), d: f.number(["arg0.D"]).to_u32() }
+            a_shooter_player_controller_client_send_ark_data_payload(this, arg3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientServerSOTFNotificationCustom" => {
+            let this = Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_server_sotf_notification_custom(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowSpawnUIForTransferringPlayer" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_show_spawn_ui_for_transferring_player(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUnlockExplorerNote" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_unlock_explorer_note(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Client_ReceivePing" => {
+            let this = Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_receive_ping(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ClientGetPlayerConnectedData" => {
+            let this = Nl_AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_state_client_get_player_connected_data(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyPlayerLeft" => {
+            let this = Nl_AShooterPlayerState {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_player_left(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed" => {
+            let this = Nl_AShooterProjectile_Swarm {  }
+            a_shooter_projectile_swarm_multi_primary_projectile_destroyed(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::StartUnequip" => {
+            let this = Nl_AShooterWeapon {  }
+            a_shooter_weapon_start_unequip(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Instant::NetSimulateForceShot" => {
+            let this = Nl_AShooterWeapon_Instant {  }
+            a_shooter_weapon_instant_net_simulate_force_shot(this, mut f.heard)
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastHideInstance" => {
+            let this = Nl_UInstancedStaticMeshComponent { class: f.thing(["this.Class"]) }
+            u_instanced_static_mesh_component_multicast_hide_instance(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::Multicast_UpdateAbilityState" => {
+            let this = Nl_UPrimalShipAbilityComponent {  }
+            u_primal_ship_ability_component_multicast_update_ability_state(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

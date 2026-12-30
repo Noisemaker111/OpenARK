@@ -1,0 +1,26 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe native-lifter dispatch
+priv fn lifted_s4_camera_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APlayerController::BuildHiddenComponentList" => {
+            let this = Nl_APlayerController {  }
+            a_player_controller_build_hidden_component_list(this, mut f.heard)
+            f.give("-")
+        }
+        "ASkeletalMeshActor::GetDetailedInfoInternal" => {
+            let this = Nl_ASkeletalMeshActor { skeletal_mesh_component_object: f.thing(["this.SkeletalMeshComponent.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = Nl_USkeletalMeshComponent {}
+            let n13_1 = Nl_USkeletalMesh {}
+            let n15_2 = Nl_UObjectBaseUtility {}
+            let n16_4 = Nl_UObject {}
+            let given = a_skeletal_mesh_actor_get_detailed_info_internal(this, arg1, n1_0, n13_1, n15_2, n16_4, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
