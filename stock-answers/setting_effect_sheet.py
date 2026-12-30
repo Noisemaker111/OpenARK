@@ -13,7 +13,7 @@ from class_query_sheet import packages
 import ark_image as image
 from lifter_cli import InspectRow, ROOT, inspect_functions
 from native_program import Program
-from native_questions import FAULTS, values
+from native_questions import FAULTS, families, values
 from server_class_methods import bound_inputs, inputs, method_inputs
 from setting_questions import ask_one, compatible, setting_asker, subjects, targets
 from setting_readers import touched
@@ -21,9 +21,8 @@ from setting_sites import discover
 
 
 def actions(program):
-    """Return the set of RPC/action function names listed in `ark-server-list/functions.tsv`."""
-    lines = (ROOT / "ark-server-list/functions.tsv").read_text().splitlines()
-    return {line.partition("\t")[0] for line in lines if line and not line.startswith("#")}
+    """Return the set of RPC/action/timer function names listed in `ark-server-list/stock.tsv`."""
+    return set(families("server", server_functions=program.funcs, wanted=("client call", "server call", "timed")))
 
 
 def bound_roots(bound):
@@ -34,10 +33,20 @@ def member_paths(bound, field):
     return sorted(path for path, kind in bound.items() if path.startswith(field + ".") and kind in ("bool", "i32", "f32", "asset"))
 
 
+def prod_fields():
+    """Return all `(method, field)` pairs already emitted in blood-ark-server/functions/setting_inputs.blood."""
+    txt = (ROOT / "blood-ark-server/functions/setting_inputs.blood").read_text(encoding="utf-8", errors="replace")
+    pairs = set()
+    for m in re.finditer(r'"([A-Za-z0-9_]+::[A-Za-z0-9_~]+)"\s*=>\s*\.Some\(\("[^"]+",\s*\d+u64,\s*\[([^\]]*)\]\)\)', txt):
+        method = m.group(1)
+        for fm in re.finditer(r'\("([^"]+)",\s*"[^"]+"\)', m.group(2)):
+            pairs.add((method, fm.group(1)))
+    return pairs
+
+
 def prod_methods():
     """Return all setting method names already emitted in blood-ark-server/functions/setting_inputs.blood."""
-    txt = (ROOT / "blood-ark-server/functions/setting_inputs.blood").read_text(encoding="utf-8", errors="replace")
-    return sorted(set(re.findall(r'"([A-Za-z0-9_]+::[A-Za-z0-9_~]+)"', txt)))
+    return sorted({m for m, _ in prod_fields()})
 
 
 def bindings(program, pairs, linked=False, members=False, only=None):
@@ -348,7 +357,7 @@ def write_sheet_lines(base, sheet, lines):
     """Write `lines`, sharding on `# ` header boundaries when `sheet == 'setting_effects'` or over SHARD_BYTES."""
     ans = base / "answers"
     total = sum(len(ln) + 1 for ln in lines)
-    if sheet != "setting_effects":
+    if sheet != "setting_effects" and total <= SHARD_BYTES:
         (ans / f"{sheet}.tsv").write_text("\n".join(lines) + "\n", newline="\n")
         return
     # Group by `# ` header blocks so no function header is split across shards.
@@ -405,17 +414,19 @@ def retain_unselected(base, sheet, lines):
     return packages
 
 
-def questions_for(fn, bound, keys, members, prior):
+def questions_for(fn, bound, keys, members, prior, allowed_fields=None):
     """Select whole method/field pairs before loading any of their packages."""
     for key in keys:
         root = key.partition("::")[2]
         for field in member_paths(bound, root) if members else [root]:
+            if allowed_fields is not None and (fn.name, field) not in allowed_fields:
+                continue
             label = f"class.effect.{fn.name}.{field}"
             if label not in prior:
                 yield key, root, field, label
 
 
-def record(linked=False, members=False, new=False, only=None):
+def record(linked=False, members=False, new=False, only=None, allowed_fields=None):
     sheet = "setting_members" if members else "setting_links" if linked else "setting_effects"
     base = Path(__file__).parent
     prior = set()
@@ -425,7 +436,7 @@ def record(linked=False, members=False, new=False, only=None):
     a = image.Ark()
     methods = []
     for fn, bound, keys, variants in bindings(Program(a), pairs, linked, members, only=only):
-        questions = list(questions_for(fn, bound, keys, members, prior))
+        questions = list(questions_for(fn, bound, keys, members, prior, allowed_fields=allowed_fields))
         if questions:
             methods.append((fn, bound, questions, variants))
     print(len(methods), "methods", flush=True)
@@ -685,5 +696,6 @@ if __name__ == "__main__":
     if args.refresh_reason:
         refresh_reason(args.refresh_reason, args.links, args.members, only=args.method)
     else:
-        only = args.method if args.method else (prod_methods() if args.from_prod else None)
-        record(args.links, args.members, args.new, only=only)
+        allowed_fields = prod_fields() if (args.from_prod and not args.method) else None
+        only = args.method if args.method else (sorted({m for m, _ in allowed_fields}) if allowed_fields is not None else None)
+        record(args.links, args.members, args.new, only=only, allowed_fields=allowed_fields)
