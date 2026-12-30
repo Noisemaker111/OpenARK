@@ -1597,6 +1597,37 @@ pub fn ExprArena.bitwise(mut ea: ExprArena, op: u8, a_in: u32, b_in: u32) -> u32
                     }
                 }
             }
+            // Also handle byte-split `Cat([Ite(x == 0, t_i, 0), ...]) | x` from `(-(x == 0) & Cat(ptr)) | x`
+            if ea.nodes[y.to_u64()].op.clone() is .Cat { parts } {
+                if parts.len() >= 2u64 {
+                    let z = ea.const_u64(0u64, ea.width(x))
+                    let eq_zero = ea.same(x, z)
+                    let all_match = true
+                    let t_parts = Vec.with_capacity<u32>(parts.len())
+                    let pi = 0u64
+                    while pi < parts.len() {
+                        match ea.nodes[parts[pi].to_u64()].op.clone() {
+                            .Ite { cond: pc, t: pt, f: pf } => {
+                                if pc == eq_zero && ea.is_const_val(pf, 0u64) {
+                                    t_parts.push(pt)
+                                } else {
+                                    all_match = false
+                                    break
+                                }
+                            }
+                            _ => {
+                                all_match = false
+                                break
+                            }
+                        }
+                        pi += 1u64
+                    }
+                    if all_match {
+                        let yt = ea.cat(t_parts)
+                        return ea.ite(eq_zero, yt, x)
+                    }
+                }
+            }
             if ea.nodes[x.to_u64()].op.clone() is .Ite { cond: xc, t: xt, f: xf } {
                 if ea.nodes[y.to_u64()].op.clone() is .Ite { cond: yc, t: yt, f: yf } {
                     if ea.is_const_val(xf, 0u64) && ea.is_const_val(yf, 0u64) {

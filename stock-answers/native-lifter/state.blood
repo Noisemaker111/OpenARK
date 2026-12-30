@@ -378,7 +378,7 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
         let off = all_s[ski]
         let va = a.stack.lookup(off) ?? arena.unwritten(8u32, arena.sym_stack, off.to_u32())
         let vb = b.stack.lookup(off) ?? arena.unwritten(8u32, arena.sym_stack, off.to_u32())
-        out.stack.insert(off, arena.ite(cond, va, vb))
+        out.stack.insert(off, if va == vb { va } else { arena.ite(cond, va, vb) })
         ski += 1u64
     }
 
@@ -397,7 +397,7 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
         let def_v = arena.leaf(8u32, key.base_sym, key.off.to_u32(), false)
         let va = a.mem.lookup(key) ?? def_v
         let vb = b.mem.lookup(key) ?? def_v
-        out.mem.insert(key, arena.ite(cond, va, vb))
+        out.mem.insert(key, if va == vb { va } else { arena.ite(cond, va, vb) })
         mki += 1u64
     }
 
@@ -413,26 +413,31 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
     let hki = 0u64
     while hki < all_h.len() {
         let blk_sym = all_h[hki]
-        let ba = a.heap.lookup(blk_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }
-        let bb = b.heap.lookup(blk_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }
-        let merged = HeapBlock { bytes: Map.new<i64, u32>() }
-        let bkeys = Set.new<i64>()
-        let baks = ba.bytes.keys_view()
-        let bi = 0u64
-        while bi < baks.len() { let _ = bkeys.insert(baks[bi]); bi += 1u64 }
-        let bbks = bb.bytes.keys_view()
-        let bj = 0u64
-        while bj < bbks.len() { let _ = bkeys.insert(bbks[bj]); bj += 1u64 }
-        let all_b = bkeys.items_view()
-        let bki = 0u64
-        while bki < all_b.len() {
-            let boff = all_b[bki]
-            let va = ba.bytes.lookup(boff) ?? arena.unk(8u32)
-            let vb = bb.bytes.lookup(boff) ?? arena.unk(8u32)
-            merged.bytes.insert(boff, arena.ite(cond, va, vb))
-            bki += 1u64
+        match (a.heap.lookup(blk_sym), b.heap.lookup(blk_sym)) {
+            (.Some(ba), .None) => out.heap.insert(blk_sym, ba)
+            (.None, .Some(bb)) => out.heap.insert(blk_sym, bb)
+            (.Some(ba), .Some(bb)) => {
+                let merged = HeapBlock { bytes: Map.new<i64, u32>() }
+                let bkeys = Set.new<i64>()
+                let baks = ba.bytes.keys_view()
+                let bi = 0u64
+                while bi < baks.len() { let _ = bkeys.insert(baks[bi]); bi += 1u64 }
+                let bbks = bb.bytes.keys_view()
+                let bj = 0u64
+                while bj < bbks.len() { let _ = bkeys.insert(bbks[bj]); bj += 1u64 }
+                let all_b = bkeys.items_view()
+                let bki = 0u64
+                while bki < all_b.len() {
+                    let boff = all_b[bki]
+                    let va = ba.bytes.lookup(boff) ?? arena.unk(8u32)
+                    let vb = bb.bytes.lookup(boff) ?? arena.unk(8u32)
+                    merged.bytes.insert(boff, if va == vb { va } else { arena.ite(cond, va, vb) })
+                    bki += 1u64
+                }
+                out.heap.insert(blk_sym, merged)
+            }
+            (.None, .None) => {}
         }
-        out.heap.insert(blk_sym, merged)
         hki += 1u64
     }
 

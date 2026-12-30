@@ -2170,11 +2170,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UAnimInstance::UpdateAnimation"
         || cname == "AActor::SendExecCommand"
         || cname == "UShooterGameViewportClient::GetUISceneFromClass"
+        || cname == "UUserWidget::RebuildWidget"
+        || cname == "UWidget::TakeWidget"
         || cname == "IOnlineSubsystem::Get"
-        || cname == "FBodyInstance::UpdateInstanceSimulatePhysics"
-        || cname == "FBodyInstance::GetAllShapes"
-        || cname == "FBodyInstance::TermBody"
-        || cname == "FBodyInstance::OverlapMulti"
         || cname == "FString::ReplaceInline"
         || cname == "FPaths::MakePathRelativeTo"
         || cname == "StaticFindObjectFastInternalThreadSafe"
@@ -2307,6 +2305,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, op)
         return true
     }
+    if cname == "CreateFileW" || cname == "CreateFileA" {
+        let inv = r.arena.const_i64(-1i64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, inv)
+        return true
+    }
     if cname == "GetFileAttributesW" || cname == "GetFileAttributesA" {
         let inv = r.arena.const_u64(0xffffffffu64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, inv)
@@ -2320,6 +2323,39 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "SetCurrentDirectoryW" || cname == "SetCurrentDirectoryA" {
         let o = r.arena.const_u64(1u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "FBodyInstance::GetUnrealWorldVelocity"
+        || cname == "FBodyInstance::GetUnrealWorldAngularVelocity"
+        || cname == "FBodyInstance::GetUnrealWorldVelocityAtPoint"
+        || cname == "FBodyInstance::GetCOMPosition" {
+        // Returns FVector (12B) via hidden sret pointer in RDX
+        let sret = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let z32 = r.arena.const_u64(0u64, 32u32)
+        let _ = try {
+            r.store_mem(mut pl, sret, z64, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let sret8 = r.arena.add(sret, c8)
+            r.store_mem(mut pl, sret8, z32, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, sret)
+        return true
+    }
+    if cname == "FKey::operator=" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let src = s.get_reg(mut r.arena, REG_RDX)
+        let _ = try {
+            let v0 = r.fetch_mem(pe, syms, mut pl, src, 8u32, s)?
+            r.store_mem(mut pl, dst, v0, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let v1 = r.fetch_mem(pe, syms, mut pl, r.arena.add(src, c8), 8u32, s)?
+            r.store_mem(mut pl, r.arena.add(dst, c8), v1, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
     if cname == "FBodyInstance::GetUnrealWorldTransform" {
@@ -2339,6 +2375,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             }
         } catch { _ => {} }
         s.set_reg(mut r.arena, REG_RAX, sret)
+        return true
+    }
+    if cname.starts_with("FBodyInstance::") {
+        // All remaining FBodyInstance methods wrap external PhysX3_x64.dll PxRigidActor/PxScene virtual calls.
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
     if cname == "IOnlineSubsystem::GetAsShared" || cname == "UNetDriver::FindOrCreateRepChangedPropertyTracker" {
