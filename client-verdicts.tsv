@@ -435,7 +435,7 @@
 /Game/Extinction/Dinos/Gacha/Gacha_Character_BP	AnimNotify_DropCrystal	exact	16	16	5		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	AnimNotify_CheckForCrystal	exact	30	30	7		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	AnimNotify_DoneEating	exact	11	11	1		
-/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	AnimNotify_DropCrystal	partly	15	16	3	GenerateCrateItems: read of class /Game/PrimalEarth/CoreBlueprints/ItemLootSets/LootItemSet_Chibis_Set2.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	AnimNotify_DropCrystal	differs	15	16	1	a step without a call	DropCrystal: ARK goes to 2719, ours goes to 352
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	BPGetHUDElements	exact	20	20	4		
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	BPGetOverrideCameraInterpSpeed	exact	7	7	4		
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	BPHandleOnStopTargeting	exact	7	7	1		
@@ -514,7 +514,7 @@
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_Shield	ShieldExpandTimeline__FinishedFunc	exact	93	93	10		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_Shield	ShieldExpandTimeline__UpdateFunc	exact	52	52	4		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	BPGetHUDElements	exact	6	6	3		
-/Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	BuffTickClient	differs	146	146	7	a step without a call	GetLaunchParams:530: ARK f44fa0000, ours Value.Float { 0: 0.0 }
+/Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	BuffTickClient	differs	146	146	9	ViewDirectionAngleOffset	GetLaunchParams:126: at X ours is Value.Float { 0: 1.8959335e-7 }; ARK (Vector X=f344b9304,Y=f3f51b3f1,Z=f3f12d5e8), ours Value.Vector { 0: Vec3 { x: 1.8959335e-7, y: 0.819152, z: 0.5735765 } }
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	OnRep_PreventSword	exact	3	3	1		
 /Game/Extinction/Dinos/Mek/Buff_MekDepleted	DepleteMek__FinishedFunc	exact	9	9	1		
 /Game/Extinction/Dinos/Mek/Buff_MekDepleted	DepleteMek__UpdateFunc	exact	42	42	5		
@@ -847,7 +847,7 @@
 /Game/Genesis/Dinos/GiantTurtle/GiantTurtleHUD	InitFromGiantTurtle	unasked	0	7	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
 /Game/Genesis/Dinos/GiantTurtle/GiantTurtleHUD	ResetHudWidget	unasked	0	15	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
 /Game/Genesis/Dinos/GiantTurtle/GiantTurtleHUD	StartClosingWidget	exact	14	14	4		
-/Game/Genesis/Dinos/GiantTurtle/GiantTurtleHUD	Tick	differs	54	54	1	LinearColorLerp	ExecuteUbergraph_GiantTurtleHUD:1180: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f4491c6b0,G=f00000001,B=ff01eebd8,A=f00000007), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 0.0 } }] }
+/Game/Genesis/Dinos/GiantTurtle/GiantTurtleHUD	Tick	differs	54	54	1	handed to LinearColorLerp	ExecuteUbergraph_GiantTurtleHUD:1180 argument 1: ARK -, ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP	BPGetCrosshairAlpha	exact	5	5	1		
 /Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP	BPGetHUDElements	exact	34	34	6		
 /Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP	BPHandleOnStopTargeting	exact	7	7	1		
@@ -931,7 +931,7 @@
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	Get_HyperdriveValueTextBlock_Text_0	exact	16	16	3		
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	InitFromSpaceWhale	unasked	0	7	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	ResetHudWidget	unasked	0	15	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
-/Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	Set Progress Bar Foreground Color	differs	22	22	5	a step without a call	Set Progress Bar Foreground Color:124: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	Set Progress Bar Foreground Color	exact	22	22	5		
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	StartClosingWidget	exact	14	14	4		
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhaleHUD	Tick	exact	96	96	10		
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP	BPDrawToRiderHUD	exact	3	3	3		
@@ -942,7 +942,7 @@
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP	BPShouldLimitForwardDirection	exact	5	5	1		
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP	MultiHyperspaceJumpVFX	exact	22	22	6		
 /Game/Genesis/Dinos/Swarms/BaseSwarmChar_BP	BPOnRefreshColorization	exact	4	4	1		
-/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	AquaticaRecolor	differs	51	51	6	a step without a call	AquaticaRecolor:778: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	AquaticaRecolor	exact	51	51	6		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Construct	exact	13	13	1		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	DestroySkiffHudWidget	exact	20	20	4		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Get Debug Text 0	exact	11	11	5		
@@ -971,15 +971,15 @@
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	IsExtendedInfoKeyPressed	exact	20	20	6		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	OnShowExtendedInfoKeyPressed	exact	5	5	1		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	ResetSkiffHudWidget	unasked	0	21	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
-/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Set Progress Bar Fill And Background Colors	differs	51	51	1	a step without a call	Set Progress Bar Fill And Background Colors:1340: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Set Progress Bar Fill And Background Colors	exact	51	51	2		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	StartClosingWidget	exact	14	14	4		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Tick	exact	26	26	4		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Update Status Visibilities	exact	18	18	4		
-/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Update Tractor Beam Crosshair Visuals	differs	60	60	3	a step without a call	Set Progress Bar Fill And Background Colors:1340: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Update Tractor Beam Crosshair Visuals	exact	60	60	7		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	UpdateAllFuelGaugesPanelVisibility	exact	13	13	6		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	UpdateNeedleRotation	exact	31	31	5		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	UpdateRepairPanelVisibility	exact	17	17	4		
-/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	UpdateRepairProgressBarsPercentAndForegroundColor	differs	186	186	3	a step without a call	UpdateRepairProgressBarsPercentAndForegroundColor:3154: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	UpdateRepairProgressBarsPercentAndForegroundColor	exact	186	186	4		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	WidgetBoolToVisibilty	exact	17	17	6		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPGetCrosshairColor	exact	37	37	8		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPGetHUDElements	exact	5	5	3		
@@ -1487,10 +1487,10 @@
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Reset Widget Visual State	exact	10	10	5		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Set CanMinigamePlay	exact	5	5	3		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Set Minigame Visual State	exact	138	138	17		
-/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Set ProgressBar Color	differs	17	17	1	a step without a call	Set ProgressBar Color:59: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Set ProgressBar Color	exact	17	17	2		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Stop Minigame	exact	7	7	4		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	SyncWidget	exact	24	24	6		
-/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Tick	differs	183	207	10	a step without a call	Set ProgressBar Color:59: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Tick	partly	183	207	15	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Too Soon Percent	exact	9	9	1		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	TooLatePercent	exact	7	7	1		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI	Try Shut Down	exact	12	12	4		
@@ -1559,7 +1559,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss	Timeline_AOEBuildUp__FinishedFunc	exact	18	18	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss	Timeline_AOEBuildUp__UpdateFunc	exact	22	22	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPGetMissionTimerText	exact	13	13	3		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	Client_PlayRockwellFaceAnim	exact	16	16	5		
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	Client_PlayRockwellFaceAnim	exact	16	16	4		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/LionfishLion_Character_BP_STA	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Shapeshifter_Large_Character_BP_STA	AnimNotify_ChargingMeleeStart	exact	9	9	1		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/TekStrider_Character_BP_STA	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
@@ -1657,7 +1657,7 @@
 /Game/Genesis2/Structures/PlantSpeciesR/Structure_PlantSpeciesR	Timeline_UpdateMatZHeight__FinishedFunc	exact	27	27	5		
 /Game/Genesis2/Structures/PlantSpeciesR/Structure_PlantSpeciesR	Timeline_UpdateMatZHeight__UpdateFunc	exact	27	27	5		
 /Game/Genesis2/Structures/RemoteCamera/Buff_RemoteCameraVision	BuffTickClient	exact	33	33	8		
-/Game/Genesis2/Structures/RemoteCamera/CameraListEntry	AquaticaRecolor	differs	73	73	6	a step without a call	AquaticaRecolor:620: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Genesis2/Structures/RemoteCamera/CameraListEntry	AquaticaRecolor	exact	73	73	6		
 /Game/Genesis2/Structures/RemoteCamera/CameraListEntry	BndEvt__Button_K2Node_ComponentBoundEvent_304_OnButtonClickedEvent__DelegateSignature	exact	14	14	4		
 /Game/Genesis2/Structures/RemoteCamera/CameraListEntry	Construct	exact	13	13	1		
 /Game/Genesis2/Structures/RemoteCamera/CameraListEntry	InitForCamera	exact	20	20	4		
@@ -2473,7 +2473,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Green_K2Node_ComponentBoundEvent_1612_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Red_K2Node_ComponentBoundEvent_1588_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Style_K2Node_ComponentBoundEvent_356_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Discord Button_K2Node_ComponentBoundEvent_832_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Donate Button_K2Node_ComponentBoundEvent_609_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Admin Settings Button_K2Node_ComponentBoundEvent_1501_OnButtonClickedEvent__DelegateSignature	exact	22	22	5		
@@ -2481,23 +2481,23 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crate Targeting Check_K2Node_ComponentBoundEvent_7037_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable GPS Check_K2Node_ComponentBoundEvent_44_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of /Game/Mods/AwesomeSpyglass/AwesomeSpyGlassUserSettings.AwesomeSpyGlassUserSettings.GPS_30_C162169840965F7F4259DE81D9B9B816 (not loaded).0x10, which nothing filled, by UObject::execLetBool+0x5c	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Item List Check_K2Node_ComponentBoundEvent_4549_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Item List Check_K2Node_ComponentBoundEvent_4549_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Structure Check_K2Node_ComponentBoundEvent_4598_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Force Zoom Dropdown_K2Node_ComponentBoundEvent_1514_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Alpha_K2Node_ComponentBoundEvent_1488_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Blue_K2Node_ComponentBoundEvent_1450_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Green_K2Node_ComponentBoundEvent_1413_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Red_K2Node_ComponentBoundEvent_1377_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__HUD Location Dropdown_K2Node_ComponentBoundEvent_4846_OnSelectionChangedEvent__DelegateSignature	exact	16	16	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Hide Notifications Check_K2Node_ComponentBoundEvent_946_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Hide Notifications Check_K2Node_ComponentBoundEvent_946_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Keybind Drop Down_K2Node_ComponentBoundEvent_1008_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Outline Thickness Slider_K2Node_ComponentBoundEvent_2236_OnFloatValueChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Patreon Button_K2Node_ComponentBoundEvent_775_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
@@ -2521,7 +2521,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	New Player	partly	69	69	6	3 values ARK's side could not show	New Player:1131 Set Tamable Text argument 1: ?
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	New Structure	partly	52	52	5	3 values ARK's side could not show	New Structure:954 Set Tamable Text argument 1: ?
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Character Stats	exact	199	199	5		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set GPS	differs	92	92	1	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277afaa0,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set GPS	differs	92	92	1	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277ae830,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Gender Text	exact	9	9	2		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Hud Location	exact	66	66	15		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Name Text	exact	5	5	2		
@@ -2531,7 +2531,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Show Settings	exact	34	34	6		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Smallify	exact	43	43	7		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Sort by Affinity	exact	64	64	6		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick	differs	200	217	19	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277afaa0,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick	differs	200	217	19	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277ae830,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick Crate Stats	exact	138	138	8		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick Dino Stats	exact	148	148	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick Egg Stats	exact	62	62	5		
@@ -4740,7 +4740,7 @@
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList	Construct	exact	15	15	4		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList	OnKeyDown	partly	12	12	2	4 values ARK's side could not show	OnKeyDown:86 a step without a call: (EventReply NativeReply=(Reply RequestedMousePos=?,EventHandler=-,MouseCaptor=-,JoystickCaptor=-,FocusRecipient=-,MouseLockWidget=-,DetectDragForWidget=-,DetectDragForMouseButton=(Key KeyName=nNone;,KeyDetails=-),DragDropContent=-,FocusChangeReason=?,bIsHandled=F,bReleaseMouseCapture=F,bReleaseJoystickCapture=F,bAllJoysticks=F,bShouldReleaseMouseLock=F,bUseHighPrecisionMouse=F,bPreventThrottling=F,bEndDragDrop=F))
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList	SetActiveModelButton	exact	35	35	4		
-/Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList	SetStyle	differs	50	50	5	a step without a call	SetStyle:1072: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList	SetStyle	exact	50	50	9		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	BndEvt__Button_0_K2Node_ComponentBoundEvent_4250_OnButtonClickedEvent__DelegateSignature	exact	28	28	5		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	BndEvt__Button_1_K2Node_ComponentBoundEvent_4300_OnButtonClickedEvent__DelegateSignature	exact	28	28	5		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	BndEvt__Button_2_K2Node_ComponentBoundEvent_4261_OnButtonClickedEvent__DelegateSignature	exact	28	28	5		
@@ -4754,7 +4754,7 @@
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	Construct	exact	15	15	4		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	OnKeyDown	partly	12	12	2	4 values ARK's side could not show	OnKeyDown:86 a step without a call: (EventReply NativeReply=(Reply RequestedMousePos=?,EventHandler=-,MouseCaptor=-,JoystickCaptor=-,FocusRecipient=-,MouseLockWidget=-,DetectDragForWidget=-,DetectDragForMouseButton=(Key KeyName=nNone;,KeyDetails=-),DragDropContent=-,FocusChangeReason=?,bIsHandled=F,bReleaseMouseCapture=F,bReleaseJoystickCapture=F,bAllJoysticks=F,bShouldReleaseMouseLock=F,bUseHighPrecisionMouse=F,bPreventThrottling=F,bEndDragDrop=F))
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	SetActiveModelButton	exact	19	19	4		
-/Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	SetStyle	differs	50	50	5	a step without a call	SetStyle:1108: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelList_Triangle	SetStyle	exact	50	50	9		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelVariant_SelectBox	AreAllEntriesSelected	exact	36	36	5		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelVariant_SelectBox	BndEvt__Button_Done_K2Node_ComponentBoundEvent_1261_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
 /Game/Mods/StructuresPlusMod/_Widgets/Widget_ModelVariant_SelectBox	ClearResults	exact	36	36	7		
@@ -5983,7 +5983,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	InpActEvt_Targeting_K2Node_InputActionEvent_106	exact	42	42	7		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	InpActEvt_Targeting_K2Node_InputActionEvent_107	exact	32	32	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	UpdateClientHasValidRocketPunchTarget	exact	16	16	4		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	BuffTickClient	partly	69	81	11	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	BuffTickClient	exact	81	81	13		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	FadeIn__FinishedFunc	exact	9	9	1		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	FadeIn__UpdateFunc	exact	11	11	2		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	FadeOut__FinishedFunc	exact	9	9	1		
@@ -6296,7 +6296,7 @@
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	AnimNotify_WindGustCheckFor180	exact	23	23	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	AnimNotify_WindGustVFX	exact	23	23	5		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	BPGetCrosshairAlpha	exact	17	17	1		
-/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	BPGetCrosshairLocation	differs	76	76	5	Multiply_FloatFloat	BPGetCrosshairLocation:1640: ARK f44fa0000, ours Value.Float { 0: 0.0 }
+/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	BPGetCrosshairLocation	differs	76	76	5	handed to BreakVector2D	BPGetCrosshairLocation:2066 argument 1: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f49742400,Y=f4b189680), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 0.0 } }] }
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	BPGetHUDElements	differs	55	55	6	handed to BPGetHUDElements_Module_Struggle	BPGetHUDElements:1365 argument 6: ID.at A ours is Value.None; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=167,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	BPHandleOnStopTargeting	exact	33	33	3		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	BPHandleUseButtonPress	exact	12	12	5		
@@ -6396,7 +6396,7 @@
 /Game/PrimalEarth/UI/ClusterListSessions	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/ClusterListSessions	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/ClusterListSessions	SetCheckboxStyle	unasked	0	74	0	its own steps: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
-/Game/PrimalEarth/UI/ClusterListSessions	SetComboBoxStyle	differs	86	86	1	a step without a call	SetComboBoxStyle:921: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/ClusterListSessions	SetComboBoxStyle	exact	86	86	4		
 /Game/PrimalEarth/UI/ConfirmationDialogGeneric	AquaticaRecolor	exact	34	34	6		
 /Game/PrimalEarth/UI/ConfirmationDialogGeneric	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ConfirmationDialogGeneric	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
@@ -6423,29 +6423,29 @@
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_DyeResources	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_Engram	AquaticaRecolor	differs	67	67	6	a step without a call	AquaticaRecolor:1865: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_Engram	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_ExplorerNote	AquaticaRecolor	differs	60	60	6	a step without a call	AquaticaRecolor:693: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_ExplorerNote	AquaticaRecolor	exact	60	60	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_ExplorerNote	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_SimpleTextDisplay	AquaticaRecolor	differs	58	58	6	a step without a call	AquaticaRecolor:646: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_SimpleTextDisplay	AquaticaRecolor	exact	58	58	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_SimpleTextDisplay	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:5550: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:480: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItemHairStyle	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:5550: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItemHairStyle	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:480: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItemHairStyle	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftQueue	AquaticaRecolor	differs	172	172	6	a step without a call	AquaticaRecolor:4621: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftQueue	AquaticaRecolor	differs	172	172	6	a step without a call	AquaticaRecolor:3328: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftQueue	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftingPlayerHUD	AquaticaRecolor	differs	133	133	6	a step without a call	AquaticaRecolor:1161: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftingPlayerHUD	AquaticaRecolor	exact	133	133	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftingPlayerHUD	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Disabled	AquaticaRecolor	differs	128	128	6	a step without a call	AquaticaRecolor:979: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Disabled	AquaticaRecolor	exact	128	128	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Disabled	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Empty	AquaticaRecolor	differs	166	166	6	a step without a call	AquaticaRecolor:4633: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Empty	AquaticaRecolor	exact	166	166	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Empty	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItem	AquaticaRecolor	differs	173	173	6	a step without a call	AquaticaRecolor:4985: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItem	AquaticaRecolor	differs	173	173	6	a step without a call	AquaticaRecolor:3375: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItem	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItemDyeUI	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:5550: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItemDyeUI	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:480: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItemDyeUI	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_SlotBar	AquaticaRecolor	differs	171	171	6	a step without a call	AquaticaRecolor:4938: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_SlotBar	AquaticaRecolor	differs	171	171	6	a step without a call	AquaticaRecolor:3328: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_SlotBar	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_StatEquipped	AquaticaRecolor	differs	177	177	6	a step without a call	AquaticaRecolor:5115: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_StatEquipped	AquaticaRecolor	differs	177	177	6	a step without a call	AquaticaRecolor:3375: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_StatEquipped	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/DinoAncestryEntry	AquaticaRecolor	exact	28	28	6		
 /Game/PrimalEarth/UI/DinoAncestryEntry	Construct	exact	13	13	1		
@@ -6469,15 +6469,15 @@
 /Game/PrimalEarth/UI/DrumsMinigameUI	Release Input	exact	9	9	4		
 /Game/PrimalEarth/UI/DrumsMinigameUI	Reset Beat	partly	30	40	5	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	
 /Game/PrimalEarth/UI/DrumsMinigameUI	Set Minigame Visual State	exact	31	31	5		
-/Game/PrimalEarth/UI/DrumsMinigameUI	Set ProgressBar Color	differs	17	17	1	a step without a call	Set ProgressBar Color:59: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DrumsMinigameUI	Set ProgressBar Color	exact	17	17	2		
 /Game/PrimalEarth/UI/DrumsMinigameUI	Stop Minigame	exact	9	9	4		
 /Game/PrimalEarth/UI/DrumsMinigameUI	SyncWidget	exact	15	15	4		
-/Game/PrimalEarth/UI/DrumsMinigameUI	Tick	differs	130	206	8	a step without a call	Set ProgressBar Color:59: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DrumsMinigameUI	Tick	partly	130	206	15	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	
 /Game/PrimalEarth/UI/DrumsMinigameUI	Too Soon Percent	exact	9	9	1		
 /Game/PrimalEarth/UI/DrumsMinigameUI	TooLatePercent	exact	6	6	1		
-/Game/PrimalEarth/UI/DyeRegionButton	AquaticaRecolor	differs	69	69	6	a step without a call	AquaticaRecolor:129: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DyeRegionButton	AquaticaRecolor	exact	69	69	6		
 /Game/PrimalEarth/UI/DyeRegionButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DyeUI	Aquatica Recolor	differs	194	194	6	a step without a call	Aquatica Recolor:4956: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/DyeUI	Aquatica Recolor	exact	194	194	6		
 /Game/PrimalEarth/UI/DyeUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/DyeUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/ElementStatusBarWidget	AquaticaRecolor	exact	55	55	6		
@@ -6490,11 +6490,11 @@
 /Game/PrimalEarth/UI/FinalCreditsUI	Play Credits Music	exact	23	23	4		
 /Game/PrimalEarth/UI/FinalCreditsUI	RemovedFromViewport	unasked	0	40	0	IsStandalone: access of 0x0 by UKismetSystemLibrary::execIsClient+0xbe	
 /Game/PrimalEarth/UI/FinalCreditsUI	Tick	partly	45	78	7	IsStandalone: access of 0x0 by UKismetSystemLibrary::execIsClient+0xbe	
-/Game/PrimalEarth/UI/HairStyleUI	AquaticaRecolor	differs	128	128	6	a step without a call	SetSliderStyles:2397: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/HairStyleUI	AquaticaRecolor	exact	128	128	6		
 /Game/PrimalEarth/UI/HairStyleUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/HairStyleUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/HairStyleUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/HairStyleUI	SetSliderStyles	differs	67	67	1	a step without a call	SetSliderStyles:2397: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/HairStyleUI	SetSliderStyles	exact	67	67	4		
 /Game/PrimalEarth/UI/HostSession	BndEvt__ARKModsButton_K2Node_ComponentBoundEvent_308_OnButtonClickedEvent__DelegateSignature	exact	21	21	6		
 /Game/PrimalEarth/UI/HostSession	Tick	unasked	0	21	0	Tick: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/UI/Hub	AquaticaRecolor	exact	41	41	6		
@@ -6503,20 +6503,20 @@
 /Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	AquaticaRecolor	exact	37	37	6		
 /Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	AquaticaRecolor	differs	84	84	6	a step without a call	AquaticaRecolor:674: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	AquaticaRecolor	exact	84	84	6		
 /Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/Inventory/CharacterViewPanel	AquaticaRecolor	exact	25	25	6		
 /Game/PrimalEarth/UI/Inventory/CharacterViewPanel	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListButton	Aquatica Recolor	differs	66	66	6	a step without a call	Aquatica Recolor:781: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/DataListButton	Aquatica Recolor	exact	66	66	6		
 /Game/PrimalEarth/UI/Inventory/DataListButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListButtonCenteredText	AquaticaRecolor	differs	66	66	6	a step without a call	AquaticaRecolor:781: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/DataListButtonCenteredText	AquaticaRecolor	exact	66	66	6		
 /Game/PrimalEarth/UI/Inventory/DataListButtonCenteredText	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListButton_ListSession	AquaticaRecolor	differs	69	69	6	a step without a call	AquaticaRecolor:932: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/DataListButton_ListSession	AquaticaRecolor	exact	69	69	6		
 /Game/PrimalEarth/UI/Inventory/DataListButton_ListSession	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/DataListEntry_EngramListWidget	AquaticaRecolor	exact	31	31	6		
 /Game/PrimalEarth/UI/Inventory/DataListEntry_EngramListWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DinoAncestryOverlay	AquaticaRecolor	differs	147	147	6	a step without a call	AquaticaRecolor:1974: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/DinoAncestryOverlay	AquaticaRecolor	exact	147	147	6		
 /Game/PrimalEarth/UI/Inventory/DinoAncestryOverlay	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/DinoListButton	AquaticaRecolor	exact	28	28	6		
 /Game/PrimalEarth/UI/Inventory/DinoListButton	Construct	exact	13	13	1		
@@ -6530,27 +6530,27 @@
 /Game/PrimalEarth/UI/Inventory/GamepadButtonLegend_Left	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/InventoryMenu2	AquaticaRecolor	exact	27	27	6		
 /Game/PrimalEarth/UI/Inventory/InventoryMenu2	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/InventoryPanel	AquaticaRecolor	differs	155	155	6	a step without a call	AquaticaRecolor:3648: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/InventoryPanel	AquaticaRecolor	exact	155	155	6		
 /Game/PrimalEarth/UI/Inventory/InventoryPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/InventoryPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	AquaticaRecolor	exact	30	30	6		
 /Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/StatWidget	AquaticaRecolor	differs	57	57	6	a step without a call	AquaticaRecolor:1246: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/StatWidget	AquaticaRecolor	exact	57	57	6		
 /Game/PrimalEarth/UI/Inventory/StatWidget	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/StatWidget	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/Inventory/StatsPanel	AquaticaRecolor	exact	40	40	6		
 /Game/PrimalEarth/UI/Inventory/StatsPanel	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/StructureStatWidget	AquaticaRecolor	differs	52	52	6	a step without a call	AquaticaRecolor:131: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/StructureStatWidget	AquaticaRecolor	exact	52	52	6		
 /Game/PrimalEarth/UI/Inventory/StructureStatWidget	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/StructureStatsPanel	AquaticaRecolor	exact	81	81	6		
 /Game/PrimalEarth/UI/Inventory/StructureStatsPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/StructureStatsPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/TribeManagerListButtonWidget	AquaticaRecolor	differs	65	65	6	a step without a call	AquaticaRecolor:270: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/TribeManagerListButtonWidget	AquaticaRecolor	exact	65	65	6		
 /Game/PrimalEarth/UI/Inventory/TribeManagerListButtonWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/TribeMemberButton	AquaticaRecolor	differs	69	69	6	a step without a call	AquaticaRecolor:438: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/TribeMemberButton	AquaticaRecolor	exact	69	69	6		
 /Game/PrimalEarth/UI/Inventory/TribeMemberButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/TribeWarButton	AquaticaRecolor	differs	67	67	6	a step without a call	AquaticaRecolor:354: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/Inventory/TribeWarButton	AquaticaRecolor	exact	67	67	6		
 /Game/PrimalEarth/UI/Inventory/TribeWarButton	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ListArkCharacterData	AquaticaRecolor	exact	55	55	6		
 /Game/PrimalEarth/UI/ListArkCharacterData	Construct	exact	13	13	1		
@@ -6576,7 +6576,7 @@
 /Game/PrimalEarth/UI/MapSpawnPoint	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/MapSpawnPoint	Get_Default__MapSpawnPoint_C_Visiblity_0	exact	5	5	1		
 /Game/PrimalEarth/UI/MissionsUI_RequirementEntry	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/NotificationUI	AquaticaRecolor	differs	63	63	6	a step without a call	AquaticaRecolor:140: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/NotificationUI	AquaticaRecolor	exact	63	63	6		
 /Game/PrimalEarth/UI/NotificationUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/OptionsMenu	AquaticaRecolor	partly	18	363	5	SetSliderBarColor: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/OptionsMenu	BndEvt__AntiAliasingComboBox_K2Node_ComponentBoundEvent_13_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
@@ -6597,10 +6597,10 @@
 /Game/PrimalEarth/UI/OptionsMenu	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/OptionsMenu	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/OptionsMenu	SetCheckboxStyle	unasked	0	175	0	its own steps: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
-/Game/PrimalEarth/UI/OptionsMenu	SetComboBoxStyle	differs	114	114	1	a step without a call	SetComboBoxStyle:1838: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/OptionsMenu	SetComboBoxStyle	exact	114	114	4		
 /Game/PrimalEarth/UI/OptionsMenu	SetEditableTextStyle	unasked	0	43	0	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/OptionsMenu	SetSliderStyle	unasked	0	68	0	SetSliderBarColor: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/PaintingsListUI	AquaticaRecolor	differs	87	87	6	a step without a call	AquaticaRecolor:1746: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/PaintingsListUI	AquaticaRecolor	exact	87	87	6		
 /Game/PrimalEarth/UI/PaintingsListUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/PaintingsListUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/PaintingsListUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
@@ -6631,10 +6631,10 @@
 /Game/PrimalEarth/UI/SavePaintingEntryUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/SpawnUI	AquaticaRecolor	partly	18	219	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/SpawnUI	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/SpawnUI	SetBarStyles	differs	125	125	1	a step without a call	SetBarStyles:3677: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/SpawnUI	SetBarStyles	exact	125	125	4		
 /Game/PrimalEarth/UI/SpawnUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/SpawnUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/SpawnUI	SetSliderStyles	differs	97	97	1	a step without a call	SetSliderStyles:2985: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/SpawnUI	SetSliderStyles	exact	97	97	4		
 /Game/PrimalEarth/UI/SponsoredModsUI	BndEvt__CloseButton_K2Node_ComponentBoundEvent_314_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
 /Game/PrimalEarth/UI/SponsoredModsUI	OnClickedObject_Event	unasked	0	20	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/UI/SponsoredModsUI	Tick	partly	54	59	8	GetChildrenCount: more steps than are followed	
@@ -6650,13 +6650,13 @@
 /Game/PrimalEarth/UI/SubtitlesUI	ShowSubtitleAtIndex	exact	57	57	7		
 /Game/PrimalEarth/UI/SurvivorProfileUI	AquaticaRecolor	partly	18	178	5	SetBrushFromMaterial: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
 /Game/PrimalEarth/UI/SurvivorProfileUI	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/SurvivorProfileUI	SetBarStyle	differs	77	77	1	a step without a call	SetBarStyle:1910: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/SurvivorProfileUI	SetBarStyle	exact	77	77	4		
 /Game/PrimalEarth/UI/SurvivorProfileUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/SurvivorProfileUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/TamingListUI	AquaticaRecolor	partly	18	89	5	SetColorAndOpacity: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TamingListUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/TamingListUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/TamingList_Entry	AquaticaRecolor	differs	94	94	6	a step without a call	AquaticaRecolor:772: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/TamingList_Entry	AquaticaRecolor	exact	94	94	6		
 /Game/PrimalEarth/UI/TamingList_Entry	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/TextEntryUI	AquaticaRecolor	partly	18	67	5	SetColorAndOpacity: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TextEntryUI	Construct	exact	13	13	1		
@@ -6686,7 +6686,7 @@
 /Game/PrimalEarth/UI/TribeManagerUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/TribeManagerUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/TribeManagerUI	SetCheckboxStyle	unasked	0	90	0	its own steps: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
-/Game/PrimalEarth/UI/TribeManagerUI	SetComboboxStyle	differs	94	94	1	a step without a call	SetComboboxStyle:1183: at X ours is Value.None; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
+/Game/PrimalEarth/UI/TribeManagerUI	SetComboboxStyle	exact	94	94	4		
 /Game/PrimalEarth/UI/TribeManagerUI	SetEditableTextStyle	unasked	0	79	0	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TribeWarUI	AquaticaRecolor	partly	18	47	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TribeWarUI	Construct	exact	13	13	1		
