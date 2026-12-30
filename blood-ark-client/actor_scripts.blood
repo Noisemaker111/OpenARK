@@ -383,6 +383,7 @@ fn ClientScripts.live_pawn(s: ClientScripts, body: u32) -> Option<blood_ark_bpvm
 
 /// Buffs choose the local or remote interval at BeginPlay, before the window supplies its first input.
 /// Dispatches possession and unpossession events at occurrence with the real controller ObjectId.
+/// @runs APrimalDinoCharacter::BPLocalUnpossessed APrimalBuff::BPInstigatorUnpossessed APrimalDinoCharacter::BPLocalPossessedBy APrimalBuff::BPInstigatorPossessed ADayCycleManager::ShooterCharacterPossessed
 fn ClientScripts.control(mut s: ClientScripts, pc: u32, body: u32) {
     let controller = s.actors.lookup(pc) ?? return
     let pawn = s.live_pawn(body)

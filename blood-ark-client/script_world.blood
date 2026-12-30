@@ -714,6 +714,7 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
 
 // --- Occurrence-driven one-shot client event dispatchers (never polled every frame) ---
 
+/// @runs APrimalDinoCharacter::BP_OnZoomIn APrimalDinoCharacter::BP_OnZoomOut APrimalCharacter::BPHandleLeftShoulderButton APrimalCharacter::BPHandleRightShoulderButton APrimalDinoCharacter::BP_OnCameraStyleChangedNotify APrimalDinoCharacter::BP_OnBasedPawnAddedNotify APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify APrimalDinoCharacter::BP_OnRiderChangeWeapons APrimalDinoCharacter::BP_OnUncryo APrimalDinoCharacter::BP_OnStartLandFailed APrimalDinoCharacter::BPOverrideHeldItemSlot APrimalDinoCharacter::BPOverrideReleaseItemSlot
 fn ClientScripts.notify_pawn_zoom(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, zoomed_in: bool) {
     if !s.host.is_valid_object(pawn) || !s.host.is_a(pawn, "PrimalDinoCharacter") { return }
     let ev = if zoomed_in { "BP_OnZoomIn" } else { "BP_OnZoomOut" }
