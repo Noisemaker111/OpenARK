@@ -2150,6 +2150,27 @@ pub fn LiveCameraShake.trigger(
     if freq_hz > 0.1f32 { s.freq_hz = freq_hz }
 }
 
+/// Triggers a distance-attenuated camera shake (nearby dino stomps, heavy impacts, explosions).
+/// Returns `true` when `dist_m` falls inside `max_radius_m` and a non-zero shake was applied.
+@budget(max_heap_allocs: 0)
+pub fn LiveCameraShake.trigger_at_distance(
+    mut s: LiveCameraShake,
+    dist_m: f32,
+    max_radius_m: f32,
+    peak_loc: f32,
+    peak_rot_rad: f32,
+    duration_s: f32,
+    freq_hz: f32,
+) -> bool {
+    if max_radius_m <= 0.0f32 || dist_m < 0.0f32 || dist_m >= max_radius_m || duration_s <= 0.0f32 {
+        return false
+    }
+    let fall = 1.0f32 - dist_m / max_radius_m
+    let atten = fall * fall
+    s.trigger(peak_loc * atten, peak_rot_rad * atten, duration_s, freq_hz)
+    true
+}
+
 /// Advances the camera shake timer and oscillation phase by `dt` seconds.
 @budget(max_heap_allocs: 0)
 pub fn LiveCameraShake.step(mut s: LiveCameraShake, dt: f32) {

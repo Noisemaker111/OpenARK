@@ -1971,6 +1971,22 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         cam_shake.trigger(0.08f32, 0.032f32, 0.14f32, 28.0f32)
                         prev_fire_rpcs = ls_s.rpc_events.weapon_fire_rpcs_sent
                     }
+                    let (p_ue_x, p_ue_y) = if ls_s.player_status.has_spawn_pos {
+                        (ls_s.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32, ls_s.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32)
+                    } else {
+                        (surv.x * 100.0f32, surv.z * 100.0f32)
+                    }
+                    let akeys = ls_s.actors.keys_view()
+                    for ai in 0..akeys.len() {
+                        let .Some(ast) = ls_s.actors.lookup(akeys[ai]) else { continue }
+                        if ast.is_dead || ast.max_health < 500.0f32 || ast.hurt_seq == 0u32 { continue }
+                        let adx = (ast.px - p_ue_x) * 0.01f32
+                        let ady = (ast.py - p_ue_y) * 0.01f32
+                        let adist = std.f32.sqrt(adx * adx + ady * ady)
+                        if cam_shake.trigger_at_distance(adist, 18.0f32, 0.22f32, 0.05f32, 0.24f32, 14.0f32) {
+                            break
+                        }
+                    }
                 }
                 if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
             }

@@ -445,3 +445,14 @@ test "LiveSubMenuState cycles Engram, Tribe, Mission, and Session tabs with wrap
     sub.cycle_tab()
     assert(!sub.is_open())
 }
+
+test "LiveCameraShake.trigger_at_distance attenuates smoothly and ignores out-of-range impulses" {
+    let shake = LiveCameraShake.idle()
+    assert(!shake.trigger_at_distance(20.0f32, 18.0f32, 0.4f32, 0.1f32, 0.3f32, 14.0f32))
+    assert(shake.time_left_s == 0.0f32)
+    assert(shake.trigger_at_distance(9.0f32, 18.0f32, 0.4f32, 0.1f32, 0.3f32, 14.0f32))
+    let mid_amp = shake.loc_amp_y
+    assert(std.f32.abs(mid_amp - 0.10f32) < 1.0e-4f32)
+    assert(shake.trigger_at_distance(0.0f32, 18.0f32, 0.4f32, 0.1f32, 0.3f32, 14.0f32))
+    assert(std.f32.abs(shake.loc_amp_y - 0.40f32) < 1.0e-4f32)
+}
