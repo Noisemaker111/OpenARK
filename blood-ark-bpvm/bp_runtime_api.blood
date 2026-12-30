@@ -1,11 +1,605 @@
-/// Zero-Alloc Blueprint Runtime Entry API (`bp_runtime_api.blood`).
+/// Shared Named-Input Blueprint Event Schema & Runtime Entry API (`bp_runtime_api.blood`).
 ///
-/// Clean, server-facing runtime entry facade inside `blood-ark-bpvm/` ready for `blood-ark-server`
-/// to invoke for tick, event, RPC, multi-use, item-use, damage, and buff lifecycle dispatch across
-/// real cooked dinos, structures, items, buffs, `TheIsland.umap`, and Workshop mods (e.g. S+).
-/// Automatically routes hot calls through native AOT `cdylib`s (Linux `.so` / Windows `.dll`)
-/// when loaded and falls back transparently to the flat-arena Kismet interpreter.
+/// Shared named-input event binder (`BpEventSchema`, `BpInputs`, `BpEventFacts`, `BpCall`,
+/// `bind_event`, `finish`) and runtime session facade inside `blood-ark-bpvm/` used by both
+/// `blood-ark-server` and `blood-ark-client`.
+/// - Binds inputs strictly by name against the most-derived loaded override's actual `ParamDesc`
+/// - Rejects missing required inputs and type mismatches instead of shifting positional args or
+///   silently zero-defaulting absent inputs
+/// - Distinguishes "no override" (`.None`) from "missing required input" (`BpEventError`)
+/// - Preserves `CPF_OutParm` in/out values and return values across interpreter and AOT paths
+/// - Routes `BpRuntimeSession.dispatch_*` through real `ArkNativeHost` operations (`deal_blow`,
+///   `tick_buff`, `creature_harvests`, etc.)
 namespace blood_ark_bpvm
+
+/// Errors raised when binding named inputs to a Blueprint override's `ParamDesc`.
+@derive(Eq, Show)
+pub enum BpEventError {
+    InvalidObject { object: ObjectId, event_name: str }
+    MissingRequiredInput { class_name: str, event_name: str, param_name: str, expected_type: str }
+    TypeMismatch { class_name: str, event_name: str, param_name: str, expected_type: str, actual_type: str }
+    UnexpectedInput { class_name: str, event_name: str, input_name: str }
+}
+
+/// Real frame/world context facts passed from live client or server callers into event binding.
+@derive(Copy, Eq, Show)
+pub struct BpEventFacts {
+    pub delta_seconds: f32 = 0.0f32
+    pub world_time: f64 = 0.0f64
+    pub is_server: bool = false
+    pub fov_deg: f32 = 90.0f32
+    pub viewport_w: f32 = 0.0f32
+    pub viewport_h: f32 = 0.0f32
+    pub hud_scale: f32 = 1.0f32
+    pub camera_loc: Vec3 = Vec3.zero()
+    pub camera_rot: Rotator = Rotator.zero()
+    pub camera_forward: Vec3 = Vec3.new(1.0f32, 0.0f32, 0.0f32)
+    pub hud_actor: Option<ObjectId> = .None
+    pub player_controller: Option<ObjectId> = .None
+    pub local_pawn: Option<ObjectId> = .None
+}
+
+pub fn BpEventFacts.empty() -> BpEventFacts { BpEventFacts {} }
+
+pub fn BpEventFacts.server(delta_seconds: f32, world_time: f64) -> BpEventFacts {
+    BpEventFacts { delta_seconds, world_time, is_server: true }
+}
+
+pub fn BpEventFacts.client(
+    delta_seconds: f32,
+    world_time: f64,
+    fov_deg: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+    hud_scale: f32,
+    camera_loc: Vec3,
+    camera_rot: Rotator,
+    camera_forward: Vec3,
+) -> BpEventFacts {
+    BpEventFacts {
+        delta_seconds,
+        world_time,
+        is_server: false,
+        fov_deg,
+        viewport_w,
+        viewport_h,
+        hud_scale,
+        camera_loc,
+        camera_rot,
+        camera_forward,
+    }
+}
+
+/// One named input entry in `BpInputs`.
+@derive(Eq, Show)
+pub struct BpInputEntry {
+    pub name: str
+    pub val: Value
+}
+
+/// Named parameter bag passed by live callers into `bind_event`.
+@derive(Eq, Show)
+pub struct BpInputs {
+    pub entries: Vec<BpInputEntry>
+}
+
+pub fn BpInputs.new() -> BpInputs {
+    BpInputs { entries: Vec.new<BpInputEntry>() }
+}
+
+pub fn BpInputs.set(mut inputs: BpInputs, name: str, move val: Value) {
+    for i in 0..inputs.entries.len() {
+        if eq_ignore_ascii_case(inputs.entries[i].name, name) {
+            inputs.entries[i].val = move val
+            return
+        }
+    }
+    inputs.entries.push(BpInputEntry { name: name.clone(), val: move val })
+}
+
+pub fn BpInputs.get(inputs: BpInputs, name: str) -> Option<Value> {
+    for i in 0..inputs.entries.len() {
+        if eq_ignore_ascii_case(inputs.entries[i].name, name) {
+            return .Some(inputs.entries[i].val.clone())
+        }
+    }
+    .None
+}
+
+pub fn BpInputs.contains(inputs: BpInputs, name: str) -> bool {
+    for i in 0..inputs.entries.len() {
+        if eq_ignore_ascii_case(inputs.entries[i].name, name) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn BpInputs.len(inputs: BpInputs) -> u64 {
+    inputs.entries.len()
+}
+
+/// Schema specification for one canonical Blueprint event parameter (with optional UE4 aliases).
+@derive(Eq, Show)
+pub struct BpParamSpec {
+    pub name: str
+    pub aliases: Vec<str> = []
+    pub expected_type: str = ""
+    pub required: bool = true
+    pub is_out: bool = false
+}
+
+/// Named-input schema describing a Blueprint event/hook and optional CDO flag gate.
+@derive(Eq, Show)
+pub struct BpEventSchema {
+    pub event_name: str
+    pub params: Vec<BpParamSpec> = []
+    pub require_flag: str = ""
+    pub reject_unknown_inputs: bool = false
+}
+
+pub fn BpEventSchema.named(event_name: str) -> BpEventSchema {
+    BpEventSchema { event_name: event_name.clone() }
+}
+
+pub fn BpEventSchema.with_flag(event_name: str, require_flag: str) -> BpEventSchema {
+    BpEventSchema { event_name: event_name.clone(), require_flag: require_flag.clone() }
+}
+
+pub fn BpEventSchema.add_param(mut s: BpEventSchema, name: str, aliases: Vec<str>, expected_type: str, required: bool, is_out: bool) {
+    s.params.push(BpParamSpec {
+        name: name.clone(),
+        aliases: aliases.clone(),
+        expected_type: expected_type.clone(),
+        required,
+        is_out,
+    })
+}
+
+/// One parameter bound to its exact position in the resolved override's `ParamDesc`.
+@derive(Eq, Show)
+pub struct BpBoundParam {
+    pub param_name: str
+    pub canonical_name: str
+    pub prop_class: str
+    pub arg_index: u64
+    pub is_out: bool
+    pub is_ref: bool
+}
+
+/// A validated, bound Blueprint event call ready for interpreter or AOT execution.
+pub struct BpCall {
+    pub object: ObjectId
+    pub class_name: str
+    pub event_name: str
+    pub fn_id: u64
+    pub bound_params: Vec<BpBoundParam>
+    pub args: Vec<Value>
+    pub return_prop_class: str
+    pub facts: BpEventFacts
+}
+
+/// Completed outcome of a bound Blueprint event call, preserving return value and `CPF_OutParm`s.
+pub struct BpEventOutcome {
+    pub object: ObjectId
+    pub class_name: str
+    pub event_name: str
+    pub return_value: Value
+    pub out_params: Map<str, Value>
+    pub steps: u64
+}
+
+pub fn BpEventOutcome.out_param(outcome: BpEventOutcome, name: str) -> Option<Value> {
+    if outcome.out_params.lookup(name) is .Some(v) {
+        return .Some(move v)
+    }
+    let keys = outcome.out_params.keys_view()
+    for i in 0..keys.len() {
+        if eq_ignore_ascii_case(keys[i], name) {
+            if outcome.out_params.lookup(keys[i]) is .Some(v) {
+                return .Some(move v)
+            }
+        }
+    }
+    .None
+}
+
+/// Returns the canonical UE4-style runtime type name of a `Value` for diagnostics.
+pub fn bp_value_type_name(val: Value) -> str {
+    match val {
+        .None => "None"
+        .Bool(_) => "BoolProperty"
+        .Byte(_) => "ByteProperty"
+        .Int(_) => "IntProperty"
+        .Int64(_) => "Int64Property"
+        .Float(_) => "FloatProperty"
+        .Double(_) => "DoubleProperty"
+        .Name(_) => "NameProperty"
+        .Str(_) => "StrProperty"
+        .Text(_) => "TextProperty"
+        .Vector(_) => "StructProperty(Vector)"
+        .Rotator(_) => "StructProperty(Rotator)"
+        .Quat(_) => "StructProperty(Quat)"
+        .Transform(_) => "StructProperty(Transform)"
+        .Object(_) => "ObjectProperty"
+        .WeakObject(_) => "WeakObjectProperty"
+        .Class(_) => "ClassProperty"
+        .Interface { .. } => "InterfaceProperty"
+        .Delegate(_) => "DelegateProperty"
+        .MulticastDelegate(_) => "MulticastDelegateProperty"
+        .Struct { type_name, .. } => if type_name.is_empty() { "StructProperty" } else { "StructProperty($type_name)" }
+        .Array(_) => "ArrayProperty"
+        .Map(_) => "MapProperty"
+        .Set(_) => "SetProperty"
+    }
+}
+
+/// Strictly validates whether `val` matches UE 4.5 `ParamDesc.prop_class`.
+/// @derived UE4.5 UProperty::IsA / UObject::ProcessEvent parameter type validation
+pub fn bp_value_matches_prop_class(val: Value, prop_class: str) -> bool {
+    if prop_class.is_empty() { return true }
+    if eq_ignore_ascii_case(prop_class, "BoolProperty") { return val is .Bool(_) }
+    if eq_ignore_ascii_case(prop_class, "ByteProperty") || eq_ignore_ascii_case(prop_class, "EnumProperty") {
+        return val is .Byte(_)
+    }
+    if eq_ignore_ascii_case(prop_class, "IntProperty")
+        || eq_ignore_ascii_case(prop_class, "UInt32Property")
+        || eq_ignore_ascii_case(prop_class, "Int16Property")
+        || eq_ignore_ascii_case(prop_class, "UInt16Property")
+        || eq_ignore_ascii_case(prop_class, "Int8Property") {
+        return val is .Int(_)
+    }
+    if eq_ignore_ascii_case(prop_class, "Int64Property") || eq_ignore_ascii_case(prop_class, "UInt64Property") {
+        return val is .Int64(_)
+    }
+    if eq_ignore_ascii_case(prop_class, "FloatProperty") { return val is .Float(_) }
+    if eq_ignore_ascii_case(prop_class, "DoubleProperty") { return val is .Double(_) }
+    if eq_ignore_ascii_case(prop_class, "NameProperty") { return val is .Name(_) }
+    if eq_ignore_ascii_case(prop_class, "StrProperty") { return val is .Str(_) }
+    if eq_ignore_ascii_case(prop_class, "TextProperty") { return val is .Text(_) }
+    if eq_ignore_ascii_case(prop_class, "ObjectProperty") { return val is .Object(_) }
+    if eq_ignore_ascii_case(prop_class, "WeakObjectProperty") {
+        return (val is .WeakObject(_)) || (val is .Object(_))
+    }
+    if eq_ignore_ascii_case(prop_class, "ClassProperty") { return val is .Class(_) }
+    if eq_ignore_ascii_case(prop_class, "InterfaceProperty") {
+        return (val is .Interface { .. }) || (val is .Object(_))
+    }
+    if eq_ignore_ascii_case(prop_class, "DelegateProperty") { return val is .Delegate(_) }
+    if eq_ignore_ascii_case(prop_class, "MulticastDelegateProperty") { return val is .MulticastDelegate(_) }
+    if eq_ignore_ascii_case(prop_class, "ArrayProperty") { return val is .Array(_) }
+    if eq_ignore_ascii_case(prop_class, "MapProperty") { return val is .Map(_) }
+    if eq_ignore_ascii_case(prop_class, "SetProperty") { return val is .Set(_) }
+    if eq_ignore_ascii_case(prop_class, "StructProperty") {
+        return (val is .Struct { .. }) || (val is .Vector(_)) || (val is .Rotator(_)) || (val is .Quat(_)) || (val is .Transform(_))
+    }
+    if eq_ignore_ascii_case(prop_class, "Vector") {
+        return match val {
+            .Vector(_) => true
+            .Struct { type_name, .. } => eq_ignore_ascii_case(type_name, "Vector")
+            _ => false
+        }
+    }
+    if eq_ignore_ascii_case(prop_class, "Rotator") {
+        return match val {
+            .Rotator(_) => true
+            .Struct { type_name, .. } => eq_ignore_ascii_case(type_name, "Rotator")
+            _ => false
+        }
+    }
+    if eq_ignore_ascii_case(prop_class, "Quat") {
+        return match val {
+            .Quat(_) => true
+            .Struct { type_name, .. } => eq_ignore_ascii_case(type_name, "Quat")
+            _ => false
+        }
+    }
+    if eq_ignore_ascii_case(prop_class, "Transform") {
+        return match val {
+            .Transform(_) => true
+            .Struct { type_name, .. } => eq_ignore_ascii_case(type_name, "Transform")
+            _ => false
+        }
+    }
+    match val {
+        .Struct { type_name, .. } => eq_ignore_ascii_case(type_name, prop_class)
+        _ => false
+    }
+}
+
+priv fn find_schema_param_spec(schema: BpEventSchema, param_name: str) -> Option<BpParamSpec> {
+    for i in 0..schema.params.len() {
+        let sp = schema.params[i]
+        if eq_ignore_ascii_case(sp.name, param_name) {
+            return .Some(sp.clone())
+        }
+        for ai in 0..sp.aliases.len() {
+            if eq_ignore_ascii_case(sp.aliases[ai], param_name) {
+                return .Some(sp.clone())
+            }
+        }
+    }
+    .None
+}
+
+priv fn lookup_input_for_param(inputs: BpInputs, param_name: str, spec_opt: Option<BpParamSpec>) -> Option<(str, Value)> {
+    for i in 0..inputs.entries.len() {
+        if eq_ignore_ascii_case(inputs.entries[i].name, param_name) {
+            return .Some((inputs.entries[i].name.clone(), inputs.entries[i].val.clone()))
+        }
+    }
+    if spec_opt is .Some(sp) {
+        for i in 0..inputs.entries.len() {
+            if eq_ignore_ascii_case(inputs.entries[i].name, sp.name) {
+                return .Some((inputs.entries[i].name.clone(), inputs.entries[i].val.clone()))
+            }
+        }
+        for ai in 0..sp.aliases.len() {
+            for i in 0..inputs.entries.len() {
+                if eq_ignore_ascii_case(inputs.entries[i].name, sp.aliases[ai]) {
+                    return .Some((inputs.entries[i].name.clone(), inputs.entries[i].val.clone()))
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Binds named `inputs` against the most-derived loaded Blueprint override's actual `ParamDesc`
+/// on `object`.
+/// - Returns `.None` when `object` does not override `schema.event_name` or fails `require_flag`.
+/// - Fails with `BpEventError.MissingRequiredInput` if a required parameter is absent (never
+///   silently zero-defaulting or shifting positional arguments).
+/// - Fails with `BpEventError.TypeMismatch` if a provided input does not match `ParamDesc.prop_class`.
+/// @derived UE4.5 UObject::FindFunction / UObject::ProcessEvent named parameter binder
+pub fn bind_event(
+    host: ArkNativeHost,
+    object: ObjectId,
+    schema: BpEventSchema,
+    inputs: BpInputs,
+    facts: BpEventFacts,
+) -> Option<BpCall> fails { BpEventError } {
+    let .Some(inst) = host.memory.objects.get_view(object.id) else {
+        fail .InvalidObject { object, event_name: schema.event_name.clone() }
+    }
+    let class_name = inst.class_name.clone()
+    if !schema.require_flag.is_empty() && !host.held_flag(object, schema.require_flag) {
+        return .None
+    }
+    let .Some(.Blueprint(fn_id)) = host.memory.resolve_function(.Some(object), .None, schema.event_name) else {
+        return .None
+    }
+    let func = host.memory.functions[fn_id]
+    let bound_params = Vec.new<BpBoundParam>()
+    let args = Vec.new<Value>()
+    let used_inputs: Set<str> = Set.new()
+    let return_prop_class = ""
+
+    for pi in 0..func.params.len() {
+        let p = func.params[pi]
+        if p.is_return() {
+            return_prop_class = p.prop_class.clone()
+            continue
+        }
+        if !p.is_parm() {
+            continue
+        }
+        let spec_opt = find_schema_param_spec(schema, p.name)
+        let canonical = match spec_opt {
+            .Some(sp) => sp.name.clone()
+            .None => p.name.clone()
+        }
+        let expected_ty = if !p.prop_class.is_empty() {
+            p.prop_class.clone()
+        } else {
+            match spec_opt {
+                .Some(sp) => sp.expected_type.clone()
+                .None => ""
+            }
+        }
+        let matched = lookup_input_for_param(inputs, p.name, spec_opt)
+        let val: Value = match matched {
+            .Some((matched_name, v)) => {
+                if !bp_value_matches_prop_class(v, expected_ty) {
+                    fail .TypeMismatch {
+                        class_name: class_name.clone(),
+                        event_name: schema.event_name.clone(),
+                        param_name: p.name.clone(),
+                        expected_type: expected_ty,
+                        actual_type: bp_value_type_name(v),
+                    }
+                }
+                let _ = used_inputs.insert(ascii_lower(matched_name))
+                move v
+            }
+            .None => {
+                // Pure out params (CPF_OutParm without CPF_ReferenceParm) may be omitted by callers.
+                if p.is_out() && !p.is_ref() {
+                    default_value_for_prop_class(expected_ty)
+                } else {
+                    fail .MissingRequiredInput {
+                        class_name: class_name.clone(),
+                        event_name: schema.event_name.clone(),
+                        param_name: p.name.clone(),
+                        expected_type: expected_ty,
+                    }
+                }
+            }
+        }
+        let arg_index = args.len()
+        args.push(move val)
+        bound_params.push(BpBoundParam {
+            param_name: p.name.clone(),
+            canonical_name: move canonical,
+            prop_class: p.prop_class.clone(),
+            arg_index,
+            is_out: p.is_out(),
+            is_ref: p.is_ref(),
+        })
+    }
+
+    if schema.reject_unknown_inputs {
+        for i in 0..inputs.entries.len() {
+            let key_lo = ascii_lower(inputs.entries[i].name)
+            if !used_inputs.contains(key_lo) {
+                fail .UnexpectedInput {
+                    class_name: class_name.clone(),
+                    event_name: schema.event_name.clone(),
+                    input_name: inputs.entries[i].name.clone(),
+                }
+            }
+        }
+    }
+
+    .Some(BpCall {
+        object,
+        class_name: move class_name,
+        event_name: schema.event_name.clone(),
+        fn_id,
+        bound_params: move bound_params,
+        args: move args,
+        return_prop_class: move return_prop_class,
+        facts,
+    })
+}
+
+priv fn lookup_out_map_ci(m: Map<str, Value>, name: str) -> Option<Value> {
+    if m.lookup(name) is .Some(v) { return .Some(move v) }
+    let keys = m.keys_view()
+    for i in 0..keys.len() {
+        if eq_ignore_ascii_case(keys[i], name) {
+            if m.lookup(keys[i]) is .Some(v) { return .Some(move v) }
+        }
+    }
+    .None
+}
+
+/// Finalizes a `BpCall` + `CallResult` into a `BpEventOutcome`, preserving `return_value`
+/// and all `CPF_OutParm` / in-out values across both interpreter and AOT dispatch paths.
+/// @derived UE4.5 UObject::ProcessEvent out-parameter writeback
+pub fn finish(call: BpCall, cr: CallResult) -> BpEventOutcome {
+    let out_params = Map.new<str, Value>()
+    let cr_keys = cr.out_params.keys_view()
+    for i in 0..cr_keys.len() {
+        if cr.out_params.lookup(cr_keys[i]) is .Some(v) {
+            out_params.insert(cr_keys[i].clone(), move v)
+        }
+    }
+    for i in 0..call.bound_params.len() {
+        let bp = call.bound_params[i]
+        if bp.is_out || bp.is_ref {
+            let final_val: Value = match lookup_out_map_ci(cr.out_params, bp.param_name) {
+                .Some(v) => move v
+                .None => if bp.arg_index < call.args.len() { call.args[bp.arg_index].clone() } else { .None }
+            }
+            out_params.insert(bp.param_name.clone(), final_val.clone())
+            if !eq_ignore_ascii_case(bp.canonical_name, bp.param_name) {
+                out_params.insert(bp.canonical_name.clone(), move final_val)
+            }
+        }
+    }
+    BpEventOutcome {
+        object: call.object,
+        class_name: call.class_name.clone(),
+        event_name: call.event_name.clone(),
+        return_value: cr.return_value.clone(),
+        out_params: move out_params,
+        steps: cr.steps,
+    }
+}
+
+/// Builds a populated UE4 `FHitResult` struct from real spatial/actor/component facts.
+/// @derived UE4.5 FHitResult
+pub fn build_hit_result_value(
+    blocking_hit: bool,
+    location: Vec3,
+    normal: Vec3,
+    actor: Option<ObjectId>,
+    component: Option<ObjectId>,
+) -> Value {
+    .Struct {
+        type_name: "HitResult",
+        fields: [
+            StructFieldEntry { name: "bBlockingHit", val: .Bool(blocking_hit) },
+            StructFieldEntry { name: "bStartPenetrating", val: .Bool(false) },
+            StructFieldEntry { name: "Time", val: .Float(if blocking_hit { 0.0f32 } else { 1.0f32 }) },
+            StructFieldEntry { name: "Distance", val: .Float(0.0f32) },
+            StructFieldEntry { name: "Location", val: .Vector(location) },
+            StructFieldEntry { name: "ImpactPoint", val: .Vector(location) },
+            StructFieldEntry { name: "Normal", val: .Vector(normal) },
+            StructFieldEntry { name: "ImpactNormal", val: .Vector(normal) },
+            StructFieldEntry { name: "Actor", val: .Object(actor) },
+            StructFieldEntry { name: "Component", val: .Object(component) },
+            StructFieldEntry { name: "BoneName", val: .Name("None") },
+            StructFieldEntry { name: "Item", val: .Int(-1i32) },
+        ],
+    }
+}
+
+// --- Standard Shared Event Schemas ---
+
+pub fn schema_receive_begin_play() -> BpEventSchema { BpEventSchema.named("ReceiveBeginPlay") }
+pub fn schema_receive_end_play() -> BpEventSchema {
+    let s = BpEventSchema.named("ReceiveEndPlay")
+    s.add_param("EndPlayReason", ["Reason"], "ByteProperty", true, false)
+    s
+}
+pub fn schema_receive_tick() -> BpEventSchema {
+    let s = BpEventSchema.named("ReceiveTick")
+    s.add_param("DeltaSeconds", ["DeltaTime", "Delta"], "FloatProperty", true, false)
+    s
+}
+pub fn schema_buff_tick_server() -> BpEventSchema {
+    let s = BpEventSchema.named("BuffTickServer")
+    s.add_param("DeltaTime", ["DeltaSeconds", "Delta"], "FloatProperty", true, false)
+    s
+}
+pub fn schema_bp_adjust_damage() -> BpEventSchema {
+    let s = BpEventSchema.named("BPAdjustDamage")
+    s.add_param("IncomingDamage", ["Damage", "InDamage"], "FloatProperty", true, false)
+    s.add_param("TheDamageInfo", ["DamageEvent", "DamageInfo"], "StructProperty", true, false)
+    s.add_param("EventInstigator", ["Instigator", "InstigatedBy"], "ObjectProperty", true, false)
+    s.add_param("DamageCauser", ["Causer", "TheDamageCauser"], "ObjectProperty", true, false)
+    s
+}
+pub fn schema_receive_any_damage() -> BpEventSchema {
+    let s = BpEventSchema.named("ReceiveAnyDamage")
+    s.add_param("Damage", ["IncomingDamage"], "FloatProperty", true, false)
+    s.add_param("DamageType", ["DamageTypeClass"], "ClassProperty", true, false)
+    s.add_param("InstigatedBy", ["EventInstigator", "Instigator"], "ObjectProperty", true, false)
+    s.add_param("DamageCauser", ["Causer"], "ObjectProperty", true, false)
+    s
+}
+pub fn schema_bp_get_multi_use_entries() -> BpEventSchema {
+    let s = BpEventSchema.named("BPGetMultiUseEntries")
+    s.add_param("ForPC", ["PlayerController", "PC"], "ObjectProperty", true, false)
+    s.add_param("MultiUseEntries", ["OutMultiUseEntries", "Entries"], "ArrayProperty", false, true)
+    s
+}
+pub fn schema_bp_try_multi_use() -> BpEventSchema {
+    let s = BpEventSchema.named("BPTryMultiUse")
+    s.add_param("ForPC", ["PlayerController", "PC"], "ObjectProperty", true, false)
+    s.add_param("UseIndex", ["Index"], "IntProperty", true, false)
+    s
+}
+pub fn schema_bp_allow_use_in_inventory() -> BpEventSchema {
+    let s = BpEventSchema.named("BPAllowUseInInventory")
+    s.add_param("bIsRemoteInventory", ["IsRemoteInventory"], "BoolProperty", true, false)
+    s.add_param("bIsForceUse", ["IsForceUse"], "BoolProperty", true, false)
+    s.add_param("ForPC", ["OwnerCharacter", "Character", "PC"], "ObjectProperty", true, false)
+    s
+}
+pub fn schema_bp_modify_harvesting_quantity() -> BpEventSchema {
+    let s = BpEventSchema.named("BPModifyHarvestingQuantity")
+    s.add_param("OriginalQuantity", ["InQuantity", "BaseQuantity", "Quantity"], "FloatProperty", true, false)
+    s.add_param("ResourceItem", ["ForResourceItem", "Item"], "ObjectProperty", true, false)
+    s
+}
+pub fn schema_bp_crafted_item(event_name: str) -> BpEventSchema {
+    let s = BpEventSchema.named(event_name)
+    s.add_param("CraftedItem", ["Item", "NewItem"], "ObjectProperty", true, false)
+    s
+}
 
 pub struct BpRuntimeSession {
     pub host: ArkNativeHost
@@ -73,6 +667,34 @@ pub fn BpRuntimeSession.has_function(sess: BpRuntimeSession, actor: ObjectId, fu
     sess.host.memory.resolve_function(.Some(actor), .Some(inst.class_name.clone()), func_name) is .Some(.Blueprint(_))
 }
 
+/// Executes a validated `BpCall` via native AOT `cdylib` (if registered) or the interpreter,
+/// preserving `CPF_OutParm` writebacks and return values via `finish`.
+/// @derived UObject::ProcessEvent / AActor::ProcessEvent bound dispatch
+pub fn BpRuntimeSession.dispatch_bound(
+    mut sess: BpRuntimeSession,
+    mut call: BpCall,
+) -> BpEventOutcome needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    sess.events_dispatched += 1u64
+    let cr = sess.vm.call_function_aot(mut sess.host, mut sess.aot, call.object, call.event_name, mut call.args)?
+    finish(call, cr)
+}
+
+/// Binds named `inputs` against `actor`'s most-derived override of `schema` and executes it
+/// through AOT or interpreter. Returns `.None` cleanly when `actor` does not override the event.
+/// @derived UObject::ProcessEvent named-input dispatch
+pub fn BpRuntimeSession.dispatch_named(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    schema: BpEventSchema,
+    inputs: BpInputs,
+    facts: BpEventFacts,
+) -> Option<BpEventOutcome> needs { BpAotBridge, std.sys.Clock } fails { BpEventError, VmError } {
+    let .Some(call) = bind_event(sess.host, actor, schema, inputs, facts)? else {
+        return .None
+    }
+    .Some(sess.dispatch_bound(mut call)?)
+}
+
 /// Transparently dispatches any Blueprint event, custom event, or RPC (`Server*`, `Multicast*`,
 /// `OnRep_*`, `ReceiveBeginPlay`, `ReceiveTick`, etc.) using native AOT `cdylib` if registered
 /// and falling back to the interpreter. Returns `.None` cleanly when the actor does not override
@@ -104,24 +726,34 @@ pub fn BpRuntimeSession.spawn_blueprint_actor(
     let id = sess.host.spawn_actor_at(class_name, loc, .None)
     sess.host.set_actor_rotation(id, rot)
     init_actor_cooked_components(mut sess.host, id, class_name)
-    let empty_args: Vec<Value> = []
-    let _ = sess.dispatch_event(id, "ReceiveBeginPlay", mut empty_args)?
+    let facts = BpEventFacts.server(0.0f32, sess.host.world_time)
+    let call_opt: Option<BpCall> = try {
+        bind_event(sess.host, id, schema_receive_begin_play(), BpInputs.new(), facts)?
+    } catch { _ => .None }
+    if call_opt is .Some(call) {
+        let _ = sess.dispatch_bound(mut call)?
+    }
     id
 }
 
-/// Dispatches `ReceiveTick(DeltaSeconds)` for a single Blueprint actor if implemented.
+/// Dispatches `ReceiveTick(DeltaSeconds)` for a single Blueprint actor if implemented,
+/// binding `DeltaSeconds` by name against the override's actual `ParamDesc`.
 /// @derived AActor::ReceiveTick
 pub fn BpRuntimeSession.dispatch_tick(
     mut sess: BpRuntimeSession,
     actor: ObjectId,
     delta_seconds: f32,
 ) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
-    if !sess.has_function(actor, "ReceiveTick") {
-        return .None
-    }
+    let inputs = BpInputs.new()
+    inputs.set("DeltaSeconds", .Float(delta_seconds))
+    let facts = BpEventFacts.server(delta_seconds, sess.host.world_time)
+    let call_opt: Option<BpCall> = try {
+        bind_event(sess.host, actor, schema_receive_tick(), inputs, facts)?
+    } catch { _ => return .None }
+    let .Some(call) = call_opt else { return .None }
     sess.ticks_dispatched += 1u64
-    let args: Vec<Value> = [.Float(delta_seconds)]
-    sess.dispatch_event(actor, "ReceiveTick", mut args)?
+    let out = sess.dispatch_bound(mut call)?
+    .Some(CallResult { return_value: move out.return_value, out_params: move out.out_params, steps: out.steps })
 }
 
 /// Advances world time, resumes completed `FLatentActionManager` delays & timers, and ticks
@@ -158,7 +790,7 @@ pub fn BpRuntimeSession.tick_world(
     work
 }
 
-/// Dispatches ARK's multi-use wheel hooks:
+/// Dispatches ARK's multi-use wheel hooks via named-input binding:
 /// - `use_index < 0`: `BPGetMultiUseEntries(ForPC, out MultiUseEntries)`
 /// - `use_index >= 0`: `BPTryMultiUse(ForPC, UseIndex)`
 /// @derived APrimalStructure::BPGetMultiUseEntries / APrimalStructure::BPTryMultiUse
@@ -168,36 +800,69 @@ pub fn BpRuntimeSession.dispatch_multi_use(
     player_controller: ObjectId,
     use_index: i32,
 ) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let facts = BpEventFacts.server(0.0f32, sess.host.world_time)
+    facts.player_controller = .Some(player_controller)
+    let inputs = BpInputs.new()
+    inputs.set("ForPC", .Object(.Some(player_controller)))
     if use_index < 0i32 {
-        let args: Vec<Value> = [.Object(.Some(player_controller)), .Array([])]
-        sess.dispatch_event(actor, "BPGetMultiUseEntries", mut args)?
+        inputs.set("MultiUseEntries", .Array([]))
+        let call_opt: Option<BpCall> = try {
+            bind_event(sess.host, actor, schema_bp_get_multi_use_entries(), inputs, facts)?
+        } catch { _ => return .None }
+        let .Some(call) = call_opt else { return .None }
+        let out = sess.dispatch_bound(mut call)?
+        .Some(CallResult { return_value: move out.return_value, out_params: move out.out_params, steps: out.steps })
     } else {
-        let args: Vec<Value> = [.Object(.Some(player_controller)), .Int(use_index)]
-        sess.dispatch_event(actor, "BPTryMultiUse", mut args)?
+        inputs.set("UseIndex", .Int(use_index))
+        let call_opt: Option<BpCall> = try {
+            bind_event(sess.host, actor, schema_bp_try_multi_use(), inputs, facts)?
+        } catch { _ => return .None }
+        let .Some(call) = call_opt else { return .None }
+        let out = sess.dispatch_bound(mut call)?
+        .Some(CallResult { return_value: move out.return_value, out_params: move out.out_params, steps: out.steps })
     }
 }
 
-/// Dispatches ARK's item use lifecycle (`BPAllowUseInInventory` -> `BPPreUseItem` -> `BPUsed`).
+/// Dispatches ARK's item use lifecycle (`BPAllowUseInInventory` -> `BPPreUseItem` -> `BPUsed`)
+/// via named-input binding.
 /// @derived UPrimalItem::BPUsed / UPrimalItem::BPPreUseItem / UPrimalItem::BPAllowUseInInventory
 pub fn BpRuntimeSession.dispatch_item_use(
     mut sess: BpRuntimeSession,
     item_obj: ObjectId,
     owner_char: ObjectId,
 ) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
-    let allow_args: Vec<Value> = [.Bool(false), .Bool(false), .Object(.Some(owner_char))]
-    if sess.dispatch_event(item_obj, "BPAllowUseInInventory", mut allow_args)? is .Some(ar) {
+    let facts = BpEventFacts.server(0.0f32, sess.host.world_time)
+    facts.local_pawn = .Some(owner_char)
+    let allow_inputs = BpInputs.new()
+    allow_inputs.set("bIsRemoteInventory", .Bool(false))
+    allow_inputs.set("bIsForceUse", .Bool(false))
+    allow_inputs.set("ForPC", .Object(.Some(owner_char)))
+    let allow_call: Option<BpCall> = try {
+        bind_event(sess.host, item_obj, schema_bp_allow_use_in_inventory(), allow_inputs, facts)?
+    } catch { _ => .None }
+    if allow_call is .Some(ac) {
+        let ar = sess.dispatch_bound(mut ac)?
         if ar.return_value is .Bool(false) {
-            return .Some(move ar)
+            return .Some(CallResult { return_value: move ar.return_value, out_params: move ar.out_params, steps: ar.steps })
         }
     }
-    let pre_args: Vec<Value> = []
-    let _ = sess.dispatch_event(item_obj, "BPPreUseItem", mut pre_args)?
-    let used_args: Vec<Value> = []
-    sess.dispatch_event(item_obj, "BPUsed", mut used_args)?
+    let pre_call: Option<BpCall> = try {
+        bind_event(sess.host, item_obj, BpEventSchema.named("BPPreUseItem"), BpInputs.new(), facts)?
+    } catch { _ => .None }
+    if pre_call is .Some(pc) {
+        let _ = sess.dispatch_bound(mut pc)?
+    }
+    let used_call: Option<BpCall> = try {
+        bind_event(sess.host, item_obj, BpEventSchema.named("BPUsed"), BpInputs.new(), facts)?
+    } catch { _ => .None }
+    let .Some(uc) = used_call else { return .None }
+    let ur = sess.dispatch_bound(mut uc)?
+    .Some(CallResult { return_value: move ur.return_value, out_params: move ur.out_params, steps: ur.steps })
 }
 
-/// Dispatches `BPAdjustDamage` (if present), applies final damage to `CharacterStatusState`,
-/// and fires `ReceiveAnyDamage`. Returns final adjusted damage.
+/// Dispatches real ARK damage through `ArkNativeHost.deal_blow`, which populates a real
+/// `FDamageEvent`, runs `BPAdjustDamage`, applies health loss to `CharacterStatusState`,
+/// fires `ReceiveAnyDamage`, and notifies active buffs. Returns final adjusted damage.
 /// @derived APrimalCharacter::TakeDamage / APrimalCharacter::BPAdjustDamage / AActor::ReceiveAnyDamage
 pub fn BpRuntimeSession.dispatch_damage(
     mut sess: BpRuntimeSession,
@@ -207,54 +872,72 @@ pub fn BpRuntimeSession.dispatch_damage(
     instigator: Option<ObjectId>,
     causer: Option<ObjectId>,
 ) -> f32 needs { BpAotBridge, std.sys.Clock } fails { VmError } {
-    let dmg = incoming_damage
-    let adj_args: Vec<Value> = [
-        .Float(dmg),
-        .Struct { type_name: "DamageEvent", fields: [] },
-        .Object(instigator),
-        .Object(causer),
-    ]
-    if sess.dispatch_event(victim, "BPAdjustDamage", mut adj_args)? is .Some(ar) {
-        if !(ar.return_value is .None) {
-            dmg = ar.return_value.as_f32()
+    let from = match causer {
+        .Some(c) => sess.host.get_actor_location(c)
+        .None => match instigator {
+            .Some(inst) => sess.host.get_actor_location(inst)
+            .None => Vec3.zero()
         }
     }
-    if dmg > 0.0f32 {
-        if sess.host.statuses.remove(victim.id) is .Some(st) {
-            let cur = st.current_values[STAT_HEALTH] - dmg
-            st.current_values[STAT_HEALTH] = if cur < 0.0f32 { 0.0f32 } else { cur }
-            sess.host.statuses.insert(victim.id, st)
-        }
+    let blow = Blow {
+        kind: damage_type.clone(),
+        causer,
+        from,
+        blast: false,
+        point: causer.is_some(),
+        instigator,
     }
-    let any_args: Vec<Value> = [
-        .Float(dmg),
-        .Class(.Some(damage_type.clone())),
-        .Object(instigator),
-        .Object(causer),
-    ]
-    let _ = sess.dispatch_event(victim, "ReceiveAnyDamage", mut any_args)?
-    dmg
+    sess.events_dispatched += 1u64
+    sess.host.deal_blow(victim, incoming_damage, move blow)
 }
 
-/// Dispatches buff lifecycle hooks (`ReceiveBeginPlay`, `BuffTickServer`, `ReceiveEndPlay`).
-/// @derived APrimalBuff::BuffTickServer / APrimalBuff::SetupForInstigator
+/// Dispatches buff lifecycle hooks (`ReceiveBeginPlay`, `BuffTickServer`, `ReceiveEndPlay`)
+/// using real `delta_seconds` and `ArkNativeHost.tick_buff` for `BuffTickServer` (never a
+/// hardcoded `0.03333333` tick).
+/// @derived APrimalBuff::Tick / APrimalBuff::BuffTickServer / APrimalBuff::SetupForInstigator
 pub fn BpRuntimeSession.dispatch_buff_event(
     mut sess: BpRuntimeSession,
     buff_actor: ObjectId,
     target_actor: ObjectId,
     event_name: str,
+    delta_seconds: f32,
 ) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
     let _ = sess.host.memory.try_set_property(buff_actor, "Instigator", .Object(.Some(target_actor)))
     let _ = sess.host.memory.try_set_property(buff_actor, "Owner", .Object(.Some(target_actor)))
-    let args: Vec<Value> = if eq_ignore_ascii_case(event_name, "BuffTickServer") {
-        [.Float(0.03333333f32)]
-    } else {
-        []
+    if eq_ignore_ascii_case(event_name, "BuffTickServer") {
+        sess.host.tick_buff(buff_actor, delta_seconds)
+        let inputs = BpInputs.new()
+        inputs.set("DeltaTime", .Float(delta_seconds))
+        let facts = BpEventFacts.server(delta_seconds, sess.host.world_time)
+        let call_opt: Option<BpCall> = try {
+            bind_event(sess.host, buff_actor, schema_buff_tick_server(), inputs, facts)?
+        } catch { _ => return .None }
+        let .Some(call) = call_opt else { return .None }
+        let out = sess.dispatch_bound(mut call)?
+        return .Some(CallResult { return_value: move out.return_value, out_params: move out.out_params, steps: out.steps })
     }
-    sess.dispatch_event(buff_actor, event_name, mut args)?
+    let facts = BpEventFacts.server(delta_seconds, sess.host.world_time)
+    let schema = if eq_ignore_ascii_case(event_name, "ReceiveBeginPlay") {
+        schema_receive_begin_play()
+    } else if eq_ignore_ascii_case(event_name, "ReceiveEndPlay") {
+        schema_receive_end_play()
+    } else {
+        BpEventSchema.named(event_name)
+    }
+    let inputs = BpInputs.new()
+    if eq_ignore_ascii_case(event_name, "ReceiveEndPlay") {
+        inputs.set("EndPlayReason", .Byte(0u8))
+    }
+    let call_opt: Option<BpCall> = try {
+        bind_event(sess.host, buff_actor, schema, inputs, facts)?
+    } catch { _ => return .None }
+    let .Some(call) = call_opt else { return .None }
+    let out = sess.dispatch_bound(mut call)?
+    .Some(CallResult { return_value: move out.return_value, out_params: move out.out_params, steps: out.steps })
 }
 
-/// Dispatches ARK's dino/character harvest multiplier hook (`BPModifyHarvestingQuantity`).
+/// Dispatches ARK's dino/character harvest multiplier hook (`BPModifyHarvestingQuantity`)
+/// via `ArkNativeHost.creature_harvests` when given a harvesting component, or named-input binding.
 /// @derived APrimalDinoCharacter::BPModifyHarvestingQuantity
 pub fn BpRuntimeSession.dispatch_harvest_quantity(
     mut sess: BpRuntimeSession,
@@ -266,27 +949,40 @@ pub fn BpRuntimeSession.dispatch_harvest_quantity(
         let (_, gave) = sess.host.creature_harvests(actor, hc, base_quantity, .None, base_quantity.to_i32(), "")
         return gave.to_f32()
     }
-    let args: Vec<Value> = [.Float(base_quantity), .Object(resource_item)]
-    if sess.dispatch_event(actor, "BPModifyHarvestingQuantity", mut args)? is .Some(cr) {
-        if !(cr.return_value is .None) {
-            return cr.return_value.as_f32()
+    let inputs = BpInputs.new()
+    inputs.set("OriginalQuantity", .Float(base_quantity))
+    inputs.set("ResourceItem", .Object(resource_item))
+    let facts = BpEventFacts.server(0.0f32, sess.host.world_time)
+    let call_opt: Option<BpCall> = try {
+        bind_event(sess.host, actor, schema_bp_modify_harvesting_quantity(), inputs, facts)?
+    } catch { _ => return base_quantity }
+    if call_opt is .Some(call) {
+        let out = sess.dispatch_bound(mut call)?
+        if !(out.return_value is .None) {
+            return out.return_value.as_f32()
         }
     }
     base_quantity
 }
 
-/// Dispatches ARK's crafting completion hooks (`BPCraftedItem` / `BPNotifyCraftedItem`).
+/// Dispatches ARK's crafting completion hooks (`BPCraftedItem` / `BPNotifyCraftedItem`)
+/// via named-input binding.
 /// @derived UPrimalInventoryComponent::BPCraftedItem / APrimalStructure::BPNotifyCraftedItem
 pub fn BpRuntimeSession.dispatch_craft_item(
     mut sess: BpRuntimeSession,
     actor: ObjectId,
     crafted_item: ObjectId,
 ) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
-    let args: Vec<Value> = [.Object(.Some(crafted_item))]
-    if sess.has_function(actor, "BPCraftedItem") {
-        return sess.dispatch_event(actor, "BPCraftedItem", mut args)?
-    }
-    sess.dispatch_event(actor, "BPNotifyCraftedItem", mut args)?
+    let inputs = BpInputs.new()
+    inputs.set("CraftedItem", .Object(.Some(crafted_item)))
+    let facts = BpEventFacts.server(0.0f32, sess.host.world_time)
+    let ev = if sess.has_function(actor, "BPCraftedItem") { "BPCraftedItem" } else { "BPNotifyCraftedItem" }
+    let call_opt: Option<BpCall> = try {
+        bind_event(sess.host, actor, schema_bp_crafted_item(ev), inputs, facts)?
+    } catch { _ => return .None }
+    let .Some(call) = call_opt else { return .None }
+    let out = sess.dispatch_bound(mut call)?
+    .Some(CallResult { return_value: move out.return_value, out_params: move out.out_params, steps: out.steps })
 }
 
 /// Runs a complete deterministic end-to-end Blueprint gameplay chain on `actor`:
@@ -317,8 +1013,8 @@ pub fn BpRuntimeSession.run_gameplay_scenario(
     let buff_steps: u64 = 0u64
     let active_actors: Vec<ObjectId> = [actor]
     if buff_actor_opt is .Some(ba) {
-        if sess.dispatch_buff_event(ba, actor, "ReceiveBeginPlay")? is .Some(cr) { buff_steps += cr.steps }
-        if sess.dispatch_buff_event(ba, actor, "BuffTickServer")? is .Some(cr) { buff_steps += cr.steps }
+        if sess.dispatch_buff_event(ba, actor, "ReceiveBeginPlay", tick_dt)? is .Some(cr) { buff_steps += cr.steps }
+        if sess.dispatch_buff_event(ba, actor, "BuffTickServer", tick_dt)? is .Some(cr) { buff_steps += cr.steps }
         active_actors.push(ba)
     }
     let res_item = sess.host.memory.spawn_object("PrimalItemResource_Meat_Raw", "PrimalItem")

@@ -1,6 +1,107 @@
 /// Replicated world, creature, mission, level and overlap events driven by the client connection.
 namespace blood_ark_client
 
+/// Client-local visual, HUD, camera, and input modifier outcomes collected during `sync_pawn_frame`.
+/// Never overwrites authoritative replicated server state (health, team, location, level, death).
+@derive(Copy, Eq, Show)
+struct ClientFrameOutcomes {
+    fov_deg: f32 = 90.0f32
+    max_speed_mod: f32 = 1.0f32
+    rotation_rate_mod: f32 = 1.0f32
+    gravity_z_scale: f32 = 1.0f32
+    ambient_temp: f32 = 22.0f32
+    crosshair_alpha: f32 = 1.0f32
+    crosshair_spread: f32 = 0.0f32
+    prevent_jump: bool = false
+    prevent_running: bool = false
+    prevent_first_person: bool = false
+    prevent_unmounting: bool = false
+    hide_from_hud: bool = false
+    wants_to_run: bool = false
+}
+
+fn ClientFrameOutcomes.default() -> ClientFrameOutcomes { ClientFrameOutcomes {} }
+
+/// Resolves a real component ObjectId on `actor` (preferred named component, then RootComponent /
+/// CapsuleComponent / Mesh) instead of falling back to a blind `.None` placeholder.
+priv fn resolve_actor_component(host: blood_ark_bpvm.ArkNativeHost, actor: blood_ark_bpvm.ObjectId, preferred: str) -> Option<blood_ark_bpvm.ObjectId> {
+    if !preferred.is_empty() {
+        if host.held(actor, preferred).as_object() is .Some(c) && host.is_valid_object(c) { return .Some(c) }
+    }
+    for name in ["RootComponent", "CapsuleComponent", "Mesh", "StaticMeshComponent"] {
+        if host.held(actor, name).as_object() is .Some(c) && host.is_valid_object(c) { return .Some(c) }
+    }
+    .None
+}
+
+/// Dispatches a named-input Blueprint event on the client host via `blood_ark_bpvm.bind_event`
+/// and `finish`, recording binding/VM faults into `s.host.script_faults`.
+fn ClientScripts.dispatch_named(
+    mut s: ClientScripts,
+    object: blood_ark_bpvm.ObjectId,
+    schema: blood_ark_bpvm.BpEventSchema,
+    inputs: blood_ark_bpvm.BpInputs,
+    facts: blood_ark_bpvm.BpEventFacts,
+) -> Option<blood_ark_bpvm.BpEventOutcome> {
+    if !s.host.is_valid_object(object) { return .None }
+    let call_res: Result<Option<blood_ark_bpvm.BpCall>, blood_ark_bpvm.BpEventError> = try {
+        .Ok(blood_ark_bpvm.bind_event(s.host, object, schema, inputs, facts)?)
+    } catch { e => .Err(e) }
+    let call = match call_res {
+        .Ok(.Some(c)) => move c
+        .Ok(.None) => return .None
+        .Err(e) => {
+            let cls = s.host.memory.get_class_name(object) ?? "?"
+            s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "$cls::${schema.event_name}", detail: "$e" })
+            return .None
+        }
+    }
+    if s.host.nested_scripts >= 32u32 {
+        s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "${call.class_name}::${call.event_name}", detail: "scripts start one another without end" })
+        return .None
+    }
+    s.host.nested_scripts += 1u32
+    let ran: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
+        .Ok(blood_ark_bpvm.Vm.new().call_by_name_native(mut s.host, call.object, call.event_name, mut call.args)?)
+    } catch { e => .Err(e) }
+    s.host.nested_scripts -= 1u32
+    match ran {
+        .Ok(cr) => .Some(blood_ark_bpvm.finish(call, cr))
+        .Err(e) => {
+            s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "${call.class_name}::${call.event_name}", detail: "$e" })
+            .None
+        }
+    }
+}
+
+fn ClientScripts.dispatch_named_val(
+    mut s: ClientScripts,
+    object: blood_ark_bpvm.ObjectId,
+    schema: blood_ark_bpvm.BpEventSchema,
+    inputs: blood_ark_bpvm.BpInputs,
+    facts: blood_ark_bpvm.BpEventFacts,
+) -> Option<blood_ark_bpvm.Value> {
+    let .Some(out) = s.dispatch_named(object, schema, inputs, facts) else { return .None }
+    .Some(move out.return_value)
+}
+
+/// Dispatches `ShooterCharacterSpawned` / `ShooterCharacterPossessed` to replicated `DayCycleManager`
+/// actors at the real occurrence rather than polling a pending flag with `.None`.
+fn ClientScripts.notify_day_cycle_char_event(mut s: ClientScripts, event_name: str, character: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(character) { return }
+    let facts = s.last_frame_facts
+    let schema = blood_ark_bpvm.BpEventSchema.named(event_name)
+    schema.add_param("TheCharacter", ["Character", "ShooterCharacter", "Player"], "ObjectProperty", true, false)
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("TheCharacter", .Object(.Some(character)))
+    for g in s.actors.keys_view() {
+        let .Some(id) = s.actors.lookup(g) else { continue }
+        if s.host.is_valid_object(id) && s.host.is_a(id, "DayCycleManager") {
+            let _ = s.dispatch_named(id, schema, inputs, facts)
+        }
+    }
+}
+
 struct OverlapBinding {
     component: str
     begin_fn: str
@@ -116,20 +217,48 @@ fn ClientScripts.sync_overlap_pair(mut s: ClientScripts, owner: blood_ark_bpvm.O
     let pair = "${owner.id}:${other.id}"
     let was = s.overlaps.contains(pair)
     if touching == was { return }
+    let facts = s.last_frame_facts
+    let other_comp = resolve_actor_component(s.host, other, "")
     if touching {
         let _ = s.overlaps.insert(pair)
-        let _ = s.host.raise(owner, "ReceiveActorBeginOverlap", [.Object(.Some(other))])
+        let ev_in = blood_ark_bpvm.BpInputs.new()
+        ev_in.set("OtherActor", .Object(.Some(other)))
+        let ev_schema = blood_ark_bpvm.BpEventSchema.named("ReceiveActorBeginOverlap")
+        ev_schema.add_param("OtherActor", ["Other"], "ObjectProperty", true, false)
+        let _ = s.dispatch_named(owner, ev_schema, ev_in, facts)
+        let loc = s.host.get_actor_location(other)
+        let owner_loc = s.host.get_actor_location(owner)
+        let normal = blood_ark_bpvm.Vec3.new(loc.x - owner_loc.x, loc.y - owner_loc.y, loc.z - owner_loc.z).normalized(1.0e-4f32)
         for b in bindings {
             if b.begin_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
-            let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
-            let _ = s.host.raise(owner, b.begin_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32), .Bool(false), move hit])
+            let own_comp = resolve_actor_component(s.host, owner, b.component)
+            let hit = blood_ark_bpvm.build_hit_result_value(false, loc, normal, .Some(other), other_comp)
+            let b_in = blood_ark_bpvm.BpInputs.new()
+            b_in.set("OverlappedComponent", .Object(own_comp))
+            b_in.set("OtherActor", .Object(.Some(other)))
+            b_in.set("OtherComp", .Object(other_comp))
+            b_in.set("OtherBodyIndex", .Int(0i32))
+            b_in.set("bFromSweep", .Bool(false))
+            b_in.set("SweepResult", move hit)
+            let b_schema = blood_ark_bpvm.BpEventSchema.named(b.begin_fn)
+            let _ = s.dispatch_named(owner, b_schema, b_in, facts)
         }
     } else {
         let _ = s.overlaps.remove(pair)
-        let _ = s.host.raise(owner, "ReceiveActorEndOverlap", [.Object(.Some(other))])
+        let ev_in = blood_ark_bpvm.BpInputs.new()
+        ev_in.set("OtherActor", .Object(.Some(other)))
+        let ev_schema = blood_ark_bpvm.BpEventSchema.named("ReceiveActorEndOverlap")
+        ev_schema.add_param("OtherActor", ["Other"], "ObjectProperty", true, false)
+        let _ = s.dispatch_named(owner, ev_schema, ev_in, facts)
         for b in bindings {
             if b.end_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
-            let _ = s.host.raise(owner, b.end_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32)])
+            let own_comp = resolve_actor_component(s.host, owner, b.component)
+            let b_in = blood_ark_bpvm.BpInputs.new()
+            b_in.set("OverlappedComponent", .Object(own_comp))
+            b_in.set("OtherActor", .Object(.Some(other)))
+            b_in.set("OtherComp", .Object(other_comp))
+            b_in.set("OtherBodyIndex", .Int(0i32))
+            let _ = s.dispatch_named(owner, blood_ark_bpvm.BpEventSchema.named(b.end_fn), b_in, facts)
         }
     }
 }
@@ -143,6 +272,7 @@ fn ClientScripts.clear_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.O
     for pair in active {
         if pair.starts_with(prefix) || pair.ends_with(suffix) { ending.push(pair.clone()) }
     }
+    let facts = s.last_frame_facts
     for pair in ending {
         let _ = s.overlaps.remove(pair)
         let parts = pair.split(":")
@@ -154,9 +284,16 @@ fn ClientScripts.clear_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.O
         if !s.host.is_valid_object(owner) { continue }
         let class = s.host.memory.get_class_name(owner) ?? continue
         let bindings = s.overlap_bindings.lookup(class) ?? continue
+        let other_comp = resolve_actor_component(s.host, other, "")
         for b in bindings {
             if b.end_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
-            let _ = s.host.raise(owner, b.end_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32)])
+            let own_comp = resolve_actor_component(s.host, owner, b.component)
+            let b_in = blood_ark_bpvm.BpInputs.new()
+            b_in.set("OverlappedComponent", .Object(own_comp))
+            b_in.set("OtherActor", .Object(.Some(other)))
+            b_in.set("OtherComp", .Object(other_comp))
+            b_in.set("OtherBodyIndex", .Int(0i32))
+            let _ = s.dispatch_named(owner, blood_ark_bpvm.BpEventSchema.named(b.end_fn), b_in, facts)
         }
     }
 }
@@ -189,23 +326,35 @@ fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.Objec
 }
 
 /// Replicated CarriedCharacter changes update carrying links and notify on set or clear.
+/// Dispatches `BP_OnStartCarried` / `BP_OnEndCarried` at occurrence with the real carrier actor.
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_CarriedCharacter, ClearCarriedCharacter, CarryCharacter
-/// @runs APrimalDinoCharacter::BPDidClearCarriedCharacter APrimalDinoCharacter::BPDidSetCarriedCharacter
+/// @runs APrimalDinoCharacter::BPDidClearCarriedCharacter APrimalDinoCharacter::BPDidSetCarriedCharacter APrimalDinoCharacter::BP_OnStartCarried APrimalCharacter::BP_OnEndCarried
 fn ClientScripts.sync_carried(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, old_carried: Option<blood_ark_bpvm.ObjectId>) {
     if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
     let now = s.host.held(who, "CarriedCharacter").as_object()
     if now == old_carried { return }
+    let facts = s.last_frame_facts
     if old_carried is .Some(prev) && s.host.is_valid_object(prev) {
         s.host.keep(prev, "CarryingDino", .Object(.None))
         s.host.keep(prev, "bIsCarried", .Bool(false))
         s.host.keep(who, "bIsCarryingCharacter", .Bool(false))
         let _ = s.host.raise(who, "BPDidClearCarriedCharacter", [.Object(.Some(prev))])
+        let end_in = blood_ark_bpvm.BpInputs.new()
+        end_in.set("CarryingDino", .Object(.Some(who)))
+        let end_schema = blood_ark_bpvm.BpEventSchema.named("BP_OnEndCarried")
+        end_schema.add_param("CarryingDino", ["Carrier", "ForDino"], "ObjectProperty", true, false)
+        let _ = s.dispatch_named(prev, end_schema, end_in, facts)
     }
     if now is .Some(carried) && s.host.is_valid_object(carried) && s.host.is_valid_object(who) {
         s.host.keep(carried, "CarryingDino", .Object(.Some(who)))
         s.host.keep(carried, "bIsCarried", .Bool(true))
         s.host.keep(who, "bIsCarryingCharacter", .Bool(true))
         let _ = s.host.raise(who, "BPDidSetCarriedCharacter", [.Object(.Some(carried))])
+        let start_in = blood_ark_bpvm.BpInputs.new()
+        start_in.set("CarryingDino", .Object(.Some(who)))
+        let start_schema = blood_ark_bpvm.BpEventSchema.named("BP_OnStartCarried")
+        start_schema.add_param("CarryingDino", ["Carrier", "ForDino"], "ObjectProperty", true, false)
+        let _ = s.dispatch_named(carried, start_schema, start_in, facts)
     }
 }
 
@@ -218,13 +367,32 @@ fn ClientScripts.sync_flight(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId)
     s.host.creature_sets_flight(who, flies)
 }
 
-/// Replicated BabyAge crossing 1.0 transitions a baby creature to adult on the client.
+/// Replicated BabyAge crossing 1.0 transitions a baby creature to adult on the client,
+/// and dispatches `BPNotifyBabyAgeIncrement` with the real age delta at occurrence.
 /// @derived ShooterGame.pdb APrimalDinoCharacter::SetBabyAge
-/// @runs APrimalDinoCharacter::BPBecomeAdult APrimalDinoCharacter::BPBecomeBaby
+/// @runs APrimalDinoCharacter::BPBecomeAdult APrimalDinoCharacter::BPBecomeBaby APrimalDinoCharacter::BPNotifyBabyAgeIncrement APrimalDinoCharacter::BPNotifyCarriedDinoBabyAgeIncrement
 fn ClientScripts.sync_baby_age(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, was_baby: bool, prev_age: f32) {
     if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
     let age = s.host.held_num(who, "BabyAge")
     let is_baby = s.host.held(who, "bIsBaby").as_bool()
+    if age > prev_age && (is_baby || was_baby) {
+        let delta = age - prev_age
+        let facts = s.last_frame_facts
+        let inc_in = blood_ark_bpvm.BpInputs.new()
+        inc_in.set("Delta", .Float(delta))
+        let inc_schema = blood_ark_bpvm.BpEventSchema.named("BPNotifyBabyAgeIncrement")
+        inc_schema.add_param("Delta", ["BabyAgeIncrement", "Increment"], "FloatProperty", true, false)
+        let _ = s.dispatch_named(who, inc_schema, inc_in, facts)
+        if s.host.held(who, "CarryingDino").as_object() is .Some(carrier) && s.host.is_valid_object(carrier) {
+            let c_in = blood_ark_bpvm.BpInputs.new()
+            c_in.set("CarriedDino", .Object(.Some(who)))
+            c_in.set("Delta", .Float(delta))
+            let c_schema = blood_ark_bpvm.BpEventSchema.named("BPNotifyCarriedDinoBabyAgeIncrement")
+            c_schema.add_param("CarriedDino", ["Dino", "Character"], "ObjectProperty", true, false)
+            c_schema.add_param("Delta", ["BabyAgeIncrement", "Increment"], "FloatProperty", true, false)
+            let _ = s.dispatch_named(carrier, c_schema, c_in, facts)
+        }
+    }
     if age >= 1.0f32 && (was_baby || prev_age < 1.0f32) {
         s.host.keep(who, "bIsBaby", .Bool(false))
         s.host.keep(who, "BabyAge", .Float(1.0f32))
@@ -344,30 +512,59 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
     }
 }
 
-/// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPDinoTooltipCustomTorpidityProgressBar, BPGetCrosshairAlpha, BPIsHidden, BPNotifyLevelUp, GetSocketForMeleeTraceForHitBlockers, BPGetDebugInfoString, BPGetAddForwardVelocityOnJump, BPDinoARKDownloadedEnd, BP_InterceptTurnInput, HasSelfBuried, BPLocalUnpossessed, BP_OnBasedPawnAddedNotify, BP_OnBasedPawnRemovedNotify, PreventsTargeting, GetDinoLevelUpAnimation, BP_OnRiderChangeWeapons, BPNotifyBabyAgeIncrement, BPNotifyCarriedDinoBabyAgeIncrement, BP_OnZoomIn, BP_OnZoomOut, BP_OnUncryo, BP_OnStartCarried, APrimalRaft::BPAllowMovementSound, APrimalRaft::BPCameraBaseOrientation, AActor::ModifyHudMultiUseLoc, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, BPModifyFOV, ACharacter::OnLanded, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_OverrideCharacterFlyingVelocity, BP_OverrideCharacterWalkingVelocity, GetOverrideWaterJumpVelocity, BP_ModifyCharacterFOV, UpdateBuffPersistentData, BPResetBuffStart, HideBuffFromHUD, PreventActorTargeting, PreventJump, GetHUDProgressBarPercent, BPBPGetCameraShakeScalar, BP_OverrideMoveForwardInput, BP_OverrideMoveRightInput, CanBeViewed, GetPointCustomData, InterceptInstigatorPlayerEmoteAnim, BPOnPreventedFiringDisabledWeapon, GetBuffType, NotifyBumpedByPawn, NotifyBumpedPawn, AActor::AllowGrappling, AllowIgnoreCharacterEncroachment, BPGetExtraSpecialBlueprintInt
-/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalDinoCharacter::BPIsHidden APrimalDinoCharacter::BPNotifyLevelUp APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers APrimalDinoCharacter::BPGetDebugInfoString APrimalDinoCharacter::BPGetAddForwardVelocityOnJump APrimalDinoCharacter::BPDinoARKDownloadedEnd APrimalDinoCharacter::BP_InterceptTurnInput APrimalDinoCharacter::HasSelfBuried APrimalDinoCharacter::BPLocalUnpossessed APrimalDinoCharacter::BP_OnBasedPawnAddedNotify APrimalDinoCharacter::BP_OnBasedPawnRemovedNotify APrimalDinoCharacter::PreventsTargeting APrimalDinoCharacter::GetDinoLevelUpAnimation APrimalDinoCharacter::BP_OnRiderChangeWeapons APrimalDinoCharacter::BPNotifyBabyAgeIncrement APrimalDinoCharacter::BPNotifyCarriedDinoBabyAgeIncrement APrimalDinoCharacter::BP_OnZoomIn APrimalDinoCharacter::BP_OnZoomOut APrimalDinoCharacter::BP_OnUncryo APrimalDinoCharacter::BP_OnStartCarried APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BP_OnStartLandFailed APrimalDinoCharacter::PreventShowingDinoTooltip APrimalDinoCharacter::BP_ShouldDisableBasedCharactersCameraInterpolation APrimalDinoCharacter::BPGetCrosshairSpread APrimalDinoCharacter::BlueprintDrawFloatingHUD APrimalDinoCharacter::BPOverrideCameraViewTarget APrimalDinoCharacter::BP_OverrideDinoName APrimalDinoCharacter::BPModifyDesiredRotation APrimalDinoCharacter::BPModifyAimOffsetTargetLocation APrimalDinoCharacter::BPDisplayTamedMessage APrimalDinoCharacter::BPGetRiderUnboardLocation APrimalRaft::BPAllowMovementSound APrimalRaft::BPCameraBaseOrientation APrimalRaft::BP_OverrideSwimmingAcceleration AActor::ModifyHudMultiUseLoc AActor::DrawBasicFloatingHUD AActor::GetUsablePriority APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPModifyFOV APrimalCharacter::BPLocalPossessedBy APrimalCharacter::BPHandleRightShoulderButton APrimalCharacter::BPHandleLeftShoulderButton APrimalCharacter::BP_OnCameraStyleChangedNotify APrimalCharacter::BPOverrideHeldItemSlot APrimalCharacter::BPOverrideReleaseItemSlot APrimalCharacter::BPOverrideUseItemSlot APrimalCharacter::BP_OnPaintingComponentInitialized APrimalCharacter::GetPaintingMesh APrimalCharacter::BPModifyViewHitDir APrimalCharacter::BP_IsCharacterHardAttached APrimalCharacter::BP_OnEndCarried APrimalCharacter::BPGetHUDElements APrimalCharacter::BPOverrideCharacterNewFallVelocity APrimalCharacter::BPOverrideHurtAnim APrimalCharacter::BPOverrideFlyingVelocity APrimalCharacter::BPGetOverrideCameraInterpSpeed AShooterCharacter::BPNonDedicatedPostAnimUpdate AShooterCharacter::BPSetupFirstPersonHandsMesh ACharacter::OnLanded ACharacter::BPModifyRootMotionDeltaRotation APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_OverrideCharacterFlyingVelocity APrimalBuff::BP_OverrideCharacterWalkingVelocity APrimalBuff::GetOverrideWaterJumpVelocity APrimalBuff::BP_OverrideCharacterSwimmingBuoyancy APrimalBuff::BP_ModifyCharacterFOV APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPResetBuffStart APrimalBuff::HideBuffFromHUD APrimalBuff::PreventActorTargeting APrimalBuff::PreventJump APrimalBuff::GetHUDProgressBarPercent APrimalBuff::BPBPGetCameraShakeScalar APrimalBuff::BP_OverrideMoveForwardInput APrimalBuff::BP_OverrideMoveRightInput APrimalBuff::CanBeViewed APrimalBuff::GetPointCustomData APrimalBuff::InterceptInstigatorPlayerEmoteAnim APrimalBuff::BPOnPreventedFiringDisabledWeapon APrimalBuff::GetBuffType APrimalBuff::NotifyBumpedByPawn APrimalBuff::NotifyBumpedPawn APrimalBuff::BPInstigatorPossessed APrimalBuff::BPInstigatorUnpossessed APrimalBuff::GetPointOfInterestData APrimalBuff::BPInterceptUseAction APrimalBuff::BPPreventCharacterLanding APrimalBuff::PreventBlockingWithShield APrimalBuff::BPForceDinoNameTargetingTeamOverride APrimalBuff::BPGetDinoNameColorOverride APrimalBuff::BPPreventRidingInstigator APrimalBuff::GetForcedBuffAimOverride APrimalBuff::BP_OnBuffLifetimeUpdated APrimalBuff::BPGetHUDElements APrimalBuff::BPDrawBuffStatusHUD APrimalBuff::BPOverrideCameraViewTarget APrimalBuff::BPGetCrosshairColor APrimalBuff::BPPreventRunning APrimalBuff::BPPreventFirstPerson APrimalBuff::BPOverrideCharacterNewFallVelocity APrimalBuff::BPNotifyPreventDismounting AActor::AllowGrappling AActor::AllowIgnoreCharacterEncroachment AActor::BPGetExtraSpecialBlueprintInt
-fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
+/// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount using
+/// real frame `BpEventFacts` (dt, FOV, viewport, camera, HUD, controller) and real actor kinematics.
+/// Outcomes are recorded in `s.last_frame_outcomes` without mutating authoritative server state.
+/// One-shot events (possession, zoom, shoulder buttons, item slots, carried, baby age, etc.) are
+/// dispatched at occurrence via dedicated helpers rather than polled every frame.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPDinoTooltipCustomTorpidityProgressBar, BPGetCrosshairAlpha, BPIsHidden, BPNotifyLevelUp, GetSocketForMeleeTraceForHitBlockers, BPGetDebugInfoString, BPGetAddForwardVelocityOnJump, BP_InterceptTurnInput, HasSelfBuried, PreventsTargeting, GetDinoLevelUpAnimation, APrimalRaft::BPAllowMovementSound, APrimalRaft::BPCameraBaseOrientation, AActor::ModifyHudMultiUseLoc, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, BPModifyFOV, ACharacter::OnLanded, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_OverrideCharacterFlyingVelocity, BP_OverrideCharacterWalkingVelocity, GetOverrideWaterJumpVelocity, BP_ModifyCharacterFOV, UpdateBuffPersistentData, HideBuffFromHUD, PreventActorTargeting, PreventJump, GetHUDProgressBarPercent, BPBPGetCameraShakeScalar, BP_OverrideMoveForwardInput, BP_OverrideMoveRightInput, CanBeViewed, GetPointCustomData, GetBuffType, AActor::AllowGrappling, AllowIgnoreCharacterEncroachment, BPGetExtraSpecialBlueprintInt
+fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, facts: blood_ark_bpvm.BpEventFacts) {
     if !s.host.is_valid_object(pawn) { return }
+    let dt = facts.delta_seconds
+    let fov = if facts.fov_deg > 1.0f32 { facts.fov_deg } else { 90.0f32 }
+    let center_x = facts.viewport_w * 0.5f32
+    let center_y = facts.viewport_h * 0.5f32
+    let hud_scale = if facts.hud_scale > 0.0f32 { facts.hud_scale } else { 1.0f32 }
+    let pc: Option<blood_ark_bpvm.ObjectId> = match facts.player_controller {
+        .Some(c) if s.host.is_valid_object(c) => .Some(c)
+        _ => s.host.get_controller_of(pawn)
+    }
+    let hud: Option<blood_ark_bpvm.ObjectId> = match facts.hud_actor {
+        .Some(h) if s.host.is_valid_object(h) => .Some(h)
+        _ => match pc {
+            .Some(c) => s.host.held(c, "MyHUD").as_object()
+            .None => .None
+        }
+    }
     let pawn_loc = s.host.get_actor_location(pawn)
+    let pawn_rot = s.host.get_actor_rotation(pawn)
+    let pawn_vel = s.host.get_actor_velocity(pawn)
+    let cam_loc = if facts.camera_loc != blood_ark_bpvm.Vec3.zero() { facts.camera_loc } else { pawn_loc }
+    let cam_rot = if facts.camera_rot != blood_ark_bpvm.Rotator.zero() { facts.camera_rot } else { pawn_rot }
+    let outcomes = ClientFrameOutcomes { fov_deg: fov }
+
     s.sync_postprocess_volumes(pawn_loc)
-    let _ = s.temperature_at(pawn_loc, .Some(pawn), 22.0f32, .None)
+    outcomes.ambient_temp = s.temperature_at(pawn_loc, .Some(pawn), 22.0f32, .None)
     let _ = s.buff_postprocess(pawn)
-    let _ = s.gravity_z_scale(pawn, 1.0f32)
-    s.buff_floating_hud(pawn, .None, 0.0f32, 0.0f32, 1.0f32)
+    outcomes.gravity_z_scale = s.gravity_z_scale(pawn, 1.0f32)
+    s.buff_floating_hud(pawn, hud, center_x, center_y, hud_scale)
+
     let _ = s.host.raise(pawn, "AllowGrappling", [])
-    let _ = s.host.raise(pawn, "AllowIgnoreCharacterEncroachment", [.Object(.None)])
+    let _ = s.host.raise(pawn, "AllowIgnoreCharacterEncroachment", [.Object(.Some(pawn))])
     let _ = s.host.raise(pawn, "BPGetExtraSpecialBlueprintInt", [.Int(0i32)])
     let _ = s.host.raise(pawn, "ModifyHudMultiUseLoc", [.Vector(pawn_loc)])
+
     for buff in s.host.active_buff_actors(pawn) {
         if !s.host.is_valid_object(buff) { continue }
         let _ = s.host.raise(buff, "BPPreventflight", [])
         let _ = s.host.raise(buff, "BPGetDebugInfoString", [])
-        let _ = s.host.raise(buff, "BP_ModifyCharacterFOV", [.Float(90.0f32)])
+        if s.host.raise(buff, "BP_ModifyCharacterFOV", [.Float(outcomes.fov_deg)]) is .Some(.Float(nfov)) && std.f32.is_finite(nfov) && nfov > 1.0f32 {
+            outcomes.fov_deg = nfov
+        }
         let _ = s.host.raise(buff, "UpdateBuffPersistentData", [])
-        let _ = s.host.raise(buff, "HideBuffFromHUD", [])
+        if s.host.raise(buff, "HideBuffFromHUD", []) is .Some(.Bool(true)) { outcomes.hide_from_hud = true }
         let _ = s.host.raise(buff, "PreventActorTargeting", [.Object(.Some(pawn))])
-        let _ = s.host.raise(buff, "PreventJump", [])
+        if s.host.raise(buff, "PreventJump", []) is .Some(.Bool(true)) { outcomes.prevent_jump = true }
         let _ = s.host.raise(buff, "GetHUDProgressBarPercent", [])
         let _ = s.host.raise(buff, "BPBPGetCameraShakeScalar", [.Class(.None), .Float(1.0f32)])
         let _ = s.host.raise(buff, "BP_OverrideMoveForwardInput", [.Float(0.0f32)])
@@ -376,125 +573,80 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
         let _ = s.host.raise(buff, "GetPointCustomData", [])
         let _ = s.host.raise(buff, "GetBuffType", [])
         let _ = s.host.raise(buff, "GetOverrideWaterJumpVelocity", [])
-        let zero_v = blood_ark_bpvm.Vec3.zero()
-        let _ = s.host.raise(buff, "BP_OverrideCharacterWalkingVelocity", [.Vector(zero_v), .Float(0.016f32)])
-        if s.host.held(buff, "bEmoteInterceptPending").as_bool() {
-            s.host.keep(buff, "bEmoteInterceptPending", .Bool(false))
-            let _ = s.host.raise(buff, "InterceptInstigatorPlayerEmoteAnim", [.Object(.None)])
-        }
-        if s.host.held(buff, "bPreventedFirePending").as_bool() {
-            s.host.keep(buff, "bPreventedFirePending", .Bool(false))
-            let _ = s.host.raise(buff, "BPOnPreventedFiringDisabledWeapon", [])
-        }
-        if s.host.held(buff, "bBumpedPawnPending").as_bool() {
-            s.host.keep(buff, "bBumpedPawnPending", .Bool(false))
-            let _ = s.host.raise(buff, "NotifyBumpedPawn", [.Object(.Some(pawn))])
-            let _ = s.host.raise(buff, "NotifyBumpedByPawn", [.Object(.Some(pawn))])
-        }
+        let _ = s.host.raise(buff, "BP_OverrideCharacterWalkingVelocity", [.Vector(pawn_vel), .Float(dt)])
         if s.host.held(pawn, "bIsFlying").as_bool() {
-            let zero = blood_ark_bpvm.Vec3.zero()
-            let _ = s.host.raise(buff, "BP_OverrideCharacterFlyingVelocity", [.Vector(zero), .Float(0.016f32)])
+            let _ = s.host.raise(buff, "BP_OverrideCharacterFlyingVelocity", [.Vector(pawn_vel), .Float(dt)])
         }
-        if s.host.held(buff, "bResetBuffStartPending").as_bool() {
-            s.host.keep(buff, "bResetBuffStartPending", .Bool(false))
-            let _ = s.host.raise(buff, "BPResetBuffStart", [])
-        }
-        let _ = s.host.raise_if(buff, "bUseBPGetHUDElements", "BPGetHUDElements", [.Object(.None), .Array([])])
-        let _ = s.host.raise_if(buff, "bBPDrawBuffStatusHUD", "BPDrawBuffStatusHUD", [.Object(.None), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32)])
-        let _ = s.host.raise_if(buff, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", [.Name("Default"), .Vector(blood_ark_bpvm.Vec3.zero()), .Rotator(blood_ark_bpvm.Rotator.zero()), .Float(90.0f32)])
+        let _ = s.host.raise_if(buff, "bUseBPGetHUDElements", "BPGetHUDElements", [.Object(pc), .Array([])])
+        let _ = s.host.raise_if(buff, "bBPDrawBuffStatusHUD", "BPDrawBuffStatusHUD", [.Object(hud), .Float(center_x), .Float(center_y), .Float(facts.viewport_w), .Float(facts.viewport_h), .Float(hud_scale)])
+        let _ = s.host.raise_if(buff, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", [.Name("Default"), .Vector(cam_loc), .Rotator(cam_rot), .Float(outcomes.fov_deg)])
         let _ = s.host.raise_if(buff, "bUseBPGetCrosshairColor", "BPGetCrosshairColor", [])
-        let _ = s.host.raise_if(buff, "bUseBPPreventRunning", "BPPreventRunning", [])
-        let _ = s.host.raise_if(buff, "bUseBPPreventFirstPerson", "BPPreventFirstPerson", [])
-        let _ = s.host.raise_if(buff, "bBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero()), .Float(0.016f32)])
+        if s.host.raise_if(buff, "bUseBPPreventRunning", "BPPreventRunning", []) is .Some(.Bool(true)) { outcomes.prevent_running = true }
+        if s.host.raise_if(buff, "bUseBPPreventFirstPerson", "BPPreventFirstPerson", []) is .Some(.Bool(true)) { outcomes.prevent_first_person = true }
+        let _ = s.host.raise_if(buff, "bBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(pawn_vel), .Vector(blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, -980.0f32 * outcomes.gravity_z_scale)), .Float(dt)])
         if s.host.is_a(pawn, "PrimalDinoCharacter") {
             let _ = s.host.raise_if(buff, "bUseBPNotifyPreventDismounting", "BPNotifyPreventDismounting", [.Object(.Some(pawn))])
         }
         if s.host.held(pawn, "bIsSwimming").as_bool() {
-            let zero = blood_ark_bpvm.Vec3.zero()
-            let _ = s.host.raise(buff, "BP_OverrideCharacterSwimmingVelocity", [.Vector(zero), .Vector(zero), .Float(0.0f32), .Float(0.0f32), .Float(0.016f32)])
+            let _ = s.host.raise(buff, "BP_OverrideCharacterSwimmingVelocity", [.Vector(pawn_vel), .Vector(facts.camera_forward), .Float(0.0f32), .Float(0.0f32), .Float(dt)])
         }
     }
+
     if s.host.is_a(pawn, "PrimalCharacter") {
         let _ = s.host.raise(pawn, "BPGetHUDOverrideBuffProgressBarPercent", [])
         let _ = s.host.raise(pawn, "BPGetFPVViewLocation", [])
-        let _ = s.host.raise(pawn, "BPOverrideFPVViewLocation", [.Object(.Some(pawn)), .Vector(blood_ark_bpvm.Vec3.zero())])
-        let _ = s.host.raise(pawn, "BPModifyFOV", [.Float(90.0f32)])
-        let _ = s.host.raise_if(pawn, "bUseBPGetHUDElements", "BPGetHUDElements", [.Object(.None), .Array([])])
-        let _ = s.host.raise_if(pawn, "bUseBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero()), .Float(0.016f32)])
-        let _ = s.host.raise_if(pawn, "bUseBPOverrideHurtAnim", "BPOverrideHurtAnim", [.Object(.None)])
-        let _ = s.host.raise_if(pawn, "bUseBPOverrideFlyingVelocity", "BPOverrideFlyingVelocity", [.Vector(blood_ark_bpvm.Vec3.zero()), .Float(0.016f32)])
-        let _ = s.host.raise_if(pawn, "bUseBPGetOverrideCameraInterpSpeed", "BPGetOverrideCameraInterpSpeed", [.Float(0.0f32)])
+        let _ = s.host.raise(pawn, "BPOverrideFPVViewLocation", [.Object(.Some(pawn)), .Vector(cam_loc)])
+        if s.host.raise(pawn, "BPModifyFOV", [.Float(outcomes.fov_deg)]) is .Some(.Float(nfov)) && std.f32.is_finite(nfov) && nfov > 1.0f32 {
+            outcomes.fov_deg = nfov
+        }
+        let _ = s.host.raise_if(pawn, "bUseBPGetHUDElements", "BPGetHUDElements", [.Object(pc), .Array([])])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(pawn_vel), .Vector(blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, -980.0f32 * outcomes.gravity_z_scale)), .Float(dt)])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideHurtAnim", "BPOverrideHurtAnim", [.Object(.Some(pawn))])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideFlyingVelocity", "BPOverrideFlyingVelocity", [.Vector(pawn_vel), .Float(dt)])
+        let _ = s.host.raise_if(pawn, "bUseBPGetOverrideCameraInterpSpeed", "BPGetOverrideCameraInterpSpeed", [.Float(dt)])
         let was_falling = s.host.held(pawn, "bWasFallingClient").as_bool()
         let is_falling = s.host.held(pawn, "bIsFalling").as_bool()
         if was_falling && !is_falling {
-            let _ = s.host.raise(pawn, "OnLanded", [.Struct { type_name: "HitResult", fields: [] }])
+            let own_comp = resolve_actor_component(s.host, pawn, "CapsuleComponent")
+            let land_hit = blood_ark_bpvm.build_hit_result_value(true, pawn_loc, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 1.0f32), .Some(pawn), own_comp)
+            let _ = s.host.raise(pawn, "OnLanded", [move land_hit])
         }
         s.host.keep(pawn, "bWasFallingClient", .Bool(is_falling))
     }
+
     if s.host.is_a(pawn, "PrimalDinoCharacter") {
-        let _ = s.host.raise(pawn, "BP_GetCustomModifier_MaxSpeed", [])
-        let _ = s.host.raise(pawn, "BP_GetCustomModifier_RotationRate", [])
+        if s.host.raise(pawn, "BP_GetCustomModifier_MaxSpeed", []) is .Some(.Float(ms)) && std.f32.is_finite(ms) && ms > 0.0f32 {
+            outcomes.max_speed_mod = ms
+        }
+        if s.host.raise(pawn, "BP_GetCustomModifier_RotationRate", []) is .Some(.Float(rr)) && std.f32.is_finite(rr) && rr > 0.0f32 {
+            outcomes.rotation_rate_mod = rr
+        }
         let wants_run = s.host.held(pawn, "bWantsToRun").as_bool()
-        let _ = s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)])
+        outcomes.wants_to_run = match s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)]) {
+            .Some(.Bool(v)) => v
+            _ => wants_run
+        }
         let _ = s.host.raise(pawn, "BPGetHealthBarColor", [])
-        let _ = s.host.raise(pawn, "BPGetCrosshairAlpha", [])
+        if s.host.raise(pawn, "BPGetCrosshairAlpha", []) is .Some(.Float(ca)) && std.f32.is_finite(ca) {
+            outcomes.crosshair_alpha = ca
+        }
         let _ = s.host.raise(pawn, "BPIsHidden", [])
         let _ = s.host.raise(pawn, "GetSocketForMeleeTraceForHitBlockers", [])
         let _ = s.host.raise(pawn, "BPGetDebugInfoString", [])
         let _ = s.host.raise(pawn, "BPGetAddForwardVelocityOnJump", [])
         let _ = s.host.raise(pawn, "BP_InterceptTurnInput", [.Float(0.0f32)])
         let _ = s.host.raise(pawn, "HasSelfBuried", [])
-        let _ = s.host.raise(pawn, "PreventsTargeting", [.Object(.None)])
-        if s.host.held(pawn, "bDinoARKDownloadedEndPending").as_bool() {
-            s.host.keep(pawn, "bDinoARKDownloadedEndPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPDinoARKDownloadedEnd", [])
-        }
-        if s.host.held(pawn, "bLocalUnpossessedPending").as_bool() {
-            s.host.keep(pawn, "bLocalUnpossessedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPLocalUnpossessed", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bBasedPawnRemovedPending").as_bool() {
-            s.host.keep(pawn, "bBasedPawnRemovedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnBasedPawnRemovedNotify", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bRiderChangedWeaponsPending").as_bool() {
-            s.host.keep(pawn, "bRiderChangedWeaponsPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnRiderChangeWeapons", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bBabyAgeIncrementPending").as_bool() {
-            s.host.keep(pawn, "bBabyAgeIncrementPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPNotifyBabyAgeIncrement", [.Float(0.1f32)])
-            let _ = s.host.raise(pawn, "BPNotifyCarriedDinoBabyAgeIncrement", [.Object(.None), .Float(0.1f32)])
-        }
-        if s.host.held(pawn, "bBasedPawnAddedPending").as_bool() {
-            s.host.keep(pawn, "bBasedPawnAddedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnBasedPawnAddedNotify", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bZoomChangedPending").as_bool() {
-            s.host.keep(pawn, "bZoomChangedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnZoomIn", [])
-            let _ = s.host.raise(pawn, "BP_OnZoomOut", [])
-        }
-        if s.host.held(pawn, "bUncryoPending").as_bool() {
-            s.host.keep(pawn, "bUncryoPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnUncryo", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bStartCarriedPending").as_bool() {
-            s.host.keep(pawn, "bStartCarriedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnStartCarried", [.Object(.None)])
-        }
+        let _ = s.host.raise(pawn, "PreventsTargeting", [.Object(pc)])
         if s.host.is_a(pawn, "PrimalRaft") {
             let _ = s.host.raise(pawn, "BPAllowMovementSound", [])
-            let _ = s.host.raise(pawn, "BPCameraBaseOrientation", [.Rotator(blood_ark_bpvm.Rotator.zero())])
-            let _ = s.host.raise(pawn, "BP_OverrideSwimmingAcceleration", [.Vector(blood_ark_bpvm.Vec3.zero())])
+            let _ = s.host.raise(pawn, "BPCameraBaseOrientation", [.Rotator(cam_rot)])
+            let _ = s.host.raise(pawn, "BP_OverrideSwimmingAcceleration", [.Vector(pawn_vel)])
         }
-        let _ = s.host.raise(pawn, "BP_PreventUnmounting", [])
-        let _ = s.host.raise(pawn, "PreventShowingDinoTooltip", [.Object(.None)])
+        if s.host.raise(pawn, "BP_PreventUnmounting", []) is .Some(.Bool(true)) { outcomes.prevent_unmounting = true }
+        let _ = s.host.raise(pawn, "PreventShowingDinoTooltip", [.Object(pc)])
         let _ = s.host.raise(pawn, "BP_ShouldDisableBasedCharactersCameraInterpolation", [])
-        let _ = s.host.raise(pawn, "BPGetCrosshairSpread", [.Float(0.0f32)])
-        if s.host.held(pawn, "bStartLandFailedPending").as_bool() {
-            s.host.keep(pawn, "bStartLandFailedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnStartLandFailed", [.Int(0i32)])
+        if s.host.raise(pawn, "BPGetCrosshairSpread", [.Float(outcomes.crosshair_spread)]) is .Some(.Float(cs)) && std.f32.is_finite(cs) {
+            outcomes.crosshair_spread = cs
         }
         let _ = s.host.raise(pawn, "BPDinoTooltipCustomTamingProgressBar", [.Bool(false), .Float(0.0f32), .Str("")])
         let _ = s.host.raise(pawn, "BPDinoTooltipCustomTorpidityProgressBar", [.Bool(false), .Float(0.0f32), .Str("")])
@@ -505,82 +657,173 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
             let _ = s.host.raise(pawn, "GetDinoLevelUpAnimation", [])
         }
         s.host.keep(pawn, "PrevExtraCharacterLevelClient", .Int(cur_lvl))
-        let _ = s.host.raise_if(pawn, "bBlueprintDrawFloatingHUD", "BlueprintDrawFloatingHUD", [.Object(.None), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32)])
-        let _ = s.host.raise_if(pawn, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", [.Name("Default"), .Vector(blood_ark_bpvm.Vec3.zero()), .Rotator(blood_ark_bpvm.Rotator.zero()), .Float(90.0f32)])
-        let _ = s.host.raise_if(pawn, "bUseBP_OverrideDinoName", "BP_OverrideDinoName", [.Object(.None), .Str("")])
-        let _ = s.host.raise_if(pawn, "bUseBPModifyDesiredRotation", "BPModifyDesiredRotation", [.Rotator(blood_ark_bpvm.Rotator.zero()), .Float(0.016f32)])
-        let _ = s.host.raise_if(pawn, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", [.Vector(blood_ark_bpvm.Vec3.zero())])
+        let _ = s.host.raise_if(pawn, "bBlueprintDrawFloatingHUD", "BlueprintDrawFloatingHUD", [.Object(hud), .Float(center_x), .Float(center_y), .Float(hud_scale)])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", [.Name("Default"), .Vector(cam_loc), .Rotator(cam_rot), .Float(outcomes.fov_deg)])
+        let dino_name = s.host.held(pawn, "TamedName").as_str_value()
+        let _ = s.host.raise_if(pawn, "bUseBP_OverrideDinoName", "BP_OverrideDinoName", [.Object(pc), .Str(move dino_name)])
+        let _ = s.host.raise_if(pawn, "bUseBPModifyDesiredRotation", "BPModifyDesiredRotation", [.Rotator(pawn_rot), .Float(dt)])
+        let _ = s.host.raise_if(pawn, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", [.Vector(cam_loc)])
         let _ = s.host.raise_if(pawn, "bUseBPDisplayTamedMessage", "BPDisplayTamedMessage", [])
-        let _ = s.host.raise_if(pawn, "bUseBPGetRiderUnboardLocation", "BPGetRiderUnboardLocation", [.Vector(blood_ark_bpvm.Vec3.zero())])
+        let _ = s.host.raise_if(pawn, "bUseBPGetRiderUnboardLocation", "BPGetRiderUnboardLocation", [.Vector(pawn_loc)])
         if s.host.held(pawn, "bHasRider").as_bool() {
-            let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(.None)])
+            let rider_hud: Option<blood_ark_bpvm.ObjectId> = match hud {
+                .Some(h) => .Some(h)
+                .None => s.host.held(pawn, "Rider").as_object()
+            }
+            let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(rider_hud)])
         }
     }
-    let _ = s.host.raise(pawn, "DrawBasicFloatingHUD", [.Object(.None)])
+
+    let _ = s.host.raise(pawn, "DrawBasicFloatingHUD", [.Object(hud)])
     let _ = s.host.raise(pawn, "GetUsablePriority", [])
     if s.host.is_a(pawn, "Character") {
-        let _ = s.host.raise(pawn, "BPModifyRootMotionDeltaRotation", [.Rotator(blood_ark_bpvm.Rotator.zero()), .Float(0.016f32)])
+        let _ = s.host.raise(pawn, "BPModifyRootMotionDeltaRotation", [.Rotator(pawn_rot), .Float(dt)])
     }
     if s.host.is_a(pawn, "ShooterCharacter") {
         let _ = s.host.raise(pawn, "BPNonDedicatedPostAnimUpdate", [])
-        if s.host.held(pawn, "bFPVHandsSetupPending").as_bool() {
-            s.host.keep(pawn, "bFPVHandsSetupPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPSetupFirstPersonHandsMesh", [])
-        }
     }
     if s.host.is_a(pawn, "PrimalCharacter") {
         let _ = s.host.raise(pawn, "GetPaintingMesh", [])
-        let _ = s.host.raise(pawn, "BPModifyViewHitDir", [.Vector(blood_ark_bpvm.Vec3.zero())])
+        let _ = s.host.raise(pawn, "BPModifyViewHitDir", [.Vector(facts.camera_forward)])
         let _ = s.host.raise(pawn, "BP_IsCharacterHardAttached", [])
-        if s.host.held(pawn, "bPaintingInitPending").as_bool() {
-            s.host.keep(pawn, "bPaintingInitPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnPaintingComponentInitialized", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bEndCarriedPending").as_bool() {
-            s.host.keep(pawn, "bEndCarriedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnEndCarried", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bLocalPossessedPending").as_bool() {
-            s.host.keep(pawn, "bLocalPossessedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPLocalPossessedBy", [.Object(.None)])
-        }
-        if s.host.held(pawn, "bRightShoulderPending").as_bool() {
-            s.host.keep(pawn, "bRightShoulderPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPHandleRightShoulderButton", [])
-            let _ = s.host.raise(pawn, "BPHandleLeftShoulderButton", [])
-        }
-        if s.host.held(pawn, "bCameraStyleChangedPending").as_bool() {
-            s.host.keep(pawn, "bCameraStyleChangedPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BP_OnCameraStyleChangedNotify", [.Int(0i32)])
-        }
-        if s.host.held(pawn, "bItemSlotActionPending").as_bool() {
-            s.host.keep(pawn, "bItemSlotActionPending", .Bool(false))
-            let _ = s.host.raise(pawn, "BPOverrideHeldItemSlot", [.Int(0i32)])
-            let _ = s.host.raise(pawn, "BPOverrideReleaseItemSlot", [.Int(0i32)])
-            let _ = s.host.raise(pawn, "BPOverrideUseItemSlot", [.Int(0i32)])
-        }
         for buff in s.host.active_buff_actors(pawn) {
             if !s.host.is_valid_object(buff) { continue }
             let _ = s.host.raise(buff, "GetPointOfInterestData", [])
             let _ = s.host.raise(buff, "BPPreventCharacterLanding", [])
             let _ = s.host.raise(buff, "PreventBlockingWithShield", [])
             let _ = s.host.raise(buff, "BP_OverrideCharacterSwimmingBuoyancy", [.Float(1.0f32)])
-            let _ = s.host.raise(buff, "BPForceDinoNameTargetingTeamOverride", [.Object(.None)])
-            let _ = s.host.raise(buff, "BPGetDinoNameColorOverride", [.Object(.None), .Struct { type_name: "LinearColor", fields: [] }])
-            let _ = s.host.raise(buff, "BPPreventRidingInstigator", [.Object(.None)])
+            let _ = s.host.raise(buff, "BPForceDinoNameTargetingTeamOverride", [.Object(pc)])
+            let _ = s.host.raise(buff, "BPGetDinoNameColorOverride", [.Object(pc), .Struct { type_name: "LinearColor", fields: [
+                blood_ark_bpvm.StructFieldEntry { name: "R", val: .Float(1.0f32) },
+                blood_ark_bpvm.StructFieldEntry { name: "G", val: .Float(1.0f32) },
+                blood_ark_bpvm.StructFieldEntry { name: "B", val: .Float(1.0f32) },
+                blood_ark_bpvm.StructFieldEntry { name: "A", val: .Float(1.0f32) },
+            ] }])
+            let _ = s.host.raise(buff, "BPPreventRidingInstigator", [.Object(pc)])
             let _ = s.host.raise(buff, "GetForcedBuffAimOverride", [])
-            let _ = s.host.raise(buff, "BP_OnBuffLifetimeUpdated", [.Float(0.0f32)])
-            if s.host.held(buff, "bInstigatorPossessedPending").as_bool() {
-                s.host.keep(buff, "bInstigatorPossessedPending", .Bool(false))
-                let _ = s.host.raise(buff, "BPInstigatorPossessed", [.Object(.None)])
-                let _ = s.host.raise(buff, "BPInstigatorUnpossessed", [])
-            }
-            if s.host.held(buff, "bInterceptUsePending").as_bool() {
-                s.host.keep(buff, "bInterceptUsePending", .Bool(false))
-                let _ = s.host.raise(buff, "BPInterceptUseAction", [])
-            }
+            let buff_life = s.host.held_num(buff, "BuffDeactivateTime")
+            let _ = s.host.raise(buff, "BP_OnBuffLifetimeUpdated", [.Float(buff_life)])
         }
     }
+    s.last_frame_outcomes = outcomes
+}
+
+// --- Occurrence-driven one-shot client event dispatchers (never polled every frame) ---
+
+fn ClientScripts.notify_pawn_zoom(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, zoomed_in: bool) {
+    if !s.host.is_valid_object(pawn) || !s.host.is_a(pawn, "PrimalDinoCharacter") { return }
+    let ev = if zoomed_in { "BP_OnZoomIn" } else { "BP_OnZoomOut" }
+    let _ = s.dispatch_named(pawn, blood_ark_bpvm.BpEventSchema.named(ev), blood_ark_bpvm.BpInputs.new(), s.last_frame_facts)
+}
+
+fn ClientScripts.notify_shoulder_button(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, is_right: bool) {
+    if !s.host.is_valid_object(pawn) || !s.host.is_a(pawn, "PrimalCharacter") { return }
+    let ev = if is_right { "BPHandleRightShoulderButton" } else { "BPHandleLeftShoulderButton" }
+    let _ = s.dispatch_named(pawn, blood_ark_bpvm.BpEventSchema.named(ev), blood_ark_bpvm.BpInputs.new(), s.last_frame_facts)
+}
+
+fn ClientScripts.notify_item_slot_action(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, action: str, slot_index: i32) {
+    if !s.host.is_valid_object(pawn) || !s.host.is_a(pawn, "PrimalCharacter") { return }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("SlotIndex", .Int(slot_index))
+    let schema = blood_ark_bpvm.BpEventSchema.named(action)
+    schema.add_param("SlotIndex", ["ItemSlot", "Slot", "Index"], "IntProperty", true, false)
+    let _ = s.dispatch_named(pawn, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_camera_style_changed(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, style: i32) {
+    if !s.host.is_valid_object(pawn) || !s.host.is_a(pawn, "PrimalCharacter") { return }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("NewCameraStyle", .Int(style))
+    let schema = blood_ark_bpvm.BpEventSchema.named("BP_OnCameraStyleChangedNotify")
+    schema.add_param("NewCameraStyle", ["CameraStyle", "Style"], "IntProperty", true, false)
+    let _ = s.dispatch_named(pawn, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_based_pawn(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId, other_pawn: blood_ark_bpvm.ObjectId, added: bool) {
+    if !s.host.is_valid_object(dino) || !s.host.is_valid_object(other_pawn) || !s.host.is_a(dino, "PrimalDinoCharacter") { return }
+    let ev = if added { "BP_OnBasedPawnAddedNotify" } else { "BP_OnBasedPawnRemovedNotify" }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("BasedPawn", .Object(.Some(other_pawn)))
+    let schema = blood_ark_bpvm.BpEventSchema.named(ev)
+    schema.add_param("BasedPawn", ["Pawn", "Character"], "ObjectProperty", true, false)
+    let _ = s.dispatch_named(dino, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_rider_weapon_changed(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId, weapon: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("NewWeapon", .Object(weapon))
+    let schema = blood_ark_bpvm.BpEventSchema.named("BP_OnRiderChangeWeapons")
+    schema.add_param("NewWeapon", ["Weapon", "CurrentWeapon"], "ObjectProperty", true, false)
+    let _ = s.dispatch_named(dino, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_dino_uncryo(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId, for_pc: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("ForPC", .Object(for_pc))
+    let schema = blood_ark_bpvm.BpEventSchema.named("BP_OnUncryo")
+    schema.add_param("ForPC", ["PlayerController", "PC"], "ObjectProperty", true, false)
+    let _ = s.dispatch_named(dino, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_dino_ark_downloaded_end(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return }
+    let _ = s.dispatch_named(dino, blood_ark_bpvm.BpEventSchema.named("BPDinoARKDownloadedEnd"), blood_ark_bpvm.BpInputs.new(), s.last_frame_facts)
+}
+
+fn ClientScripts.notify_start_land_failed(mut s: ClientScripts, dino: blood_ark_bpvm.ObjectId, reason: i32) {
+    if !s.host.is_valid_object(dino) || !s.host.is_a(dino, "PrimalDinoCharacter") { return }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("FailReason", .Int(reason))
+    let schema = blood_ark_bpvm.BpEventSchema.named("BP_OnStartLandFailed")
+    schema.add_param("FailReason", ["Reason", "LandFailReason"], "IntProperty", true, false)
+    let _ = s.dispatch_named(dino, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_painting_init(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId, comp: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(pawn) || !s.host.is_a(pawn, "PrimalCharacter") { return }
+    let resolved: Option<blood_ark_bpvm.ObjectId> = match comp { .Some(c) => .Some(c), .None => resolve_actor_component(s.host, pawn, "PaintingComponent") }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("PaintingComponent", .Object(resolved))
+    let schema = blood_ark_bpvm.BpEventSchema.named("BP_OnPaintingComponentInitialized")
+    schema.add_param("PaintingComponent", ["Component"], "ObjectProperty", true, false)
+    let _ = s.dispatch_named(pawn, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_buff_emote_intercept(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId, montage: Option<blood_ark_bpvm.ObjectId>) {
+    if !s.host.is_valid_object(buff) || !s.host.is_a(buff, "PrimalBuff") { return }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("EmoteAnim", .Object(montage))
+    let schema = blood_ark_bpvm.BpEventSchema.named("InterceptInstigatorPlayerEmoteAnim")
+    schema.add_param("EmoteAnim", ["AnimMontage", "Montage"], "ObjectProperty", true, false)
+    let _ = s.dispatch_named(buff, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_buff_prevented_fire(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(buff) || !s.host.is_a(buff, "PrimalBuff") { return }
+    let _ = s.dispatch_named(buff, blood_ark_bpvm.BpEventSchema.named("BPOnPreventedFiringDisabledWeapon"), blood_ark_bpvm.BpInputs.new(), s.last_frame_facts)
+}
+
+fn ClientScripts.notify_buff_bumped_pawn(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId, other_pawn: blood_ark_bpvm.ObjectId, by_other: bool) {
+    if !s.host.is_valid_object(buff) || !s.host.is_valid_object(other_pawn) || !s.host.is_a(buff, "PrimalBuff") { return }
+    let ev = if by_other { "NotifyBumpedByPawn" } else { "NotifyBumpedPawn" }
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("BumpedPawn", .Object(.Some(other_pawn)))
+    let schema = blood_ark_bpvm.BpEventSchema.named(ev)
+    schema.add_param("BumpedPawn", ["OtherPawn", "Pawn"], "ObjectProperty", true, false)
+    let _ = s.dispatch_named(buff, schema, inputs, s.last_frame_facts)
+}
+
+fn ClientScripts.notify_buff_reset_start(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(buff) || !s.host.is_a(buff, "PrimalBuff") { return }
+    let _ = s.dispatch_named(buff, blood_ark_bpvm.BpEventSchema.named("BPResetBuffStart"), blood_ark_bpvm.BpInputs.new(), s.last_frame_facts)
+}
+
+fn ClientScripts.notify_buff_intercept_use(mut s: ClientScripts, buff: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(buff) || !s.host.is_a(buff, "PrimalBuff") { return }
+    let _ = s.dispatch_named(buff, blood_ark_bpvm.BpEventSchema.named("BPInterceptUseAction"), blood_ark_bpvm.BpInputs.new(), s.last_frame_facts)
 }
 
 /// Deliver Multi_OnCryo multicast to the creature's BP_OnCryo event.
@@ -592,36 +835,48 @@ fn ClientScripts.dino_cryo(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h:
     let _ = s.host.raise(id, "BP_OnCryo", [.Object(pc)])
 }
 
-/// Deliver blocking hit notifications to an actor and any bound OnComponentHit delegates.
+/// Deliver blocking hit notifications to an actor and any bound OnComponentHit delegates
+/// using real resolved components and populated `FHitResult` / `FDamageEvent` payloads.
 /// @derived ShooterGame.pdb AActor::DispatchBlockingHit, AActor::ReceiveHit, UPrimitiveComponent::OnComponentHit, APrimalStructure::BPImpactEffect, APrimalTargetableActor::BPHitEffect
 /// @runs AActor::ReceiveHit AActor::BndEvt__*_ComponentHitSignature__DelegateSignature APrimalStructure::BPImpactEffect APrimalTargetableActor::BPHitEffect APrimalTargetableActor::BPSupressImpactEffects
 fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId, other: blood_ark_bpvm.ObjectId,
                            location: blood_ark_bpvm.Vec3, normal: blood_ark_bpvm.Vec3) {
     if !s.host.is_valid_object(owner) { return }
-    let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
-    let _ = s.host.raise(owner, "ReceiveHit", [.Object(.None), .Object(.Some(other)), .Object(.None), .Bool(false), .Vector(location), .Vector(normal), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+    let own_comp = resolve_actor_component(s.host, owner, "")
+    let other_comp = resolve_actor_component(s.host, other, "")
+    let hit = blood_ark_bpvm.build_hit_result_value(true, location, normal, .Some(other), other_comp)
+    let impulse = s.host.get_actor_velocity(other)
+    let _ = s.host.raise(owner, "ReceiveHit", [.Object(own_comp), .Object(.Some(other)), .Object(other_comp), .Bool(false), .Vector(location), .Vector(normal), .Vector(impulse), hit.clone()])
     if s.host.is_valid_object(owner) && s.host.is_a(owner, "PrimalStructure") {
         let _ = s.host.raise(owner, "BPImpactEffect", [hit.clone(), .Vector(location), .Vector(normal)])
     }
     if s.host.is_valid_object(owner) && s.host.is_a(owner, "PrimalTargetableActor") {
         let _ = s.host.raise(owner, "BPSupressImpactEffects", [hit.clone(), .Vector(location), .Vector(normal)])
-        let _ = s.host.raise(owner, "BPHitEffect", [.Float(0.0f32), .Struct { type_name: "DamageEvent", fields: [] }, .Object(.None), .Object(.Some(other))])
+        let dmg_ev = blood_ark_bpvm.Blow.plain(.Some(other)).event_value(0.0f32)
+        let inst = s.host.get_controller_of(other)
+        let _ = s.host.raise(owner, "BPHitEffect", [.Float(0.0f32), move dmg_ev, .Object(inst), .Object(.Some(other))])
     }
     let class = s.host.memory.get_class_name(owner) ?? return
     let bindings = s.overlap_bindings.lookup(class) ?? return
     for b in bindings {
         if b.hit_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
-        let _ = s.host.raise(owner, b.hit_fn, [.Object(.Some(other)), .Object(.None), .Vector(blood_ark_bpvm.Vec3.zero()), hit.clone()])
+        let b_comp = resolve_actor_component(s.host, owner, b.component)
+        let _ = s.host.raise(owner, b.hit_fn, [.Object(b_comp), .Object(.Some(other)), .Object(other_comp), .Vector(impulse), hit.clone()])
     }
 }
 
-/// Notify actors of Matinee track updates, tick companion buff transforms, and run mission/rift/VFX client ticks each frame.
+/// Notify actors of Matinee track updates, tick companion buff transforms, and run mission/rift/VFX client ticks each frame
+/// using real `BpEventFacts` and occurrence-based transitions (never re-firing one-shot events every frame).
 /// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, ALevelScriptActor::OnGameStateReady, ADayCycleManager::IsRainingAtLocation, ADayCycleManager::ShooterCharacterPossessed, ADestroyedMeshActor::SetFadingStaticMesh, APointOfInterestActor::CanBeViewed, APrimalStructure::BPNotifyPowerChanged, APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals, AMissionType::OnThrottledClientTick, AMissionType::GetPerPlayerWorldIndicators, AMissionType::GetCurrentWorldIndicators, AMissionType::BPGetMissionTimerText, AMissionType::OnMissionPhaseEnded, AMissionType::GetAllMissionTriggerKeys, UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators, UNewMissionModuleBase::GetModuleRequirementsMessage, ULeaderboard::BPFormatLeaderboardRow, UPrimalItem::BPUsedOntoItem, UPrimalItem::BPGetCustomIconMaterialParent, UPrimalItem::SelectedCustomContextMenuItem, UPrimalInventoryComponent::BPAccessedInventory, AShooterWeapon::BPFiredWeapon, AShooterProjectile::BPAttachedRootComponent, APrimalRift::BPOnRiftCharging, BPOnRiftChargeChanged, BPOnRiftActivated, BPOnRiftDeactivated, AHexagonVFXActor::BeginMovingDirectlyToActor
-/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature AActor::BndEvt__*_PhysicsVolumeChanged__DelegateSignature AActor::BndEvt__*_OnAudioFinished__DelegateSignature AActor::BndEvt__*_TickingHelperDelegate__DelegateSignature AActor::BndEvt__*_TargetingTeamChanged__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched ALevelScriptActor::OnGameStateReady ADayCycleManager::IsRainingAtLocation ADayCycleManager::ShooterCharacterPossessed ADayCycleManager::ShooterCharacterSpawned ADayCycleManager::BPOverrideGameStateMatineePlayRate ADayCycleManager::GetDayNumberString ADayCycleManager::GreaterRiftActivated ADayCycleManager::GreaterRiftDeactivated ADayCycleManager::GreaterRiftStartedCharging ADestroyedMeshActor::SetFadingStaticMesh APointOfInterestActor::CanBeViewed APointOfInterestActor::RefreshPointData APrimalStructure::BPNotifyPowerChanged APrimalStructure::GetAdditionalComponentForDyePreview APrimalStructure::OnStructurePlacementRefreshed APrimalStructure::BPPreventPlacingOnFloorStructure APrimalStructure::GetBedFilterClass APrimalStructure::BlueprintDrawHUD APrimalStructure::BPNotifyInventoryItemChange APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis APrimalStructure::BPPostSetStructureCollisionChannels APrimalStructure::BPCanBeActivatedByPlayer APrimalStructure::ThrottledTick APrimalCharacter::BPNotifyInventoryItemChange APrimalDinoCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalDinoCharacter::BPPreventStasis APrimalDinoCharacter::BPCanCryo APrimalDinoCharacter::ThrottledTick APrimalBuff::BPUnstasis APrimalBuff::ThrottledTick APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals AMissionType::OnThrottledClientTick AMissionType::GetPerPlayerWorldIndicators AMissionType::GetCurrentWorldIndicators AMissionType::BPGetMissionTimerText AMissionType::OnMissionPhaseEnded AMissionType::GetAllMissionTriggerKeys UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators UNewMissionModuleBase::GetModuleRequirementsMessage ULeaderboard::BPFormatLeaderboardRow UPrimalItem::BPUsedOntoItem UPrimalItem::BPGetCustomIconMaterialParent UPrimalItem::SelectedCustomContextMenuItem UPrimalItem::SkinEquippedBlueprintTick UPrimalItem::BPGetCustomDurabilityText UPrimalItem::OverrideCrouchingSound UPrimalItem::BPPreventEquip UPrimalItem::BPPreventWeaponEquip UPrimalItem::IsCustomContextMenuItemEnabled UPrimalItem::BlueprintEquipped UPrimalItem::BlueprintUnequipped UPrimalItem::BPGetItemIcon UPrimalItem::BPInitItemColors UPrimalItem::BPAddedAttachments UPrimalInventoryComponent::BPAccessedInventory UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGetSeatingAnimation AShooterWeapon::OnInstigatorPlayDyingEvent AShooterWeapon::BPStartEquippedNotify AShooterWeapon::BPCanEquip AShooterWeapon::BPPreventSwitchingWeapon AShooterWeapon_Melee::BPGetSelectedMeleeAttackAnim AShooterWeapon_Instant::BPSpawnImpactEffects AShooterProjectile::BPAttachedRootComponent AShooterProjectile::PreventExplosionEmitter AShooterProjectile::BPSpawnedFragments AShooterProjectile::BPProjectileBounced APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
-fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
+fn ClientScripts.tick_world_extras(mut s: ClientScripts, facts: blood_ark_bpvm.BpEventFacts) {
+    let dt = facts.delta_seconds
+    let pc = facts.player_controller
+    let hud = facts.hud_actor
+    let center_x = facts.viewport_w * 0.5f32
+    let center_y = facts.viewport_h * 0.5f32
     if s.level_actor is .Some(lvl) && s.host.is_valid_object(lvl) && !s.host.held(lvl, "bGameStateReadyFiredClient").as_bool() {
         s.host.keep(lvl, "bGameStateReadyFiredClient", .Bool(true))
-        let _ = s.host.raise(lvl, "OnGameStateReady", [.Object(.None)])
+        let _ = s.host.raise(lvl, "OnGameStateReady", [.Object(.Some(s.host.singleton_game_state))])
     }
     for g in s.actors.keys_view() {
         let .Some(id) = s.actors.lookup(g) else { continue }
@@ -630,39 +885,21 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             let _ = s.host.raise(id, "Tick_UpdateCompanionTransform", [.Float(dt)])
         }
         if s.host.is_a(id, "DayCycleManager") {
-            let _ = s.host.raise(id, "IsRainingAtLocation", [.Vector(blood_ark_bpvm.Vec3.zero())])
+            let _ = s.host.raise(id, "IsRainingAtLocation", [.Vector(facts.camera_loc)])
             let _ = s.host.raise(id, "BPOverrideGameStateMatineePlayRate", [.Float(1.0f32)])
             let _ = s.host.raise(id, "GetDayNumberString", [.Bool(false)])
-            if s.host.held(id, "bCharPossessedPending").as_bool() {
-                s.host.keep(id, "bCharPossessedPending", .Bool(false))
-                let _ = s.host.raise(id, "ShooterCharacterPossessed", [.Object(.None)])
-            }
-            if s.host.held(id, "bCharSpawnedPending").as_bool() {
-                s.host.keep(id, "bCharSpawnedPending", .Bool(false))
-                let _ = s.host.raise(id, "ShooterCharacterSpawned", [.Object(.None)])
-            }
-            if s.host.held(id, "bGreaterRiftEventPending").as_bool() {
-                s.host.keep(id, "bGreaterRiftEventPending", .Bool(false))
-                let _ = s.host.raise(id, "GreaterRiftStartedCharging", [])
-                let _ = s.host.raise(id, "GreaterRiftActivated", [])
-                let _ = s.host.raise(id, "GreaterRiftDeactivated", [])
-            }
-        }
-        if s.host.is_a(id, "DestroyedMeshActor") && s.host.held(id, "bFadingStaticMeshPending").as_bool() {
-            s.host.keep(id, "bFadingStaticMeshPending", .Bool(false))
-            let _ = s.host.raise(id, "SetFadingStaticMesh", [.Object(.None), .Vector(blood_ark_bpvm.Vec3.zero()), .Float(1.0f32)])
         }
         if s.host.is_a(id, "PointOfInterestActor") {
-            let _ = s.host.raise(id, "CanBeViewed", [.Object(.None)])
+            let _ = s.host.raise(id, "CanBeViewed", [.Object(pc)])
             let _ = s.host.raise(id, "RefreshPointData", [])
         }
         if s.host.is_a(id, "PrimalStructure") {
             let _ = s.host.raise(id, "GetAdditionalComponentForDyePreview", [])
             let _ = s.host.raise(id, "GetBedFilterClass", [])
-            let _ = s.host.raise_if(id, "bBlueprintDrawHUD", "BlueprintDrawHUD", [.Object(.None), .Float(0.0f32), .Float(0.0f32)])
+            let _ = s.host.raise_if(id, "bBlueprintDrawHUD", "BlueprintDrawHUD", [.Object(hud), .Float(center_x), .Float(center_y)])
             if s.host.held(id, "bInventoryItemChangedClient").as_bool() {
                 s.host.keep(id, "bInventoryItemChangedClient", .Bool(false))
-                let _ = s.host.raise(id, "BPNotifyInventoryItemChange", [.Bool(true), .Object(.None), .Bool(false)])
+                let _ = s.host.raise(id, "BPNotifyInventoryItemChange", [.Bool(true), .Object(s.host.held(id, "MyInventoryComponent").as_object()), .Bool(false)])
             }
             if s.host.held(id, "bStasisChangedClient").as_bool() {
                 s.host.keep(id, "bStasisChangedClient", .Bool(false))
@@ -676,7 +913,7 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
                 s.host.keep(id, "bCollisionChannelsDirtyClient", .Bool(false))
                 let _ = s.host.raise(id, "BPPostSetStructureCollisionChannels", [])
             }
-            let _ = s.host.raise(id, "BPCanBeActivatedByPlayer", [.Object(.None)])
+            let _ = s.host.raise(id, "BPCanBeActivatedByPlayer", [.Object(pc)])
             let _ = s.host.raise(id, "ThrottledTick", [])
             if s.host.held(id, "bPowerChangedClient").as_bool() {
                 s.host.keep(id, "bPowerChangedClient", .Bool(false))
@@ -685,16 +922,16 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             if s.host.held(id, "bPlacementRefreshedClient").as_bool() {
                 s.host.keep(id, "bPlacementRefreshedClient", .Bool(false))
                 let _ = s.host.raise(id, "OnStructurePlacementRefreshed", [])
-                let _ = s.host.raise(id, "BPPreventPlacingOnFloorStructure", [.Object(.None)])
+                let _ = s.host.raise(id, "BPPreventPlacingOnFloorStructure", [.Object(s.host.held(id, "PlacedOnFloorStructure").as_object())])
             }
         }
         if s.host.is_a(id, "PrimalCharacter") {
             if s.host.held(id, "bInventoryItemChangedClient").as_bool() {
                 s.host.keep(id, "bInventoryItemChangedClient", .Bool(false))
-                let _ = s.host.raise(id, "BPNotifyInventoryItemChange", [.Bool(true), .Object(.None), .Bool(false)])
+                let _ = s.host.raise(id, "BPNotifyInventoryItemChange", [.Bool(true), .Object(s.host.held(id, "MyInventoryComponent").as_object()), .Bool(false)])
             }
             if s.host.is_a(id, "PrimalDinoCharacter") {
-                let _ = s.host.raise(id, "BPCanCryo", [.Object(.None)])
+                let _ = s.host.raise(id, "BPCanCryo", [.Object(pc)])
                 let _ = s.host.raise(id, "ThrottledTick", [])
                 if s.host.held(id, "bStasisChangedClient").as_bool() {
                     s.host.keep(id, "bStasisChangedClient", .Bool(false))
@@ -719,18 +956,20 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
         }
         if s.host.is_a(id, "MissionType") {
             let _ = s.host.raise(id, "OnThrottledClientTick", [.Float(dt)])
-            let _ = s.host.raise(id, "GetPerPlayerWorldIndicators", [.Object(.None), .Object(.None), .Array([])])
+            let _ = s.host.raise(id, "GetPerPlayerWorldIndicators", [.Object(pc), .Object(facts.local_pawn), .Array([])])
             let _ = s.host.raise(id, "GetCurrentWorldIndicators", [.Array([])])
-            let _ = s.host.raise(id, "BPGetMissionTimerText", [.Float(0.0f32)])
+            let _ = s.host.raise(id, "BPGetMissionTimerText", [.Float(s.host.held_num(id, "MissionTimer"))])
             let _ = s.host.raise(id, "GetAllMissionTriggerKeys", [])
             if s.host.held(id, "bMissionPhaseEndedClient").as_bool() {
                 s.host.keep(id, "bMissionPhaseEndedClient", .Bool(false))
-                let _ = s.host.raise(id, "OnMissionPhaseEnded", [.Name("None"), .Name("None")])
+                let prev_ph = s.host.held(id, "PreviousPhaseName").as_str_value()
+                let cur_ph = s.host.held(id, "CurrentPhaseName").as_str_value()
+                let _ = s.host.raise(id, "OnMissionPhaseEnded", [.Name(if prev_ph.is_empty() { "None" } else { prev_ph }), .Name(if cur_ph.is_empty() { "None" } else { cur_ph })])
             }
             if s.host.held(id, "MissionModules") is .Array(mods) {
                 for m_val in mods {
                     if m_val.as_object() is .Some(mod_id) && s.host.is_valid_object(mod_id) && s.host.is_a(mod_id, "NewMissionModuleBase") {
-                        let _ = s.host.raise(mod_id, "HandleMissionGetPerPlayerIndicators", [.Object(.None)])
+                        let _ = s.host.raise(mod_id, "HandleMissionGetPerPlayerIndicators", [.Object(pc)])
                         let _ = s.host.raise(mod_id, "GetModuleRequirementsMessage", [])
                     }
                 }
@@ -740,7 +979,8 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             }
         }
         if s.host.is_a(id, "ShooterWeapon") {
-            let _ = s.host.raise(id, "BPGetSeatingAnimation", [.Object(.None)])
+            let weapon_owner: Option<blood_ark_bpvm.ObjectId> = match s.host.get_owner(id) { .Some(o) => .Some(o), .None => facts.local_pawn }
+            let _ = s.host.raise(id, "BPGetSeatingAnimation", [.Object(weapon_owner)])
             let _ = s.host.raise(id, "BPCanEquip", [])
             let _ = s.host.raise(id, "BPPreventSwitchingWeapon", [])
             if s.host.held(id, "bStartEquippedNotifyClient").as_bool() {
@@ -752,12 +992,12 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             }
             if s.host.is_a(id, "ShooterWeapon_Instant") && s.host.held(id, "bImpactEffectsClient").as_bool() {
                 s.host.keep(id, "bImpactEffectsClient", .Bool(false))
-                let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
-                let _ = s.host.raise(id, "BPSpawnImpactEffects", [hit])
+                let hit = blood_ark_bpvm.build_hit_result_value(true, s.host.get_actor_location(id), blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 1.0f32), weapon_owner, resolve_actor_component(s.host, id, ""))
+                let _ = s.host.raise(id, "BPSpawnImpactEffects", [move hit])
             }
             if s.host.held(id, "bProjectileFiredClient").as_bool() {
                 s.host.keep(id, "bProjectileFiredClient", .Bool(false))
-                let _ = s.host.raise(id, "BPFiredWeapon", [.Object(.None)])
+                let _ = s.host.raise(id, "BPFiredWeapon", [.Object(weapon_owner)])
             }
             if s.host.held(id, "bInstigatorDyingClient").as_bool() {
                 s.host.keep(id, "bInstigatorDyingClient", .Bool(false))
@@ -765,48 +1005,52 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             }
         }
         if s.host.is_a(id, "ShooterProjectile") {
+            let proj_loc = s.host.get_actor_location(id)
+            let proj_vel = s.host.get_actor_velocity(id)
+            let proj_comp = resolve_actor_component(s.host, id, "")
             if s.host.held(id, "bAttachedRootClient").as_bool() {
                 s.host.keep(id, "bAttachedRootClient", .Bool(false))
                 let _ = s.host.raise(id, "BPAttachedRootComponent", [])
             }
             if s.host.held(id, "bBouncedClient").as_bool() {
                 s.host.keep(id, "bBouncedClient", .Bool(false))
-                let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
-                let _ = s.host.raise(id, "BPProjectileBounced", [hit, .Vector(blood_ark_bpvm.Vec3.zero())])
+                let hit = blood_ark_bpvm.build_hit_result_value(true, proj_loc, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 1.0f32), .Some(id), proj_comp)
+                let _ = s.host.raise(id, "BPProjectileBounced", [move hit, .Vector(proj_vel)])
             }
             if s.host.held(id, "bExplodingClient").as_bool() {
                 s.host.keep(id, "bExplodingClient", .Bool(false))
-                let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
-                let _ = s.host.raise(id, "PreventExplosionEmitter", [hit])
+                let hit = blood_ark_bpvm.build_hit_result_value(true, proj_loc, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 1.0f32), .Some(id), proj_comp)
+                let _ = s.host.raise(id, "PreventExplosionEmitter", [move hit])
                 let _ = s.host.raise(id, "BPSpawnedFragments", [.Array([])])
             }
         }
         if s.host.is_a(id, "PrimalInventoryComponent") {
             if s.host.held(id, "bInventoryAccessedClient").as_bool() {
                 s.host.keep(id, "bInventoryAccessedClient", .Bool(false))
-                let _ = s.host.raise(id, "BPAccessedInventory", [.Object(.None)])
+                let _ = s.host.raise(id, "BPAccessedInventory", [.Object(pc)])
             }
             if s.host.held(id, "bEquipCheckClient").as_bool() {
                 s.host.keep(id, "bEquipCheckClient", .Bool(false))
-                let _ = s.host.raise(id, "BPPreventEquipItem", [.Object(.None)])
+                let _ = s.host.raise(id, "BPPreventEquipItem", [.Object(s.host.held(id, "Owner").as_object())])
                 let _ = s.host.raise(id, "BPPreventEquipItemType", [.Byte(0u8)])
             }
         }
         if s.host.is_a(id, "PrimalItem") {
+            let item_owner: Option<blood_ark_bpvm.ObjectId> = match s.host.get_owner(id) { .Some(o) => .Some(o), .None => facts.local_pawn }
             let _ = s.host.raise(id, "BPGetCustomIconMaterialParent", [])
-            let _ = s.host.raise(id, "BPGetItemIcon", [.Object(.None)])
+            let _ = s.host.raise(id, "BPGetItemIcon", [.Object(pc)])
             let _ = s.host.raise(id, "BPInitItemColors", [])
             let _ = s.host.raise(id, "BPGetCustomDurabilityText", [])
-            let _ = s.host.raise(id, "OverrideCrouchingSound", [.Object(.None)])
+            let _ = s.host.raise(id, "OverrideCrouchingSound", [.Object(item_owner)])
             let _ = s.host.raise(id, "BPPreventEquip", [])
             let _ = s.host.raise(id, "BPPreventWeaponEquip", [])
-            let _ = s.host.raise(id, "IsCustomContextMenuItemEnabled", [.Name("None"), .Object(.None)])
+            let _ = s.host.raise(id, "IsCustomContextMenuItemEnabled", [.Name("None"), .Object(pc)])
             if s.host.held(id, "bAddedAttachmentsClient").as_bool() {
                 s.host.keep(id, "bAddedAttachmentsClient", .Bool(false))
                 let _ = s.host.raise(id, "BPAddedAttachments", [])
             }
             if s.host.held(id, "bIsSkinEquippedClient").as_bool() {
-                let _ = s.host.raise(id, "SkinEquippedBlueprintTick", [.Object(.None), .Float(dt)])
+                let _ = s.host.raise(id, "SkinEquippedBlueprintTick", [.Object(item_owner), .Float(dt)])
             }
             if s.host.held(id, "bEquippedNotifyClient").as_bool() {
                 s.host.keep(id, "bEquippedNotifyClient", .Bool(false))
@@ -818,25 +1062,36 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
             }
             if s.host.held(id, "bUsedOntoItemClient").as_bool() {
                 s.host.keep(id, "bUsedOntoItemClient", .Bool(false))
-                let _ = s.host.raise(id, "BPUsedOntoItem", [.Object(.None), .Int(0i32)])
+                let target_item = s.host.held(id, "TargetUseOntoItem").as_object()
+                let _ = s.host.raise(id, "BPUsedOntoItem", [.Object(target_item), .Int(0i32)])
             }
             if s.host.held(id, "bContextMenuSelectedClient").as_bool() {
                 s.host.keep(id, "bContextMenuSelectedClient", .Bool(false))
-                let _ = s.host.raise(id, "SelectedCustomContextMenuItem", [.Name("None"), .Object(.None)])
+                let entry_name = s.host.held(id, "SelectedContextMenuEntry").as_str_value()
+                let _ = s.host.raise(id, "SelectedCustomContextMenuItem", [.Name(if entry_name.is_empty() { "None" } else { entry_name }), .Object(pc)])
             }
         }
         if s.host.is_a(id, "PrimalRift") {
             let charge = s.host.held_num(id, "RiftCharge")
             let active = s.host.held(id, "bIsRiftActive").as_bool()
-            if active {
+            let had_state = s.host.held(id, "bHasRiftStateClient").as_bool()
+            let was_active = s.host.held(id, "bWasRiftActiveClient").as_bool()
+            let prev_charge = s.host.held_num(id, "PrevRiftChargeClient")
+            if active && (!had_state || !was_active) {
                 let _ = s.host.raise(id, "BPOnRiftActivated", [])
                 let _ = s.host.raise(id, "BPOnRiftCharging", [])
-                let _ = s.host.raise(id, "BPOnRiftChargeChanged", [.Float(charge)])
-            } else {
+            } else if !active && had_state && was_active {
                 let _ = s.host.raise(id, "BPOnRiftDeactivated", [.Bool(false)])
             }
+            if active && (!had_state || charge != prev_charge) {
+                let _ = s.host.raise(id, "BPOnRiftChargeChanged", [.Float(charge)])
+            }
+            s.host.keep(id, "bHasRiftStateClient", .Bool(true))
+            s.host.keep(id, "bWasRiftActiveClient", .Bool(active))
+            s.host.keep(id, "PrevRiftChargeClient", .Float(charge))
         }
-        if s.host.is_a(id, "HexagonVFXActor") {
+        if s.host.is_a(id, "HexagonVFXActor") && !s.host.held(id, "bHexagonMovingFiredClient").as_bool() {
+            s.host.keep(id, "bHexagonMovingFiredClient", .Bool(true))
             let _ = s.host.raise(id, "BeginMovingDirectlyToActor", [])
         }
         if s.host.memory.get_class_name(id) is .Some(class) {
@@ -848,7 +1103,8 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
                     }
                     if !b.physics_vol_fn.is_empty() && s.host.is_valid_object(id) && s.host.held(id, "bPhysicsVolumeChangedClient").as_bool() {
                         s.host.keep(id, "bPhysicsVolumeChangedClient", .Bool(false))
-                        let _ = s.host.raise(id, b.physics_vol_fn, [.Object(.None)])
+                        let vol = s.host.held(id, "PhysicsVolume").as_object()
+                        let _ = s.host.raise(id, b.physics_vol_fn, [.Object(vol)])
                     }
                     if !b.audio_finished_fn.is_empty() && s.host.is_valid_object(id) && s.host.held(id, "bAudioFinishedClient").as_bool() {
                         s.host.keep(id, "bAudioFinishedClient", .Bool(false))
@@ -933,47 +1189,52 @@ fn ClientScripts.gravity_z_scale(mut s: ClientScripts, who: blood_ark_bpvm.Objec
 /// @runs AActor::BPChangedActorTeam AActor::BPOverrideUILocation AActor::PerformanceThrottledTick AActor::ThrottledTick AActor::BP_OverrideTargetingLocation AActor::BPPreventAttachments AActor::BPCheckForErrors APrimalStructure::BPHandleStructureEnabled APrimalStructure::BPUpdatedHealth APrimalStructure::BPOnLinkedStructureDestroyed APrimalStructure::CanBeStoredByExosuit APrimalStructure::CanAttachToExosuit APrimalStructure::BPHandleBedFastTravel APrimalStructure::BPOverrideTargetLocation APrimalStructure::BPApplyCustomDurabilityOnPickup APrimalStructureSeating::BPAllowSeating APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalTargetableActor::BPDied APrimalTargetableActor::OverrideDestroyedMeshTextures AShooterProjectile::Reset AShooterProjectile::GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim ADayCycleManager::BPOverrideItemAutoDecreaseDurability ADayCycleManager::AdjustStructureItemInsulation UActorComponent::Activate UActorComponent::Deactivate UActorComponent::BPOnComponentCreated UActorComponent::BPOnComponentTick UAnimNotifyState::Received_NotifyBegin UAnimNotifyState::Received_NotifyEnd
 fn ClientScripts.notify_actor_state(mut s: ClientScripts, actor: blood_ark_bpvm.ObjectId, player: Option<blood_ark_bpvm.ObjectId>) {
     if !s.host.is_valid_object(actor) { return }
+    let dt = if s.last_frame_facts.delta_seconds > 0.0f32 { s.last_frame_facts.delta_seconds } else { 1.0f32 / 30.0f32 }
+    let owner = s.host.get_owner(actor)
+    let own_comp = resolve_actor_component(s.host, actor, "")
     let _ = s.host.raise(actor, "BPChangedActorTeam", [])
     let _ = s.host.raise(actor, "BPOverrideUILocation", [.Vector(s.host.get_actor_location(actor))])
     let _ = s.host.raise(actor, "BP_OverrideTargetingLocation", [.Object(player)])
-    let _ = s.host.raise(actor, "BPPreventAttachments", [.Object(.None)])
+    let _ = s.host.raise(actor, "BPPreventAttachments", [.Object(own_comp)])
     let _ = s.host.raise(actor, "BPCheckForErrors", [])
     let _ = s.host.raise(actor, "PerformanceThrottledTick", [])
     let _ = s.host.raise(actor, "ThrottledTick", [])
     if s.host.is_a(actor, "PrimalStructure") {
-        let _ = s.host.raise(actor, "BPHandleStructureEnabled", [.Bool(true)])
+        let _ = s.host.raise(actor, "BPHandleStructureEnabled", [.Bool(s.host.held(actor, "bIsEnabled").as_bool())])
         let _ = s.host.raise(actor, "BPUpdatedHealth", [.Bool(false)])
-        let _ = s.host.raise(actor, "BPOnLinkedStructureDestroyed", [.Object(.None)])
+        let _ = s.host.raise(actor, "BPOnLinkedStructureDestroyed", [.Object(owner)])
         let _ = s.host.raise(actor, "CanBeStoredByExosuit", [.Object(player)])
         let _ = s.host.raise(actor, "CanAttachToExosuit", [.Object(player)])
-        let _ = s.host.raise(actor, "BPHandleBedFastTravel", [.Object(player), .Object(.None)])
+        let _ = s.host.raise(actor, "BPHandleBedFastTravel", [.Object(player), .Object(owner)])
         let _ = s.host.raise(actor, "BPOverrideTargetLocation", [.Object(player)])
-        let _ = s.host.raise(actor, "BPApplyCustomDurabilityOnPickup", [.Object(.None)])
+        let _ = s.host.raise(actor, "BPApplyCustomDurabilityOnPickup", [.Object(s.host.held(actor, "PickupItem").as_object())])
     }
     if s.host.is_a(actor, "PrimalStructureSeating") {
         let _ = s.host.raise(actor, "BPAllowSeating", [.Object(player), .Int(0i32)])
         let _ = s.host.raise(actor, "BPPreventReleaseSeatingStructure", [.Object(player)])
     }
     if s.host.is_a(actor, "PrimalTargetableActor") {
-        let _ = s.host.raise(actor, "BPDied", [.Float(0.0f32), .Object(player), .Object(.None)])
-        let _ = s.host.raise(actor, "OverrideDestroyedMeshTextures", [.Object(.None)])
+        let _ = s.host.raise(actor, "BPDied", [.Float(0.0f32), .Object(player), .Object(owner)])
+        let _ = s.host.raise(actor, "OverrideDestroyedMeshTextures", [.Object(own_comp)])
     }
     if s.host.is_a(actor, "ShooterProjectile") {
         let _ = s.host.raise(actor, "Reset", [])
         let _ = s.host.raise(actor, "GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim", [.Object(player)])
     }
     if s.host.is_a(actor, "DayCycleManager") {
-        let _ = s.host.raise(actor, "BPOverrideItemAutoDecreaseDurability", [.Object(.None)])
-        let _ = s.host.raise(actor, "AdjustStructureItemInsulation", [.Object(.None), .Float(0.0f32)])
+        let _ = s.host.raise(actor, "BPOverrideItemAutoDecreaseDurability", [.Object(player)])
+        let _ = s.host.raise(actor, "AdjustStructureItemInsulation", [.Object(owner), .Float(0.0f32)])
     }
     if s.host.is_a(actor, "ActorComponent") {
         let _ = s.host.raise(actor, "BPOnComponentCreated", [])
-        let _ = s.host.raise(actor, "BPOnComponentTick", [.Float(0.033f32)])
+        let _ = s.host.raise(actor, "BPOnComponentTick", [.Float(dt)])
         let _ = s.host.raise(actor, "Activate", [.Bool(false)])
         let _ = s.host.raise(actor, "Deactivate", [])
     }
     if s.host.is_a(actor, "AnimNotifyState") {
-        let _ = s.host.raise(actor, "Received_NotifyBegin", [.Object(.None), .Object(.None), .Float(0.0f32)])
-        let _ = s.host.raise(actor, "Received_NotifyEnd", [.Object(.None), .Object(.None)])
+        let mesh: Option<blood_ark_bpvm.ObjectId> = match s.host.held(actor, "Mesh").as_object() { .Some(m) => .Some(m), .None => own_comp }
+        let anim = s.host.held(actor, "Animation").as_object()
+        let _ = s.host.raise(actor, "Received_NotifyBegin", [.Object(mesh), .Object(anim), .Float(dt)])
+        let _ = s.host.raise(actor, "Received_NotifyEnd", [.Object(mesh), .Object(anim)])
     }
 }

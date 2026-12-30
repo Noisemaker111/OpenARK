@@ -34,6 +34,8 @@ struct ClientScripts {
     level_actor: Option<blood_ark_bpvm.ObjectId> = .None
     level_volume_bindings: Vec<LevelVolumeBinding> = []
     active_pp_volumes: Set<u64> = Set.new()
+    last_frame_facts: blood_ark_bpvm.BpEventFacts = blood_ark_bpvm.BpEventFacts.empty()
+    last_frame_outcomes: ClientFrameOutcomes = ClientFrameOutcomes.default()
     loaded: Set<str>
     faults: Set<str> = Set.new<str>()
 }
@@ -311,6 +313,9 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
         let speed = std.f32.sqrt(actor.velocity.x * actor.velocity.x + actor.velocity.y * actor.velocity.y + actor.velocity.z * actor.velocity.z)
         let _ = s.host.raise(id, "BPInitializedVelocity", [.Vector(actor.velocity), .Float(speed)])
     }
+    if s.host.is_a(id, "ShooterCharacter") {
+        s.notify_day_cycle_char_event("ShooterCharacterSpawned", id)
+    }
     s.update_overlaps(id)
     for pending in std.mem.take(mut s.unresolved) {
         if !s.host.is_valid_object(pending.0) { continue }
@@ -377,29 +382,73 @@ fn ClientScripts.live_pawn(s: ClientScripts, body: u32) -> Option<blood_ark_bpvm
 }
 
 /// Buffs choose the local or remote interval at BeginPlay, before the window supplies its first input.
+/// Dispatches possession and unpossession events at occurrence with the real controller ObjectId.
 fn ClientScripts.control(mut s: ClientScripts, pc: u32, body: u32) {
     let controller = s.actors.lookup(pc) ?? return
     let pawn = s.live_pawn(body)
     let old = s.host.get_controlled_pawn(controller)
     if old == pawn { return }
+    let facts = s.last_frame_facts
+    facts.player_controller = .Some(controller)
     if old is .Some(previous) {
         let _ = s.host.controllers.remove(previous.id)
         let _ = s.host.pawns.remove(controller.id)
+        if s.host.is_valid_object(previous) {
+            let unposs_in = blood_ark_bpvm.BpInputs.new()
+            unposs_in.set("OldController", .Object(.Some(controller)))
+            let unposs_schema = blood_ark_bpvm.BpEventSchema.named("BPLocalUnpossessed")
+            unposs_schema.add_param("OldController", ["Controller", "PreviousController", "ForPC"], "ObjectProperty", true, false)
+            let _ = s.dispatch_named(previous, unposs_schema, unposs_in, facts)
+            for buff in s.host.active_buff_actors(previous) {
+                if s.host.is_valid_object(buff) {
+                    let _ = s.dispatch_named(buff, blood_ark_bpvm.BpEventSchema.named("BPInstigatorUnpossessed"), blood_ark_bpvm.BpInputs.new(), facts)
+                }
+            }
+        }
     }
-    if pawn is .Some(actor) { s.host.possess(controller, actor) }
+    if pawn is .Some(actor) {
+        s.host.possess(controller, actor)
+        if s.host.is_valid_object(actor) {
+            let poss_in = blood_ark_bpvm.BpInputs.new()
+            poss_in.set("NewController", .Object(.Some(controller)))
+            let poss_schema = blood_ark_bpvm.BpEventSchema.named("BPLocalPossessedBy")
+            poss_schema.add_param("NewController", ["Controller", "ForPC"], "ObjectProperty", true, false)
+            let _ = s.dispatch_named(actor, poss_schema, poss_in, facts)
+            for buff in s.host.active_buff_actors(actor) {
+                if s.host.is_valid_object(buff) {
+                    let b_in = blood_ark_bpvm.BpInputs.new()
+                    b_in.set("NewController", .Object(.Some(controller)))
+                    let b_schema = blood_ark_bpvm.BpEventSchema.named("BPInstigatorPossessed")
+                    b_schema.add_param("NewController", ["Controller", "ForPC"], "ObjectProperty", true, false)
+                    let _ = s.dispatch_named(buff, b_schema, b_in, facts)
+                }
+            }
+            if s.host.is_a(actor, "ShooterCharacter") {
+                s.notify_day_cycle_char_event("ShooterCharacterPossessed", actor)
+            }
+        }
+    }
 }
 
-fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) needs { std.sys.Fs } {
+fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, facts: blood_ark_bpvm.BpEventFacts) needs { std.sys.Fs } {
     if sess.scripts is .None && sess.guid_cache.script_events.is_empty() { return }
     let pending: Set<str> = Set.new()
     for w in sess.guid_cache.waiting { if w.event is .Some(_) { let _ = pending.insert(w.made.clone()) } }
     for made in pending.items_view() { sess.resolve_class(content, made) }
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+    let dt = facts.delta_seconds
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {
         if s.level_actor is .None && mounted_blueprint(sess.welcome_level) { s.open_level(files, sess.welcome_level) }
         let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
         let body = sess.controlled_guid()
+        let frame_facts = facts
+        frame_facts.player_controller = s.actors.lookup(pc)
+        frame_facts.local_pawn = s.live_pawn(body)
+        if frame_facts.player_controller is .Some(pc_obj) {
+            frame_facts.hud_actor = s.host.held(pc_obj, "MyHUD").as_object()
+        }
+        s.last_frame_facts = frame_facts
         s.control(pc, body)
         for event in std.mem.take(mut sess.guid_cache.script_events) {
             match event {
@@ -425,10 +474,20 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
         }
         s.read_animations(files)
     }
+    let pc_after = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
+    let body_after = sess.controlled_guid()
+    let live_facts = facts
+    live_facts.player_controller = s.actors.lookup(pc_after)
+    live_facts.local_pawn = s.live_pawn(body_after)
+    if live_facts.player_controller is .Some(pc_obj) {
+        live_facts.hud_actor = s.host.held(pc_obj, "MyHUD").as_object()
+    }
+    if live_facts.world_time == 0.0f64 { live_facts.world_time = s.host.world_time }
+    s.last_frame_facts = live_facts
     s.frame(dt)
     s.tick_timelines(dt)
-    s.tick_world_extras(dt)
-    if s.live_pawn(sess.controlled_guid()) is .Some(pawn) { s.sync_pawn_frame(pawn) }
+    s.tick_world_extras(live_facts)
+    if live_facts.local_pawn is .Some(pawn) { s.sync_pawn_frame(pawn, live_facts) }
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
     for call in std.mem.take(mut s.host.remote_calls) {
         let class = s.host.memory.get_class_name(call.object) ?? "?"

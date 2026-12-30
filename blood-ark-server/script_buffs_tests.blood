@@ -141,3 +141,90 @@ test "buffs are asked how their wearer moves, jumps, sees, rides and dies" {
         assert missed == ""
     }
 }
+
+test "ServerBpRuntime named-input dispatch binds real dt, damage, buff tick, and out params without double-writes" {
+    let rt = ServerBpRuntime.new(true)
+    rt.host.memory.register_class(blood_ark_bpvm.ClassDef.new("SrvNamedDino_C", .Some("PrimalDinoCharacter")))
+    rt.host.memory.register_class(blood_ark_bpvm.ClassDef.new("SrvNamedBuff_C", .Some("PrimalBuff")))
+
+    // Reordered params (OutCount, Scale, Base) -> OutCount = Base, return Scale
+    let c_syms = blood_ark_bpvm.CompileSymbols.empty()
+    c_syms.syms.insert(1i32, blood_ark_bpvm.SymbolRef.named("OutCount"))
+    c_syms.syms.insert(2i32, blood_ark_bpvm.SymbolRef.named("Base"))
+    c_syms.syms.insert(3i32, blood_ark_bpvm.SymbolRef.named("Scale"))
+    let c_let = blood_ark_bpvm.RawExpr {
+        token: blood_ark_bpvm.OP_LET,
+        args: [
+            .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_LOCAL_OUT_VARIABLE, args: [.Obj(1i32)] })),
+            .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+        ],
+    }
+    let c_ret = blood_ark_bpvm.RawExpr {
+        token: blood_ark_bpvm.OP_RETURN,
+        args: [.Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_LOCAL_VARIABLE, args: [.Obj(3i32)] }))],
+    }
+    let c_fn = blood_ark_bpvm.compile_raw_script(
+        "OnServerHook",
+        "SrvNamedDino_C",
+        0u32,
+        [
+            blood_ark_bpvm.ParamDesc.new("OutCount", "IntProperty", blood_ark_bpvm.CPF_PARM | blood_ark_bpvm.CPF_OUT_PARM),
+            blood_ark_bpvm.ParamDesc.new("Scale", "FloatProperty", blood_ark_bpvm.CPF_PARM),
+            blood_ark_bpvm.ParamDesc.new("Base", "IntProperty", blood_ark_bpvm.CPF_PARM),
+            blood_ark_bpvm.ParamDesc.new("ReturnValue", "FloatProperty", blood_ark_bpvm.CPF_PARM | blood_ark_bpvm.CPF_OUT_PARM | blood_ark_bpvm.CPF_RETURN_PARM),
+        ],
+        [],
+        blood_ark_bpvm.RawScript { memory_size: (blood_ark_bpvm.calc_raw_expr_mem_size(c_let) + blood_ark_bpvm.calc_raw_expr_mem_size(c_ret)).to_i32(), exprs: [move c_let, move c_ret] },
+        c_syms,
+    )
+    let _ = rt.host.memory.add_blueprint_function("SrvNamedDino_C", move c_fn)
+
+    // BuffTickServer(DeltaTime) stores DeltaTime on self.SeenDt
+    let b_syms = blood_ark_bpvm.CompileSymbols.empty()
+    b_syms.syms.insert(1i32, blood_ark_bpvm.SymbolRef.named("SeenDt"))
+    b_syms.syms.insert(2i32, blood_ark_bpvm.SymbolRef.named("DeltaTime"))
+    let b_let = blood_ark_bpvm.RawExpr {
+        token: blood_ark_bpvm.OP_LET,
+        args: [
+            .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] })),
+            .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+        ],
+    }
+    let b_fn = blood_ark_bpvm.compile_raw_script(
+        "BuffTickServer",
+        "SrvNamedBuff_C",
+        0u32,
+        [blood_ark_bpvm.ParamDesc.new("DeltaTime", "FloatProperty", blood_ark_bpvm.CPF_PARM)],
+        [],
+        blood_ark_bpvm.RawScript { memory_size: blood_ark_bpvm.calc_raw_expr_mem_size(b_let).to_i32(), exprs: [move b_let] },
+        b_syms,
+    )
+    let _ = rt.host.memory.add_blueprint_function("SrvNamedBuff_C", move b_fn)
+
+    let actors = spawn_dino_herd(2u64)
+    actors.max_health[0] = 500.0f32
+    actors.health[0] = 500.0f32
+    let dino = rt.spawn_bp_actor("SrvNamedDino_C", Vec3.new(actors.px[0], actors.py[0], actors.pz[0]), .Some(0u64))
+    let buff = rt.spawn_bp_actor("SrvNamedBuff_C", Vec3.zero(), .None)
+
+    // 1. Named-input dispatch preserves out_param + return_value
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("Base", .Int(77i32))
+    inputs.set("Scale", .Float(1.75f32))
+    let facts = blood_ark_bpvm.BpEventFacts.server(0.033f32, 0.0f64)
+    let .Some(out) = rt.dispatch_named_event(dino, blood_ark_bpvm.BpEventSchema.named("OnServerHook"), inputs, facts)? else { assert false; return }
+    assert out.return_value == .Float(1.75f32)
+    assert out.out_param("OutCount") == .Some(.Int(77i32))
+
+    // 2. Missing override returns .None cleanly
+    assert rt.dispatch_named_event(dino, blood_ark_bpvm.BpEventSchema.named("NoSuchEvent"), blood_ark_bpvm.BpInputs.new(), facts)? is .None
+
+    // 3. dispatch_buff_tick passes real server dt (0.125f32)
+    let _ = rt.dispatch_buff_tick(buff, dino, 0.125f32, mut actors, .Some(0u64))?
+    assert rt.host.held(buff, "SeenDt") == .Float(0.125f32)
+
+    // 4. dispatch_damage routes through deal_blow and updates actors.health[0] once
+    let dealt = rt.dispatch_damage(dino, 120.0f32, "DamageType", .None, .None, mut actors, .Some(0u64))
+    assert f32_abs(dealt - 120.0f32) < 0.01f32
+    assert f32_abs(actors.health[0] - 380.0f32) < 0.01f32
+}

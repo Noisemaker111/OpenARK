@@ -1,0 +1,176 @@
+namespace blood_ark_bpvm
+
+/// Builds a Blueprint function that reads two named params (`Scale`, `Base`), writes an out param
+/// (`OutTotal = Base`), and returns `Scale` (verifying named binding + out-param + return value).
+priv fn build_named_out_fn(class_name: str, func_name: str, reverse_order: bool) -> CompiledFunction {
+    let table = CompileSymbols.empty()
+    table.syms.insert(1i32, SymbolRef.named("OutTotal"))
+    table.syms.insert(2i32, SymbolRef.named("Base"))
+    table.syms.insert(3i32, SymbolRef.named("Scale"))
+    // OutTotal = Base; return Scale
+    let let_out = RawExpr {
+        token: OP_LET,
+        args: [
+            .Expr(Box.new(RawExpr { token: OP_LOCAL_OUT_VARIABLE, args: [.Obj(1i32)] })),
+            .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+        ],
+    }
+    let ret_expr = RawExpr {
+        token: OP_RETURN,
+        args: [.Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(3i32)] }))],
+    }
+    let mem = calc_raw_expr_mem_size(let_out) + calc_raw_expr_mem_size(ret_expr)
+    let code = RawScript { memory_size: mem.to_i32(), exprs: [move let_out, move ret_expr] }
+    let params: Vec<ParamDesc> = if reverse_order {
+        [
+            ParamDesc.new("OutTotal", "IntProperty", CPF_PARM | CPF_OUT_PARM),
+            ParamDesc.new("Scale", "FloatProperty", CPF_PARM),
+            ParamDesc.new("Base", "IntProperty", CPF_PARM),
+            ParamDesc.new("ReturnValue", "FloatProperty", CPF_PARM | CPF_OUT_PARM | CPF_RETURN_PARM),
+        ]
+    } else {
+        [
+            ParamDesc.new("Base", "IntProperty", CPF_PARM),
+            ParamDesc.new("Scale", "FloatProperty", CPF_PARM),
+            ParamDesc.new("OutTotal", "IntProperty", CPF_PARM | CPF_OUT_PARM),
+            ParamDesc.new("ReturnValue", "FloatProperty", CPF_PARM | CPF_OUT_PARM | CPF_RETURN_PARM),
+        ]
+    }
+    compile_raw_script(func_name, class_name, 0u32, params, [], code, table)
+}
+
+test "bind_event binds by name against most-derived ParamDesc without positional shifting" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("BaseActor_C", .Some("Actor")))
+    host.memory.register_class(ClassDef.new("ChildActor_C", .Some("BaseActor_C")))
+    let _ = host.memory.add_blueprint_function("BaseActor_C", build_named_out_fn("BaseActor_C", "OnCustomCalc", false))
+    let _ = host.memory.add_blueprint_function("ChildActor_C", build_named_out_fn("ChildActor_C", "OnCustomCalc", true))
+
+    let obj = host.spawn_actor_at("ChildActor_C", Vec3.zero(), .None)
+    let inputs = BpInputs.new()
+    inputs.set("Base", .Int(42i32))
+    inputs.set("Scale", .Float(2.5f32))
+    let schema = BpEventSchema.named("OnCustomCalc")
+    let facts = BpEventFacts.server(0.033f32, 1.0f64)
+
+    let .Some(call) = bind_event(host, obj, schema, inputs, facts)? else { assert false; return }
+    // ChildActor_C declares (OutTotal, Scale, Base) — args must match ChildActor_C's ParamDesc order!
+    assert call.args.len() == 3u64
+    assert call.args[0] == .Int(0i32)
+    assert call.args[1] == .Float(2.5f32)
+    assert call.args[2] == .Int(42i32)
+
+    let cr = Vm.new().call_by_name_native(mut host, call.object, call.event_name, mut call.args)?
+    let out = finish(call, cr)
+    assert out.return_value == .Float(2.5f32)
+    assert out.out_param("OutTotal") == .Some(.Int(42i32))
+}
+
+test "bind_event distinguishes no override from missing required input and type mismatch" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("StrictActor_C", .Some("Actor")))
+    let _ = host.memory.add_blueprint_function("StrictActor_C", build_named_out_fn("StrictActor_C", "OnCustomCalc", false))
+    let obj = host.spawn_actor_at("StrictActor_C", Vec3.zero(), .None)
+    let facts = BpEventFacts.server(0.016f32, 0.0f64)
+
+    // 1. No override -> .None cleanly (not an error)
+    let no_ov = bind_event(host, obj, BpEventSchema.named("UnimplementedEvent"), BpInputs.new(), facts)?
+    assert no_ov is .None
+
+    // 2. Missing required input -> BpEventError.MissingRequiredInput (never silently zero-defaulted)
+    let partial = BpInputs.new()
+    partial.set("Base", .Int(10i32))
+    let missing_err: Result<Option<BpCall>, BpEventError> = try {
+        .Ok(bind_event(host, obj, BpEventSchema.named("OnCustomCalc"), partial, facts)?)
+    } catch { e => .Err(e) }
+    assert missing_err is .Err(.MissingRequiredInput { param_name, .. }) && param_name == "Scale"
+
+    // 3. Type mismatch -> BpEventError.TypeMismatch
+    let wrong = BpInputs.new()
+    wrong.set("Base", .Bool(true))
+    wrong.set("Scale", .Float(1.0f32))
+    let type_err: Result<Option<BpCall>, BpEventError> = try {
+        .Ok(bind_event(host, obj, BpEventSchema.named("OnCustomCalc"), wrong, facts)?)
+    } catch { e => .Err(e) }
+    assert type_err is .Err(.TypeMismatch { param_name, .. }) && param_name == "Base"
+
+    // 4. Invalid object -> BpEventError.InvalidObject
+    let bad_obj = ObjectId { id: 999_999u64 }
+    let inv_err: Result<Option<BpCall>, BpEventError> = try {
+        .Ok(bind_event(host, bad_obj, BpEventSchema.named("OnCustomCalc"), BpInputs.new(), facts)?)
+    } catch { e => .Err(e) }
+    assert inv_err is .Err(.InvalidObject { .. })
+}
+
+test "BpRuntimeSession dispatch_tick, dispatch_damage, and dispatch_buff_event use real host operations and real dt" {
+    provide { BpAotBridge, std.sys.Host } {
+        let sess = BpRuntimeSession.new(".bp-aot-test")
+        defer sess.close()
+        sess.host.memory.register_class(ClassDef.new("TickRec_C", .Some("PrimalDinoCharacter")))
+        sess.host.memory.register_class(ClassDef.new("BuffRec_C", .Some("PrimalBuff")))
+
+        // ReceiveTick(DeltaSeconds) -> stores DeltaSeconds on self.LastDt
+        let t_syms = CompileSymbols.empty()
+        t_syms.syms.insert(1i32, SymbolRef.named("LastDt"))
+        t_syms.syms.insert(2i32, SymbolRef.named("DeltaSeconds"))
+        let t_assign = RawExpr {
+            token: OP_LET,
+            args: [
+                .Expr(Box.new(RawExpr { token: OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] })),
+                .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+            ],
+        }
+        let t_fn = compile_raw_script(
+            "ReceiveTick",
+            "TickRec_C",
+            0u32,
+            [ParamDesc.new("DeltaSeconds", "FloatProperty", CPF_PARM)],
+            [],
+            RawScript { memory_size: calc_raw_expr_mem_size(t_assign).to_i32(), exprs: [move t_assign] },
+            t_syms,
+        )
+        let _ = sess.host.memory.add_blueprint_function("TickRec_C", move t_fn)
+
+        // BuffTickServer(DeltaTime) -> stores DeltaTime on self.SeenBuffDt
+        let b_syms = CompileSymbols.empty()
+        b_syms.syms.insert(1i32, SymbolRef.named("SeenBuffDt"))
+        b_syms.syms.insert(2i32, SymbolRef.named("DeltaTime"))
+        let b_assign = RawExpr {
+            token: OP_LET,
+            args: [
+                .Expr(Box.new(RawExpr { token: OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] })),
+                .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+            ],
+        }
+        let b_fn = compile_raw_script(
+            "BuffTickServer",
+            "BuffRec_C",
+            0u32,
+            [ParamDesc.new("DeltaTime", "FloatProperty", CPF_PARM)],
+            [],
+            RawScript { memory_size: calc_raw_expr_mem_size(b_assign).to_i32(), exprs: [move b_assign] },
+            b_syms,
+        )
+        let _ = sess.host.memory.add_blueprint_function("BuffRec_C", move b_fn)
+
+        let dino = sess.spawn_blueprint_actor("TickRec_C", Vec3.new(100.0f32, 0.0f32, 0.0f32), Rotator.zero())?
+        let buff = sess.host.spawn_actor_at("BuffRec_C", Vec3.zero(), .Some(dino))
+
+        // Verify real dt (0.125f32) propagates through dispatch_tick and dispatch_buff_event
+        assert sess.dispatch_tick(dino, 0.125f32)? is .Some(_)
+        assert sess.host.held(dino, "LastDt") == .Float(0.125f32)
+
+        assert sess.dispatch_buff_event(buff, dino, "BuffTickServer", 0.25f32)? is .Some(_)
+        assert sess.host.held(buff, "SeenBuffDt") == .Float(0.25f32)
+
+        // Verify dispatch_damage routes through deal_blow and reduces health
+        let pc = sess.host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+        let dealt = sess.dispatch_damage(dino, 75.0f32, "DamageType", .Some(pc), .Some(pc))?
+        assert std.f32.abs(dealt - 75.0f32) < 0.01f32
+        let hp = match sess.host.statuses.get_view(dino.id) {
+            .Some(st) => st.current_values[STAT_HEALTH]
+            .None => 0.0f32
+        }
+        assert std.f32.abs(hp - 1025.0f32) < 0.01f32
+    }
+}
