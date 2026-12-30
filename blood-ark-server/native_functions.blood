@@ -634,12 +634,10 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalDinoAIController::",
         "APrimalDinoCharacter::",
         "APrimalProjectileNetGun::",
-        "APrimalRaft::",
         "APrimalShip::",
         "APrimalStructure::",
         "APrimalStructureBearTrap::",
         "APrimalStructureDoor::",
-        "APrimalStructureElevatorPlatform::",
         "APrimalStructureElevatorTrack::",
         "APrimalStructureExplosive::",
         "APrimalStructureItemContainer::",
@@ -677,12 +675,9 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UCharacterMovementComponent::",
         "UCheatManager::",
         "UChildConnection::",
-        "UHexagonTradableOption::",
         "UInstancedStaticMeshComponent::",
         "UPaintingStreamingComponent::",
         "UPawnAction_BlueprintBase::",
-        "UPrimalAIState::",
-        "UPrimalAbility::",
         "UPrimalCharacterStatusComponent::",
         "UPrimalInventoryComponent::",
         "UPrimalItem::",
@@ -705,31 +700,4 @@ pub fn is_server_wired_native(function: str) -> bool {
 pub fn answer_server_native_frame(function: str, frame: str) -> Option<str> {
     if !is_server_wired_native(function) { return .None }
     blood_ark_server_functions.answer(function, frame)
-}
-
-/// Evaluates whether an elevator platform has reached its max weight via `APrimalStructureElevatorPlatform::HasReachedMaxWeight`.
-pub fn native_elevator_has_reached_max_weight(max_weight: f32, current_weight: f32) -> Option<bool> {
-    let frame = "member|.MaxCarryWeight=${frame_f32(max_weight)}|.CurrentLiftedWeight=${frame_f32(current_weight)}"
-    match answer_server_native_frame("APrimalStructureElevatorPlatform::HasReachedMaxWeight", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
-}
-
-/// Evaluates whether an elevator platform can be activated via `APrimalStructureElevatorPlatform::CanBeActivated`.
-pub fn native_elevator_can_be_activated(max_weight: f32, current_weight: f32) -> Option<bool> {
-    let frame = "member|.MaxCarryWeight=${frame_f32(max_weight)}|.CurrentLiftedWeight=${frame_f32(current_weight)}"
-    match answer_server_native_frame("APrimalStructureElevatorPlatform::CanBeActivated", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
-}
-
-/// Evaluates whether a native AI state may be entered via `UPrimalAIState::CanUseState`.
-pub fn native_ai_state_can_use(use_bp_can_use: bool) -> Option<bool> {
-    let frame = "member|.bBPCanUseState=${if use_bp_can_use { "T" } else { "F" }}"
-    match answer_server_native_frame("UPrimalAIState::CanUseState", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
 }

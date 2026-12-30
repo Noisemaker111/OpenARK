@@ -453,23 +453,3 @@ test "item, egg, AI controller, and grappled buff generated queries dispatch on 
     assert (h_off ?? "").starts_with(frame_f32(150.0f32))
     assert (r_off ?? "").starts_with(frame_f32(175.0f32))
 }
-
-test "hexagon, elevator, raft, ability, and AI state generated queries dispatch on wired paths" {
-    assert is_server_wired_native("APrimalRaft::AllowExtendedCraftingFunctionality")
-    assert is_server_wired_native("APrimalStructureElevatorPlatform::HasReachedMaxWeight")
-    assert is_server_wired_native("APrimalStructureElevatorPlatform::CanBeActivated")
-    assert is_server_wired_native("UHexagonTradableOption::GetItemCost")
-    assert is_server_wired_native("UHexagonTradableOption::AllowedToBePurchased")
-    assert is_server_wired_native("UPrimalAIState::CanUseState")
-    assert is_server_wired_native("UPrimalAbility::GetCooldownDuration")
-
-    assert (native_hexagon_item_cost(250i32, false) ?? "").starts_with("250")
-    assert native_hexagon_allowed_to_purchase(false) == .Some(true)
-
-    assert native_elevator_has_reached_max_weight(1000.0f32, 1200.0f32) == .Some(true)
-    assert native_elevator_has_reached_max_weight(1000.0f32, 500.0f32) == .Some(false)
-    assert native_elevator_can_be_activated(1000.0f32, 500.0f32) == .Some(true)
-    assert native_elevator_can_be_activated(1000.0f32, 1200.0f32) == .Some(false)
-
-    assert native_ai_state_can_use(false) == .Some(true)
-}
