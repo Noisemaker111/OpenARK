@@ -127,7 +127,15 @@ pub fn project_target_screen_pos(cam: Camera, target_world: math.Vec3, width: u3
     cam.world_to_pixel(target_world, width, height)
 }
 
+/// Returns `true` when the player's replicated status reports death.
+/// @derived AShooterCharacter::IsDead (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn player_is_dead_status(st: ReplicatedPlayerStatus) -> bool {
+    st.is_dead || (st.received_subobject && st.max_health > 1.0f32 && st.current_health <= 0.0f32)
+}
+
 /// Updates `umg_hud.hud_state.target` from the live replicated actor & structure maps and marks HUD dirty on change.
+/// Preserves the death/respawn prompt while the player is dead.
 /// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
 pub fn sync_hud_combat_target(
     live_sess_opt: Option<LiveUdpSession>,
@@ -140,6 +148,7 @@ pub fn sync_hud_combat_target(
         if umg_hud.hud_state.combat_fb.step(ls.actors, ls.player_status.current_health, 0.01666667f32) {
             inv_ui_dirty = true
         }
+        if player_is_dead_status(ls.player_status) { return }
         let ox = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x - eye.x * 100.0f32 } else { 0.0f32 }
         let oy = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y - eye.z * 100.0f32 } else { 0.0f32 }
         let oz = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_z - eye.y * 100.0f32 } else { 0.0f32 }
@@ -317,8 +326,7 @@ pub fn step_live_death_respawn(
     mut respawn_region_idx: i32,
     mut inv_ui_dirty: bool,
 ) needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } {
-    let player_dead = sess.player_status.is_dead
-        || (sess.player_status.received_subobject && sess.player_status.max_health > 1.0f32 && sess.player_status.current_health <= 0.0f32)
+    let player_dead = player_is_dead_status(sess.player_status)
     if player_dead && !was_player_dead {
         was_player_dead = true
         prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
@@ -503,4 +511,82 @@ test "find_aimed_live_dino detects injured and knocked-out dinos in forward cone
     assert hit.active && hit.species_label == "Rex" && hit.is_hurt && hit.is_knocked_out
     let miss = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 3.14159f32)
     assert !miss.active
+}
+
+/// Radial selector HUD state backed directly by lifted `ShooterGame.exe` `AShooterHUD`
+/// radial selector query and dismiss functions (`blood_ark_functions`).
+/// @derived ShooterGame.exe AShooterHUD::IsUsingRadialSelector
+pub struct HudRadialState {
+    pub raw: blood_ark_functions.AShooterHUD
+}
+
+pub fn HudRadialState.new() -> HudRadialState {
+    HudRadialState {
+        raw: blood_ark_functions.AShooterHUD {
+            current_radial_selector: 0u64,
+            whistle_radial_selector: 1u64,
+            emote_radial_selector: 2u64,
+            inventory_radial_selector: 3u64,
+            multi_use_radial_selector: 4u64,
+            player_action_radial_selector: 5u64,
+            custom_radial_selector: 6u64,
+        },
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_open(r: HudRadialState) -> bool { r.raw.is_using_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_whistle(r: HudRadialState) -> bool { r.raw.is_using_whistle_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_emote(r: HudRadialState) -> bool { r.raw.is_using_emote_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_inventory(r: HudRadialState) -> bool { r.raw.is_using_inventory_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_multi_use(r: HudRadialState) -> bool { r.raw.is_using_multi_use_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_player_action(r: HudRadialState) -> bool { r.raw.is_using_player_action_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.is_custom(r: HudRadialState) -> bool { r.raw.is_using_custom_wheel_radial_selector() }
+
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.open_whistle(mut r: HudRadialState) { r.raw.current_radial_selector = r.raw.whistle_radial_selector }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.open_emote(mut r: HudRadialState) { r.raw.current_radial_selector = r.raw.emote_radial_selector }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.open_inventory(mut r: HudRadialState) { r.raw.current_radial_selector = r.raw.inventory_radial_selector }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.open_player_action(mut r: HudRadialState) { r.raw.current_radial_selector = r.raw.player_action_radial_selector }
+
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.end_whistle(mut r: HudRadialState) { r.raw.end_whistle_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.end_emote(mut r: HudRadialState) { r.raw.end_emote_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.end_inventory(mut r: HudRadialState) { r.raw.end_inventory_radial_selector() }
+@budget(max_heap_allocs: 0)
+pub fn HudRadialState.end_player_action(mut r: HudRadialState) { r.raw.end_player_action_radial_selector() }
+
+test "HudRadialState delegates to lifted AShooterHUD radial selector state machine and player_is_dead_status" {
+    let rad = HudRadialState.new()
+    assert !rad.is_open()
+    rad.open_whistle()
+    assert rad.is_open() && rad.is_whistle() && !rad.is_emote() && !rad.is_inventory()
+    rad.end_emote()
+    assert rad.is_whistle() // ending a different wheel must not close whistle
+    rad.end_whistle()
+    assert !rad.is_open()
+
+    rad.open_inventory()
+    assert rad.is_inventory() && !rad.is_player_action()
+    rad.end_inventory()
+    assert !rad.is_open()
+
+    let alive = ReplicatedPlayerStatus.default_empty()
+    alive.received_subobject = true
+    alive.max_health = 100.0f32
+    alive.current_health = 25.0f32
+    assert !player_is_dead_status(alive)
+    alive.current_health = 0.0f32
+    assert player_is_dead_status(alive)
 }
