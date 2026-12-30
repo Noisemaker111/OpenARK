@@ -1585,11 +1585,12 @@ pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: 
     let hism_ok = hism_allow_threaded_dynamic_get(true) && hism_has_subprimitive_occlusion(1i32)
     let half = if hism_ok && ism_rad > 4.0f32 { ism_rad } else { 36.0f32 }
     let sun = sun_dir_in.normalize_or_zero()
-    let dir = if sun.x * sun.x + sun.y * sun.y + sun.z * sun.z > 1.0e-5f32 {
+    let dir_raw = if sun.x * sun.x + sun.y * sun.y + sun.z * sun.z > 1.0e-5f32 {
         sun
     } else {
         light_component_direction(0.0f32, 0.0f32, 0.0f32, 1.0f32).normalize_or_zero()
     }
+    let dir = rotation_matrix_x_axis(dir_raw.x, dir_raw.y, dir_raw.z).normalize_or_zero()
     let fwd_raw = cam.target.sub(cam.position)
     let fwd_xz = math.Vec3.new(fwd_raw.x, 0.0f32, fwd_raw.z).normalize_or_zero()
     let focus = math.Vec3.new(
@@ -1642,7 +1643,8 @@ priv fn write_mat4_le(mut out: [u8], at: u64, m: math.Mat4) {
 /// with zero heap allocations.
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: EnvironmentFx, mut out: [u8]) {
-    if out.len() < UNIFORM_BYTES {
+    let (u_words, _) = raw_index_buffer_view_count(out.len().to_i32(), true)
+    if out.len() < UNIFORM_BYTES || u_words <= 0i32 {
         return
     }
     let vp = cam.view_proj_matrix()
@@ -1685,7 +1687,8 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     // sun_color (rgb) + shadow_strength (a)
     let df_pen = default_material_df_penumbra_scale(sky.shadow_strength)
     let dyn_sh = light_should_per_object_shadow_dynamic(true, false)
-    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(df_pen > 0.0f32 && dyn_sh, df_pen, cam.z_far)
+    let (def_occ, _, _) = light_default_shaft_occlusion()
+    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion((df_pen > 0.0f32 && dyn_sh) || def_occ, df_pen, cam.z_far)
     write_f32_le(mut out, 256u64, sky.sun_r)
     write_f32_le(mut out, 260u64, sky.sun_g)
     write_f32_le(mut out, 264u64, sky.sun_b)
