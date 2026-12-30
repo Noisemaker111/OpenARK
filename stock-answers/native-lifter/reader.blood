@@ -808,14 +808,14 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
                 let rsi = s.get_reg(mut r.arena, REG_RSI)
                 args.push(rsi)
                 args.push(total_sym)
-                s.calls.push(CallRecord { name: ">memcpy", args: args })
+                s.calls.push(CallRecord.simple(">memcpy", args))
                 let new_rsi = r.arena.add(rsi, total_sym)
                 s.set_reg(mut r.arena, REG_RSI, new_rsi)
             } else {
                 let fill_v = s.get_reg(mut r.arena, REG_AL)
                 args.push(fill_v)
                 args.push(total_sym)
-                s.calls.push(CallRecord { name: ">memset", args: args })
+                s.calls.push(CallRecord.simple(">memset", args))
             }
             let new_rdi = r.arena.add(rdi, total_sym)
             let z64 = r.arena.const_u64(0u64, 64u32)
@@ -1578,7 +1578,7 @@ pub fn SymReader.handle_allocator(mut r: SymReader, op: str, full_name: str, mut
         s.set_reg(mut r.arena, REG_RAX, ptr)
         let args = Vec.new<u32>()
         args.push(sz_node)
-        s.calls.push(CallRecord { name: ">${full_name}", args: args })
+        s.calls.push(CallRecord.simple(">${full_name}", args))
         return
     }
     if op == "Free" {
@@ -1591,7 +1591,7 @@ pub fn SymReader.handle_allocator(mut r: SymReader, op: str, full_name: str, mut
         }
         let args = Vec.new<u32>()
         args.push(ptr)
-        s.calls.push(CallRecord { name: ">${full_name}", args: args })
+        s.calls.push(CallRecord.simple(">${full_name}", args))
         return
     }
     if op == "Realloc" {
@@ -1641,7 +1641,7 @@ pub fn SymReader.handle_allocator(mut r: SymReader, op: str, full_name: str, mut
         let args = Vec.new<u32>()
         args.push(old_ptr)
         args.push(new_sz)
-        s.calls.push(CallRecord { name: ">${full_name}", args: args })
+        s.calls.push(CallRecord.simple(">${full_name}", args))
         return
     }
     fail .NotPlain { reason: "unknown allocator op ${op}" }
@@ -1826,7 +1826,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
         args.push(s.get_reg(mut r.arena, REG_R8))
-        s.calls.push(CallRecord { name: ">${cname}", args: args })
+        s.calls.push(CallRecord.simple(">${cname}", args))
         return true
     }
     if cname == "FName::FName" || cname == "FName::Init" {
@@ -1872,7 +1872,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
-        s.calls.push(CallRecord { name: ">${cname}", args: args })
+        s.calls.push(CallRecord.simple(">${cname}", args))
         let reg_f = r.arena.registered(REG_FUNCTION, "UFunction")
         s.set_reg(mut r.arena, REG_RAX, reg_f)
         return true
@@ -1945,7 +1945,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(dst)
         args.push(src)
         args.push(len_n)
-        s.calls.push(CallRecord { name: ">${cname}", args: args })
+        s.calls.push(CallRecord.simple(">${cname}", args))
         s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
@@ -1970,7 +1970,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(dst)
         args.push(fill_b)
         args.push(len_n)
-        s.calls.push(CallRecord { name: ">${cname}", args: args })
+        s.calls.push(CallRecord.simple(">${cname}", args))
         s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
@@ -2083,6 +2083,52 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     let callee_cfg = build_cfg(callee_code.view_of(), target_va) catch {
         _ => fail .NotPlain { reason: "cannot decode callee ${cname}" }
     }
+    // Record side-effecting call trace (matching Python `Reader` / `native-actions.tsv`)
+    let is_folded_many = match syms.rva_names.lookup(rva) {
+        .Some(rn) => rn.len() > 2u64
+        .None => false
+    }
+    let c_args = Vec.new<u32>()
+    let c_kinds = Vec.new<str>()
+    if !is_folded_many {
+        let c_sig = parse_msvc_sig(entry.mangled.clone(), entry.name.contains("::"))
+        let slot_base: u64 = if c_sig.is_member {
+            c_args.push(s.get_reg(mut r.arena, REG_RCX))
+            c_kinds.push("thing")
+            1u64
+        } else { 0u64 }
+        let pi = 0u64
+        while pi < c_sig.param_kinds.len() && slot_base + pi < 4u64 {
+            let pk = c_sig.param_kinds[pi].clone()
+            let is_ptr = pi < c_sig.param_is_ptr.len() && c_sig.param_is_ptr[pi]
+            let pcls = if pi < c_sig.param_classes.len() { c_sig.param_classes[pi].clone() } else { "" }
+            let slot_i = slot_base + pi
+            if pk == "f32" || pk == "f64" {
+                let xv = s.get_reg(mut r.arena, REG_XMM0 + slot_i.to_u8())
+                c_args.push(r.arena.ext(xv, 0u32, if pk == "f32" { 32u32 } else { 64u32 }))
+                c_kinds.push(pk)
+            } else {
+                let reg_id: u8 = if slot_i == 0u64 { REG_RCX } else if slot_i == 1u64 { REG_RDX } else if slot_i == 2u64 { REG_R8 } else { REG_R9 }
+                let rv = s.get_reg(mut r.arena, reg_id)
+                if pk == "bool" {
+                    c_args.push(r.arena.ext(rv, 0u32, 1u32))
+                    c_kinds.push("bool")
+                } else if is_ptr {
+                    c_args.push(rv)
+                    c_kinds.push("thing")
+                } else if pcls == "FName" {
+                    c_args.push(rv)
+                    c_kinds.push("name")
+                } else {
+                    c_args.push(rv)
+                    c_kinds.push(pk)
+                }
+            }
+            pi += 1u64
+        }
+    }
+    let disp_name = syms.call_display_name(rva, cname.clone())
+    s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp_name}", args: c_args, arg_kinds: c_kinds })
     // Simulate Windows x64 `call`: decrement rsp by 8 for return slot
     let saved_rsp = s.get_reg(mut r.arena, REG_RSP)
     let m8 = r.arena.const_i64(-8i64, 64u32)
@@ -2266,13 +2312,14 @@ pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolT
             let arg0_sym = r.arena.intern_sym("arg0")
             r.base_kinds.insert(arg0_sym, r.this_class.clone())
         }
-        // Register pointer parameter classes from MSVC signature (`arg1..arg7`, or `arg0..arg7` for static/free functions)
+        // Register pointer and >8-byte by-value struct parameter classes from MSVC signature (Windows x64 ABI passes structs >8B by hidden pointer)
         let base_slot: u64 = if sig.is_member { 1u64 } else { 0u64 }
         let pi = 0u64
         while pi < sig.param_classes.len() && base_slot + pi < 8u64 {
-            if sig.param_is_ptr[pi] {
-                let pcls = strip_cv(sig.param_classes[pi].clone())
-                if !pcls.is_empty() && pcls != "void" {
+            let pcls = strip_cv(sig.param_classes[pi].clone())
+            if !pcls.is_empty() && pcls != "void" {
+                let is_indirect = sig.param_is_ptr[pi] || (pl.size_of(pcls.clone()) catch { _ => 0u32 }) > 8u32
+                if is_indirect {
                     let psym = r.arena.intern_sym("arg${base_slot + pi}")
                     r.base_kinds.insert(psym, pcls)
                 }

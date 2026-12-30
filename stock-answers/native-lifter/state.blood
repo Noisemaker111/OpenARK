@@ -35,8 +35,24 @@ pub struct AllocInfo {
 }
 
 pub struct CallRecord {
+    pub cond: u32
     pub name: str
     pub args: Vec<u32>
+    pub arg_kinds: Vec<str>
+}
+
+pub fn CallRecord.simple(name: str, args: Vec<u32>) -> CallRecord {
+    CallRecord { cond: NODE_ONE, name: name.clone(), args: args.clone(), arg_kinds: Vec.new<str>() }
+}
+
+fn call_records_equal(a: CallRecord, b: CallRecord) -> bool {
+    if a.cond != b.cond || a.name != b.name || a.args.len() != b.args.len() { return false }
+    let i = 0u64
+    while i < a.args.len() {
+        if a.args[i] != b.args[i] { return false }
+        i += 1u64
+    }
+    true
 }
 
 /// Symbolic execution state at a program point (mirrors `native_meaning.py`'s `State`).
@@ -417,6 +433,30 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
         let fx = fitems[fki]
         if b.facts.contains(fx) { let _ = out.facts.insert(fx) }
         fki += 1u64
+    }
+
+    // Side-effecting call traces: preserve common prefix unconditionally, guard diverging calls with `cond` / `!cond`
+    let pref = 0u64
+    while pref < a.calls.len() && pref < b.calls.len() && call_records_equal(a.calls[pref].clone(), b.calls[pref].clone()) {
+        out.calls.push(a.calls[pref].clone())
+        pref += 1u64
+    }
+    let ci_a = pref
+    while ci_a < a.calls.len() {
+        let rec = a.calls[ci_a].clone()
+        rec.cond = arena.both(cond, rec.cond)
+        out.calls.push(rec)
+        ci_a += 1u64
+    }
+    if pref < b.calls.len() {
+        let ncond = arena.no(cond)
+        let ci_b = pref
+        while ci_b < b.calls.len() {
+            let rec = b.calls[ci_b].clone()
+            rec.cond = arena.both(ncond, rec.cond)
+            out.calls.push(rec)
+            ci_b += 1u64
+        }
     }
     out
 }

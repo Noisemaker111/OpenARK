@@ -100,6 +100,13 @@ pub fn blood_kind_of(lf: LeafDef) -> str {
     lf.kind.clone()
 }
 
+/// Maps a `LeafDef.kind` to its `Frame` wire kind (`"thing"` for pointers, `"name"` for FName).
+fn frame_kind_of(lf: LeafDef) -> str {
+    if lf.kind == "obj" || lf.kind == "data" { return "thing" }
+    if lf.kind == "name" { return "name" }
+    blood_kind_of(lf)
+}
+
 fn normalize_ret_kind(rk: str) -> str {
     if rk == "void" || rk == "bool" || rk == "f32" || rk == "f64"
         || rk == "i8" || rk == "i16" || rk == "i32" || rk == "i64"
@@ -125,9 +132,77 @@ fn frame_write_stmt(kind: str, path: str, expr: str) -> str {
         "f.put([\"${path}\"], f.heard.f32(${expr}))"
     } else if kind == "f64" {
         "f.put([\"${path}\"], f.heard.f64(${expr}))"
+    } else if kind == "thing" {
+        "f.put([\"${path}\"], f.heard.thing(${expr}))"
+    } else if kind == "name" {
+        "f.put([\"${path}\"], f.heard.name(${expr}))"
     } else {
         "f.put([\"${path}\"], \"$${${expr}}\")"
     }
+}
+
+fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) -> Vec<str> {
+    let stmts = Vec.new<str>()
+    let ci = 0u64
+    while ci < calls.len() {
+        let rec = calls[ci].clone()
+        ci += 1u64
+        let fargs = Vec.new<str>()
+        let ai = 0u64
+        let args_ok = true
+        while ai < rec.args.len() {
+            let aid = rec.args[ai]
+            let ak = if ai < rec.arg_kinds.len() { rec.arg_kinds[ai].clone() } else { "u64" }
+            let a_opt: Option<str> = try {
+                let s = if ak == "thing" {
+                    let u = w.u(arena, aid)?
+                    if arena.is_const_any(aid) && arena.const_val(aid) >= 0x80000000u64 {
+                        "$${${u}}"
+                    } else {
+                        "$${heard.thing(${u})}"
+                    }
+                } else if ak == "name" {
+                    let u = w.u(arena, aid)?
+                    "$${heard.name(${u})}"
+                } else if ak == "f32" {
+                    let f = w.f(arena, aid)?
+                    "$${heard.f32(${f})}"
+                } else if ak == "f64" {
+                    let f = w.f(arena, aid)?
+                    "$${heard.f64(${f})}"
+                } else if ak == "bool" {
+                    let b = w.b(arena, aid)?
+                    "$${if ${b} { \"T\" } else { \"F\" }}"
+                } else {
+                    let u = w.u(arena, aid)?
+                    "$${${u}}"
+                }
+                .Some(s)
+            } catch { _ => .None }
+            match a_opt {
+                .Some(s) => fargs.push(s)
+                .None => { args_ok = false; break }
+            }
+            ai += 1u64
+        }
+        let arg_str = if args_ok { std.text.join(fargs, ",") } else { "" }
+        let safe_name = rec.name.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
+        let call_line = "heard.call(\"${safe_name}(${arg_str})\")"
+        if rec.cond == NODE_ONE {
+            stmts.push("    ${call_line}\n")
+        } else {
+            let c_opt: Option<str> = try { .Some(w.b(arena, rec.cond)?) } catch { _ => .None }
+            match c_opt {
+                .Some(cs) => {
+                    stmts.push("    if ${cs} {\n        ${call_line}\n    }\n")
+                }
+                .None => {
+                    stmts.push("    ${call_line}\n")
+                }
+            }
+        }
+    }
+    stmts
 }
 
 /// Emits a typed Blood method using resolved PDB `Places` leaves for `this` (`arg0`),
@@ -153,6 +228,7 @@ pub fn emit_typed_fn(
     let extra_params = Vec.new<(str, str)>() // (param_name, blood_type)
     let extra_seen = Set.new<str>()
     let extra_types = Map.new<str, str>()
+    let extra_reads = Map.new<str, Vec<(str, str, str)>>() // prefix -> (fname, frame_kind, cpp_path)
     let loop_vars = Vec.new<str>()
     let loop_var_seen = Set.new<str>()
 
@@ -204,6 +280,7 @@ pub fn emit_typed_fn(
                     let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64((lf.at / 8u32).to_u64())}" }
                     let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
                     let fkind = blood_kind_of(lf.clone())
+                    let frkind = frame_kind_of(lf.clone())
                     let obj_name = arena.sym_str(lm.obj_sym)
                     let prefix = if obj_name == "arg0" {
                         "this"
@@ -222,7 +299,7 @@ pub fn emit_typed_fn(
                         }
                         if !read_seen.contains(fname.clone()) {
                             let _ = read_seen.insert(fname.clone())
-                            read_fields.push((fname, fkind, "this${raw_p}"))
+                            read_fields.push((fname, frkind, "this${raw_p}"))
                         }
                     } else if !lm.obj_class.is_empty() {
                         let sub_bclass = mp.register_type(lm.obj_class.clone())
@@ -233,21 +310,54 @@ pub fn emit_typed_fn(
                         }
                         w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
                         w.leaf_kinds.insert(leaf_id, fkind.clone())
-                        let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
-                        let has_sf = false
-                        let sfi = 0u64
-                        while sfi < sub_fields.len() {
-                            if sub_fields[sfi].name == fname { has_sf = true; break }
-                            sfi += 1u64
-                        }
-                        if !has_sf {
-                            sub_fields.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
-                            mp.fields.insert(sub_bclass.clone(), sub_fields)
+                        if sub_bclass == bclass {
+                            if !seen_names.contains(fname.clone()) {
+                                let _ = seen_names.insert(fname.clone())
+                                existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                            }
+                        } else {
+                            let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
+                            let has_sf = false
+                            let sfi = 0u64
+                            while sfi < sub_fields.len() {
+                                if sub_fields[sfi].name == fname { has_sf = true; break }
+                                sfi += 1u64
+                            }
+                            if !has_sf {
+                                sub_fields.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                                mp.fields.insert(sub_bclass.clone(), sub_fields)
+                            }
                         }
                         if !extra_seen.contains(prefix.clone()) {
                             let _ = extra_seen.insert(prefix.clone())
                             extra_types.insert(prefix.clone(), sub_bclass.clone())
-                            extra_params.push((prefix, sub_bclass))
+                            extra_params.push((prefix.clone(), sub_bclass))
+                        }
+                        // Record Frame path for sub-object parameter initialization (e.g. `arg1_obj` -> `arg0.Pitch` / `arg0*.ObjectFlags`)
+                        let sub_cpp_root = if obj_name == "arg1" && sig.is_member {
+                            if !sig.param_is_ptr.is_empty() && sig.param_is_ptr[0u64] { "arg0*" } else { "arg0" }
+                        } else if obj_name == "arg2" && sig.is_member {
+                            if sig.param_is_ptr.len() >= 2u64 && sig.param_is_ptr[1u64] { "arg1*" } else { "arg1" }
+                        } else if obj_name == "arg3" && sig.is_member {
+                            if sig.param_is_ptr.len() >= 3u64 && sig.param_is_ptr[2u64] { "arg2*" } else { "arg2" }
+                        } else if obj_name == "world" || obj_name == "engine" {
+                            obj_name.clone()
+                        } else {
+                            ""
+                        }
+                        if !sub_cpp_root.is_empty() {
+                            let er = extra_reads.lookup(prefix.clone()) ?? Vec.new<(str, str, str)>()
+                            let has_er = false
+                            let eri = 0u64
+                            while eri < er.len() {
+                                let (efn, _, _) = er[eri].clone()
+                                if efn == fname { has_er = true; break }
+                                eri += 1u64
+                            }
+                            if !has_er {
+                                er.push((fname, frkind, "${sub_cpp_root}${raw_p}"))
+                                extra_reads.insert(prefix, er)
+                            }
                         }
                     } else {
                         w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
@@ -358,7 +468,7 @@ pub fn emit_typed_fn(
                         existing.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
                     }
                     write_stmts.push("    this.${fname} = ${rhs}\n")
-                    written_fields.push((fname, fkind, "this${raw_p}"))
+                    written_fields.push((fname, frame_kind_of(lf), "this${raw_p}"))
                 }
             }
         }
@@ -416,9 +526,10 @@ pub fn emit_typed_fn(
             out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
             lvi += 1u64
         }
+        let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
         let ci = 0u64
-        while ci < lifted.calls.len() {
-            out.push_str("    heard.call(\"${lifted.calls[ci].name}()\")\n")
+        while ci < cstmts.len() {
+            out.push_str(cstmts[ci])
             ci += 1u64
         }
         let wsi = 0u64
@@ -427,7 +538,7 @@ pub fn emit_typed_fn(
             wsi += 1u64
         }
         out.push_str("}\n")
-        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, written_fields, extra_params, this_mut, has_calls)
+        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
         return (out.to_str() catch { _ => "" }, bind)
     }
     let counts = Map.new<u32, u32>()
@@ -439,9 +550,10 @@ pub fn emit_typed_fn(
         out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
         lvi += 1u64
     }
+    let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
     let ci = 0u64
-    while ci < lifted.calls.len() {
-        out.push_str("    heard.call(\"${lifted.calls[ci].name}()\")\n")
+    while ci < cstmts.len() {
+        out.push_str(cstmts[ci])
         ci += 1u64
     }
     let wsi = 0u64
@@ -486,7 +598,7 @@ pub fn emit_typed_fn(
     }
     out.push_str("    ${ret_s}\n")
     out.push_str("}\n")
-    let bind = emit_frame_binding_full(lifted.name, this_kind, false, ret_kind, read_fields, written_fields, extra_params, this_mut, has_calls)
+    let bind = emit_frame_binding_full(lifted.name, this_kind, false, ret_kind, read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
     (out.to_str() catch { _ => "" }, bind)
 }
 
@@ -494,12 +606,33 @@ fn frame_read_expr(kind: str, path: str) -> str {
     if kind == "bool" { "f.bool([\"${path}\"])" }
     else if kind == "f32" { "f.f32([\"${path}\"])" }
     else if kind == "f64" { "f.f64([\"${path}\"])" }
+    else if kind == "thing" { "f.thing([\"${path}\"])" }
+    else if kind == "name" { "f.name([\"${path}\"])" }
     else if kind == "u64" { "f.number([\"${path}\"])" }
     else if kind == "i8" || kind == "i16" || kind == "i32" || kind == "i64" || kind == "u8" || kind == "u16" || kind == "u32" {
         "f.number([\"${path}\"]).to_${kind}()"
     } else {
         "f.thing([\"${path}\"])"
     }
+}
+
+fn frame_reg_arg_expr(sig: FnSig, cpp_idx: u64, is_xmm: bool) -> str {
+    let fname = "arg${cpp_idx}"
+    if cpp_idx < sig.param_kinds.len() {
+        let pk = sig.param_kinds[cpp_idx].clone()
+        let is_ptr = cpp_idx < sig.param_is_ptr.len() && sig.param_is_ptr[cpp_idx]
+        let pcls = if cpp_idx < sig.param_classes.len() { sig.param_classes[cpp_idx].clone() } else { "" }
+        if is_xmm {
+            if pk == "f32" { return "std.f32.to_bits(f.f32([\"${fname}\"])).to_u64()" }
+            if pk == "f64" { return "std.f64.to_bits(f.f64([\"${fname}\"]))" }
+            return "f.number([\"xmm${cpp_idx + 1u64}\"])"
+        }
+        if pk == "bool" { return "(if f.bool([\"${fname}\"]) { 1u64 } else { 0u64 })" }
+        if is_ptr { return "f.thing([\"${fname}\"])" }
+        if pcls == "FName" { return "f.name([\"${fname}\"])" }
+        return "f.number([\"${fname}\"])"
+    }
+    if is_xmm { "f.number([\"xmm${cpp_idx + 1u64}\"])" } else { "f.number([\"${fname}\"])" }
 }
 
 /// Emits exact `Frame` binding lines matching `blood-ark-server/functions/frame.blood`.
@@ -511,6 +644,8 @@ pub fn emit_frame_binding_full(
     read_fields: Vec<(str, str, str)>,
     written_fields: Vec<(str, str, str)>,
     extra_params: Vec<(str, str)>,
+    extra_reads: Map<str, Vec<(str, str, str)>>,
+    sig: FnSig,
     this_mut: bool,
     has_calls: bool
 ) -> Vec<str> {
@@ -530,13 +665,23 @@ pub fn emit_frame_binding_full(
     } else {
         lines.push("let this = f.number([\"this\"])")
     }
-    lines.push("let arg1 = f.number([\"arg1\"])")
-    lines.push("let arg2 = f.number([\"arg2\"])")
-    lines.push("let arg3 = f.number([\"arg3\"])")
-    lines.push("let xmm0 = f.number([\"xmm0\"])")
-    lines.push("let xmm1 = f.number([\"xmm1\"])")
-    lines.push("let xmm2 = f.number([\"xmm2\"])")
-    lines.push("let xmm3 = f.number([\"xmm3\"])")
+    if sig.is_member {
+        lines.push("let arg1 = ${frame_reg_arg_expr(sig, 0u64, false)}")
+        lines.push("let arg2 = ${frame_reg_arg_expr(sig, 1u64, false)}")
+        lines.push("let arg3 = ${frame_reg_arg_expr(sig, 2u64, false)}")
+        lines.push("let xmm0 = f.number([\"xmm0\"])")
+        lines.push("let xmm1 = ${frame_reg_arg_expr(sig, 0u64, true)}")
+        lines.push("let xmm2 = ${frame_reg_arg_expr(sig, 1u64, true)}")
+        lines.push("let xmm3 = ${frame_reg_arg_expr(sig, 2u64, true)}")
+    } else {
+        lines.push("let arg1 = ${frame_reg_arg_expr(sig, 1u64, false)}")
+        lines.push("let arg2 = ${frame_reg_arg_expr(sig, 2u64, false)}")
+        lines.push("let arg3 = ${frame_reg_arg_expr(sig, 3u64, false)}")
+        lines.push("let xmm0 = ${frame_reg_arg_expr(sig, 0u64, true)}")
+        lines.push("let xmm1 = ${frame_reg_arg_expr(sig, 1u64, true)}")
+        lines.push("let xmm2 = ${frame_reg_arg_expr(sig, 2u64, true)}")
+        lines.push("let xmm3 = ${frame_reg_arg_expr(sig, 3u64, true)}")
+    }
     let call_args = Vec.new<str>()
     if this_mut {
         call_args.push("mut this")
@@ -556,9 +701,33 @@ pub fn emit_frame_binding_full(
         if ept.starts_with("Vec<") {
             lines.push("let ${epn}: ${ept} = []")
         } else if ept == "u64" {
-            lines.push("let ${epn} = f.number([\"${epn}\"])")
+            let cpp_idx_opt: Option<u64> = if sig.is_member {
+                if epn == "arg4" { .Some(3u64) }
+                else if epn == "arg5" { .Some(4u64) }
+                else if epn == "arg6" { .Some(5u64) }
+                else if epn == "arg7" { .Some(6u64) }
+                else { .None }
+            } else { .None }
+            match cpp_idx_opt {
+                .Some(ci) => lines.push("let ${epn} = ${frame_reg_arg_expr(sig, ci, false)}")
+                .None => lines.push("let ${epn} = f.number([\"${epn}\"])")
+            }
         } else {
-            lines.push("let ${epn} = ${ept} {}")
+            let er_opt = extra_reads.lookup(epn.clone())
+            match er_opt {
+                .Some(er) => {
+                    let einits = Vec.new<str>()
+                    let eri = 0u64
+                    while eri < er.len() {
+                        let (efn, efk, ecp) = er[eri].clone()
+                        einits.push("${efn}: ${frame_read_expr(efk, ecp)}")
+                        eri += 1u64
+                    }
+                    let ebody = std.text.join(einits, ", ")
+                    lines.push("let ${epn} = ${ept} { ${ebody} }")
+                }
+                .None => lines.push("let ${epn} = ${ept} {}")
+            }
         }
         call_args.push(epn)
         ei += 1u64
@@ -588,6 +757,8 @@ pub fn emit_frame_binding_full(
         lines.push("f.give(f.heard.f64(given))")
     } else if ret_kind == "bool" {
         lines.push("f.give(if given { \"T\" } else { \"F\" })")
+    } else if sig.ret_is_ptr {
+        lines.push("f.give(f.heard.thing(given))")
     } else {
         lines.push("f.give(\"$${given}\")")
     }
@@ -596,7 +767,7 @@ pub fn emit_frame_binding_full(
 
 /// Convenience wrapper for `Frame` binding lines without explicit field list.
 pub fn emit_frame_binding(name: str, this_kind: str, is_void: bool, ret_kind: str) -> Vec<str> {
-    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str, str)>(), Vec.new<(str, str)>(), false, false)
+    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str, str)>(), Vec.new<(str, str)>(), Map.new<str, Vec<(str, str, str)>>(), FnSig.unknown(true), false, false)
 }
 
 /// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),
