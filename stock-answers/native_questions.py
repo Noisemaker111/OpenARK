@@ -467,6 +467,11 @@ class Ask:
                     if self.level and start in self.level.objects and start not in self.labels:
                         return f"@{self.level.objects[start][0]}+{v-start};"
                     return "@" + self.labels.setdefault(start, "object" + str(len(self.labels))) + (f"+{v-start}" if v != start else "") + ";"
+            for start, n, kind, note in reversed(self.a.lasting):
+                if start <= v < start+n:
+                    if self.level and start in self.level.objects and start not in self.labels:
+                        return f"@{self.level.objects[start][0]}+{v-start};"
+                    return "@" + self.labels.setdefault(start, "object" + str(len(self.labels))) + (f"+{v-start}" if v != start else "") + ";"
         raise Unanswered(f"pointer outside arguments ({t})")
 
     def aggregate(self, kind, data):
@@ -1569,12 +1574,27 @@ def warm_static_constants(a):
         "`dynamic initializer for 'FPackageName::TotalConversionMod''",
         "`dynamic initializer for 'FPackageName::ActiveMods''",
         "`dynamic initializer for 'actorCrossThreadProperties''",
+        "`dynamic initializer for 'FPageAllocator::TheSmallAllocator''",
+        "`anonymous namespace'::`dynamic initializer for 'UnusedCustomVersion''",
     ):
         if init in a.by_name:
             rva = a.rva(init)
             if rva not in a.initialised:
                 a.call(BASE + rva)
                 a.initialised.add(rva)
+    for flag in (
+        "FVertexFactoryType::bInitializedSerializationHistory",
+        "FShaderType::bInitializedSerializationHistory",
+    ):
+        if flag in a.by_name:
+            a.set_global(flag, bytes(1))
+    for tls in (
+        "TThreadSingleton<FMemStack>::GetTlsSlot",
+        "TThreadSingleton<FThreadIdleStats>::GetTlsSlot",
+        "TThreadSingleton<FCompressionScratchBuffers>::GetTlsSlot",
+    ):
+        if tls in a.by_name:
+            a.call(tls)
     scratch = a.alloc(128)
     if "FRotationMatrix::MakeFromYZ" in a.by_name:
         v1, v2 = a.alloc(16), a.alloc(16)

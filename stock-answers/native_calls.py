@@ -4,7 +4,7 @@ from functools import lru_cache
 
 import unicorn as U
 
-from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RegisterExt
+from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, MemorySizeExt, Mnemonic, OpAccess, OpKind, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
 from native_ranges import forwarding_slots
@@ -535,6 +535,19 @@ class Calls:
                 assigned = operand.register == byte and operand.access == OpAccess.WRITE
         return assigned
 
+    @lru_cache(maxsize=8192)
+    def stack_boolean_byte(self, address, length, slot):
+        """A caller can write just the low byte of a stack slot (`[rsp+8*slot]`) while the high bytes hold an old pointer."""
+        target = 8 * slot
+        assigned = False
+        for op in Decoder(64, self.a.read(address, length), ip=address):
+            if op.is_invalid:
+                return False
+            if op.op0_kind == OpKind.MEMORY and op.memory_base == Register.RSP and op.memory_index == Register.NONE:
+                if op.memory_displacement == target:
+                    assigned = MemorySizeExt.size(op.memory_size) == 1
+        return assigned
+
     def arguments(self, sig, forwarded, *, watched=False, caller=None):
         # Capture the actual ABI slots now, before the callee reuses any register.
         kinds = ["this *"] if sig.member else []
@@ -557,11 +570,14 @@ class Calls:
                 t, n = t + " &", 8
             stack = STACK <= value < STACK + STACK_SIZE
             if stack and not t.endswith(("*", "&")) and self.a.layouts.known(t):
-                if not caller or i >= 4 or not self.stack_argument(*caller, i):
+                if t.startswith("TEnumAsByte<") and n == 1 and i < 4 and caller and self.boolean_byte(*caller, i):
+                    stack = False
+                elif not caller or i >= 4 or not self.stack_argument(*caller, i):
                     raise Unanswered(f"unresolved stack argument {i} of {self.a.where()}")
-                # The caller took the address of its copy. Observe its storage identity,
-                # just like the ABI's larger by-value aggregates.
-                t, n = t + " &", 8
+                else:
+                    # The caller took the address of its copy. Observe its storage identity,
+                    # just like the ABI's larger by-value aggregates.
+                    t, n = t + " &", 8
             address = stack or BASE <= value < TRAPS
             # An optimized call can leave a pointer in an unused Boolean slot.
             # Truncating it first would turn arena alignment into a true/false
@@ -570,7 +586,9 @@ class Calls:
                     p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
                 address = True
             value &= (1 << (8*n))-1
-            if address and t == "bool" and value <= 1 and i < 4 and caller and self.boolean_byte(*caller, i):
+            if address and t == "bool" and value <= 1 and caller and (
+                    (i < 4 and self.boolean_byte(*caller, i))
+                    or (i >= 4 and self.stack_boolean_byte(*caller, i))):
                 address = False
             if (probe and probe.fill is not None and watched and value == int.from_bytes(bytes([probe.fill])*n, "little")
                     and not t.endswith(("*", "&")) and not self.a.layouts.known(t)):
@@ -587,7 +605,7 @@ class Calls:
                 if address or (HEAP <= value < HEAP+HEAP_SIZE and any(
                         p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting)):
                     why = f"address in scalar call argument {i} of {self.a.where()}"
-                    if watched and i >= 4 and address and n == 4:
+                    if watched and i >= 4 and address and n in (1, 4):
                         # A complete 64-bit image/stack pointer left over in a
                         # 32-bit slot is no scalar. Reject any subsequent use.
                         if probe is None:
