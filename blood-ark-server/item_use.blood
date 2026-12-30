@@ -350,7 +350,10 @@ fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
         if !v.field("bAddOverTime").as_flag() { out.values.push(UseValue { status, amount, at_once: true }); continue }
         if amount == 0.0f32 { continue }
         let speed = v.field("AddOverTimeSpeed").as_number()
-        if v.field("bAddOverTimeSpeedInSeconds").as_flag() { speed = std.f32.abs(amount) / speed }
+        if v.field("bAddOverTimeSpeedInSeconds").as_flag() {
+            if !(speed > 0.0f32) { continue }
+            speed = std.f32.abs(amount) / speed
+        }
         let stop = v.field("StopAtValueNearMax").as_text()
         out.values.push(UseValue {
             status,

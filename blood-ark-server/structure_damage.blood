@@ -315,6 +315,7 @@ pub fn ArkServer.repair_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, g
         let used = srv.inventories[actor_idx].consume_kind(ingredient, need)
         srv.tell_spent(.Actor { i: actor_idx }, used, false)
     }
+    srv.weigh(actor_idx)
     srv.multicast_structure_value(idx, "bIsRepairing", [1u8])
     srv.structures.repairs.push(StructureRepair { structure_id: id, remaining: full - health, timer: 0.0f32 })
 }
