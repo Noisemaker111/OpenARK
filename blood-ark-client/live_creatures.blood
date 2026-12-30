@@ -175,57 +175,6 @@ pub fn DinoAnimTransition.step(mut tr: DinoAnimTransition, next_state: u8, dt: f
     (tr.target_state, tr.prev_state, tr.blend_alpha)
 }
 
-/// Smoothly interpolates a replicated remote actor's position and shortest-arc yaw angle,
-/// snapping immediately when distance exceeds `snap_dist_cm`.
-@derive(Copy, Eq, Show)
-pub struct RemoteEntityInterp {
-    pub x: f32 = 0.0f32
-    pub y: f32 = 0.0f32
-    pub z: f32 = 0.0f32
-    pub yaw_deg: f32 = 0.0f32
-    pub initialized: bool = false
-}
-
-pub fn RemoteEntityInterp.new() -> RemoteEntityInterp {
-    RemoteEntityInterp {}
-}
-
-/// Returns shortest signed angle difference in `[-180, 180]` degrees.
-@budget(max_heap_allocs: 0)
-pub fn shortest_yaw_delta_deg(from_deg: f32, to_deg: f32) -> f32 {
-    let raw = std.f32.rem_euclid(to_deg - from_deg, 360.0f32)
-    if raw > 180.0f32 { raw - 360.0f32 } else { raw }
-}
-
-/// Steps remote interpolation toward `(tx, ty, tz, tyaw_deg)`. Returns `true` if a teleport snap occurred.
-@budget(max_heap_allocs: 0)
-pub fn RemoteEntityInterp.step(
-    mut r: RemoteEntityInterp,
-    tx: f32,
-    ty: f32,
-    tz: f32,
-    tyaw_deg: f32,
-    dt: f32,
-    snap_dist_cm: f32,
-) -> bool {
-    if !r.initialized || dt <= 0.0f32 {
-        r.x = tx; r.y = ty; r.z = tz; r.yaw_deg = tyaw_deg; r.initialized = true
-        return true
-    }
-    let dx = tx - r.x; let dy = ty - r.y; let dz = tz - r.z
-    let d2 = dx * dx + dy * dy + dz * dz
-    if snap_dist_cm > 0.0f32 && d2 >= snap_dist_cm * snap_dist_cm {
-        r.x = tx; r.y = ty; r.z = tz; r.yaw_deg = tyaw_deg
-        return true
-    }
-    let alpha = std.f32.clamp(dt * 10.0f32, 0.0f32, 1.0f32)
-    r.x += dx * alpha
-    r.y += dy * alpha
-    r.z += dz * alpha
-    r.yaw_deg = std.f32.rem_euclid(r.yaw_deg + shortest_yaw_delta_deg(r.yaw_deg, tyaw_deg) * alpha, 360.0f32)
-    false
-}
-
 /// Collection of real cooked animated creature species loaded for live multiplayer sessions.
 /// @derived APrimalDinoCharacter (ShooterGame.pdb)
 pub struct LiveDinoBank {
@@ -841,16 +790,6 @@ test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim 
     assert s1 == DINO_ANIM_RUN && p1 == DINO_ANIM_IDLE && a1 > 0.4f32 && a1 < 0.6f32
     let (s2, _, a2) = tr.step(DINO_ANIM_RUN, 0.25f32)
     assert s2 == DINO_ANIM_RUN && std.f32.abs(a2 - 1.0f32) < 1.0e-4f32
-
-    let ri = RemoteEntityInterp.new()
-    assert ri.step(0.0f32, 0.0f32, 0.0f32, 350.0f32, 0.05f32, 450.0f32)
-    // Smooth interpolation & shortest-arc wraparound 350 -> 10 (+20 deg, not -340)
-    assert !ri.step(100.0f32, 0.0f32, 0.0f32, 10.0f32, 0.05f32, 450.0f32)
-    assert std.f32.abs(ri.x - 50.0f32) < 1.0e-3f32
-    assert std.f32.abs(ri.yaw_deg) < 1.0e-3f32
-    // Teleport snap beyond snap_dist_cm
-    assert ri.step(1000.0f32, 0.0f32, 0.0f32, 90.0f32, 0.05f32, 450.0f32)
-    assert std.f32.abs(ri.x - 1000.0f32) < 1.0e-3f32
 }
 
 test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers cleanly" {
