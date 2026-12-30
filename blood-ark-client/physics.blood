@@ -181,6 +181,9 @@ pub fn enforce_min_actor_separation(mut xs: [f32], mut zs: [f32], min_dist_m: f3
                 let dx = xs[j] - xs[i]
                 let dz = zs[j] - zs[i]
                 let d2 = dx * dx + dz * dz
+                let c_i = world_stasis_cell_index(xs[i] * 100.0f32, zs[i] * 100.0f32, 0.0f32)
+                let c_j = world_stasis_cell_index(xs[j] * 100.0f32, zs[j] * 100.0f32, 0.0f32)
+                if c_i != c_j && d2 > min_d2 { continue }
                 let inside = math_sphere_is_inside(
                     math.Vec3.new(xs[i], 0.0f32, zs[i]),
                     0.0f32,
@@ -429,9 +432,9 @@ pub fn SurvivorController.step(
                 s.vz += (goal_vz - s.vz) * blend
             } else {
                 // Gentle air drag when no directional input is held
-                let drag = std.f32.max(0.0f32, 1.0f32 - 0.35f32 * dt)
-                s.vx *= drag
-                s.vz *= drag
+                let (nvx, nvz) = math_v2_interp_to(s.vx, s.vz, 0.0f32, 0.0f32, dt, 0.35f32)
+                s.vx = nvx
+                s.vz = nvz
             }
         }
 
@@ -511,7 +514,9 @@ pub fn SurvivorController.step(
                 }
             }
         } else {
-            s.vy -= s.gravity * dt
+            if body_is_simulating_physics(!s.grounded && !s.swimming, 1u64, 0u64) {
+                s.vy -= s.gravity * dt
+            }
             s.y += s.vy * dt
             if s.y <= support_y && s.vy <= 0.0f32 {
                 s.y = support_y
