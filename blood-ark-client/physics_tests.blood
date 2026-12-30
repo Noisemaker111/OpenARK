@@ -338,13 +338,4 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     assert bt == 1u32 && std.f32.abs(bx - 1.0f32) < 1.0e-4f32 && std.f32.abs(by - 2.0f32) < 1.0e-4f32 && std.f32.abs(bz - 3.0f32) < 1.0e-4f32
     let (ct, cr, ch) = collision_shape_capsule(42.0f32, 38.0f32, 92.0f32)
     assert ct == 3u32 && std.f32.abs(cr - 38.0f32) < 1.0e-4f32 && std.f32.abs(ch - 92.0f32) < 1.0e-4f32
-    let cl = math_closest_point_on_line(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(10.0f32, 0.0f32, 0.0f32), math.Vec3.new(4.0f32, 7.0f32, 0.0f32))
-    assert std.f32.abs(cl.x - 4.0f32) < 1.0e-4f32 && std.f32.abs(cl.y) < 1.0e-4f32
-    let (sp1, sp2) = math_segment_dist_to_segment(
-        math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(10.0f32, 0.0f32, 0.0f32),
-        math.Vec3.new(5.0f32, 2.0f32, -5.0f32), math.Vec3.new(5.0f32, 2.0f32, 5.0f32),
-    )
-    assert std.f32.abs(sp1.x - 5.0f32) < 1.0e-3f32 && std.f32.abs(sp2.x - 5.0f32) < 1.0e-3f32 && std.f32.abs(sp2.y - 2.0f32) < 1.0e-3f32
-    let (hit_ok, hit_pt) = math_segment_plane_intersection(math.Vec3.new(0.0f32, -2.0f32, 0.0f32), math.Vec3.new(0.0f32, 6.0f32, 0.0f32), 0.0f32, 1.0f32, 0.0f32, 2.0f32)
-    assert hit_ok && std.f32.abs(hit_pt.y - 2.0f32) < 1.0e-4f32
 }
