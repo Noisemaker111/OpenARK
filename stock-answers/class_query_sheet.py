@@ -7,7 +7,9 @@ import struct
 
 import cooked
 import engine_calls
-from native_blood import Made, Program, ROOT, Reader, image
+import ark_image as image
+from lifter_cli import ROOT, inspect_functions
+from native_program import Program
 from native_questions import Ask, FAULTS
 from native_registry import Functions
 from registry import text_functions
@@ -150,11 +152,11 @@ def record():
     pairs = packages()
     a = image.Ark()
     program = Program(a)
-    made = Made(Reader(program))
-    methods = [made.add(name) for name in sorted(queries(program, pairs, expanded=True, registered=True))]
-    if made.why or not made.functions:
+    qnames = sorted(queries(program, pairs, expanded=True, registered=True))
+    inspected = inspect_functions(program, qnames)
+    if not inspected or any(not r.ok for r in inspected.values()):
         raise ValueError("could not reproduce the translated methods")
-    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in methods}
+    wanted = {name: sorted(touched(row, a.layouts, pairs)) for name, row in inspected.items() if row.ok}
     content = cooked.Cooked()
     content.read(sorted({p for keys in wanted.values() for key in keys for p in pairs[key]}))
     for package in content.packages:
@@ -241,9 +243,8 @@ def refresh_reason(reason_substr):
     pairs = packages()
     a = image.Ark()
     program = Program(a)
-    made = Made(Reader(program))
-    methods = [made.add(label.removeprefix("class.")) for label in sorted(retry)]
-    wanted = {fn.m.name: {k.partition("::")[2]: k for k in touched(fn, a.layouts, pairs)} for fn in methods if fn}
+    inspected = inspect_functions(program, [label.removeprefix("class.") for label in sorted(retry)])
+    wanted = {name: {k.partition("::")[2]: k for k in touched(row, a.layouts, pairs)} for name, row in inspected.items() if row.ok}
     content = cooked.Cooked()
     content.read(sorted({path for items in retry.values() for _, path, _ in items}))
     for package in content.packages:

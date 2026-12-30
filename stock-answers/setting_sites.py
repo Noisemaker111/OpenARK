@@ -7,7 +7,8 @@ from pathlib import Path
 from iced_x86 import (Decoder, FlowControl as Flow, InstructionInfoFactory, MemorySizeExt, Mnemonic as M,
                       OpAccess as Access, OpKind as Op, Register as R, RegisterExt)
 
-from native_blood import Program, image
+import ark_image as image
+from native_program import Program
 from setting_readers import candidates, inputs, print_rank
 
 READ = (Access.READ, Access.COND_READ, Access.READ_WRITE, Access.READ_COND_WRITE)

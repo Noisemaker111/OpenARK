@@ -4,9 +4,14 @@ from collections import Counter
 import math
 import re
 
+import tempfile
+from pathlib import Path
+
+import ark_image as image
 from engine_calls import class_of, construct
+from lifter_cli import ROOT, inspect_functions, snake, translate_functions
+from native_program import Program
 from native_questions import FAULTS
-from native_blood import Made, Program, Reader, ROOT, image, package, snake
 from setting_readers import candidates, touched
 
 
@@ -66,9 +71,8 @@ def fields(fn, settings, expanded, registered=False):
 
 
 def queries(program, settings, expanded=False, registered=False):
-    """Ask the shared reader about every unambiguous scalar method of the listed classes."""
-    reader = Reader(program)
-    made = Made(reader)
+    """Ask the pure-Blood `native-lifter` about every unambiguous scalar method of the listed classes."""
+    cands = []
     for name in candidates(program, settings, None):
         if "#" in name:
             continue
@@ -80,8 +84,11 @@ def queries(program, settings, expanded=False, registered=False):
                 continue
         except image.Unanswered:
             continue
-        fn = made.add(name)
-        if fn is not None and fields(fn, settings, expanded, registered):
+        cands.append(name)
+    inspected = inspect_functions(program, cands)
+    for name in cands:
+        row = inspected.get(name)
+        if row is not None and row.ok and row.write_count == 0 and not row.calls and touched(row, program.a.layouts, settings):
             yield name
 
 
@@ -147,103 +154,13 @@ def generate():
                 for kind, key, why in [line.split("\t")] if kind == "setting" and not why}
     program = Program(image.Ark())
     names = sorted(queries(program, settings, expanded=True, registered=True))
-    methods = Counter(snake(n.rsplit("::", 1)[-1]) for n in names)
-    # Emit only the classes and fields needed by these methods.
-    made = Made(Reader(program))
-    adapters, cases, members = [], [], {}
-    for name in names:
-        fn = made.add(name)
-        if fn is None:
-            raise ValueError(name + ": " + made.why[name])
-        used = fields(fn, settings, expanded=True, registered=True)
-        if not used:
-            raise ValueError("changed inputs of " + name)
-        args, bindings, rows = [], [], {}
-        for leaf, key in used:
-            if key.endswith("#num"):
-                args.append(f'{made.field(fn.m.kind, leaf)}: s.count_items("{key.removesuffix("#num")}")')
-                continue
-            field = made.field(fn.m.kind, leaf)
-            if "." in key:
-                outer, *path = key.split(".")
-                if outer not in rows:
-                    rows[outer] = "input_" + snake(outer)
-                    bindings.append(f'let {rows[outer]} = s.property("{outer}") ?? return .None')
-                expr = rows[outer]
-                decl = program.a.layouts.field(fn.m.kind, outer)[-1]
-                if decl.startswith("FVector ") and len(path) == 1 and path[0] in ("X", "Y", "Z"):
-                    expr += f'.vector_field("{path[0]}", {"XYZ".index(path[0])}u64) ?? return .None'
-                else:
-                    for part in path:
-                        expr += f'.field("{part}")'
-                    variant = {"bool": "Flag", "f32": "Number"}.get(leaf.kind, "Whole")
-                    bindings.append(f'let .{variant} {{ v: value_{field} }} = {expr} else {{ return .None }}')
-                    expr = f"value_{field}" + (f".to_{leaf.kind}()" if leaf.kind.startswith("u") else "")
-            else:
-                members.setdefault(fn.m.kind, {})[key] = leaf
-                if leaf.kind.startswith("u"):
-                    decl = program.a.layouts.field(fn.m.kind, key)[-1]
-                    tag = re.search(r"\b(E[\w:]+)\b", decl)
-                    choices = program.a.layouts.enum(tag[1]) if tag else {}
-                    expr = f's.whole("{key}").to_{leaf.kind}()'
-                    if choices:
-                        arms = ", ".join(f'"{k}" => {v}{leaf.kind}' for k, v in choices.items())
-                        numeric = f'v.to_{leaf.kind}()'
-                        if leaf.kind != "u32":
-                            numeric = f'if v < 0i32 || v > {(1 << leaf.width) - 1}i32 {{ return .None }} else {{ {numeric} }}'
-                        bindings.append(f'let input_{field} = match s.property("{key}") {{\n'
-                                        f'        .Some(.Text {{ v }}) => match v {{ {arms}, _ => return .None }}\n'
-                                        f'        .Some(.Whole {{ v }}) => {numeric}\n'
-                                        f'        .None => 0{leaf.kind}\n        _ => return .None\n    }}')
-                        expr = f'input_{field}'
-                else:
-                    read = {"bool": "on", "f32": "number", "i32": "whole"}[leaf.kind]
-                    expr = f's.{read}("{key}")'
-            args.append(f'{field}: {expr}')
-        method = fn.method
-        # Distinguish methods of the same name on different classes.
-        entry = method if methods[method] == 1 else snake(fn.owner[1:]) + "_" + method
-        parameters = fn.params[1:]
-        typed = "".join(f", {var}: {kind}" for _, var, kind, _ in parameters)
-        given = ", ".join(var for _, var, _, _ in parameters)
-        result = f"Option<{fn.gives}>" if bindings else fn.gives
-        body = "".join("    " + b + "\n" for b in bindings)
-        call = f"own.{method}({given})"
-        if bindings:
-            call = f".Some({call})"
-        adapters.append(f'fn ClassSettings.{entry}(s: ClassSettings{typed}) -> {result} {{\n{body}'
-                        f'    let own = {fn.owner} {{ {", ".join(args)} }}\n'
-                        f'    {call}\n}}')
-        out = {"bool": "Flag", "f32": "Number", "i32": "Whole"}[fn.gives]
-        checks = [f's.is_a("{fn.m.kind[1:]}")', f'args.len() == {len(parameters)}u64']
-        for i, (_, var, kind, _) in enumerate(parameters):
-            variant = {"bool": "Bool", "f32": "Float", "i32": "Int32", "u64": "UInt64"}[kind]
-            checks.append(f'args[{i}] is .{variant} {{ v: {var} }}')
-        trial = f"s.{entry}({given})" + (" ?? return .None" if bindings else "")
-        cases.append(f'        "{name}" => if {" && ".join(checks)} {{ .Some(.{out} {{ v: {trial} }}) }} else {{ .None }}')
-    if not cases:
-        raise ValueError("no methods supported by the native class table")
-    files = package(made, {"queries": made.functions})
-    blocks = [files[key].split("namespace blood_ark_functions\n", 1)[1].strip()
-              for key in ("classes.blood", "queries.blood")]
-    blocks.append(constructors(made, members))
-    blocks.extend(adapters)
-    blocks.append("""/// Evaluate a specific native body on the settings of a class derived from its owner.
-/// @derived ShooterGameServer.pdb UObject::IsA and the methods above
-pub fn ClassSettings.query(s: ClassSettings, function: str) -> Option<Setting> {
-    s.query_with(function, [])
-}
-
-/// Pointer arguments are native identities. No method may read through them.
-/// @derived ShooterGameServer.pdb named class member signatures
-pub fn ClassSettings.query_with(s: ClassSettings, function: str, args: Vec<RepPropValue>) -> Option<Setting> {
-    match function {
-""" + "\n".join(cases) + """
-        _ => .None
-    }
-}""")
-    print(len(names), "methods on", len(made.types), "classes")
-    return """/// Made by stock-answers/server_queries.py with the shared machine-code reader.
+    with tempfile.TemporaryDirectory(dir=image.KEEP) as tmp:
+        out_dir = Path(tmp) / "queries-pkg"
+        translate_functions(program, [(n, "queries") for n in names], out_dir)
+        blocks = [(out_dir / "classes.blood").read_text(encoding="utf-8"),
+                  (out_dir / "queries.blood").read_text(encoding="utf-8")]
+    print(len(names), "methods lifted via native-lifter")
+    return """/// Made by stock-answers/server_queries.py with `stock-answers/native-lifter`.
 /// Each method receives the fields it reads from the native and cooked class defaults.
 namespace blood_ark_server
 

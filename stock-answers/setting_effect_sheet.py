@@ -9,13 +9,20 @@ from pathlib import Path
 
 import cooked
 from class_query_sheet import packages
-from native_blood import ROOT, Made, Program, Reader, Unread, image
+import ark_image as image
+from lifter_cli import ROOT, inspect_functions
+from native_program import Program
 from native_questions import FAULTS, values
-from server_blood import targets as actions
 from server_class_methods import bound_inputs, inputs, method_inputs
 from setting_questions import ask_one, compatible, setting_asker, subjects, targets
 from setting_readers import touched
 from setting_sites import discover
+
+
+def actions(program):
+    """Return the set of RPC/action function names listed in `ark-server-list/functions.tsv`."""
+    lines = (ROOT / "ark-server-list/functions.tsv").read_text().splitlines()
+    return {line.partition("\t")[0] for line in lines if line and not line.startswith("#")}
 
 
 def bound_roots(bound):
@@ -35,7 +42,6 @@ def prod_methods():
 def bindings(program, pairs, linked=False, members=False, only=None):
     """Discover loaded members from the symbols and code, without consulting a verdict."""
     fields = bound_inputs if members else method_inputs if linked else inputs
-    made = Made(Reader(program))
     receivers = {}
     for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines():
         if not line.startswith("#"):
@@ -47,42 +53,23 @@ def bindings(program, pairs, linked=False, members=False, only=None):
         names = [n for n in only if "#" not in n and n not in reserved]
     else:
         names = [n for n, _ in discover(program, pairs, io.StringIO()) if "#" not in n and n not in reserved]
-    cache = Unread()
-    cache.find(made, names)
-    for i, name in enumerate(names):
-        if not i % 150:
-            made.reader.bodies.clear()
-        if cache.known.get(name) or not (fn := made.add(name)):
+    inspected = inspect_functions(program, names)
+    for name in names:
+        row = inspected.get(name)
+        if not row or not row.ok:
             continue
-        bound = dict(fields(fn, pairs))
+        bound = dict(fields(row, pairs, program.a.layouts))
         roots = bound_roots(bound)
-        keys = sorted(k for k in touched(fn, program.a.layouts, pairs) if k.partition("::")[2] in roots)
+        keys = sorted(k for k in touched(row, program.a.layouts, pairs) if k.partition("::")[2] in roots)
         if not keys:
             continue
         variants = {}
-        if made.reader.receiver_dependent:
-            # The entry point is inherited, but each native subclass has its own
-            # virtual table. Discover additional members before loading packages.
-            kinds = {kind for key in keys for path in pairs[key] for kind in receivers.get(path, ())}
-            for kind in sorted(kinds):
-                if kind == fn.m.kind or fn.m.kind not in made.reader.events.parents(kind):
-                    continue
-                derived = made.add(name, receiver=kind)
-                if not derived:
-                    # Keep the base questions, including any unanswered comparisons.
-                    continue
-                actual = dict(fields(derived, pairs))
-                if bound.items() <= actual.items():
-                    variants[kind] = derived, actual
-                    roots = bound_roots(actual)
-                    keys.extend(k for k in sorted(touched(derived, program.a.layouts, pairs))
-                                if k not in keys and k.partition("::")[2] in roots)
         if members:
             keys = [k for k in keys if member_paths(bound, k.partition("::")[2])]
         elif linked:
             keys = [k for k in keys if bound.get(k.partition("::")[2]) in ("asset", "class", "name", "count")]
         if keys:
-            yield fn, bound, keys, variants
+            yield row, bound, keys, variants
 
 
 def token(text):
@@ -432,7 +419,6 @@ def refresh_reason(reason_substr, linked=False, members=False):
     pairs = packages()
     a = image.Ark()
     program = Program(a)
-    made = Made(Reader(program))
     receivers = {}
     for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines():
         if not line.startswith("#"):
@@ -443,15 +429,16 @@ def refresh_reason(reason_substr, linked=False, members=False):
     for label in sorted(retry):
         method, _, field = label.removeprefix("class.effect.").partition(".")
         by_method.setdefault(method, []).append((label, field))
+    inspected = inspect_functions(program, list(by_method))
     methods = []
     for method, items in by_method.items():
-        fn = made.add(method)
-        if not fn:
-            print("Cannot translate:", method, made.why.get(method, ""))
+        row = inspected.get(method)
+        if not row or not row.ok:
+            print("Cannot translate:", method, row.reason if row else "missing")
             continue
-        bound = dict(fields(fn, pairs))
+        bound = dict(fields(row, pairs, program.a.layouts))
         roots = bound_roots(bound)
-        keys = sorted(k for k in touched(fn, program.a.layouts, pairs) if k.partition("::")[2] in roots)
+        keys = sorted(k for k in touched(row, program.a.layouts, pairs) if k.partition("::")[2] in roots)
         variants = {}
         if made.reader.receiver_dependent:
             kinds = {kind for key in keys for path in pairs[key] for kind in receivers.get(path, ())}

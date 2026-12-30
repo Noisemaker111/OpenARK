@@ -550,18 +550,7 @@ pub fn emit_typed_fn(
         out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
         lvi += 1u64
     }
-    let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
-    let ci = 0u64
-    while ci < cstmts.len() {
-        out.push_str(cstmts[ci])
-        ci += 1u64
-    }
-    let wsi = 0u64
-    while wsi < write_stmts.len() {
-        out.push_str(write_stmts[wsi])
-        wsi += 1u64
-    }
-
+    w.size = 0u64
     let next_tmp = 1u32
     let oi = 0u64
     while oi < order.len() {
@@ -586,6 +575,19 @@ pub fn emit_typed_fn(
             }
         }
     }
+    w.size = 0u64
+    let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
+    let ci = 0u64
+    while ci < cstmts.len() {
+        out.push_str(cstmts[ci])
+        ci += 1u64
+    }
+    let wsi = 0u64
+    while wsi < write_stmts.len() {
+        out.push_str(write_stmts[wsi])
+        wsi += 1u64
+    }
+    w.size = 0u64
 
     let ret_s = if ret_kind == "f32" || ret_kind == "f64" {
         w.f(arena, ret_node)?

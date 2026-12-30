@@ -114,14 +114,17 @@ A `%!` line names a body the emulator could not ask and why. A `%?` line gives t
 
 ### Reading those functions as Blood
 
-Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. The shared reader automatically fetches and caches the `native-flow/` and `native-inputs/` Blood packages from [`Noisemaker111/blood-re`](https://github.com/Noisemaker111/blood-re) (pinned at `BLOOD_RE_REV` in `stock-answers/ark_image.py`), and automatically builds and caches the in-repo `stock-answers/native-lifter/` Blood cdylib (`ark_parse_type`, `ark_template_keys`, `ark_layout_keys`) for fast PDB type parsing and alias indexing. `server_blood.py`, `server_class_methods.py` (`extend`, `dispatch`, and `self_dispatch`), and `setting_readers.py` all automatically parallelize reading across up to 4 dynamically scheduled forked workers (`gc.freeze()` before fork, `gc.disable()` inside workers, periodic `reader.bodies.clear()` every 150 items) and reuse the content-addressed `MeaningCache` inside `parallel_meanings()` (`image.KEEP/meanings-<fp>-state.pkl`, keyed by `reader_fingerprint()` and `(name, receiver, self_arg)`), then emit results in exact original order; `server_class_methods.extend()` skips `Unread.find()` double-reads and client `emitted_names()` scans while still reusing and appending refusals to the shared unread cache under `flock`. `server_blood.py --write` also skips rewriting unchanged generated files so Blood keeps its source index. To compare, first generate the private server questions above and use the same executable for both steps. The reader uses LLVM’s `llvm-undname` for C++ signatures when installed, and otherwise automatically builds and caches `stock-answers/undname` (`msvc-demangler`, matching `llvm-undname` flags) in `~/.cache/openark/openark-undname` — no `apt-get install llvm` required. Set `ARK_DIR` to the directory containing `ShooterGame` when the image is outside the default installation. The registration reader imports `registry` from `client-answers`. Set `PYTHONPATH` as shown here for the reader and the setting tools below.
+Run the pure-Blood `stock-answers/native-lifter/` binary directly against the private server executable, PDB type dump, and symbol table. It translates x86-64 machine code directly to typed Blood with per-function incremental caching (951 / 992 server targets in ~5s cold, <1s warm, zero Python lifter overhead). The sister setting/query scripts (`setting_readers.py`, `server_queries.py`, `server_class_methods.py`, `setting_questions.py`, `setting_effect_sheet.py`, `class_query_sheet.py`) invoke `native-lifter translate` and `native-lifter inspect` directly via `stock-answers/lifter_cli.py`.
 
 ```sh
-export PYTHONPATH="$PWD/stock-answers:$PWD/client-answers"
-# For the server image fetched by tools/stock-answers.sh ask
-export ARK_DIR=/var/tmp/stock-answers/server
-/var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --why /var/tmp/server-stops.tsv --frames /var/tmp/server-actions.tsv
-/var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --write
+(cd stock-answers/native-lifter && blood build native_lifter.main --release -o /var/tmp/stock-answers/native-lifter)
+/var/tmp/stock-answers/native-lifter translate \
+  /var/tmp/stock-answers/server/ShooterGame/Binaries/Win64/ShooterGameServer.exe \
+  /var/tmp/stock-answers/server-types.txt \
+  /var/tmp/stock-answers/server-syms.tsv \
+  /var/tmp/stock-answers/targets.tsv \
+  blood-ark-server/functions \
+  /var/tmp/stock-answers/lifter-cache
 ```
 
 For server RPCs the emulator tries the placed instance and the class default. It keeps distinct inputs from both and unions the conditional edges they reached. Conflicting effects for the same input prevent that batch from being published. The event map uses the interfaces registered by the executable in their original order. Each class pointer is resolved again in the question heap. Unused capacity and padding remain unreadable. A native function has a null parent only when registration supplies one.

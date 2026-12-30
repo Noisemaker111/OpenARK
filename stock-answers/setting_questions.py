@@ -4,14 +4,16 @@ from collections import Counter
 import csv
 import re
 import struct
+import tempfile
 from pathlib import Path
 
 import cooked
 import engine_calls
-from native_blood import Made, Reader, Program, image
+import ark_image as image
+from lifter_cli import inspect_functions, run_generated_package, translate_functions
+from native_program import Program
 from native_questions import FAULTS
 from registry import text_functions
-from server_blood import run_generated
 from setting_readers import inputs
 
 
@@ -303,17 +305,18 @@ def compare(table, rank, report):
     content.read(sorted({pkg for keys in wanted.values() for key in keys for pkg in packages[key]}))
     a = image.Ark()
     program = Program(a)
-    made = Made(Reader(program))
-    by_name = {name: made.add(name) for name in wanted}
+    inspected = inspect_functions(program, list(wanted))
     ask = setting_asker(a, content)
     objects = {}
     attempts, cases, stops = [], [], []
     for key, settings in wanted.items():
         name, _, variant = key.partition("#")
         try:
-            if key in made.why:
-                raise image.Unanswered(made.why[key])
-            fn = by_name[key]
+            row = inspected.get(key)
+            if row is None:
+                raise image.Unanswered("no body in the server symbols")
+            if not row.ok:
+                raise image.Unanswered(row.reason)
             ask.ask(name, int(variant) if variant else None)
         except FAULTS as e:
             stops.extend((key, setting, path, "", "", str(e)) for setting in settings for path in sorted(packages[setting]))
@@ -323,7 +326,7 @@ def compare(table, rank, report):
             for path in sorted(packages[setting]):
                 try:
                     receivers = [(part, kind, props) for part, cls, props in subjects(content, path)
-                                 if (field, 0) in props and (kind := compatible(a, cls, fn.m.kind))]
+                                 if (field, 0) in props and (kind := compatible(a, cls, row.this_class))]
                     if not receivers:
                         raise image.Unanswered("no matching receiver with this property")
                 except FAULTS as e:
@@ -332,7 +335,7 @@ def compare(table, rank, report):
                 for part, kind, props in receivers:
                     case = key, setting, path, part
                     try:
-                        for leaf, samples, why in ask_one(ask, objects, fn, kind, props, setting):
+                        for leaf, samples, why in ask_one(ask, objects, row, kind, props, setting):
                             if samples is None:
                                 stops.append((*case, leaf, why))
                                 continue
@@ -342,7 +345,10 @@ def compare(table, rank, report):
                         stops.append((*case, "", str(e)))
     if not attempts:
         raise image.Unanswered("no complete questions: " + str(stops[:3]))
-    answers = run_generated(made, {"settings": made.functions}, attempts)
+    with tempfile.TemporaryDirectory(dir=image.KEEP) as tmp:
+        out_dir = Path(tmp) / "settings-pkg"
+        translate_functions(program, [(k, "settings") for k in wanted], out_dir)
+        answers = run_generated_package(out_dir, [(name, given) for name, given, _ in attempts])
     if len(answers) != len(attempts):
         raise image.Unanswered("wrong response count")
     counts = Counter()

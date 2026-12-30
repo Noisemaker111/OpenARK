@@ -26,11 +26,12 @@ rules unchanged. Drawing and playback use the client's own design.
 ## Functions made from ARK's machine code
 
 `blood-ark-client/functions/` holds functions nobody writes by hand: getters, setters, constructors and small rules, each on a
-struct with the fields it touches. `stock-answers/native_meaning.py` reads one function's machine code whole, every branch and
-every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
+struct with the fields it touches. The pure-Blood `stock-answers/native-lifter/` binary reads each function's x86-64 machine code
+whole (every branch, loop, vtable dispatch, and inlined callee) and writes typed Blood directly:
 
-```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
+```sh
+(cd stock-answers/native-lifter && blood build native_lifter.main --release -o /var/tmp/stock-answers/native-lifter)
+/var/tmp/stock-answers/native-lifter translate ShooterGame.exe client-types.txt client-syms.tsv client-targets.tsv blood-ark-client/functions
 ```
 
 The command automatically fetches and caches [`Noisemaker111/blood-re`](https://github.com/Noisemaker111/blood-re)

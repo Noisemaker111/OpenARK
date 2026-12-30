@@ -22,9 +22,39 @@ LOCK_ENTER = ("KERNEL32!TryEnterCriticalSection", "KERNEL32!EnterCriticalSection
 LOCK_LEAVE = "KERNEL32!LeaveCriticalSection"
 
 
+WIDE_SPEC = re.compile(r"%[-+ #0]*(\*|\d*)(?:\.(\*|\d*))?(I64|ll|I32|[hlw])?([dicuxXsofgGeE])")
+
+
+def wide_arguments(text):
+    """Each '*' consumes one int. A float or small integer has already been promoted."""
+    pos = 0
+    while (at := text.find("%", pos)) != -1:
+        if text.startswith("%%", at):
+            pos = at + 2
+            continue
+        match = WIDE_SPEC.match(text, at)
+        if not match:
+            raise Unanswered("unrecognized wide format")
+        width, precision, length, kind = match.groups()
+        pos = match.end()
+        for size in (width, precision):
+            if size == "*":
+                yield "int"
+        if kind == "s" and length in (None, "l", "h", "w"):
+            yield "char *" if length == "h" else "wchar_t *"
+        elif kind in "fgeEG" and length in (None, "l"):
+            yield "double"
+        elif kind == "c" and length in (None, "l", "h", "w"):
+            yield "int"
+        elif kind in "diuxXo" and length != "w":
+            unsigned = kind in "uxXo" and length != "h"
+            yield ("unsigned " if unsigned else "") + ("__int64" if length in ("I64", "ll") else "int")
+        else:
+            raise Unanswered("unrecognized wide format")
+
+
 def wide_format(program, at):
     """Only a complete immutable format can supply the missing variadic types."""
-    from native_meaning import wide_arguments
     if at % 2:
         raise Unanswered("unaligned wide format")
     raw = bytearray()
