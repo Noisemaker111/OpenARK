@@ -238,4 +238,17 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(!day_cycle_is_daytime(18.0f32, 6.0f32, 18.0f32, 1.0f32))
     assert(!day_cycle_is_daytime(2.0f32, 6.0f32, 18.0f32, 1.0f32))
     assert(day_cycle_is_daytime(4.0f32, 6.0f32, 18.0f32, 2.0f32))
+
+    assert(std.f32.abs(camera_shake_loc_magnitude(3.0f32, 4.0f32, 0.0f32) - 5.0f32) < 1.0e-5f32)
+    assert(std.f32.abs(camera_shake_rot_magnitude(0.0f32, 3.0f32, 4.0f32) - 5.0f32) < 1.0e-5f32)
+    assert(camera_views_equal(cam, cam))
+    let cam_moved = Camera.look_at(
+        math.Vec3.new(1.0f32, 2.0f32, 10.0f32),
+        math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
+        1920u32,
+        1080u32,
+        0.82f32,
+        1000.0f32,
+    )
+    assert(!camera_views_equal(cam, cam_moved))
 }

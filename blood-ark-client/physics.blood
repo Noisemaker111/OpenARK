@@ -740,3 +740,62 @@ pub fn reconcile_survivor_from_adjust(
     }
     true
 }
+
+/// Computes boosted air control factor using the lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::BoostAirControl` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::BoostAirControl
+@budget(max_heap_allocs: 0)
+pub fn movement_boost_air_control(
+    vel_x_uu: f32,
+    vel_y_uu: f32,
+    delta_time: f32,
+    tick_air_control: f32,
+    boost_multiplier: f32,
+    boost_velocity_threshold_uu: f32,
+) -> f32 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        velocity_x: vel_x_uu,
+        velocity_y: vel_y_uu,
+        air_control_boost_multiplier: boost_multiplier,
+        air_control_boost_velocity_threshold: boost_velocity_threshold_uu,
+    }
+    let accel = blood_ark_functions.FVector { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    cmc.boost_air_control(delta_time, tick_air_control, accel)
+}
+
+/// Adjusts ground velocity magnitude/vertical component using the lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::MaintainHorizontalGroundVelocity` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::MaintainHorizontalGroundVelocity
+@budget(max_heap_allocs: 0)
+pub fn movement_maintain_horizontal_velocity(
+    vel_x: f32,
+    vel_y: f32,
+    vel_z: f32,
+    maintain_horizontal: bool,
+) -> (f32, f32, f32) {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        velocity_x: vel_x,
+        velocity_y: vel_y,
+        velocity_z: vel_z,
+        b_maintain_horizontal_ground_velocity: maintain_horizontal,
+    }
+    cmc.maintain_horizontal_ground_velocity()
+    (cmc.velocity_x, cmc.velocity_y, cmc.velocity_z)
+}
+
+/// Checks whether a contact point stays inside the capsule's horizontal edge tolerance
+/// using the lifted `ShooterGame.exe` `UCharacterMovementComponent::IsWithinEdgeTolerance`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsWithinEdgeTolerance
+@budget(max_heap_allocs: 0)
+pub fn movement_is_within_edge_tolerance(
+    capsule_x_uu: f32,
+    capsule_y_uu: f32,
+    test_x_uu: f32,
+    test_y_uu: f32,
+    capsule_radius_uu: f32,
+) -> bool {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {}
+    let cap = blood_ark_functions.FVector { x: capsule_x_uu, y: capsule_y_uu, z: 0.0f32 }
+    let pt = blood_ark_functions.FVector { x: test_x_uu, y: test_y_uu, z: 0.0f32 }
+    cmc.is_within_edge_tolerance(cap, pt, capsule_radius_uu)
+}

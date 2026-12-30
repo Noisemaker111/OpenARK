@@ -1873,6 +1873,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
 
         let surv = SurvivorController.spawn_grounded(eye.x, eye.z, target, terrain, all_colliders.view_of())
         let fly_cam = FlyCamera.from_look_at(eye, target, 14.0f32)
+        gpu_passes_rebuild_bgs(mut gpu_passes)
         let flyer_ctrl = MountedFlyerController.from_pose(compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time))
         flyer_ctrl.mounted = cfg.mount_flyer && mounted_argent_opt.is_some()
         let poll_buf = Vec.filled(40u64, 0u8)
@@ -2195,8 +2196,10 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 let adapted = gpu_passes.eye.frames
                 update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, view_ue)
                 gpu_passes.eye.frames = adapted
+                gpu_passes_rebuild_bgs(mut gpu_passes)
             }
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+            gpu_passes_update_frame(mut gpu_passes, uni_buf.view_of())
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
         }

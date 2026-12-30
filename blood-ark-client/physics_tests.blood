@@ -243,3 +243,23 @@ test "mounted Argentavis interactive flight and safe dismount never fall through
     }
     assert landed
 }
+
+test "lifted ShooterGame.exe UCharacterMovementComponent helpers match UE4 semantics" {
+    // BoostAirControl: boosts when speed below threshold, caps at 1.0, unchanged above threshold
+    let boosted = movement_boost_air_control(10.0f32, 0.0f32, 0.016f32, 0.25f32, 2.0f32, 25.0f32)
+    assert std.f32.abs(boosted - 0.5f32) < 1.0e-5f32
+    let capped = movement_boost_air_control(0.0f32, 0.0f32, 0.016f32, 0.8f32, 2.0f32, 25.0f32)
+    assert std.f32.abs(capped - 1.0f32) < 1.0e-5f32
+    let fast = movement_boost_air_control(30.0f32, 0.0f32, 0.016f32, 0.25f32, 2.0f32, 25.0f32)
+    assert std.f32.abs(fast - 0.25f32) < 1.0e-5f32
+
+    // MaintainHorizontalGroundVelocity: zeroes Z when enabled; preserves total speed horizontally when disabled
+    let (hx, hy, hz) = movement_maintain_horizontal_velocity(3.0f32, 0.0f32, 4.0f32, true)
+    assert std.f32.abs(hx - 3.0f32) < 1.0e-5f32 && std.f32.abs(hy) < 1.0e-5f32 && std.f32.abs(hz) < 1.0e-5f32
+    let (sx, sy, sz) = movement_maintain_horizontal_velocity(3.0f32, 0.0f32, 4.0f32, false)
+    assert std.f32.abs(sx - 5.0f32) < 1.0e-3f32 && std.f32.abs(sy) < 1.0e-5f32 && std.f32.abs(sz) < 1.0e-5f32
+
+    // IsWithinEdgeTolerance: inside radius - 0.15 returns true, outside returns false
+    assert movement_is_within_edge_tolerance(0.0f32, 0.0f32, 20.0f32, 0.0f32, 42.0f32)
+    assert !movement_is_within_edge_tolerance(0.0f32, 0.0f32, 42.0f32, 0.0f32, 42.0f32)
+}

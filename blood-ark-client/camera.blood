@@ -293,6 +293,53 @@ pub fn Camera.world_to_pixel(cam: Camera, world_pos: math.Vec3, width: u32, heig
     }
 }
 
+/// Computes camera-shake positional oscillation magnitude using the lifted `ShooterGame.exe`
+/// `UCameraShake::GetLocOscillationMagnitude` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
+@budget(max_heap_allocs: 0)
+pub fn camera_shake_loc_magnitude(amp_x: f32, amp_y: f32, amp_z: f32) -> f32 {
+    let cs = blood_ark_functions.UCameraShake {
+        loc_oscillation_x_amplitude: amp_x,
+        loc_oscillation_y_amplitude: amp_y,
+        loc_oscillation_z_amplitude: amp_z,
+    }
+    cs.get_loc_oscillation_magnitude()
+}
+
+/// Computes camera-shake rotational oscillation magnitude using the lifted `ShooterGame.exe`
+/// `UCameraShake::GetRotOscillationMagnitude` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCameraShake::GetRotOscillationMagnitude
+@budget(max_heap_allocs: 0)
+pub fn camera_shake_rot_magnitude(amp_pitch: f32, amp_yaw: f32, amp_roll: f32) -> f32 {
+    let cs = blood_ark_functions.UCameraShake {
+        rot_oscillation_pitch_amplitude: amp_pitch,
+        rot_oscillation_yaw_amplitude: amp_yaw,
+        rot_oscillation_roll_amplitude: amp_roll,
+    }
+    cs.get_rot_oscillation_magnitude()
+}
+
+/// Compares two cameras using the lifted `ShooterGame.exe` `FMinimalViewInfo::Equals` function.
+/// @derived ShooterGame.exe FMinimalViewInfo::Equals
+@budget(max_heap_allocs: 0)
+pub fn camera_views_equal(a: Camera, b: Camera) -> bool {
+    let va = blood_ark_functions.FMinimalViewInfo {
+        location_x: a.position.x,
+        location_y: a.position.y,
+        location_z: a.position.z,
+        fov: a.fov_y_rad,
+        aspect_ratio: a.aspect,
+    }
+    let vb = blood_ark_functions.FMinimalViewInfo {
+        location_x: b.position.x,
+        location_y: b.position.y,
+        location_z: b.position.z,
+        fov: b.fov_y_rad,
+        aspect_ratio: b.aspect,
+    }
+    va.equals(vb)
+}
+
 /// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
 @derive(Copy, Eq, Show)
 pub struct FrustumPlane {
