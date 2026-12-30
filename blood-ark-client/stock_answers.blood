@@ -34,7 +34,7 @@ priv fn is_decimal_float(cell: str) -> bool {
     false
 }
 
-priv fn is_hex_float(cell: str) -> bool {
+priv fn is_hex_float_raw(cell: str) -> bool {
     if cell.len() != 8u64 { return false }
     for i in 0u64..8u64 {
         let c = cell.byte(i)
@@ -44,18 +44,50 @@ priv fn is_hex_float(cell: str) -> bool {
     true
 }
 
-/// A number of the file: a float's 32 bits, a decimal float, or a whole number.
-fn answer_number(cell: str) -> f32 {
-    if is_hex_float(cell) {
-        let bits = 0u32
-        for i in 0..8u64 {
-            let c = cell.byte(i).to_u32()
-            bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
-        }
-        return std.f32.from_bits(bits)
+/// Unambiguously an 8-hex-digit IEEE-754 float (has `a`..`f`, a leading `'0'`, or `-0.0` `80000000`),
+/// so 8-digit whole integers like `12345678` or `10678309` are not misparsed as hex floats.
+priv fn is_hex_float(cell: str) -> bool {
+    if !is_hex_float_raw(cell) { return false }
+    if cell.byte(0u64) == 48u8 || cell == "80000000" { return true }
+    for i in 0u64..8u64 {
+        let c = cell.byte(i)
+        if c >= 97u8 && c <= 102u8 { return true }
     }
-    if is_decimal_float(cell) { return (std.num.parse_f64(cell) catch { std.Malformed { .. } => 0.0f64 }).to_f32() }
-    (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32()
+    false
+}
+
+priv fn parse_hex_bits(cell: str) -> f32 {
+    let bits = 0u32
+    for i in 0..8u64 {
+        let c = cell.byte(i).to_u32()
+        bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
+    }
+    std.f32.from_bits(bits)
+}
+
+priv fn parse_answer_int(cell: str) -> Option<f32> {
+    if cell.is_empty() { return .None }
+    let v = std.num.parse_i64(cell) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    .Some(v.to_f32())
+}
+
+/// Strict parser for a cell: returns `.None` on malformed numbers instead of silently returning `0.0`/`0`.
+/// `in_hex_col` allows all-digit 8-char IEEE-754 floats (such as `40000000` for `2.0`) when the column is known to carry hex floats.
+priv fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
+    if cell.is_empty() { return .None }
+    if is_hex_float(cell) || (in_hex_col && is_hex_float_raw(cell)) {
+        return .Some(parse_hex_bits(cell))
+    }
+    if is_decimal_float(cell) {
+        let v = std.num.parse_f64(cell) catch { std.Malformed { .. } => return .None }
+        return .Some(v.to_f32())
+    }
+    parse_answer_int(cell)
+}
+
+/// A number of the file: a float's 32 bits, a decimal float, or a whole number. Returns `NaN` on malformed text.
+fn answer_number(cell: str) -> f32 {
+    parse_answer_number(cell, true) ?? std.f32.NAN
 }
 
 fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
@@ -82,9 +114,19 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
     .None
 }
 
-priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>, private_calls: Set<str>) {
+priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>, private_calls: Set<str>, out_hex_cols: Vec<bool>) {
     if names[0] == "frame..." {
-        let want = answers.map { x => answer_number(x) }
+        let want = Vec.with_capacity<f32>(answers.len())
+        let bad_cell = ""
+        for k in 0..answers.len() {
+            let .Some(v) = parse_answer_int(answers[k]) else { bad_cell = answers[k].clone(); break }
+            want.push(v)
+        }
+        if !bad_cell.is_empty() {
+            s.differ[0] += 1u64
+            s.lines.push("$subject\tmalformed frame answer \"$bad_cell\"")
+            return
+        }
         let strict = want.len() == ours.len()
         let same = 0u64
         for i in 0..std.num.min(want.len(), ours.len()) { if want[i] == ours[i] { same += 1u64 } }
@@ -114,7 +156,12 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     }
     for k in 0..std.num.min(answers.len(), ours.len()) {
         let i = std.num.min(k, s.outputs.len() - 1u64)
-        let ark = answer_number(answers[k])
+        let in_hex_col = k < out_hex_cols.len() && out_hex_cols[k]
+        let .Some(ark) = parse_answer_number(answers[k], in_hex_col) else {
+            s.differ[i] += 1u64
+            if line.len() < 600u64 { line.push_str("\t${s.outputs[i]}${if k > i { " number $k" } else { "" }}: malformed answer \"${answers[k]}\"") }
+            continue
+        }
         let mine = ours[k]
         // Both "not a number" is the same answer too.
         if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
@@ -122,7 +169,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
         let ms_dec = s.function == "UMovieSceneColorSection::Eval"
             || s.function == "FMovieScene2DTransformTrackInstance::Update"
             || s.function == "FMovieSceneMarginTrackInstance::Update"
-        let hex_f = is_hex_float(answers[k])
+        let hex_f = is_hex_float(answers[k]) || (in_hex_col && is_hex_float_raw(answers[k]))
         let dec = !hex_f && (ms_dec || is_decimal_float(answers[k]))
         let flt = hex_f || dec
         let tol = if dec { 0.00001f32 } else { 0.000001f32 }
@@ -210,6 +257,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
         let lines = text.lines()
         let indexed = false
         let blocks_by_fn = Map.new<str, str>()
+        let missed_total = 0u64
+        let missed_subjects: Set<str> = Set.new()
+        let missed_reasons = Vec.new<str>()
         let row_slot = Map.new<str, u64>()
         let row_buckets = Vec.new<Vec<u64>>()
         let pkg_slot = Map.new<str, u64>()
@@ -230,16 +280,32 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             // Native frames are contiguous. Scan each batch once, even with thousands of functions.
             let frame = head[1] == "frame..."
             let incomplete = false
+            let fn_missed = 0u64
             if frame {
                 let end = h + 1u64
                 while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 }
                 for i in (h + 1u64)..end {
                     let c = lines[i].split("\t")
+                    if lines[i].starts_with("%! ") {
+                        let who = c[0].replace("%! ", "")
+                        if who == function || who.starts_with("$function#") { fn_missed += 1u64 }
+                        continue
+                    }
                     if c.len() == 3u64 && c[0] == "% $function" { blocks = "${c[1]}\t${c[2]}" }
                     if c.len() != 4u64 || c[0] != function { continue }
                     let inputs = c[2].split(" ")
                     let n = Vec.new<f32>()
-                    for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
+                    let bad_in = ""
+                    for k in 0..inputs.len() {
+                        let .Some(v) = parse_answer_int(inputs[k]) else { bad_in = inputs[k].clone(); break }
+                        n.push(v)
+                    }
+                    if !bad_in.is_empty() {
+                        s.differ[0] += 1u64
+                        s.lines.push("${c[1]}\tmalformed frame input \"$bad_in\"")
+                        asked += 1u64
+                        continue
+                    }
                     // Native frames are answered only by: (1) the real global shader map binary asset decoder,
                     // (2) the real machine-code lifter (`blood_ark_functions.answer`), or (3) the BPVM script host
                     // for PDB-backed `exec`/`exec-static` bindings.
@@ -250,7 +316,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                         } else { .None }
                     let .Some(ours) = ours_opt else { incomplete = true; break }
                     if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
-                    s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
+                    s.compare(c[1], names, n, c[3].split(" "), ours, private_calls, [])
                     if !skip_ours { numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n") }
                     asked += 1u64
                     let _ = answered.insert(c[1].clone())
@@ -261,6 +327,15 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     for i in 0..lines.len() {
                         let ln = lines[i]
                         if ln.starts_with("# ") || ln.is_empty() { continue }
+                        if ln.starts_with("%! ") {
+                            let c = ln.split("\t")
+                            let subj = c[0].replace("%! ", "")
+                            let _ = missed_subjects.insert(subj)
+                            missed_total += 1u64
+                            let reason = if c.len() >= 2u64 && !c[1].is_empty() { c[1].clone() } else { "unanswered in ARK" }
+                            if !missed_reasons.contains(reason) { missed_reasons.push(reason) }
+                            continue
+                        }
                         if ln.starts_with("% ") {
                             let c = ln.split("\t")
                             if c.len() == 3u64 { blocks_by_fn.insert(c[0].replace("% ", ""), "${c[1]}\t${c[2]}") }
@@ -293,14 +368,43 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                         }
                     }
                 }
+                fn_missed = missed_total
                 blocks = blocks_by_fn.lookup(function) ?? "\t"
                 if row_slot.lookup(function) is .Some(idx) {
                     let idxs = row_buckets[idx]
+                    // Detect which input and output columns carry 8-hex-digit IEEE-754 floats so 8-digit
+                    // integer columns (like `left` byte counts) are never misparsed as hex floats.
+                    let in_hex_cols = Vec.new<bool>()
+                    let out_hex_cols = Vec.new<bool>()
+                    for r in 0..idxs.len() {
+                        let c = lines[idxs[r]].split("\t")
+                        let ins = c[2].split(" ")
+                        for k in 0..ins.len() {
+                            while in_hex_cols.len() <= k { in_hex_cols.push(false) }
+                            if !in_hex_cols[k] && is_hex_float(ins[k]) { in_hex_cols[k] = true }
+                        }
+                        let outs = c[3].split(" ")
+                        for k in 0..outs.len() {
+                            while out_hex_cols.len() <= k { out_hex_cols.push(false) }
+                            if !out_hex_cols[k] && is_hex_float(outs[k]) { out_hex_cols[k] = true }
+                        }
+                    }
                     for r in 0..idxs.len() {
                         let c = lines[idxs[r]].split("\t")
                         let inputs = c[2].split(" ")
                         let n = Vec.new<f32>()
-                        for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
+                        let bad_in = ""
+                        for k in 0..inputs.len() {
+                            let in_hex = k < in_hex_cols.len() && in_hex_cols[k]
+                            let .Some(v) = parse_answer_number(inputs[k], in_hex) else { bad_in = inputs[k].clone(); break }
+                            n.push(v)
+                        }
+                        if !bad_in.is_empty() {
+                            s.differ[0] += 1u64
+                            s.lines.push("${c[1]}\tmalformed input \"$bad_in\"")
+                            asked += 1u64
+                            continue
+                        }
                         let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
                             else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
                             else if destructible_mesh_answer(function, c[1])? is .Some(x) { x }
@@ -313,7 +417,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                             else if wire_answer(function, c[1], n) is .Some(x) { x }
                             else { answer_like_ark(function, tables, n) ?? break }
                         if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
-                        s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
+                        s.compare(c[1], names, n, c[3].split(" "), ours, private_calls, out_hex_cols)
                         if !skip_ours { numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n") }
                         asked += 1u64
                         let _ = answered.insert(c[1].clone())
@@ -336,7 +440,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     let pidxs = pkg_buckets[pidx]
                     for r in 0..pidxs.len() {
                         let c = lines[pidxs[r]].split("\t")
-                        if !answered.contains(c[1]) { continue }
+                        if !answered.contains(c[1]) || missed_subjects.contains(c[1]) { continue }
                         let packages = c[2].split(" ")
                         for k in 0..packages.len() {
                             let row = "${packages[k]}\t$function\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n"
@@ -348,8 +452,14 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
             if !skip_ours || !s.lines.is_empty() { let _ = write_answer_list(list, std.text.join(s.lines, "\n"))? }
             std.sys.Stdio.write_out(std.bytes.of_str(s.report(asked, list)).view_of())?
+            let not_asked = (if incomplete { 1u64 } else { 0u64 }) + fn_missed
+            let reason = if asked == 0u64 {
+                "nothing of ours answers it"
+            } else if fn_missed > 0u64 {
+                if !frame && !missed_reasons.is_empty() { std.text.join(missed_reasons, "; ") } else { "unanswered in ARK" }
+            } else { "" }
             for i in 0..outputs.len() {
-                let row = "$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t${if incomplete { 1u64 } else { 0u64 }}\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n"
+                let row = "$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t$not_asked\t$reason\t$blocks\n"
                 if !per_file_dir.is_empty() { file_verdicts.push_str(row) } else { verdicts.push_str(row) }
             }
             done += 1u64

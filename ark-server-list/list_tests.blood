@@ -7,9 +7,9 @@ test "a registration's flags are read from the constructor and from the inlined 
 }
 
 test "a function is exact only when every column of it is" {
-    let e = exact_in("# function\nA::F\tz\t10\t0\t0\t\nA::F\tx\t9\t1\t0\t\nA::G\tz\t10\t0\t0\t\nA::H\tz\t10\t0\t3\t\nA::I\tz\t0\t0\t0\t\n")
+    let e = exact_in("# function\nA::F\tz\t10\t0\t0\t\nA::F\tx\t9\t1\t0\t\nA::G\tz\t10\t0\t0\t\nA::H\tz\t10\t0\t3\t\nA::I\tz\t0\t0\t0\t\nA::J\tz\t10\t0\t0\tskipped\n! A::K\tmissing\nA::K\tz\t10\t0\t0\t\n")
     assert(e.contains("A::G"))
-    assert(!e.contains("A::F") && !e.contains("A::H") && !e.contains("A::I"))
+    assert(!e.contains("A::F") && !e.contains("A::H") && !e.contains("A::I") && !e.contains("A::J") && !e.contains("A::K"))
 }
 
 test "a handle constant names its value" {

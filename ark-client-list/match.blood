@@ -18,12 +18,49 @@ fn note(mut m: Map<str, str>, name: str, where_: str) { if !m.contains(name) { m
 
 fn is_name(c: u8) -> bool { ark_server_list.is_word(c) || c == ':' || c == '<' || c == '>' || c == ',' || c == '~' }
 
+fn is_ident(s: str) -> bool {
+    if s.len() < 4u64 { return false }
+    for i in 0u64..s.len() {
+        if !ark_server_list.is_word(s.byte(i)) { return false }
+    }
+    true
+}
+
+fn note_matched_strings(line: str, at: str, mut ours: OurClient) {
+    let i = 0u64
+    while i < line.len() {
+        if line.byte(i) != '"' { i += 1u64; continue }
+        let start = i + 1u64
+        let j = start
+        while j < line.len() && line.byte(j) != '"' {
+            if line.byte(j) == '\\' && j + 1u64 < line.len() { j += 2u64 } else { j += 1u64 }
+        }
+        if j >= line.len() { break }
+        let lit = line[start..j].clone()
+        // Only credit exact asset-class string literals in equality checks (`== "Kind"`, `!= "Kind"`)
+        // or match arms (`"Kind" =>`, `| "Kind"`), never generic prose or log/error strings.
+        let before = line[0u64..i].trim()
+        let after = line[j + 1u64..line.len()].trim()
+        let is_cmp = before.ends_with("==") || before.ends_with("!=") || after.starts_with("==") || after.starts_with("!=")
+        let is_arm = after.starts_with("=>") || after.starts_with("|") || before.ends_with("|")
+        if (is_cmp || is_arm) && is_ident(lit) {
+            note(mut ours.names, lit, at)
+            note(mut ours.texts, lit, at)
+        }
+        i = j + 1u64
+    }
+}
+
 fn read_line(line: str, at: str, mut ours: OurClient) {
     let comment = line.starts_with("//")
     if line.starts_with("/// @runs ") || line.starts_with("// @runs ") {
         ark_server_list.note_runs(line, mut ours.runs)
         return
     }
+    let derived = line.starts_with("/// @derived ") || line.starts_with("// @derived ")
+    // Plain comments (`// Class::Fn`) do not count as present; only structured `@derived` citations do.
+    if comment && !derived { return }
+    if !comment && line.contains("\"") { note_matched_strings(line, at, mut ours) }
     let i = 0u64
     while i < line.len() {
         if !is_name(line.byte(i)) { i += 1u64; continue }
@@ -33,9 +70,10 @@ fn read_line(line: str, at: str, mut ours: OurClient) {
         while end > from && (line.byte(end - 1u64) == ':' || line.byte(end - 1u64) == ',') { end -= 1u64 }
         if end < from + 4u64 { continue }
         let word = line[from..end].clone()
-        if word.contains("::") { if comment { note(mut ours.cites, word, at) } }
-            else if comment { note(mut ours.names, word, at) }
-            else if line.contains("\"") { note(mut ours.names, word, at); note(mut ours.texts, word, at) }
+        if derived {
+            if word.contains("::") { note(mut ours.cites, word, at) }
+            else { note(mut ours.names, word, at) }
+        }
         if !comment && !line.contains("const ") && (word.starts_with("RPC_") || word.starts_with("HANDLE_")) {
             let parts = word.split("_")
             // With and without the owner's letters: `RPC_PC_CLIENT_X`, `RPC_CLIENT_X`.
@@ -50,8 +88,8 @@ pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_serv
     let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
     for k in 0..files.len() {
         let name = files[k].name.clone()
-        // Tests and answers prove things and the audit only talks of them: neither is the client.
-        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "not_1to1.blood" || name.starts_with("stock_answers") || name == "package.blood" { continue }
+        // Tests, probes and answers prove things and the audit only talks of them: none is the client.
+        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "not_1to1.blood" || name == "truth_probe.blood" || name.starts_with("stock_answers") || name == "package.blood" { continue }
         let text = std.sys.Fs.read_text(std.path.join(dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
         let lines = text.lines()
         for i in 0..lines.len() { read_line(lines[i].trim(), "blood-ark-client/$name:${i + 1u64}", mut ours) }

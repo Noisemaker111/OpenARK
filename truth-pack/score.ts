@@ -8,7 +8,7 @@
 //   bun truth-pack/score.ts --json             one line for a program
 //   bun truth-pack/score.ts --base <commit>    refuses (exit 1) a feature that matched on <commit> and no longer does
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { blanked, functionFeatures } from "./functions.ts";
@@ -157,34 +157,81 @@ function answersIn(tree: string): Record<string, string> {
   return Object.fromEntries(names.map((f) => [f.replace(/^.*\//, ""), git("show", `${tree}:${f}`)]));
 }
 
+const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+
+function withBuildLock<T>(lockPath: string, fn: () => T): T {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + 600_000;
+  let acquired = false;
+  while (!acquired) {
+    try {
+      const fd = openSync(lockPath, "wx");
+      try {
+        writeFileSync(fd, `${process.pid}\n`);
+      } finally {
+        closeSync(fd);
+      }
+      acquired = true;
+    } catch (e: unknown) {
+      if ((e as NodeJS.ErrnoException)?.code !== "EEXIST") throw e;
+      try {
+        const pid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
+        if (Number.isInteger(pid) && pid > 0) {
+          try {
+            process.kill(pid, 0);
+          } catch (ke: unknown) {
+            if ((ke as NodeJS.ErrnoException)?.code === "ESRCH") {
+              rmSync(lockPath, { force: true });
+              continue;
+            }
+          }
+        }
+      } catch {
+        // Lock disappeared or is mid-write; retry.
+      }
+      if (Date.now() > deadline) throw new Error(`timed out waiting for client score build lock ${lockPath}`);
+      Atomics.wait(sleepBuf, 0, 0, 200);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lockPath, { force: true });
+  }
+}
+
 /** What the client of one tree says of these places, screens and functions. The same client and files always say the same, so it is kept. */
 function ask(tree: string, ark: string, places: string, screens: string, answers: Record<string, string>): Said {
   const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(JSON.stringify([places, screens, answers])).slice(0, 8)}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
-    // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
-    const source = join(STORE, "build");
-    mkdirSync(source, { recursive: true });
-    const work = mkdtempSync(join(STORE, "run-"));
-    try {
-      run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
-      const src = join(source, "blood-ark-client");
-      run(["blood", "pkg", "fetch"], src);
-      run(["blood", "build", "--dev", "-o", join(work, "client")], src);
-      writeFileSync(join(work, "places.txt"), places);
-      writeFileSync(join(work, "screens.txt"), screens);
-      run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
-      const said = JSON.parse(readFileSync(join(work, "said.json"), "utf8")) as Said;
-      mkdirSync(join(work, "asked", "answers"), { recursive: true });
-      mkdirSync(join(work, "lists"));
-      for (const [file, text] of Object.entries(answers)) writeFileSync(join(work, "asked", "answers", file), blanked(text));
-      run([join(work, "client"), "stock-answers", join(work, "asked", "answers"), join(work, "lists")], work);
-      const ours = join(work, "lists", "ours.tsv");
-      writeFileSync(join(work, "said.json"), JSON.stringify({ ...said, functions: existsSync(ours) ? readFileSync(ours, "utf8") : "" }));
-      renameSync(join(work, "said.json"), kept);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
+    // Serialize access to the shared build worktree/index so concurrent score runs cannot clobber each other.
+    withBuildLock(join(STORE, "build.lock"), () => {
+      if (existsSync(kept)) return;
+      // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
+      const source = join(STORE, "build");
+      mkdirSync(source, { recursive: true });
+      const work = mkdtempSync(join(STORE, "run-"));
+      try {
+        run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
+        const src = join(source, "blood-ark-client");
+        run(["blood", "pkg", "fetch"], src);
+        run(["blood", "build", "--dev", "-o", join(work, "client")], src);
+        writeFileSync(join(work, "places.txt"), places);
+        writeFileSync(join(work, "screens.txt"), screens);
+        run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
+        const said = JSON.parse(readFileSync(join(work, "said.json"), "utf8")) as Said;
+        mkdirSync(join(work, "asked", "answers"), { recursive: true });
+        mkdirSync(join(work, "lists"));
+        for (const [file, text] of Object.entries(answers)) writeFileSync(join(work, "asked", "answers", file), blanked(text));
+        run([join(work, "client"), "stock-answers", join(work, "asked", "answers"), join(work, "lists")], work);
+        const ours = join(work, "lists", "ours.tsv");
+        writeFileSync(join(work, "said.json"), JSON.stringify({ ...said, functions: existsSync(ours) ? readFileSync(ours, "utf8") : "" }));
+        renameSync(join(work, "said.json"), kept);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    });
   }
   return JSON.parse(readFileSync(kept, "utf8")) as Said;
 }

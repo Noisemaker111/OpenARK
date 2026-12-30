@@ -54,12 +54,13 @@ test("the gate rejects a newly added file and names every empty handler", async 
     const folder = join(root, "blood-ark-bpvm");
     mkdirSync(folder);
     writeFileSync(join(folder, "thunks_ark_ext42.blood"), source('"ride" | "stop" => .None'));
+    writeFileSync(join(folder, "thunks_actor.blood"), source('"noop_actor" => .Some(.Bool(false))'));
     writeFileSync(join(folder, "thunks_ark_ext42_tests.blood"), source('"testonly" => .None'));
     const failures: string[] = [];
     checkThunks(root, (_, ok, detail) => { if (!ok) failures.push(detail); });
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toContain("ride at line");
-    expect(failures[0]).toContain("stop at line");
+    expect(failures).toHaveLength(2);
+    expect(failures.some((f) => f.includes("ride at line") && f.includes("stop at line"))).toBe(true);
+    expect(failures.some((f) => f.includes("noop_actor at line"))).toBe(true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

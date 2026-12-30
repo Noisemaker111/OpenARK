@@ -1,4 +1,4 @@
-/// Tests for cooked UE 4.5 mesh sockets, morph targets, and animation notify decoders.
+/// Tests for cooked UE 4.5 animation notify and particle distribution decoders.
 namespace blood_ark_client
 
 test "anim_notify_kind_of classifies all 9 cooked ARK AnimNotify classes" {
@@ -12,22 +12,6 @@ test "anim_notify_kind_of classifies all 9 cooked ARK AnimNotify classes" {
     assert(anim_notify_kind_of("AnimNotify_BlockTransition_C") == .Some(CookedAnimNotifyKind.BlockTransition))
     assert(anim_notify_kind_of("AnimNotify_BuffEvent_C") == .Some(CookedAnimNotifyKind.BuffEvent))
     assert(anim_notify_kind_of("UnknownClass") == .None)
-}
-
-@tag("game-files")
-test "read_cooked_mesh_sockets decodes real ARK SM_TreeG sockets" {
-    provide { std.sys.Host } {
-        let .Some(root) = gb_find_full_ark_root() else { return }
-        let p = "$root/ShooterGame/Content/Aberration/Environment/FertileChamber/Vegetation/Trees/TreeG/SM_TreeG.uasset"
-        if !(std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }) { return }
-        let raw = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return }
-        let sockets = read_cooked_mesh_sockets(raw.view_of())?
-        assert(sockets.len() == 4u64)
-        assert(sockets[0u64].socket_name == "TreeSapTap0")
-        assert(!sockets[0u64].is_skeletal)
-        assert(sockets[0u64].location.2 > 2700.0f32 && sockets[0u64].location.2 < 2800.0f32)
-        let _ = dbg("MESH SOCKETS: decoded ${sockets.len()} sockets from SM_TreeG (first=${sockets[0u64].socket_name})")
-    }
 }
 
 test "ue4_distribution_kind and ue4_seeded_particle_module_base classify all 22 cooked particle types" {

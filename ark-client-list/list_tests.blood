@@ -59,11 +59,13 @@ test "every family of the kept list has entries, and a name our code cites is pr
         for k in 0..all.len() { assert(for i in 0..entries.len() { if entries[i].family == all[k].name { break true } } else { false }) }
         let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
         read_line("/// @derived ShooterGame.pdb FConvexVolume::IntersectSphere, FScreenVS", "here", mut ours)
+        read_line("// Plain comment mentioning FScene::Release and UMaterial::GetMaterial", "plain", mut ours)
         read_line("let idx = RPC_PC_SERVER_REQUEST_LEVEL_UP", "there", mut ours)
         assert(ours.place(Entry { family: "shared", key: "FConvexVolume::IntersectSphere", left_out: "", leads: 1u64 }) == .Some("here"))
         assert(ours.place(Entry { family: "shader", key: "FScreenVS (ScreenVertexShader Main)", left_out: "", leads: 1u64 }) == .Some("here"))
         assert(ours.place(Entry { family: "call it sends", key: "AShooterPlayerController::ServerRequestLevelUp", left_out: "", leads: 1u64 }) == .Some("there"))
         assert(ours.place(Entry { family: "drawing", key: "FScene::Release", left_out: "", leads: 1u64 }) == .None)
+        assert(ours.place(Entry { family: "drawing", key: "UMaterial::GetMaterial", left_out: "", leads: 1u64 }) == .None)
     }
 }
 
@@ -91,6 +93,8 @@ test "content nothing leads to is left out, and content is there only when every
     assert(list_content(all, ["/Game/FX/Old"], kinds)[1u64].left_out.is_empty())
     assert(named_in(std.bytes.of_str("..\"/Game/FX/Old.Old_C\"/Game/FX/Old\"/Game/A_1"), "/Game/", 1u64) == ["/Game/FX/Old", "/Game/A_1"])
     let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    read_line("let msg = \"failed to load ParticleSystem or ParticleModuleSize\"", "log", mut ours)
+    assert(ours.place(e[0u64]) == .None && ours.place(e[1u64]) == .None)
     read_line("if kind == \"ParticleSystem\" {", "here", mut ours)
     assert(ours.place(e[0u64]) == .None && ours.place(e[1u64]) == .Some("here"))
     read_line("/// ParticleModuleSize", "talk", mut ours)

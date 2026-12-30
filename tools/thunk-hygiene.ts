@@ -62,7 +62,7 @@ export function newConstants(source: string, old: string): ConstantArm[] {
 export function checkThunks(root: string, add: (id: string, ok: boolean, detail: string) => void) {
   const dir = path.join(root, "blood-ark-bpvm");
   if (!existsSync(dir)) return;
-  const files = readdirSync(dir).filter(f => /^thunks_ark_ext.*\.blood$/.test(f) && !/_tests?\.blood$/.test(f));
+  const files = readdirSync(dir).filter(f => /^thunks_.*\.blood$/.test(f) && !/_tests?\.blood$/.test(f));
   if (!files.length) return;
   const git = (...args: string[]) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
   const base = git("merge-base", "HEAD", "origin/main").stdout?.trim();

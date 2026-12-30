@@ -30,22 +30,26 @@ test("anti-gaming Pattern A rejects verbatim call-trace strings in production .b
   expect(findAntiGamingViolations("blood-ark-client/stock_answers_shaders.blood", 'native_words("$shader|>$search(@this;,@stack65528;,$sought)")')).toEqual([]);
 });
 
-test("anti-gaming Pattern B rejects >50 @derived comment lines exceeding fn count in a new .blood file", () => {
-  const okLines = Array.from({ length: ANTI_GAMING_DERIVED_LIMIT }, (_, i) => `/// @derived Sym${i}`).join("\n");
-  expect(findAntiGamingViolations("blood-ark-client/new_file.blood", okLines)).toEqual([]);
+test("anti-gaming Pattern B counts individual @derived symbols and rejects 0-fn stuffing", () => {
+  // 50 single-symbol @derived lines with 50 real functions passes.
+  const okWithFns = Array.from({ length: ANTI_GAMING_DERIVED_LIMIT }, (_, i) => `/// @derived Sym${i}\npub fn f${i}() -> i32 { ${i} }`).join("\n");
+  expect(findAntiGamingViolations("blood-ark-client/new_file.blood", okWithFns)).toEqual([]);
 
-  const realModule = Array.from({ length: 60 }, (_, i) => `/// @derived Sym${i}\npub fn f${i}() -> i32 { ${i} }`).join("\n");
-  expect(findAntiGamingViolations("blood-ark-client/real_module.blood", realModule)).toEqual([]);
+  // 0-fn loophole removed: even 3 @derived annotations in a 0-function file fail.
+  const zeroFnStuffing = Array.from({ length: 3 }, (_, i) => `/// @derived UFoo::Bar${i}`).join("\n");
+  expect(findAntiGamingViolations("blood-ark-client/zero_fn.blood", zeroFnStuffing).some((h) => h.rule === "derived-stuffing")).toBe(true);
 
-  const stuffedLines = Array.from({ length: ANTI_GAMING_DERIVED_LIMIT + 1 }, (_, i) => `// @derived Sym${i}`).join("\n");
-  const hits = findAntiGamingViolations("blood-ark-client/new_file.blood", stuffedLines);
+  // Multi-symbol @derived stuffing (20 lines x 3 symbols = 60 > 50, with only 5 fns) fails.
+  const multiSym = Array.from({ length: 20 }, (_, i) => `/// @derived UA::F${i} UB::G${i} UC::H${i}`).join("\n")
+    + "\n" + Array.from({ length: 5 }, (_, i) => `pub fn h${i}() -> i32 { ${i} }`).join("\n");
+  const hits = findAntiGamingViolations("blood-ark-client/camera_stub.blood", multiSym);
   expect(hits).toHaveLength(1);
   expect(hits[0]?.rule).toBe("derived-stuffing");
 });
 
-test("anti-gaming Pattern C rejects uncalled @derived toy-stub modules even with 1:1 stub functions", () => {
+test("anti-gaming Pattern C rejects uncalled modules with >=3 @derived or Class::Fn citations", () => {
   const stub = Array.from(
-    { length: ANTI_GAMING_UNCALLED_DERIVED_MIN + 2 },
+    { length: ANTI_GAMING_UNCALLED_DERIVED_MIN },
     (_, i) => `/// @derived UFoo::FakeMethod${i}\npub fn FakeRuntime.fake_method_${i}(mut t: FakeRuntime) { t.started = true }`,
   ).join("\n");
   const files = new Map<string, string>([
@@ -57,6 +61,10 @@ test("anti-gaming Pattern C rejects uncalled @derived toy-stub modules even with
   expect(bad).toHaveLength(1);
   expect(bad[0]?.file).toBe("blood-ark-client/fake_toy_runtime.blood");
   expect(bad[0]?.rule).toBe("uncalled-module");
+
+  // Uncalled file with >=3 plain Class::Fn citations and 0 functions (e.g. shader catalog) is also rejected.
+  const catalog = "// FShaderA::Bind FShaderB::Bind FShaderC::Bind\npub struct UnusedCatalog { x: i32 }\n";
+  expect(findUncalledDerivedModules(new Map([["blood-ark-client/global_shaders.blood", catalog]]))).toHaveLength(1);
 
   // Wired module referenced by another non-test .blood file passes.
   const wiredFiles = new Map<string, string>([
