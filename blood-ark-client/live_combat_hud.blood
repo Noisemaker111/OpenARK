@@ -61,7 +61,14 @@ pub fn find_aimed_live_dino(
         if d2 <= 1.0f32 || d2 >= best_d2 { continue }
         let dist = std.f32.sqrt(d2)
         let dot = (dx * fwd_x + dy * fwd_y) / dist
-        if dot < 0.75f32 { continue }
+        let (ray_hit, _, _) = segment_hits_capsule(
+            math.Vec3.new(p_ue_x, 0.0f32, p_ue_y),
+            math.Vec3.new(p_ue_x + fwd_x * 2000.0f32, 0.0f32, p_ue_y + fwd_y * 2000.0f32),
+            math.Vec3.new(st.px, -150.0f32, st.py),
+            math.Vec3.new(st.px, 250.0f32, st.py),
+            120.0f32,
+        )
+        if dot < 0.75f32 && !ray_hit { continue }
         best_d2 = d2
         let hp_pct = if st.max_health > 0.0f32 { st.health / st.max_health } else { 1.0f32 }
         let tp = if st.req_tame_affinity > 0.0f32 {

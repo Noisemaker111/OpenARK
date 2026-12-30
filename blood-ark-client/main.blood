@@ -1898,6 +1898,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
+        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1958,6 +1959,19 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 if umg_hud.hud_state.show_own_stats_if_changed(base_hud_stats) { inv_ui_dirty = true }
             } else {
                 surv.step(cam_pst, dt, terrain, all_colliders.view_of())
+                if !prev_surv_grounded && surv.grounded && prev_surv_vy < -5.5f32 {
+                    cam_shake.trigger(std.f32.min(0.28f32, -prev_surv_vy * 0.022f32), 0.045f32, 0.28f32, 16.0f32)
+                }
+                if surv.stats.health < prev_surv_hp - 0.005f32 {
+                    cam_shake.trigger(0.18f32, 0.055f32, 0.26f32, 22.0f32)
+                }
+                prev_surv_grounded = surv.grounded; prev_surv_vy = surv.vy; prev_surv_hp = surv.stats.health
+                if live_sess_opt is .Some(ls_s) {
+                    if ls_s.rpc_events.weapon_fire_rpcs_sent > prev_fire_rpcs {
+                        cam_shake.trigger(0.08f32, 0.032f32, 0.14f32, 28.0f32)
+                        prev_fire_rpcs = ls_s.rpc_events.weapon_fire_rpcs_sent
+                    }
+                }
                 if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
             }
 
@@ -2154,13 +2168,15 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 umg_hud.dirty = false
             }
 
-            let cam = if flyer_ctrl.mounted {
+            let base_cam = if flyer_ctrl.mounted {
                 Camera.mounted_flyer(math.Vec3.new(flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z), flyer_ctrl.yaw_rad, cur_w, cur_h)
             } else if cfg.fly_camera || cfg.aerial_cam {
                 fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
             } else if pause_menu.tpv_zoom_m > 0.25f32 { tpv_survivor_camera(surv, terrain, pause_menu.tpv_zoom_m, cur_w, cur_h, pause_menu.fov_y) } else {
                 surv.to_camera(cur_w, cur_h, pause_menu.fov_y, 1650.0f32)
             }
+            cam_shake.step(dt)
+            let (cam, _) = cam_shake.apply_to_camera(base_cam)
             update_hud_target_screen_pos(cam, cur_w, cur_h, mut umg_hud, mut inv_ui_dirty)
             if live_sess_opt is .Some(ls) {
                 let st = ls.player_status
