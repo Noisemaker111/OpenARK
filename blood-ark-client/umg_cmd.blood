@@ -672,3 +672,33 @@ priv fn handle_island_ui_input(
     prev_o_down = o_down
     prev_inv_e_down = ie_down
 }
+
+/// Splits an item stack in half (`(keep_qty, split_qty)`), rounding the kept half up on odd counts.
+@budget(max_heap_allocs: 0)
+pub fn split_stack_half_qty(qty: u32) -> (u32, u32) {
+    if qty <= 1u32 { return (qty, 0u32) }
+    let split = qty / 2u32
+    (qty - split, split)
+}
+
+/// Computes the exact item quantity to transfer for `T` (full stack) or half-split (`Ctrl+drag`),
+/// bounded by `max_can_take` when the destination container has limited room.
+@budget(max_heap_allocs: 0)
+pub fn compute_transfer_qty(qty: u32, max_can_take: u32, half_split: bool) -> u32 {
+    if qty == 0u32 || max_can_take == 0u32 { return 0u32 }
+    let (_, half) = split_stack_half_qty(qty)
+    let want = if half_split && qty > 1u32 { half } else { qty }
+    if want < max_can_take { want } else { max_can_take }
+}
+
+test "split_stack_half_qty and compute_transfer_qty handle odd, even, singleton, and capped stacks" {
+    assert split_stack_half_qty(0u32) == (0u32, 0u32)
+    assert split_stack_half_qty(1u32) == (1u32, 0u32)
+    assert split_stack_half_qty(4u32) == (2u32, 2u32)
+    assert split_stack_half_qty(5u32) == (3u32, 2u32)
+    assert compute_transfer_qty(10u32, 100u32, false) == 10u32
+    assert compute_transfer_qty(10u32, 100u32, true) == 5u32
+    assert compute_transfer_qty(10u32, 3u32, true) == 3u32
+    assert compute_transfer_qty(1u32, 10u32, true) == 1u32
+    assert compute_transfer_qty(5u32, 0u32, false) == 0u32
+}
