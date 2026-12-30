@@ -490,3 +490,13 @@ test "compute_firelight_flicker returns zero when unlit and modulates smoothly w
     assert(b > 1.6f32 && b < 2.4f32)
     assert(std.f32.abs(a - b) > 0.001f32)
 }
+
+test "CraftQueueState enqueues, ticks completions, formats HUD banner, and cancels cleanly" {
+    let q = CraftQueueState.empty()
+    assert(q.banner_text().is_empty() && !q.cancel_one())
+    q.enqueue(3u32, 2.0f32)
+    assert(q.step(1.0f32) == 0u32)
+    assert(q.banner_text().contains("3 left") && q.banner_text().contains("50%"))
+    assert(q.step(3.2f32) == 2u32 && q.queued == 1u32 && q.completed == 2u32)
+    assert(q.cancel_one() && q.queued == 0u32 && q.banner_text().is_empty())
+}

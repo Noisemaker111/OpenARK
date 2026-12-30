@@ -1057,3 +1057,55 @@ pub fn hud_append_submenu_overlay(mut doc: UmgDocument, root_id: u64, sub: LiveS
         doc.nodes[root_id].children.push(nid)
     }
 }
+
+/// Tracks active crafting queue progress, completion count, and cancellation for the live HUD banner.
+@derive(Copy, Eq, Show)
+pub struct CraftQueueState {
+    pub queued: u32 = 0u32
+    pub item_duration_s: f32 = 1.0f32
+    pub elapsed_s: f32 = 0.0f32
+    pub completed: u32 = 0u32
+}
+
+pub fn CraftQueueState.empty() -> CraftQueueState {
+    CraftQueueState {}
+}
+
+pub fn CraftQueueState.enqueue(mut q: CraftQueueState, count: u32, duration_s: f32) {
+    if count == 0u32 || duration_s <= 0.0f32 { return }
+    if q.queued == 0u32 {
+        q.elapsed_s = 0.0f32
+        q.item_duration_s = duration_s
+    }
+    q.queued += count
+}
+
+pub fn CraftQueueState.cancel_one(mut q: CraftQueueState) -> bool {
+    if q.queued == 0u32 { return false }
+    q.queued -= 1u32
+    if q.queued == 0u32 { q.elapsed_s = 0.0f32 }
+    true
+}
+
+/// Advances the queue timer by `dt` seconds and returns how many items finished this tick.
+@budget(max_heap_allocs: 0)
+pub fn CraftQueueState.step(mut q: CraftQueueState, dt: f32) -> u32 {
+    if q.queued == 0u32 || dt <= 0.0f32 || q.item_duration_s <= 0.0f32 { return 0u32 }
+    q.elapsed_s += dt
+    let done_now = 0u32
+    while q.queued > 0u32 && q.elapsed_s >= q.item_duration_s {
+        q.elapsed_s -= q.item_duration_s
+        q.queued -= 1u32
+        q.completed += 1u32
+        done_now += 1u32
+    }
+    if q.queued == 0u32 { q.elapsed_s = 0.0f32 }
+    done_now
+}
+
+/// Formats the HUD crafting banner text (empty when idle).
+pub fn CraftQueueState.banner_text(q: CraftQueueState) -> str {
+    if q.queued == 0u32 || q.item_duration_s <= 0.0f32 { return "" }
+    let pct = std.f32.round(std.f32.clamp(q.elapsed_s / q.item_duration_s, 0.0f32, 1.0f32) * 100.0f32).to_i32()
+    "Crafting (${q.queued} left | ${pct}%) [C Cancel]"
+}
