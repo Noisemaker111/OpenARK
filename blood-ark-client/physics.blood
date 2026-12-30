@@ -141,7 +141,10 @@ pub fn sample_support_y(
     for i in 0..colliders.len() {
         let b = colliders[i]
         if !b.walkable_top { continue }
-        if wx >= b.min_x - perch_r && wx <= b.max_x + perch_r && wz >= b.min_z - perch_r && wz <= b.max_z + perch_r {
+        let cx = if wx < b.min_x { b.min_x } else if wx > b.max_x { b.max_x } else { wx }
+        let cz = if wz < b.min_z { b.min_z } else if wz > b.max_z { b.max_z } else { wz }
+        let on_edge = movement_is_within_edge_tolerance(wx * 100.0f32, wz * 100.0f32, cx * 100.0f32, cz * 100.0f32, perch_r * 100.0f32)
+        if on_edge && wx >= b.min_x - perch_r && wx <= b.max_x + perch_r && wz >= b.min_z - perch_r && wz <= b.max_z + perch_r {
             if b.max_y <= reach && b.max_y > best {
                 best = b.max_y
             }
