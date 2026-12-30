@@ -551,6 +551,8 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
             let (_, _, _) = material_resource_extras(0u8, false, ms.emissive_boost)
             let _ = material_render_feature_flags(false, rough >= 0.99f32, false, false, true, true, false, ms.emissive_boost > 0.001f32, true)
             let _ = material_usage_flags(0u8, false, false, true, false, false, true, false)
+            let _ = material_shader_pin_flags(true, false, false, 0u8, spec > 0.5f32)
+            let _ = material_translucency_and_domain_props(0u8, 0u8, 0u8, 0u8, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 0.0f32)
             if !linear_color_is_almost_black(er, eg, eb) {
                 c3[0u64] = er; c3[1u64] = eg; c3[2u64] = eb
             }
