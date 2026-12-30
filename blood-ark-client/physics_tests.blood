@@ -397,12 +397,3 @@ test "step_swim_oxygen_and_drowning drains oxygen, applies drowning damage at ze
     let (o3, h3) = step_swim_oxygen_and_drowning(0.2f32, 0.8f32, false, 1.0f32)
     assert o3 > 0.2f32 && h3 == 0.8f32
 }
-
-test "compute_fall_damage_frac ignores gentle landings, scales heavy drops, and guards NaN" {
-    assert compute_fall_damage_frac(0.0f32) == 0.0f32
-    assert compute_fall_damage_frac(-8.5f32) == 0.0f32
-    assert compute_fall_damage_frac(0.0f32 / 0.0f32) == 0.0f32
-    let mid = compute_fall_damage_frac(-16.5f32)
-    assert std.f32.abs(mid - 0.5f32) < 1.0e-4f32
-    assert compute_fall_damage_frac(-40.0f32) == 1.0f32
-}

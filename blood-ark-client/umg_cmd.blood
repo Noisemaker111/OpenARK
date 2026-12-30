@@ -574,9 +574,6 @@ priv fn handle_island_ui_input(
                     match std.mem.replace(mut live_sess_opt, .None) {
                         .Some(sess) => {
                             let sent = sess.send_level_up_rpc(ue_stat)
-                            if sent {
-                                push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_level_up_toast(ue_stat))
-                            }
                             write_line("ui_action: upgrade_stat row=$stat_idx ue_stat=$ue_stat rpc_sent=$sent")
                             close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                         }
@@ -783,29 +780,4 @@ test "push_hud_toast_capped ignores empty messages and caps visible stack at 5" 
     }
     assert ts.len() == 5u64
     assert ts[0u64] == "msg-2" && ts[4u64] == "msg-6"
-}
-
-/// Formats a level-up stat confirmation toast for the survivor stat enum index.
-pub fn format_level_up_toast(ue_stat: u8) -> str {
-    let label = if ue_stat == 0u8 { "Health" }
-        else if ue_stat == 1u8 { "Stamina" }
-        else if ue_stat == 2u8 { "Torpidity" }
-        else if ue_stat == 3u8 { "Oxygen" }
-        else if ue_stat == 4u8 { "Food" }
-        else if ue_stat == 5u8 { "Water" }
-        else if ue_stat == 6u8 { "Temperature" }
-        else if ue_stat == 7u8 { "Weight" }
-        else if ue_stat == 8u8 { "Melee Damage" }
-        else if ue_stat == 9u8 { "Movement Speed" }
-        else if ue_stat == 10u8 { "Fortitude" }
-        else if ue_stat == 11u8 { "Crafting Skill" }
-        else { "Stat" }
-    "Leveled up $label"
-}
-
-test "format_level_up_toast maps core UE4 status indices cleanly" {
-    assert format_level_up_toast(0u8) == "Leveled up Health"
-    assert format_level_up_toast(7u8) == "Leveled up Weight"
-    assert format_level_up_toast(8u8) == "Leveled up Melee Damage"
-    assert format_level_up_toast(99u8) == "Leveled up Stat"
 }

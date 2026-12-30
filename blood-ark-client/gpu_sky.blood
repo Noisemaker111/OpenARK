@@ -375,25 +375,6 @@ pub fn gpu_sky_set_clouds_meta(
     gpu_sky_rebuild_ps_bg(mut st)
 }
 
-/// Computes finite-guarded TrueSky cloud brightness boost and coverage `[0.05, 1.0]`.
-@budget(max_heap_allocs: 0)
-pub fn compute_sky_cloud_boost(
-    pp_ts_bright: f32,
-    hdr_ae: f32,
-    day_f: f32,
-    air_f: f32,
-    sun_max: f32,
-    cloudiness: f32,
-) -> (f32, f32) {
-    let tb_raw = if std.f32.is_finite(pp_ts_bright) && pp_ts_bright > 0.0f32 { pp_ts_bright } else { 0.0f32 }
-    let tsb = if tb_raw < 3.0f32 { tb_raw } else { 3.0f32 }
-    let cloud_day = if std.f32.is_finite(sun_max) && sun_max > 0.5f32 { 1.0f32 } else { 0.03f32 }
-    let boost = (238.0f32 + tsb * 44.0f32) * (hdr_ae * 1.02f32) * day_f * air_f * cloud_day
-    let cov_in = if std.f32.is_finite(cloudiness) { cloudiness } else { 0.05f32 }
-    let cov = if cov_in < 0.05f32 { 0.05f32 } else if cov_in > 1.0f32 { 1.0f32 } else { cov_in }
-    (if std.f32.is_finite(boost) { boost } else { 0.0f32 }, cov)
-}
-
 /// Computes the sky dome sun radiance scale factor, guarding non-finite inputs and clamping underwater blend to [0, 1].
 pub fn compute_sky_sun_scale(sun_max: f32, pp_dir_mult: f32, pp_ae_max: f32, uw: f32) -> f32 {
     let sm = if std.f32.is_finite(sun_max) && sun_max > 0.0f32 { sun_max } else { 0.0f32 }
@@ -434,7 +415,10 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
     let air_f = (1.0f32 - uw)
     let sun_scale = compute_sky_sun_scale(sun_max, pp_dir_mult, pp_ae_max, uw)
-    let (c_boost, cov) = compute_sky_cloud_boost(pp_ts_bright, hdr_ae, day_f, air_f, sun_max, st.cloudiness)
+    let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
+    let cloud_day = if sun_max > 0.5f32 { 1.0f32 } else { 0.03f32 }
+    let c_boost = (238.0f32 + tsb * 44.0f32) * (hdr_ae * 1.02f32) * day_f * air_f * cloud_day
+    let cov = if st.cloudiness < 0.05f32 { 0.05f32 } else if st.cloudiness > 1.0f32 { 1.0f32 } else { st.cloudiness }
 
     let vcb0 = Vec.filled(204u64, 0.0f32)
     for r in 0u64..4u64 {
