@@ -263,10 +263,7 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     let max_i = std.f32.round(t.max_health).to_i32()
     let dist_i = std.f32.round(t.dist_m).to_i32()
     let tag = if t.is_knocked_out {
-        let torp_i = std.f32.round(t.torpor).to_i32()
-        let max_t = std.f32.round(t.max_torpor).to_i32()
-        let tame_i = std.f32.round(t.tame_pct).to_i32()
-        "  [UNCONSCIOUS | Torpor ${torp_i}/${max_t} | Taming ${tame_i}% - FEED TO TAME]"
+        format_taming_hud_tag(t.torpor, t.max_torpor, t.tame_pct, t.health, t.max_health)
     } else if t.is_tamed && t.is_rideable_species {
         if t.has_saddle { "  [TAMED | E Ride]" } else { "  [TAMED | Needs Saddle]" }
     } else if t.is_tamed {
@@ -909,4 +906,40 @@ test "CorpseBeaconState computes distance/bearing and clears upon corpse recover
     assert a3 && dir3 == "RIGHT"
     let (a4, _, _) = b.update_and_query(0.0f32, 1850.0f32, 0.0f32)
     assert !a4 && !b.active
+}
+
+/// Formats an 8-segment ASCII progress bar for torpor/taming HUD readouts.
+pub fn format_ascii_bar(pct_0_to_100: f32) -> str {
+    let clamped = std.f32.clamp(pct_0_to_100 * 0.01f32, 0.0f32, 1.0f32)
+    let filled = std.f32.round(clamped * 8.0f32).to_i32()
+    if filled <= 0i32 { "[........]" }
+    else if filled == 1i32 { "[#.......]" }
+    else if filled == 2i32 { "[##......]" }
+    else if filled == 3i32 { "[###.....]" }
+    else if filled == 4i32 { "[####....]" }
+    else if filled == 5i32 { "[#####...]" }
+    else if filled == 6i32 { "[######..]" }
+    else if filled == 7i32 { "[#######.]" }
+    else { "[########]" }
+}
+
+/// Formats the live unconscious dino taming readout with torpor bar, taming progress bar, and effectiveness.
+pub fn format_taming_hud_tag(torpor: f32, max_torpor: f32, tame_pct: f32, hp: f32, max_hp: f32) -> str {
+    let torp_i = std.f32.round(torpor).to_i32()
+    let max_t = std.f32.round(max_torpor).to_i32()
+    let torp_pct = if max_torpor > 0.0f32 { (torpor / max_torpor) * 100.0f32 } else { 0.0f32 }
+    let tame_i = std.f32.round(std.f32.clamp(tame_pct * 0.01f32, 0.0f32, 1.0f32) * 100.0f32).to_i32()
+    let hp_ratio = if max_hp > 0.0f32 { std.f32.clamp(hp / max_hp, 0.0f32, 1.0f32) } else { 1.0f32 }
+    let eff_i = std.f32.round(hp_ratio * 100.0f32).to_i32()
+    let t_bar = format_ascii_bar(torp_pct)
+    let p_bar = format_ascii_bar(tame_pct)
+    "  [UNCONSCIOUS | Torpor $t_bar ${torp_i}/${max_t} | Taming $p_bar ${tame_i}% | Eff ${eff_i}% - FEED TO TAME]"
+}
+
+test "format_taming_hud_tag formats torpor bar, taming bar, and effectiveness cleanly" {
+    assert format_ascii_bar(0.0f32) == "[........]"
+    assert format_ascii_bar(50.0f32) == "[####....]"
+    assert format_ascii_bar(100.0f32) == "[########]"
+    let tag = format_taming_hud_tag(150.0f32, 200.0f32, 50.0f32, 80.0f32, 100.0f32)
+    assert tag.contains("UNCONSCIOUS") && tag.contains("[######..]") && tag.contains("[####....]") && tag.contains("50%") && tag.contains("Eff 80%")
 }
