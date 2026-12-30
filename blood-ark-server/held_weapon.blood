@@ -19,11 +19,13 @@ pub struct ShooterState {
     pub loaded_at: f64
     /// When the weapon being put away is gone, or below zero.
     pub away_at: f64
+    /// Accumulated firing spread (`AShooterWeapon::CurrentFiringSpread`).
+    pub current_spread: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::OnEquip bPendingReload, CurrentState
 pub fn ShooterState.idle() -> ShooterState {
-    ShooterState { ready_at: 0.0, pulled_at: -1.0, loaded_at: -1.0, away_at: -1.0 }
+    ShooterState { ready_at: 0.0, pulled_at: -1.0, loaded_at: -1.0, away_at: -1.0, current_spread: 0.0f32 }
 }
 
 /// Puts back in each saved survivor's hands the weapon they held. A save written here says so on

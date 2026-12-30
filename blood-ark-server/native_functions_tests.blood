@@ -854,3 +854,11 @@ test "try_mount_dino honors bCheatForceTameRide for unsaddled tames" {
     assert try_mount_dino(mut srv.actors, mut srv.gameplay, 0u64, 1u64, false) is .Rejected { .. }
     assert try_mount_dino(mut srv.actors, mut srv.gameplay, 0u64, 1u64, true) is .Mounted { .. }
 }
+
+test "weapon spread progression and targeting scaling match lifted formulas" {
+    assert next_firing_spread(0.0f32, 1.0f32, 0.4f32, 1.0f32) == 0.4f32
+    assert next_firing_spread(0.8f32, 1.0f32, 0.4f32, 1.0f32) == 1.0f32
+    assert next_firing_spread(-2.0f32, 1.0f32, 0.0f32, 1.0f32) == -1.0f32
+    assert current_weapon_spread(1.0f32, 0.5f32, false, 0.5f32, 2.0f32) == 3.0f32
+    assert current_weapon_spread(1.0f32, 0.5f32, true, 0.5f32, 2.0f32) == 1.5f32
+}

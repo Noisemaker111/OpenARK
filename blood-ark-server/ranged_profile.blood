@@ -48,6 +48,12 @@ pub struct RangedStats {
     /// `DamageFactorForSlowArrows` and `DamageFactorForFastArrows` for bow draw scaling.
     pub damage_slow: f32 = 1.0f32
     pub damage_fast: f32 = 1.0f32
+    /// `InstantConfig` weapon spread fields (`AShooterWeapon::FireWeapon` / `GetCurrentSpread`).
+    pub spread: f32 = 0.0f32
+    pub spread_inc: f32 = 0.0f32
+    pub spread_max: f32 = 0.0f32
+    pub targeting_spread_mod: f32 = 1.0f32
+    pub final_spread_mult: f32 = 1.0f32
 }
 
 pub struct RangedProfile {
@@ -294,6 +300,11 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.range = range
         s.leeway = leeway
         s.view_dot = dot
+        if instant.field("WeaponSpread") is .Number { v } { s.spread = v }
+        if instant.field("FiringSpreadIncrement") is .Number { v } { s.spread_inc = v }
+        if instant.field("FiringSpreadMax") is .Number { v } { s.spread_max = v }
+        if instant.field("TargetingSpreadMod") is .Number { v } { s.targeting_spread_mod = v }
+        if instant.field("FinalWeaponSpreadMultiplier") is .Number { v } { s.final_spread_mult = v }
         type_package = member_object(weapon, "InstantConfig", "DamageType")
     } else {
         let body = Vec.new<ChainLink>()

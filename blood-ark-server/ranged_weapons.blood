@@ -189,9 +189,6 @@ pub fn ArkServer.ranged_profile(mut srv: ArkServer, weapon_kind: u16, ammo_kind:
     }
     let loaded = load_ranged_profile(roots, key, package_of_class_path(item_spec(weapon_kind).blueprint_path), ammo_kind)
     let usable = loaded.usable
-    if usable {
-        srv.not_1to1("ranged:${loaded.weapon_class}", "no spread")
-    }
     srv.keep_ranged_profile(move loaded)
     if usable { .Some(srv.ranged.profiles.len() - 1u64) } else { .None }
 }
@@ -249,6 +246,19 @@ fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32
     srv.tell_spent(.Actor { i: ai }, spent, true)
 }
 
+/// Advances `CurrentFiringSpread` after a shot (`AShooterWeapon::FireWeapon`).
+fn next_firing_spread(current: f32, base_spread: f32, inc: f32, max_spread: f32) -> f32 {
+    let min_spread = 0.0f32 - base_spread
+    let next = current + inc
+    if next < min_spread { min_spread } else if next > max_spread { max_spread } else { next }
+}
+
+/// Computes effective instant-weapon spread (`AShooterWeapon_Instant::GetCurrentSpread`).
+fn current_weapon_spread(base_spread: f32, firing_spread: f32, targeting: bool, targeting_mod: f32, final_mult: f32) -> f32 {
+    let total = base_spread + firing_spread
+    (if targeting { total * targeting_mod } else { total }) * final_mult
+}
+
 /// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.
 /// @derived ShooterGameServer.pdb AShooterWeapon::UseAmmo (0x00f4bb60), GetConsumeDurabilityPerShot (0x00f4d110)
 fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> needs { std.sys.Fs } {
@@ -264,6 +274,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     let .Some(takes) = srv.weapon_grants_shot(pi, ai, s.per_shot) else { return .None }
     if item.clip.rounds < takes { return .None }
     state.ready_at = now + s.time_between.to_f64()
+    state.current_spread = next_firing_spread(state.current_spread, s.spread, s.spread_inc, s.spread_max)
     srv.ranged.shooters.insert(pi, state)
     let rounds = item.clip.rounds - takes
     srv.inventories[ai].items[slot].clip.rounds = rounds
