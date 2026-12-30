@@ -2171,7 +2171,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "AActor::SendExecCommand"
         || cname == "UShooterGameViewportClient::GetUISceneFromClass"
         || cname == "UUserWidget::RebuildWidget"
+        || cname == "UUserWidget::MakeViewportWidget"
         || cname == "UWidget::TakeWidget"
+        || cname == "UWidget::GetVisibility"
+        || cname == "UObject::LoadConfig"
+        || cname == "AActor::MulticastProperty"
+        || cname.starts_with("FRHICommandListImmediate::")
         || cname == "IOnlineSubsystem::Get"
         || cname == "FString::ReplaceInline"
         || cname == "FPaths::MakePathRelativeTo"
@@ -2387,7 +2392,47 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
-    if cname == "IOnlineSubsystem::GetAsShared" || cname == "UNetDriver::FindOrCreateRepChangedPropertyTracker" {
+    if cname == "FUniqueNetIdRepl::IsValid" {
+        // Checks whether the wrapped TSharedPtr<const FUniqueNetId> at [rcx+0] is non-null
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let inner = r.fetch_mem(pe, syms, mut pl, rcx, 8u32, s) catch { _ => r.arena.const_u64(0u64, 64u32) }
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let is_nz = r.arena.no(r.arena.same(inner, z64))
+        let res64 = r.arena.zext(is_nz, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, res64)
+        return true
+    }
+    if cname.starts_with("FDelegateBase<") && cname.ends_with("::SetDelegateInstance") {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let inst = s.get_reg(mut r.arena, REG_RDX)
+        let _ = try { r.store_mem(mut pl, dst, inst, mut s)? } catch { _ => {} }
+        return true
+    }
+    if cname.starts_with("TSet<TPair<FString,") && cname.ends_with("::FindId") {
+        let neg1 = r.arena.const_i64(-1i64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, neg1)
+        return true
+    }
+    if cname == "UNetDriver::FindOrCreateRepChangedPropertyTracker" {
+        // Returns TSharedPtr<FRepChangedPropertyTracker> (16B) via hidden sret pointer in RDX
+        let sret = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let tsym = r.arena.intern_sym("rep_tracker")
+        if !r.base_kinds.contains(tsym) { r.base_kinds.insert(tsym, "FRepChangedPropertyTracker") }
+        let tp = r.arena.ptr_sym(tsym, 0i64)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, sret, tp, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let sret8 = r.arena.add(sret, c8)
+            r.store_mem(mut pl, sret8, z64, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, sret)
+        return true
+    }
+    if cname == "IOnlineSubsystem::GetAsShared" {
         // Returns TSharedRef / TSharedPtr (16B) via hidden sret pointer in RDX
         let sret = s.get_reg(mut r.arena, REG_RDX)
         let z64 = r.arena.const_u64(0u64, 64u32)
