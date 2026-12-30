@@ -722,3 +722,40 @@ test "head unlock, placer left-arm unhide, and netgun dissolve native timers sch
     srv.schedule_netgun_dissolve(pg, 0.5)
     assert srv.native_runtime.timers.len() == 3u64
 }
+
+test "carry_young marks lost pregnancy spoiled and bumps rep_revision when mother is gone" {
+    let srv = ArkServer.new("GestationTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let inherited = roll_inherited_dino_stats(srv.gameplay.wild_points[0], srv.gameplay.wild_points[0], mut srv.world_events.rng_state)
+    srv.world_events.eggs.push(FertilizedEggActor {
+        egg_id: 1u32,
+        species_id: SPECIES_DODO,
+        species_class: "Dodo_Character_BP_C",
+        actor_guid: NetworkGuid.from_u32(501u32),
+        x: 0.0f32,
+        y: 0.0f32,
+        z: 0.0f32,
+        incubation_progress: 0.5f32,
+        incubation_duration_secs: 100.0f32,
+        egg_health: 100.0f32,
+        min_temp_c: 15.0f32,
+        max_temp_c: 30.0f32,
+        inherited,
+        mother_dino_id1: 777u32,
+        father_dino_id1: 888u32,
+        family: Family.none(),
+        colors: 0u64,
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32,
+        owner_steam_id: 1u64,
+        owner_name: "Jon",
+        tribe_name: "Tribe of Jon",
+        hatched: false,
+        spoiled: false,
+        gestating: true,
+        carried: false,
+        save_object_index: -1i64,
+    })
+    let rev_before = srv.world_events.rep_revision
+    assert !srv.carry_young(0u64)
+    assert srv.world_events.eggs[0].spoiled
+    assert srv.world_events.rep_revision == rev_before + 1u64
+}

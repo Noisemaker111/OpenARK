@@ -188,7 +188,7 @@ pub fn ArkServer.ranged_profile(mut srv: ArkServer, weapon_kind: u16, ammo_kind:
     let loaded = load_ranged_profile(roots, key, package_of_class_path(item_spec(weapon_kind).blueprint_path), ammo_kind)
     let usable = loaded.usable
     if usable {
-        srv.not_1to1("ranged:${loaded.weapon_class}", "no head or weak-point multipliers, arrow speed damage factors, spread or arrow pickup")
+        srv.not_1to1("ranged:${loaded.weapon_class}", "no head or weak-point multipliers, arrow speed damage factors or spread")
     }
     srv.keep_ranged_profile(move loaded)
     if usable { .Some(srv.ranged.profiles.len() - 1u64) } else { .None }

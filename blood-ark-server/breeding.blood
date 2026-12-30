@@ -287,7 +287,7 @@ priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
 
 /// Keeps a pregnancy with its mother; false (and lost) once she is gone.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGestation
-priv fn ArkServer.carry_young(mut srv: ArkServer, ei: u64) -> bool {
+fn ArkServer.carry_young(mut srv: ArkServer, ei: u64) -> bool {
     let mother = srv.world_events.eggs[ei].mother_dino_id1
     for i in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.dino_id1[i] != mother || srv.actors.mode[i] == MODE_NONE || srv.gameplay.is_dead[i] != 0u8 { continue }
@@ -297,6 +297,13 @@ priv fn ArkServer.carry_young(mut srv: ArkServer, ei: u64) -> bool {
         return true
     }
     srv.world_events.eggs[ei].spoiled = true
+    srv.world_events.rep_revision += 1u64
+    for i in 0..srv.gameplay.is_dead.len() {
+        if srv.gameplay.dino_id1[i] == mother {
+            srv.tell_seers(i, "NotifyClientsEmbryoTerminated", Vec.new<RepPropValue>())
+            break
+        }
+    }
     false
 }
 
@@ -514,6 +521,10 @@ fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         srv.neglect(i, 30.0f32 * dt)
         if age >= 1.0f32 {
             srv.gameplay.is_baby[i] = 0u8
+            if i < srv.metadata.len() {
+                srv.metadata[i].care.cuddle = 0u8
+                srv.metadata[i].care.next_cuddle = 0.0
+            }
         }
     }
 }

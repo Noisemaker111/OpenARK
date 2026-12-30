@@ -202,7 +202,15 @@ pub fn ArkServer.cuddle(mut srv: ArkServer, pi: u64, me: u64, di: u64) needs { s
         } else { .None }
         let .Some(at) = held else { return }
         let id = srv.inventories[me].items[at].id
-        let _ = srv.inventories[me].remove_by_id(id, 1u32)
+        if srv.inventories[me].remove_by_id(id, 1u32) is .Some(_) {
+            let inv_guid = srv.inventories[me].inv_guid
+            if inv_guid.is_valid() {
+                match srv.inventories[me].find_by_id(id) {
+                    .Some(slot) => { let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, id, srv.inventories[me].items[slot].quantity.to_i32())) }
+                    .None => { let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false)) }
+                }
+            }
+        }
     }
     srv.play_survivor_montage(pi, if care.cuddle == CUDDLE_FOOD { "PickupItemAnimation" } else { "CuddleAnimation" })
     srv.raise_imprint(di)
