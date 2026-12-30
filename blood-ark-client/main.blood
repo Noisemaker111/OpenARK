@@ -1991,7 +1991,42 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     let updated = sess.poll(32u64)
                     sess.learn_class(dirs.content_root)
                     sess.screen_frame(umg_inv, umg_hud, hud_icons_loaded > 0u32, inv_ui_on, pst, dt)
-                    sess.step_scripts(dirs.content_root, dt)
+                    let (cam_x, cam_y, cam_z, cam_yaw_rad, cam_pitch_rad) = if flyer_ctrl.mounted {
+                        (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad)
+                    } else if cfg.fly_camera || cfg.aerial_cam {
+                        (fly_cam.x, fly_cam.y, fly_cam.z, fly_cam.yaw_rad, fly_cam.pitch_rad)
+                    } else {
+                        (surv.x, surv.y, surv.z, surv.yaw_rad, surv.pitch_rad)
+                    }
+                    let (cam_ue_x, cam_ue_y, cam_ue_z) = if sess.player_status.has_spawn_pos {
+                        (
+                            sess.player_status.spawn_ue_x + (cam_x - eye.x) * 100.0f32,
+                            sess.player_status.spawn_ue_y + (cam_z - eye.z) * 100.0f32,
+                            sess.player_status.spawn_ue_z + (cam_y - eye.y) * 100.0f32,
+                        )
+                    } else {
+                        (cam_x * 100.0f32, cam_z * 100.0f32, cam_y * 100.0f32)
+                    }
+                    let cam_yaw_deg = cam_yaw_rad * (180.0f32 / std.f32.PI)
+                    let cam_pitch_deg = cam_pitch_rad * (180.0f32 / std.f32.PI)
+                    let cam_fwd = blood_ark_bpvm.Vec3.new(
+                        std.f32.cos(cam_pitch_rad) * std.f32.cos(cam_yaw_rad),
+                        std.f32.cos(cam_pitch_rad) * std.f32.sin(cam_yaw_rad),
+                        std.f32.sin(cam_pitch_rad),
+                    )
+                    let hud_scale = if cfg.height > 0u32 { cfg.height.to_f32() / 1080.0f32 } else { 1.0f32 }
+                    let frame_facts = blood_ark_bpvm.BpEventFacts.client(
+                        dt,
+                        sim_t.to_f64(),
+                        cfg.ue_fov_deg,
+                        cfg.width.to_f32(),
+                        cfg.height.to_f32(),
+                        hud_scale,
+                        blood_ark_bpvm.Vec3.new(cam_ue_x, cam_ue_y, cam_ue_z),
+                        blood_ark_bpvm.Rotator.new(cam_pitch_deg, cam_yaw_deg, 0.0f32),
+                        cam_fwd,
+                    )
+                    sess.step_scripts(dirs.content_root, frame_facts)
                     if updated > 0u64 {
                         if sess.rpc_events.items_received != prev_inv_count {
                             prev_inv_count = sess.rpc_events.items_received

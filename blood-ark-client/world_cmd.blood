@@ -171,7 +171,26 @@ priv fn LocalWorld.spend(mut w: LocalWorld, mut sess: LiveUdpSession, ns: u64) n
         w.follow(mut sess)
         sess.learn_class(w.sc.dirs.content_root)
         let now = std.sys.Clock.now()
-        sess.step_scripts(w.sc.dirs.content_root, (now - last).to_f32() / 1_000_000_000.0f32)
+        let step_dt = (now - last).to_f32() / 1_000_000_000.0f32
+        let yaw_r = w.yaw * (std.f32.PI / 180.0f32)
+        let pitch_r = w.pitch * (std.f32.PI / 180.0f32)
+        let hud_scale = if w.cfg.height > 0u32 { w.cfg.height.to_f32() / 1080.0f32 } else { 1.0f32 }
+        let frame_facts = blood_ark_bpvm.BpEventFacts.client(
+            step_dt,
+            w.move_clock.to_f64(),
+            w.cfg.fov_deg,
+            w.cfg.width.to_f32(),
+            w.cfg.height.to_f32(),
+            hud_scale,
+            blood_ark_bpvm.Vec3.new(w.at.x, w.at.y, w.at.z + WORLD_EYE_UU),
+            blood_ark_bpvm.Rotator.new(w.pitch, w.yaw, 0.0f32),
+            blood_ark_bpvm.Vec3.new(
+                std.f32.cos(pitch_r) * std.f32.cos(yaw_r),
+                std.f32.cos(pitch_r) * std.f32.sin(yaw_r),
+                std.f32.sin(pitch_r),
+            ),
+        )
+        sess.step_scripts(w.sc.dirs.content_root, frame_facts)
         last = now
         w.run_mods(mut sess, [])
         std.sys.Clock.sleep(std.time.millis(5i64))

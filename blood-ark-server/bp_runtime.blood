@@ -425,6 +425,212 @@ pub fn ServerBpRuntime.call_function(
     }
 }
 
+/// Binds named `inputs` against `object`'s most-derived override of `schema`, executes it through
+/// the interpreter, and returns `finish(call, cr)` preserving `CPF_OutParm` and return values.
+/// Returns `.None` cleanly when `object` does not override `schema.event_name`.
+/// @derived UE4.5 UObject::ProcessEvent server named-input dispatch
+pub fn ServerBpRuntime.dispatch_named_event(
+    mut rt: ServerBpRuntime,
+    object: blood_ark_bpvm.ObjectId,
+    schema: blood_ark_bpvm.BpEventSchema,
+    inputs: blood_ark_bpvm.BpInputs,
+    facts: blood_ark_bpvm.BpEventFacts,
+) -> Option<blood_ark_bpvm.BpEventOutcome> fails { BpRuntimeError } {
+    let call_opt = blood_ark_bpvm.bind_event(rt.host, object, schema, inputs, facts) catch {
+        e => {
+            rt.total_bp_errors += 1u64
+            rt.last_bp_error = "$e"
+            fail bperr("BP bind failed: $e")
+        }
+    }
+    let .Some(call) = call_opt else { return .None }
+    rt.host.set_active_caller(.Some("${call.class_name}::${call.event_name}"), .None)
+    let cr = rt.vm.call_by_name_native(mut rt.host, call.object, call.event_name, mut call.args) catch {
+        e => {
+            rt.total_bp_errors += 1u64
+            rt.last_bp_error = "$e"
+            fail bperr("BP call ${call.class_name}::${call.event_name} failed: $e")
+        }
+    }
+    rt.total_bp_calls += 1u64
+    rt.aot_interp_calls += 1u64
+    rt.total_bp_steps += cr.steps
+    .Some(blood_ark_bpvm.finish(call, cr))
+}
+
+/// Binds named `inputs` against `object`'s most-derived override of `schema`, executes it through
+/// native AOT `cdylib` when enabled (else interpreter), and returns `finish(call, cr)` preserving
+/// `CPF_OutParm` and return values across both paths.
+/// @derived UE4.5 UObject::ProcessEvent server named-input AOT dispatch
+pub fn ServerBpRuntime.dispatch_named_event_aot(
+    mut rt: ServerBpRuntime,
+    object: blood_ark_bpvm.ObjectId,
+    schema: blood_ark_bpvm.BpEventSchema,
+    inputs: blood_ark_bpvm.BpInputs,
+    facts: blood_ark_bpvm.BpEventFacts,
+) -> Option<blood_ark_bpvm.BpEventOutcome> needs { blood_ark_bpvm.BpAotBridge, std.sys.Clock } fails { BpRuntimeError } {
+    if !rt.aot_enabled || rt.aot_cache.is_none() {
+        return rt.dispatch_named_event(object, schema, inputs, facts)?
+    }
+    let call_opt = blood_ark_bpvm.bind_event(rt.host, object, schema, inputs, facts) catch {
+        e => {
+            rt.total_bp_errors += 1u64
+            rt.last_bp_error = "$e"
+            fail bperr("BP bind failed: $e")
+        }
+    }
+    let .Some(call) = call_opt else { return .None }
+    let .Some(cache) = std.mem.take(mut rt.aot_cache) else {
+        return rt.dispatch_named_event(object, schema, inputs, facts)?
+    }
+    rt.host.set_active_caller(.Some("${call.class_name}::${call.event_name}"), .None)
+    let cr_res: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
+        .Ok(rt.vm.call_function_aot(mut rt.host, mut cache, call.object, call.event_name, mut call.args)?)
+    } catch {
+        e => .Err(e)
+    }
+    rt.aot_cache = .Some(move cache)
+    match cr_res {
+        .Ok(cr) => {
+            rt.total_bp_calls += 1u64
+            rt.aot_parked_calls += 1u64
+            rt.total_bp_steps += cr.steps
+            .Some(blood_ark_bpvm.finish(call, cr))
+        }
+        .Err(e) => {
+            rt.total_bp_errors += 1u64
+            rt.last_bp_error = "$e"
+            fail bperr("BP AOT call ${call.class_name}::${call.event_name} failed: $e")
+        }
+    }
+}
+
+/// Dispatches real server damage through `ArkNativeHost.deal_blow` with real actor/instigator/causer
+/// payloads and propagates the resulting health mutation back to `WorldActor.SoA` once (no double-write).
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage
+pub fn ServerBpRuntime.dispatch_damage(
+    mut rt: ServerBpRuntime,
+    victim: blood_ark_bpvm.ObjectId,
+    incoming_damage: f32,
+    damage_type: str,
+    instigator: Option<blood_ark_bpvm.ObjectId>,
+    causer: Option<blood_ark_bpvm.ObjectId>,
+    mut actors: WorldActor.SoA,
+    victim_actor_idx: Option<u64>,
+) -> f32 {
+    let pre_hp = match victim_actor_idx {
+        .Some(vi) if vi < actors.len() => {
+            let st = rt.host.take_or_init_status(victim)
+            st.current_values[blood_ark_bpvm.STAT_HEALTH] = actors.health[vi]
+            if actors.max_health[vi] > 0.0f32 {
+                st.max_values[blood_ark_bpvm.STAT_HEALTH] = actors.max_health[vi]
+            }
+            rt.host.statuses.insert(victim.id, move st)
+            actors.health[vi]
+        }
+        _ => match rt.host.statuses.get_view(victim.id) {
+            .Some(st) => st.current_values[blood_ark_bpvm.STAT_HEALTH]
+            .None => 0.0f32
+        }
+    }
+    let from = match causer {
+        .Some(c) => rt.host.get_actor_location(c)
+        .None => match instigator {
+            .Some(inst) => rt.host.get_actor_location(inst)
+            .None => blood_ark_bpvm.Vec3.zero()
+        }
+    }
+    let blow = blood_ark_bpvm.Blow {
+        kind: damage_type.clone(),
+        causer,
+        from,
+        blast: false,
+        point: causer.is_some(),
+        instigator,
+    }
+    let dealt = rt.host.deal_blow(victim, incoming_damage, move blow)
+    rt.total_bp_calls += 1u64
+    if victim_actor_idx is .Some(vi) && vi < actors.len() {
+        if rt.host.statuses.get_view(victim.id) is .Some(st) {
+            let post_hp = st.current_values[blood_ark_bpvm.STAT_HEALTH]
+            if post_hp != pre_hp {
+                actors.health[vi] = post_hp
+            }
+        }
+    }
+    dealt
+}
+
+/// Dispatches a server buff tick with the real server tick delta `dt`, routing through
+/// `ArkNativeHost.tick_buff` and named-input `BuffTickServer` binding, and propagates any
+/// wearer health/location mutation back to `WorldActor.SoA` only when mutated.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick / APrimalBuff::BuffTickServer
+pub fn ServerBpRuntime.dispatch_buff_tick(
+    mut rt: ServerBpRuntime,
+    buff_actor: blood_ark_bpvm.ObjectId,
+    target_actor: blood_ark_bpvm.ObjectId,
+    dt: f32,
+    mut actors: WorldActor.SoA,
+    target_actor_idx: Option<u64>,
+) -> Option<blood_ark_bpvm.BpEventOutcome> fails { BpRuntimeError } {
+    let pre_hp: f32 = 0.0f32
+    let pre_loc = rt.host.get_actor_location(target_actor)
+    if target_actor_idx is .Some(ti) && ti < actors.len() {
+        pre_hp = actors.health[ti]
+        let st = rt.host.take_or_init_status(target_actor)
+        st.current_values[blood_ark_bpvm.STAT_HEALTH] = pre_hp
+        if actors.max_health[ti] > 0.0f32 {
+            st.max_values[blood_ark_bpvm.STAT_HEALTH] = actors.max_health[ti]
+        }
+        rt.host.statuses.insert(target_actor.id, move st)
+        pre_loc = blood_ark_bpvm.Vec3.new(actors.px[ti], actors.py[ti], actors.pz[ti])
+        rt.host.set_actor_location(target_actor, pre_loc)
+    }
+    let _ = rt.host.memory.try_set_property(buff_actor, "Instigator", .Object(.Some(target_actor)))
+    let _ = rt.host.memory.try_set_property(buff_actor, "Owner", .Object(.Some(target_actor)))
+    rt.host.tick_buff(buff_actor, dt)
+    let inputs = blood_ark_bpvm.BpInputs.new()
+    inputs.set("DeltaTime", .Float(dt))
+    let facts = blood_ark_bpvm.BpEventFacts.server(dt, rt.host.world_time)
+    let out = rt.dispatch_named_event(buff_actor, blood_ark_bpvm.schema_buff_tick_server(), inputs, facts)?
+    if target_actor_idx is .Some(ti) && ti < actors.len() {
+        if rt.host.statuses.get_view(target_actor.id) is .Some(st) {
+            let post_hp = st.current_values[blood_ark_bpvm.STAT_HEALTH]
+            if post_hp != pre_hp {
+                actors.health[ti] = post_hp
+            }
+        }
+        let post_loc = rt.host.get_actor_location(target_actor)
+        if post_loc.x != pre_loc.x || post_loc.y != pre_loc.y || post_loc.z != pre_loc.z {
+            actors.px[ti] = post_loc.x
+            actors.py[ti] = post_loc.y
+            actors.pz[ti] = post_loc.z
+        }
+    }
+    out
+}
+
+/// Dispatches a named server gameplay hook via `bind_event` / `finish` with real tick `dt`
+/// and applies any structured return value back into `StructureWorld`.
+/// @derived UE4.5 UObject::ProcessEvent server gameplay hook
+pub fn ServerBpRuntime.dispatch_gameplay_hook(
+    mut rt: ServerBpRuntime,
+    object: blood_ark_bpvm.ObjectId,
+    schema: blood_ark_bpvm.BpEventSchema,
+    inputs: blood_ark_bpvm.BpInputs,
+    dt: f32,
+    mut structures: StructureWorld,
+    hook_kind: u8,
+    target_idx: i64,
+) -> Option<blood_ark_bpvm.BpEventOutcome> fails { BpRuntimeError } {
+    let facts = blood_ark_bpvm.BpEventFacts.server(dt, rt.host.world_time)
+    let .Some(out) = rt.dispatch_named_event(object, schema, inputs, facts)? else {
+        return .None
+    }
+    apply_hook_return_to_structures(hook_kind, target_idx, out.return_value, mut structures)
+    .Some(move out)
+}
+
 /// Registers a generic Blueprint function to fire automatically on `ArkServer`'s 30 Hz tick loop.
 pub fn ServerBpRuntime.register_tick_hook(
     mut rt: ServerBpRuntime,
@@ -490,16 +696,55 @@ priv fn apply_hook_return_to_structures(
     ret_val: blood_ark_bpvm.Value,
     mut structures: StructureWorld,
 ) {
-    if hook_kind == BP_HOOK_TEK_GENERATOR_FUEL && target_idx >= 0i64 {
-        let si = target_idx.to_u64()
-        if si < structures.structures.len() {
-            if ret_val is .Float(fv) {
-                if std.f32.is_finite(fv) && fv > 0.0f32 && fv < 1000.0f32 {
-                    structures.structures[si].bp_fuel_mult_override = fv
-                }
+    if target_idx < 0i64 { return }
+    let si = target_idx.to_u64()
+    if si >= structures.structures.len() { return }
+    if hook_kind == BP_HOOK_TEK_GENERATOR_FUEL {
+        if ret_val is .Float(fv) {
+            if std.f32.is_finite(fv) && fv > 0.0f32 && fv < 1000.0f32 {
+                structures.structures[si].bp_fuel_mult_override = fv
+            }
+        }
+    } else if hook_kind == BP_HOOK_WORKSHOP_STRUCTURE_HEALTH {
+        if ret_val is .Float(hv) {
+            if std.f32.is_finite(hv) && hv > 0.0f32 && hv < 10_000_000.0f32 {
+                structures.structures[si].health = hv
             }
         }
     }
+}
+
+/// Prepares arguments for one tick hook, binding real server `dt` by name via `bind_event`
+/// for `ReceiveTick` / `BuffTickServer` / `BP_HOOK_DINO_TICK` hooks when no static args were pinned.
+priv fn prepare_tick_hook_args(
+    host: blood_ark_bpvm.ArkNativeHost,
+    hook: BpTickHook,
+    dt: f32,
+    mut dst: Vec<blood_ark_bpvm.Value>,
+) {
+    if hook.args.is_empty() && (hook.hook_kind == BP_HOOK_DINO_TICK
+        || blood_ark_bpvm.eq_ignore_ascii_case(hook.function_name, "ReceiveTick")
+        || blood_ark_bpvm.eq_ignore_ascii_case(hook.function_name, "BuffTickServer"))
+    {
+        let schema = if blood_ark_bpvm.eq_ignore_ascii_case(hook.function_name, "BuffTickServer") {
+            blood_ark_bpvm.schema_buff_tick_server()
+        } else {
+            blood_ark_bpvm.schema_receive_tick()
+        }
+        let inputs = blood_ark_bpvm.BpInputs.new()
+        inputs.set("DeltaSeconds", .Float(dt))
+        inputs.set("DeltaTime", .Float(dt))
+        let facts = blood_ark_bpvm.BpEventFacts.server(dt, host.world_time)
+        let bound: Option<blood_ark_bpvm.BpCall> = try {
+            blood_ark_bpvm.bind_event(host, hook.object, schema, inputs, facts)?
+        } catch { _ => .None }
+        if bound is .Some(call) {
+            dst.clear()
+            for i in 0..call.args.len() { dst.push(call.args[i].clone()) }
+            return
+        }
+    }
+    copy_hook_args_into_scratch(hook.args, mut dst)
 }
 
 /// Advances Blueprint world time, fires named timers, syncs bound `WorldActor.SoA` rows into
@@ -523,13 +768,18 @@ pub fn ServerBpRuntime.tick_interp_with_structures(
     dt: f32,
     tick_num: u64,
 ) -> u64 {
-    // 1. Sync SoA actor positions/yaws into ArkNativeHost before BP execution
+    // 1. Sync SoA actor positions/yaws into ArkNativeHost before BP execution and snapshot pre-tick state
+    let pre_pos = Vec.with_capacity<(f32, f32, f32, f32)>(rt.actor_bindings.len())
     for bi in 0..rt.actor_bindings.len() {
         let b = rt.actor_bindings[bi]
         if b.actor_idx < actors.len() {
             let i = b.actor_idx
-            rt.host.set_actor_location(b.bp_object, blood_ark_bpvm.Vec3.new(actors.px[i], actors.py[i], actors.pz[i]))
-            rt.host.set_actor_rotation(b.bp_object, blood_ark_bpvm.Rotator.new(0.0f32, actors.yaw[i], 0.0f32))
+            let (px, py, pz, yaw) = (actors.px[i], actors.py[i], actors.pz[i], actors.yaw[i])
+            pre_pos.push((px, py, pz, yaw))
+            rt.host.set_actor_location(b.bp_object, blood_ark_bpvm.Vec3.new(px, py, pz))
+            rt.host.set_actor_rotation(b.bp_object, blood_ark_bpvm.Rotator.new(0.0f32, yaw, 0.0f32))
+        } else {
+            pre_pos.push((0.0f32, 0.0f32, 0.0f32, 0.0f32))
         }
     }
 
@@ -547,7 +797,7 @@ pub fn ServerBpRuntime.tick_interp_with_structures(
         let obj = rt.tick_hooks[hi].object
         let hkind = rt.tick_hooks[hi].hook_kind
         let tidx = rt.tick_hooks[hi].target_idx
-        copy_hook_args_into_scratch(rt.tick_hooks[hi].args, mut rt.scratch_args)
+        prepare_tick_hook_args(rt.host, rt.tick_hooks[hi], dt, mut rt.scratch_args)
         let ok_res: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
             .Ok(rt.vm.call_by_name_native(mut rt.host, obj, rt.tick_hooks[hi].function_name, mut rt.scratch_args)?)
         } catch {
@@ -570,17 +820,22 @@ pub fn ServerBpRuntime.tick_interp_with_structures(
         }
     }
 
-    // 4. Sync any Blueprint-mutated actor locations/yaws back to WorldActor.SoA
+    // 4. Propagate Blueprint-mutated actor locations/yaws back to WorldActor.SoA only when mutated
     for bi in 0..rt.actor_bindings.len() {
         let b = rt.actor_bindings[bi]
         if b.actor_idx < actors.len() {
             let i = b.actor_idx
+            let (ox, oy, oz, oyaw) = pre_pos[bi]
             let loc = rt.host.get_actor_location(b.bp_object)
             let rot = rt.host.get_actor_rotation(b.bp_object)
-            actors.px[i] = loc.x
-            actors.py[i] = loc.y
-            actors.pz[i] = loc.z
-            actors.yaw[i] = rot.yaw
+            if loc.x != ox || loc.y != oy || loc.z != oz {
+                actors.px[i] = loc.x
+                actors.py[i] = loc.y
+                actors.pz[i] = loc.z
+            }
+            if rot.yaw != oyaw {
+                actors.yaw[i] = rot.yaw
+            }
         }
     }
     ran
@@ -604,13 +859,18 @@ pub fn ServerBpRuntime.tick_aot(
         return rt.tick_interp_with_structures(mut actors, mut structures, dt, tick_num)
     }
 
-    // 1. Sync SoA actor positions/yaws into ArkNativeHost before parking
+    // 1. Sync SoA actor positions/yaws into ArkNativeHost before parking and snapshot pre-tick state
+    let pre_pos = Vec.with_capacity<(f32, f32, f32, f32)>(rt.actor_bindings.len())
     for bi in 0..rt.actor_bindings.len() {
         let b = rt.actor_bindings[bi]
         if b.actor_idx < actors.len() {
             let i = b.actor_idx
-            rt.host.set_actor_location(b.bp_object, blood_ark_bpvm.Vec3.new(actors.px[i], actors.py[i], actors.pz[i]))
-            rt.host.set_actor_rotation(b.bp_object, blood_ark_bpvm.Rotator.new(0.0f32, actors.yaw[i], 0.0f32))
+            let (px, py, pz, yaw) = (actors.px[i], actors.py[i], actors.pz[i], actors.yaw[i])
+            pre_pos.push((px, py, pz, yaw))
+            rt.host.set_actor_location(b.bp_object, blood_ark_bpvm.Vec3.new(px, py, pz))
+            rt.host.set_actor_rotation(b.bp_object, blood_ark_bpvm.Rotator.new(0.0f32, yaw, 0.0f32))
+        } else {
+            pre_pos.push((0.0f32, 0.0f32, 0.0f32, 0.0f32))
         }
     }
 
@@ -623,6 +883,15 @@ pub fn ServerBpRuntime.tick_aot(
     if n_hooks > 0u64 {
         let .Some(cache) = std.mem.take(mut rt.aot_cache) else {
             return rt.tick_interp_with_structures(mut actors, mut structures, dt, tick_num)
+        }
+        // Pre-bind any dt-based tick hooks before parking rt.host
+        let bound_args = Vec.with_capacity<Vec<blood_ark_bpvm.Value>>(n_hooks)
+        for hi in 0..n_hooks {
+            let tmp_args = Vec.new<blood_ark_bpvm.Value>()
+            if (tick_num % rt.tick_hooks[hi].interval_ticks) == 0u64 {
+                prepare_tick_hook_args(rt.host, rt.tick_hooks[hi], dt, mut tmp_args)
+            }
+            bound_args.push(move tmp_args)
         }
         // Swap rt.host out with pre-allocated placeholder (ZERO heap allocations!) and park ONCE!
         let ph = std.mem.take(mut rt.parked_placeholder)
@@ -641,7 +910,7 @@ pub fn ServerBpRuntime.tick_aot(
             let obj = rt.tick_hooks[hi].object
             let hkind = rt.tick_hooks[hi].hook_kind
             let tidx = rt.tick_hooks[hi].target_idx
-            copy_hook_args_into_scratch(rt.tick_hooks[hi].args, mut rt.scratch_args)
+            copy_hook_args_into_scratch(bound_args[hi], mut rt.scratch_args)
             let ok_res: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
                 .Ok(rt.vm.call_function_aot_parked(mut cache, obj, rt.tick_hooks[hi].function_name, mut rt.scratch_args)?)
             } catch {
@@ -673,17 +942,22 @@ pub fn ServerBpRuntime.tick_aot(
         rt.aot_cache = .Some(move cache)
     }
 
-    // 4. Sync any Blueprint-mutated actor locations/yaws back to WorldActor.SoA
+    // 4. Propagate Blueprint-mutated actor locations/yaws back to WorldActor.SoA only when mutated
     for bi in 0..rt.actor_bindings.len() {
         let b = rt.actor_bindings[bi]
         if b.actor_idx < actors.len() {
             let i = b.actor_idx
+            let (ox, oy, oz, oyaw) = pre_pos[bi]
             let loc = rt.host.get_actor_location(b.bp_object)
             let rot = rt.host.get_actor_rotation(b.bp_object)
-            actors.px[i] = loc.x
-            actors.py[i] = loc.y
-            actors.pz[i] = loc.z
-            actors.yaw[i] = rot.yaw
+            if loc.x != ox || loc.y != oy || loc.z != oz {
+                actors.px[i] = loc.x
+                actors.py[i] = loc.y
+                actors.pz[i] = loc.z
+            }
+            if rot.yaw != oyaw {
+                actors.yaw[i] = rot.yaw
+            }
         }
     }
     ran

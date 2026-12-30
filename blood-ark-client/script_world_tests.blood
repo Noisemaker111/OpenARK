@@ -1,5 +1,19 @@
 namespace blood_ark_client
 
+fn test_frame_facts(dt: f32) -> blood_ark_bpvm.BpEventFacts {
+    blood_ark_bpvm.BpEventFacts.client(
+        dt,
+        10.0f64,
+        105.0f32,
+        1920.0f32,
+        1080.0f32,
+        1.0f32,
+        blood_ark_bpvm.Vec3.new(100.0f32, 200.0f32, 300.0f32),
+        blood_ark_bpvm.Rotator.new(0.0f32, 45.0f32, 0.0f32),
+        blood_ark_bpvm.Vec3.new(0.707f32, 0.707f32, 0.0f32),
+    )
+}
+
 fn make_bp_event(mut s: ClientScripts, class_name: str, event: str) {
     let table = blood_ark_bpvm.CompileSymbols.empty()
     let ret = blood_ark_bpvm.RawExpr { token: 0x04u8, args: [.Expr(Box.new(blood_ark_bpvm.RawExpr { token: 0x0bu8, args: [] }))] }
@@ -216,7 +230,7 @@ test "placement snap checks, movement axis interception, buff postprocess, float
 
         s.host.keep(mount, "bHasRider", .Bool(true))
         s.host.keep(mount, "bIsSwimming", .Bool(true))
-        s.sync_pawn_frame(mount)
+        s.sync_pawn_frame(mount, test_frame_facts(0.02f32))
         assert(s.host.has_run("TestBuff", "GetBuffDescription"))
         assert(s.host.has_run("TestBuff", "DrawBuffFloatingHUD"))
         assert(s.host.has_run("TestBuff", "BPGetGravityZScale"))
@@ -294,7 +308,7 @@ test "weapon fire, secondary action, unequip, item net exec and seating release 
         s.actor_hit(ch, chair, blood_ark_bpvm.Vec3.zero(), blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 1.0f32))
         assert(s.host.has_run("TestChar", "ReceiveHit"))
         assert(s.host.has_run("TestChar", "OnComponentHit_Custom"))
-        s.tick_world_extras(0.016f32)
+        s.tick_world_extras(test_frame_facts(0.016f32))
         assert(s.host.has_run("TestChar", "OnMatinee_Custom"))
         assert(s.host.has_run("TestChar", "RecieveMatineeUpdated"))
         s.notify_launched(ch, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 600.0f32))
@@ -304,7 +318,7 @@ test "weapon fire, secondary action, unequip, item net exec and seating release 
         make_bp_event(mut s, "TestComp", "Tick_UpdateCompanionTransform")
         let comp = s.host.memory.spawn_object("Comp0", "TestComp")
         s.actors.insert(91u32, comp)
-        s.tick_world_extras(0.016f32)
+        s.tick_world_extras(test_frame_facts(0.016f32))
         assert(s.host.has_run("TestComp", "Tick_UpdateCompanionTransform"))
 
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMount2", .Some("PrimalDinoCharacter")))
@@ -374,7 +388,7 @@ test "flag-gated client HUD, alt-fire, charging, item and buff events respect CD
         s.host.client_buff_wearer(buff, .None)
 
         // Flags off -> none of the gated events run
-        s.sync_pawn_frame(dino)
+        s.sync_pawn_frame(dino, test_frame_facts(0.02f32))
         let _ = item_widget_overlay(mut s.host, item)
         assert(!s.host.has_run("FlagDino", "BPGetHUDElements"))
         assert(!s.host.has_run("FlagBuff", "BPGetHUDElements"))
@@ -390,7 +404,7 @@ test "flag-gated client HUD, alt-fire, charging, item and buff events respect CD
         for f in ["bUseBPGetItemName", "bUseBPGetItemDescription", "bBPCanUse", "bCheckBPAllowCrafting"] {
             s.host.keep(item, f, .Bool(true))
         }
-        s.sync_pawn_frame(dino)
+        s.sync_pawn_frame(dino, test_frame_facts(0.02f32))
         let aim = AttackButton { keys: WIN_KEY_RMB }
         aim.edge(mut s.host, dino, false, 0u32, WIN_KEY_RMB, 0u32)
         let _ = item_widget_overlay(mut s.host, item)
@@ -442,13 +456,13 @@ test "wave 12 client pawn, buff, landing, level-up, and mission indicator events
         s.actors.insert(91u32, mis)
 
         s.host.keep(dino, "bIsFalling", .Bool(true))
-        s.sync_pawn_frame(dino)
+        s.sync_pawn_frame(dino, test_frame_facts(0.05f32))
         assert(!s.host.has_run("W12Dino", "OnLanded"))
 
         s.host.keep(dino, "bIsFalling", .Bool(false))
         s.host.keep(dino, "ExtraCharacterLevel", .Int(3i32))
-        s.sync_pawn_frame(dino)
-        s.tick_world_extras(0.05f32)
+        s.sync_pawn_frame(dino, test_frame_facts(0.05f32))
+        s.tick_world_extras(test_frame_facts(0.05f32))
 
         assert(s.host.has_run("W12Dino", "BPModifyFOV"))
         assert(s.host.has_run("W12Dino", "OnLanded"))
@@ -516,8 +530,8 @@ test "wave 13 client mission, leaderboard, weapon, inventory, jump, and buff inp
         s.actors.insert(103u32, inv)
         s.actors.insert(104u32, itm)
 
-        s.sync_pawn_frame(dino)
-        s.tick_world_extras(0.05f32)
+        s.sync_pawn_frame(dino, test_frame_facts(0.05f32))
+        s.tick_world_extras(test_frame_facts(0.05f32))
         let ctl = ScriptControls { jump_keys: WIN_KEY_UP }
         ctl.jump(mut s.host, dino, WIN_KEY_UP, 0u32)
 
@@ -555,33 +569,49 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         make_bp_event(mut s, "W17Mission", "GetAllMissionTriggerKeys")
 
         let dino = s.host.spawn_actor_at("W17Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let other = s.host.spawn_actor_at("W17Dino", blood_ark_bpvm.Vec3.zero(), .None)
         let buff = s.host.spawn_actor_at("W17Buff", blood_ark_bpvm.Vec3.zero(), .Some(dino))
         s.host.post_net_init(buff)
         s.host.keep(buff, "bUsesInstigator", .Bool(true))
         s.host.keep(buff, "Instigator", .Object(.Some(dino)))
         s.host.client_buff_wearer(buff, .Some(dino))
         s.host.keep(dino, "bIsFlying", .Bool(true))
-        s.host.keep(dino, "bDinoARKDownloadedEndPending", .Bool(true))
-        s.host.keep(dino, "bLocalUnpossessedPending", .Bool(true))
-        s.host.keep(dino, "bBasedPawnRemovedPending", .Bool(true))
-        s.host.keep(dino, "bBasedPawnAddedPending", .Bool(true))
-        s.host.keep(dino, "bZoomChangedPending", .Bool(true))
-        s.host.keep(dino, "bUncryoPending", .Bool(true))
-        s.host.keep(dino, "bStartCarriedPending", .Bool(true))
-        s.host.keep(dino, "bRiderChangedWeaponsPending", .Bool(true))
-        s.host.keep(dino, "bBabyAgeIncrementPending", .Bool(true))
         s.host.keep(dino, "ExtraCharacterLevel", .Int(2i32))
-        s.host.keep(buff, "bEmoteInterceptPending", .Bool(true))
-        s.host.keep(buff, "bPreventedFirePending", .Bool(true))
-        s.host.keep(buff, "bBumpedPawnPending", .Bool(true))
+        s.actors.insert(201u32, pc)
+        s.actors.insert(202u32, dino)
+        s.actors.insert(203u32, other)
 
         let lvl = s.host.spawn_actor_at("W17Level", blood_ark_bpvm.Vec3.zero(), .None)
         let mis = s.host.spawn_actor_at("W17Mission", blood_ark_bpvm.Vec3.zero(), .None)
         s.level_actor = .Some(lvl)
         s.actors.insert(111u32, mis)
 
-        s.sync_pawn_frame(dino)
-        s.tick_world_extras(0.05f32)
+        let facts = test_frame_facts(0.05f32)
+        facts.player_controller = .Some(pc)
+        s.last_frame_facts = facts
+        // Dispatch per-frame queries + real occurrence-based events
+        s.sync_pawn_frame(dino, facts)
+        s.tick_world_extras(facts)
+        s.control(201u32, 202u32)
+        s.control(201u32, 203u32)
+        s.notify_dino_ark_downloaded_end(dino)
+        s.notify_based_pawn(dino, other, true)
+        s.notify_based_pawn(dino, other, false)
+        s.notify_rider_weapon_changed(dino, .None)
+        s.host.keep(dino, "bIsBaby", .Bool(true))
+        s.host.keep(dino, "BabyAge", .Float(0.25f32))
+        s.host.keep(dino, "CarryingDino", .Object(.Some(dino)))
+        s.sync_baby_age(dino, true, 0.1f32)
+        s.notify_pawn_zoom(dino, true)
+        s.notify_pawn_zoom(dino, false)
+        s.notify_dino_uncryo(dino, .Some(pc))
+        s.host.keep(other, "CarriedCharacter", .Object(.Some(dino)))
+        s.sync_carried(other, .None)
+        s.notify_buff_emote_intercept(buff, .None)
+        s.notify_buff_prevented_fire(buff)
+        s.notify_buff_bumped_pawn(buff, other, false)
+        s.notify_buff_bumped_pawn(buff, other, true)
         let _ = ScriptControls.move_axes(mut s.host, dino, 0u8, 0.0f32, 1.0f32)
 
         for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnAddedNotify", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement", "BPNotifyCarriedDinoBabyAgeIncrement", "BP_OnZoomIn", "BP_OnZoomOut", "BP_OnUncryo", "BP_OnStartCarried", "ModifyHudMultiUseLoc"] {
@@ -593,21 +623,23 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         assert(s.host.has_run("W17Level", "OnGameStateReady"))
         assert(s.host.has_run("W17Mission", "GetAllMissionTriggerKeys"))
 
-        // Wave 26 unconditional client runtime events
+        // Wave 26 unconditional client runtime events (dispatched at occurrence)
         for ev in ["DrawBasicFloatingHUD", "BPModifyRootMotionDeltaRotation", "BPLocalPossessedBy", "BPHandleRightShoulderButton", "BP_OnCameraStyleChangedNotify", "BPOverrideHeldItemSlot", "BPOverrideReleaseItemSlot", "BPOverrideUseItemSlot", "BP_PreventUnmounting", "BP_OnStartLandFailed"] {
             make_bp_event(mut s, "W17Dino", ev)
         }
         for ev in ["BPInstigatorPossessed", "BPInstigatorUnpossessed", "GetPointOfInterestData", "BPInterceptUseAction", "BPPreventCharacterLanding", "PreventBlockingWithShield"] {
             make_bp_event(mut s, "W17Buff", ev)
         }
-        s.host.keep(dino, "bLocalPossessedPending", .Bool(true))
-        s.host.keep(dino, "bRightShoulderPending", .Bool(true))
-        s.host.keep(dino, "bCameraStyleChangedPending", .Bool(true))
-        s.host.keep(dino, "bItemSlotActionPending", .Bool(true))
-        s.host.keep(dino, "bStartLandFailedPending", .Bool(true))
-        s.host.keep(buff, "bInstigatorPossessedPending", .Bool(true))
-        s.host.keep(buff, "bInterceptUsePending", .Bool(true))
-        s.sync_pawn_frame(dino)
+        s.sync_pawn_frame(dino, facts)
+        s.control(201u32, 202u32)
+        s.control(201u32, 203u32)
+        s.notify_shoulder_button(dino, true)
+        s.notify_camera_style_changed(dino, 1i32)
+        s.notify_item_slot_action(dino, "BPOverrideHeldItemSlot", 2i32)
+        s.notify_item_slot_action(dino, "BPOverrideReleaseItemSlot", 2i32)
+        s.notify_item_slot_action(dino, "BPOverrideUseItemSlot", 2i32)
+        s.notify_start_land_failed(dino, 1i32)
+        s.notify_buff_intercept_use(buff)
         for ev in ["DrawBasicFloatingHUD", "BPModifyRootMotionDeltaRotation", "BPLocalPossessedBy", "BPHandleRightShoulderButton", "BP_OnCameraStyleChangedNotify", "BPOverrideHeldItemSlot", "BPOverrideReleaseItemSlot", "BPOverrideUseItemSlot", "BP_PreventUnmounting", "BP_OnStartLandFailed"] {
             assert(s.host.has_run("W17Dino", ev))
         }
@@ -622,10 +654,11 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         for ev in ["BP_OverrideCharacterSwimmingBuoyancy", "BPForceDinoNameTargetingTeamOverride", "BPGetDinoNameColorOverride", "BPPreventRidingInstigator", "GetForcedBuffAimOverride", "BP_OnBuffLifetimeUpdated"] {
             make_bp_event(mut s, "W17Buff", ev)
         }
-        s.host.keep(dino, "bPaintingInitPending", .Bool(true))
-        s.host.keep(dino, "bEndCarriedPending", .Bool(true))
-        s.host.keep(dino, "bRightShoulderPending", .Bool(true))
-        s.sync_pawn_frame(dino)
+        s.sync_pawn_frame(dino, facts)
+        s.notify_painting_init(dino, .None)
+        s.host.keep(other, "CarriedCharacter", .Object(.None))
+        s.sync_carried(other, .Some(dino))
+        s.notify_shoulder_button(dino, false)
         for ev in ["GetUsablePriority", "PreventShowingDinoTooltip", "BP_ShouldDisableBasedCharactersCameraInterpolation", "BPGetCrosshairSpread", "GetPaintingMesh", "BPModifyViewHitDir", "BP_IsCharacterHardAttached", "BP_OnPaintingComponentInitialized", "BP_OnEndCarried", "BPHandleLeftShoulderButton"] {
             assert(s.host.has_run("W17Dino", ev))
         }
@@ -673,7 +706,7 @@ test "client HUD, stasis, inventory, item equip, and dino attack dispatches run"
         s.host.keep(buff, "bUnstasisPendingClient", .Bool(true))
         s.host.keep(item, "bEquippedNotifyClient", .Bool(true))
         s.host.keep(item, "bUnequippedNotifyClient", .Bool(true))
-        s.tick_world_extras(0.033f32)
+        s.tick_world_extras(test_frame_facts(0.033f32))
         for ev in ["BlueprintDrawHUD", "BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPPostSetStructureCollisionChannels", "BPCanBeActivatedByPlayer", "ThrottledTick"] {
             assert(s.host.has_run("W28Struct", ev))
         }
@@ -1028,5 +1061,90 @@ test "client extended buff, companion, grapple, weapon, item, and world data dis
         assert(s.host.has_run("W6Weap", "BPWeaponDealDamage"))
         assert(s.host.has_run("W6Item", "EquippedBlueprintTick"))
         assert(s.host.has_run("W6Disp", "BPActivateMissionActors"))
+    }
+}
+
+test "client frame facts propagate real dt/FOV/controller and one-shot rift events fire only on transitions" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("FactDino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("FactRift", .Some("PrimalRift")))
+
+        // BPModifyFOV(InFOV) -> returns InFOV (captures into last_frame_outcomes.fov_deg)
+        let f_syms = blood_ark_bpvm.CompileSymbols.empty()
+        f_syms.syms.insert(1i32, blood_ark_bpvm.SymbolRef.named("SeenFOV"))
+        f_syms.syms.insert(2i32, blood_ark_bpvm.SymbolRef.named("InFOV"))
+        let f_let = blood_ark_bpvm.RawExpr {
+            token: blood_ark_bpvm.OP_LET,
+            args: [
+                .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] })),
+                .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+            ],
+        }
+        let f_ret = blood_ark_bpvm.RawExpr {
+            token: blood_ark_bpvm.OP_RETURN,
+            args: [.Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_LOCAL_VARIABLE, args: [.Obj(2i32)] }))],
+        }
+        let f_mem = blood_ark_bpvm.calc_raw_expr_mem_size(f_let) + blood_ark_bpvm.calc_raw_expr_mem_size(f_ret)
+        let fov_fn = blood_ark_bpvm.compile_raw_script(
+            "BPModifyFOV",
+            "FactDino",
+            0u32,
+            [
+                blood_ark_bpvm.ParamDesc.new("InFOV", "FloatProperty", blood_ark_bpvm.CPF_PARM),
+                blood_ark_bpvm.ParamDesc.new("ReturnValue", "FloatProperty", blood_ark_bpvm.CPF_PARM | blood_ark_bpvm.CPF_OUT_PARM | blood_ark_bpvm.CPF_RETURN_PARM),
+            ],
+            [],
+            blood_ark_bpvm.RawScript { memory_size: f_mem.to_i32(), exprs: [move f_let, move f_ret] },
+            f_syms,
+        )
+        let _ = s.host.memory.add_blueprint_function("FactDino", move fov_fn)
+
+        // BPOnRiftActivated sets FiredMarker = 1; verify second frame does not re-fire it
+        let r_syms = blood_ark_bpvm.CompileSymbols.empty()
+        r_syms.syms.insert(1i32, blood_ark_bpvm.SymbolRef.named("FiredMarker"))
+        let r_let = blood_ark_bpvm.RawExpr {
+            token: blood_ark_bpvm.OP_LET,
+            args: [
+                .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] })),
+                .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INT_ONE, args: [] })),
+            ],
+        }
+        let r_fn = blood_ark_bpvm.compile_raw_script(
+            "BPOnRiftActivated",
+            "FactRift",
+            0u32,
+            [],
+            [],
+            blood_ark_bpvm.RawScript { memory_size: blood_ark_bpvm.calc_raw_expr_mem_size(r_let).to_i32(), exprs: [move r_let] },
+            r_syms,
+        )
+        let _ = s.host.memory.add_blueprint_function("FactRift", move r_fn)
+
+        let dino = s.host.spawn_actor_at("FactDino", blood_ark_bpvm.Vec3.new(10.0f32, 20.0f32, 30.0f32), .None)
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let rift = s.host.spawn_actor_at("FactRift", blood_ark_bpvm.Vec3.zero(), .None)
+        s.actors.insert(501u32, dino)
+        s.actors.insert(502u32, pc)
+        s.actors.insert(503u32, rift)
+        s.host.keep(dino, "TargetingTeam", .Int(50001i32))
+        s.host.keep(rift, "bIsRiftActive", .Bool(true))
+        s.host.keep(rift, "RiftCharge", .Float(0.5f32))
+
+        let facts = test_frame_facts(0.025f32)
+        facts.fov_deg = 110.0f32
+        facts.player_controller = .Some(pc)
+        s.sync_pawn_frame(dino, facts)
+        assert s.host.held(dino, "SeenFOV") == .Float(110.0f32)
+        assert s.last_frame_outcomes.fov_deg == 110.0f32
+        // Authoritative server field must remain untouched
+        assert s.host.held(dino, "TargetingTeam") == .Int(50001i32)
+
+        // First tick fires rift activation; clearing marker and ticking again without transition must NOT re-fire
+        s.tick_world_extras(facts)
+        assert s.host.held(rift, "FiredMarker") == .Int(1i32)
+        s.host.keep(rift, "FiredMarker", .Int(0i32))
+        s.tick_world_extras(facts)
+        assert s.host.held(rift, "FiredMarker") == .Int(0i32)
     }
 }
