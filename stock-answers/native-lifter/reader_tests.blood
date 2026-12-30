@@ -84,3 +84,53 @@ test "sym_state heap bounds and join require both branches to initialize" {
     let b1 = joined.load_bytes(mut a, allocs, blk, 1i64, 1u32) catch { _ => 0u32 }
     assert(a.has_hole(b1))
 }
+
+test "sym_reader unrolls constant-trip natural loop to exact sum" {
+    // int sum4() { int eax = 0, ecx = 0; while (ecx < 4) { eax += ecx; ecx++; } return eax; }
+    // 0x5000: 33 c0       xor eax, eax
+    // 0x5002: 33 c9       xor ecx, ecx
+    // 0x5004: 83 f9 04    cmp ecx, 4
+    // 0x5007: 7d 06       jge 0x500f
+    // 0x5009: 03 c1       add eax, ecx
+    // 0x500b: ff c1       inc ecx
+    // 0x500d: eb f5       jmp 0x5004
+    // 0x500f: c3          ret
+    let code = [
+        0x33u8, 0xc0u8,
+        0x33u8, 0xc9u8,
+        0x83u8, 0xf9u8, 0x04u8,
+        0x7du8, 0x06u8,
+        0x03u8, 0xc1u8,
+        0xffu8, 0xc1u8,
+        0xebu8, 0xf5u8,
+        0xc3u8,
+    ]
+    let r = SymReader.new()
+    let lifted = r.lift_function(PeImage.empty(), "Test::Sum4", code, 0x5000u64) catch {
+        _ => { assert(false); return }
+    }
+    // 0 + 1 + 2 + 3 = 6!
+    assert(r.arena.is_const_val(lifted.ret_rax, 6u64))
+}
+
+test "sym_reader handles FMemory Malloc/Realloc/Free prefix preservation" {
+    let r = SymReader.new()
+    let s = SymState.new()
+    let c8 = r.arena.const_u64(8u64, 64u32)
+    s.set_reg(mut r.arena, REG_RCX, c8)
+    r.handle_allocator("Malloc", "FMemory::Malloc", mut s) catch { _ => assert(false) }
+    let p1 = s.get_reg(mut r.arena, REG_RAX)
+    let val = r.arena.named(32u32, "input")
+    let p1_plus2 = r.arena.add(p1, r.arena.const_u64(2u64, 64u32))
+    r.store_mem(p1_plus2, val, mut s) catch { _ => assert(false) }
+
+    // Realloc to 4 bytes -> bytes [2..4) hold low 16 bits of `input`
+    let c4 = r.arena.const_u64(4u64, 64u32)
+    s.set_reg(mut r.arena, REG_RCX, p1)
+    s.set_reg(mut r.arena, REG_RDX, c4)
+    r.handle_allocator("Realloc", "FMemory::Realloc", mut s) catch { _ => assert(false) }
+    let p2 = s.get_reg(mut r.arena, REG_RAX)
+    let p2_plus2 = r.arena.add(p2, r.arena.const_u64(2u64, 64u32))
+    let got = r.fetch_mem(PeImage.empty(), p2_plus2, 2u32, s) catch { _ => 0u32 }
+    assert(got == r.arena.ext(val, 0u32, 16u32))
+}

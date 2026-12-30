@@ -56,7 +56,7 @@ data references in native code instead of a Python loop. Alongside it, the in-re
 `stock-answers/native-lifter/` (auto-built and content-hashed into `STOCK_ANSWERS_CACHE/native-lifter-<hash>.so` via
 `ark_image.native_lifter()`, with its `.blood` sources included in `reader_fingerprint()`) accelerates PDB type-dump
 parsing (`ark_parse_type`), batch template-key normalization (`ark_template_keys`), batch layout-alias normalization
-(`ark_layout_keys`), and pure-Blood x86-64 block decoding (`ark_decode_block`/`ark_decode_stream`, with Capstone fallback for rare opcodes), and houses the pure-Blood symbolic lifter modules (`expr.blood`, `writer.blood`, `x86.blood`, `pe.blood`, `cfg.blood`, `state.blood`, `reader.blood`, `emit.blood`, `cache.blood`, and standalone CLI `main.blood`); `Ark.answer_all()` narrows prefix-anchored regexes by binary search over sorted symbol names,
+(`ark_layout_keys`), and pure-Blood x86-64 block decoding (`ark_decode_block`/`ark_decode_stream`, with Capstone fallback for rare opcodes), and houses the pure-Blood symbolic lifter modules (`expr.blood`, `writer.blood`, `x86.blood`, `pe.blood`, `cfg.blood`, `places.blood`, `symbols.blood`, `loops.blood`, `state.blood`, `reader.blood`, `emit.blood`, `made.blood`, `cache.blood`, and standalone CLI `main.blood`); `Ark.answer_all()` narrows prefix-anchored regexes by binary search over sorted symbol names,
 `Program.signatures`/`Program.private` load lazily (and pre-warm before fork), and `Reader.__init__` combines its symbol
 scans and reuses `Ark.sorted`.
 The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,

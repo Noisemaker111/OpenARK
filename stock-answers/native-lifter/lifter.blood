@@ -172,6 +172,10 @@ fn match_plain_name(data: [u8], ds: u64, de: u64, mut out: [i64], idx: u64) -> b
 /// If return value > `out.len()`, caller resizes `out` and retries.
 @export("ark_parse_type")
 pub fn parse_type(data: [u8], mut out: [i64]) -> u64 {
+    parse_type_impl(data, mut out)
+}
+
+pub fn parse_type_impl(data: [u8], mut out: [i64]) -> u64 {
     let n = data.len()
     if n == 0u64 { return 0u64 }
     // Find end of first line
@@ -399,6 +403,10 @@ pub fn parse_type(data: [u8], mut out: [i64]) -> u64 {
 /// Output length is always <= `data.len()`. Returns bytes written to `out`.
 @export("ark_template_keys")
 pub fn template_keys(data: [u8], mut out: [u8]) -> u64 {
+    template_keys_impl(data, mut out)
+}
+
+pub fn template_keys_impl(data: [u8], mut out: [u8]) -> u64 {
     let n = data.len()
     if out.len() < n { return 0u64 }
     let i = 0u64

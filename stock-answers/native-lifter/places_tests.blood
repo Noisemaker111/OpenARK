@@ -1,0 +1,29 @@
+namespace native_lifter
+
+test "places resolves nested structs, bitfields, TArray, FString, FName, and unions" {
+    let dump = "struct FVector  // size 0xc (12)\n  0x000     +0x4     float X;\n  0x004     +0x4     float Y;\n  0x008     +0x4     float Z;\nclass AActor  // size 0x48 (72)\n  0x000     +0x8     void** __vfptr;\n  0x008     +0x8     UClass* Class;\n  0x010     +0x8     FName Name;\n  0x018     +0x10    FString Label;\n  0x028     +0x10    TArray<AActor*> Children;\n  0x038     +0xc     FVector Location;\n  0x044.0   +0x1     unsigned char bHidden : 1;\n  0x044.1   +0x1     unsigned char bNetTemporary : 1;\n"
+
+    let idx = PdbTypeIndex.from_bytes(std.bytes.of_str(dump))
+    let pl = Places.new(move idx)
+    let leaves = pl.of("AActor") catch { _ => { assert(false); return } }
+
+    // Class (obj -> UClass) at bit 64
+    assert(leaves[0u64].at == 64u32 && leaves[0u64].kind == "obj" && leaves[0u64].to == "UClass" && leaves[0u64].paths[0u64] == ".Class")
+    // Name (FName) at bit 128
+    assert(leaves[1u64].at == 128u32 && leaves[1u64].kind == "name" && leaves[1u64].paths[0u64] == ".Name")
+    // Label#data at bit 192
+    assert(leaves[2u64].at == 192u32 && leaves[2u64].kind == "data" && leaves[2u64].to == "wchar_t" && leaves[2u64].paths[0u64] == ".Label#data")
+    // Children#data at bit 320
+    assert(leaves[5u64].at == 320u32 && leaves[5u64].kind == "data" && leaves[5u64].to == "AActor*" && leaves[5u64].paths[0u64] == ".Children#data")
+
+    // Query Location.Y at byte 0x3C = bit 480, width 32
+    let y_pieces = pl.pieces("AActor", 0x3cu32 * 8u32, 32u32) catch { _ => { assert(false); return } }
+    assert(y_pieces.len() == 1u64)
+    assert(y_pieces[0u64].kind == "f32" && y_pieces[0u64].paths[0u64] == ".Location.Y")
+
+    // Query bitfield byte 0x44 = bit 544, width 8 -> returns both bHidden and bNetTemporary
+    let bf_pieces = pl.pieces("AActor", 0x44u32 * 8u32, 8u32) catch { _ => { assert(false); return } }
+    assert(bf_pieces.len() == 2u64)
+    assert(bf_pieces[0u64].paths[0u64] == ".bHidden" && bf_pieces[0u64].kind == "bool")
+    assert(bf_pieces[1u64].paths[0u64] == ".bNetTemporary" && bf_pieces[1u64].kind == "bool")
+}

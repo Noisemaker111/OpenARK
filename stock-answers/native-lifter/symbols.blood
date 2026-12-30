@@ -1,0 +1,62 @@
+namespace native_lifter
+
+pub struct SymEntry {
+    pub rva: u64
+    pub size: u64
+    pub name: str
+    pub mangled: str
+}
+
+/// Pure-Blood symbol table mapping RVAs <-> function names & sizes.
+pub struct SymbolTable {
+    pub by_rva: Map<u64, SymEntry>
+    pub by_name: Map<str, Vec<SymEntry>>
+}
+
+pub fn SymbolTable.empty() -> SymbolTable {
+    SymbolTable {
+        by_rva: Map.new<u64, SymEntry>()
+        by_name: Map.new<str, Vec<SymEntry>>()
+    }
+}
+
+pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, mangled: str) {
+    let entry = SymEntry { rva: rva, size: size, name: name.clone(), mangled: mangled.clone() }
+    if !st.by_rva.contains(rva) {
+        st.by_rva.insert(rva, entry.clone())
+    }
+    let lst = st.by_name.lookup(name.clone()) ?? Vec.new<SymEntry>()
+    lst.push(entry)
+    st.by_name.insert(name, lst)
+}
+
+/// Loads a TSV symbol table (`name\trva_hex\tsize_hex[\tmangled]`).
+pub fn SymbolTable.from_tsv(text: str) -> SymbolTable {
+    let st = SymbolTable.empty()
+    let lines = text.lines()
+    let i = 0u64
+    while i < lines.len() {
+        let line = lines[i].trim()
+        i += 1u64
+        if line.is_empty() || line.starts_with("#") { continue }
+        let cols = line.split("\t")
+        if cols.len() < 3u64 { continue }
+        let name = cols[0u64].clone()
+        let rva = parse_hex_or_dec(cols[1u64])
+        let size = parse_hex_or_dec(cols[2u64])
+        let mangled = if cols.len() >= 4u64 { cols[3u64].clone() } else { "" }
+        st.insert(rva, size, name, mangled)
+    }
+    st
+}
+
+pub fn SymbolTable.name_at(st: SymbolTable, rva: u64) -> Option<str> {
+    match st.by_rva.lookup(rva) {
+        .Some(e) => .Some(e.name.clone())
+        .None => .None
+    }
+}
+
+pub fn SymbolTable.lookup_rva(st: SymbolTable, rva: u64) -> Option<SymEntry> {
+    st.by_rva.lookup(rva)
+}
