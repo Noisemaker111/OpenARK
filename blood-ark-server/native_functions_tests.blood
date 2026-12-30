@@ -830,3 +830,27 @@ test "thin_zone removes one stasis wild dino in overfull zone and respects inter
     assert srv.thin_zone(mut w, 0u64, counted, 220.0)
     assert srv.actors.mode[1] == MODE_NONE
 }
+
+test "bow_speed_damage_factor matches APrimalWeaponBow::ApplyWeaponConfig" {
+    assert bow_speed_damage_factor(0.5f32, 1.5f32, -0.25f32) == 0.5f32
+    assert bow_speed_damage_factor(0.5f32, 1.5f32, 0.0f32) == 0.5f32
+    assert bow_speed_damage_factor(0.5f32, 1.5f32, 0.5f32) == 1.0f32
+    assert bow_speed_damage_factor(0.5f32, 1.5f32, 1.0f32) == 1.5f32
+    assert bow_speed_damage_factor(0.5f32, 1.5f32, 2.0f32) == 1.5f32
+}
+
+test "try_mount_dino honors bCheatForceTameRide for unsaddled tames" {
+    let srv = ArkServer.new("ForceRide", "TheIsland", 7777u16, spawn_dino_herd(2u64))
+    srv.actors.kind[0] = KIND_PLAYER
+    srv.actors.kind[1] = KIND_DINO
+    srv.actors.px[0] = 0.0f32; srv.actors.py[0] = 0.0f32; srv.actors.pz[0] = 0.0f32
+    srv.actors.px[1] = 100.0f32; srv.actors.py[1] = 0.0f32; srv.actors.pz[1] = 0.0f32
+    srv.gameplay.is_tamed[1] = 1u8
+    srv.gameplay.is_baby[1] = 0u8
+    srv.gameplay.targeting_team[0] = TEAM_PLAYER_BASE + 1i32
+    srv.gameplay.targeting_team[1] = TEAM_PLAYER_BASE + 1i32
+    srv.gameplay.saddle_item_kind[1] = ITEM_NONE
+    srv.gameplay.ride[1].rideable = true
+    assert try_mount_dino(mut srv.actors, mut srv.gameplay, 0u64, 1u64, false) is .Rejected { .. }
+    assert try_mount_dino(mut srv.actors, mut srv.gameplay, 0u64, 1u64, true) is .Mounted { .. }
+}

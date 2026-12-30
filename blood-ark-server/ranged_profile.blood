@@ -45,6 +45,9 @@ pub struct RangedStats {
     pub sweep: f32
     /// Half as thick as the projectile is: what it flies past within this distance it hits.
     pub girth: f32
+    /// `DamageFactorForSlowArrows` and `DamageFactorForFastArrows` for bow draw scaling.
+    pub damage_slow: f32 = 1.0f32
+    pub damage_fast: f32 = 1.0f32
 }
 
 pub struct RangedProfile {
@@ -320,6 +323,8 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.speed_min = if drawn { chain_f32(weapon, "MinimumInitialSpeed", 0i32, 1000.0f32) } else { own }
         s.speed_max = if drawn { chain_f32(weapon, "MaximumInitialSpeed", 0i32, 3000.0f32) } else { own }
         s.pull_secs = chain_f32(weapon, "PullingTimeForMaximumSpeed", 0i32, 5.0f32)
+        s.damage_slow = chain_f32(weapon, "DamageFactorForSlowArrows", 0i32, 1.0f32)
+        s.damage_fast = chain_f32(weapon, "DamageFactorForFastArrows", 0i32, 1.0f32)
         s.origin_error = chain_f32(weapon, "ServerMaxProjectileOriginError", 0i32, 82.0f32)
         s.gravity_scale = out.flight.gravity
     }
