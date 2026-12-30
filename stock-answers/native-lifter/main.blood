@@ -42,6 +42,30 @@ pub fn main() -> u8 {
             return 1u8
         }
         let cmd = args[0u64].clone()
+        if cmd == "places" && args.len() >= 3u64 {
+            let dump_path = args[1u64].clone()
+            let raw = std.sys.Fs.read(dump_path) catch {
+                _ => { write_line("error: cannot read types dump"); return 2u8 }
+            }
+            let idx = PdbTypeIndex.from_bytes(move raw)
+            let pl = Places.new(move idx)
+            let ai = 2u64
+            while ai < args.len() {
+                let tname = args[ai].clone()
+                ai += 1u64
+                let leaves = pl.of(tname.clone()) catch {
+                    _ => { write_line("ERR\t${tname}"); continue }
+                }
+                let li = 0u64
+                while li < leaves.len() {
+                    let lf = leaves[li].clone()
+                    let ps = std.text.join(lf.paths, ",")
+                    write_line("${tname}\t${lf.at}\t${lf.width}\t${lf.kind}\t${ps}\t${lf.to}")
+                    li += 1u64
+                }
+            }
+            return 0u8
+        }
         if cmd == "lift" && args.len() >= 5u64 {
             let exe_path = args[1u64].clone()
             let rva = parse_hex_or_dec(args[2u64])

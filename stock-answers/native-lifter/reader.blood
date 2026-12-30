@@ -13,6 +13,9 @@ pub struct SymReader {
     pub arena: ExprArena
     pub allocs: Map<u32, AllocInfo>
     pub next_heap_id: u32
+    pub next_loop_id: u32
+    pub loops: Vec<LoopInfo>
+    pub call_depth: u32
     pub insns_executed: u64
     pub max_insns: u64
 }
@@ -22,6 +25,9 @@ pub fn SymReader.new() -> SymReader {
         arena: ExprArena.new()
         allocs: Map.new<u32, AllocInfo>()
         next_heap_id: 0u32
+        next_loop_id: 0u32
+        loops: Vec.new<LoopInfo>()
+        call_depth: 0u32
         insns_executed: 0u64
         max_insns: 50000u64
     }
@@ -158,6 +164,54 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, insn: X86Insn, mut s: SymSt
     }
 
     if eff_name == "nop" || eff_name == "pause" || eff_name == "prefetcht0" || eff_name == "prefetchnta" || eff_name == "clc" || eff_name == "cld" {
+        return
+    }
+
+    // Constant-length rep movs* / rep stos*
+    if eff_name == "rep movsb" || eff_name == "rep movsd" || eff_name == "rep movsq"
+        || eff_name == "rep stosb" || eff_name == "rep stosd" || eff_name == "rep stosq" {
+        let cnt = s.get_reg(mut r.arena, REG_RCX)
+        if !r.arena.is_const_any(cnt) {
+            fail .NotPlain { reason: "${eff_name} of symbolic length" }
+        }
+        let n_items = r.arena.const_val(cnt)
+        let unit: u64 = if eff_name.ends_with("b") { 1u64 } else if eff_name.ends_with("d") { 4u64 } else { 8u64 }
+        let total = n_items * unit
+        if total > 2048u64 {
+            fail .NotPlain { reason: "${eff_name} exceeds 2048 bytes" }
+        }
+        let rdi = s.get_reg(mut r.arena, REG_RDI)
+        if eff_name.contains("movs") {
+            let rsi = s.get_reg(mut r.arena, REG_RSI)
+            let off = 0u64
+            while off < total {
+                let step_sz: u64 = if total - off >= 8u64 { 8u64 } else if total - off >= 4u64 { 4u64 } else if total - off >= 2u64 { 2u64 } else { 1u64 }
+                let off_c = r.arena.const_u64(off, 64u32)
+                let src_a = r.arena.add(rsi, off_c)
+                let dst_a = r.arena.add(rdi, off_c)
+                let v = r.fetch_mem(pe, src_a, step_sz.to_u32(), s)?
+                r.store_mem(dst_a, v, mut s)?
+                off += step_sz
+            }
+            let tot_c = r.arena.const_u64(total, 64u32)
+            let new_rsi = r.arena.add(rsi, tot_c)
+            s.set_reg(mut r.arena, REG_RSI, new_rsi)
+        } else {
+            let fill_r = if unit == 1u64 { REG_AL } else if unit == 4u64 { REG_EAX } else { REG_RAX }
+            let fill_v = s.get_reg(mut r.arena, fill_r)
+            let i = 0u64
+            while i < n_items {
+                let off_c = r.arena.const_u64(i * unit, 64u32)
+                let dst_a = r.arena.add(rdi, off_c)
+                r.store_mem(dst_a, fill_v, mut s)?
+                i += 1u64
+            }
+        }
+        let tot_c = r.arena.const_u64(total, 64u32)
+        let new_rdi = r.arena.add(rdi, tot_c)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RDI, new_rdi)
+        s.set_reg(mut r.arena, REG_RCX, z64)
         return
     }
 
@@ -548,8 +602,193 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, insn: X86Insn, mut s: SymSt
     fail .NotPlain { reason: "instruction ${name}" }
 }
 
+/// Handles FMemory::{Malloc,Realloc,Free} allocator semantics on `s`.
+pub fn SymReader.handle_allocator(mut r: SymReader, op: str, full_name: str, mut s: SymState) -> () fails { LiftError } {
+    if op == "Malloc" {
+        let sz_node = s.get_reg(mut r.arena, REG_RCX)
+        let exact: Option<u64> = if r.arena.is_const_any(sz_node) { .Some(r.arena.const_val(sz_node)) } else { .None }
+        let hid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let hsym = r.arena.intern_sym("heap${hid}")
+        r.allocs.insert(hsym, AllocInfo { size_node: sz_node, exact_size: exact })
+        s.heap.insert(hsym, HeapBlock { bytes: Map.new<i64, u32>() })
+        let ptr = r.arena.ptr_sym(hsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, ptr)
+        let args = Vec.new<u32>()
+        args.push(sz_node)
+        s.calls.push(CallRecord { name: ">${full_name}", args: args })
+        return
+    }
+    if op == "Free" {
+        let ptr = s.get_reg(mut r.arena, REG_RCX)
+        if r.arena.is_const_val(ptr, 0u64) { return }
+        if r.arena.nodes[ptr.to_u64()].op.clone() is .Ptr { base_sym, off: 0i64 } {
+            if r.allocs.contains(base_sym) && !s.freed.contains(base_sym) {
+                let _ = s.freed.insert(base_sym)
+                let args = Vec.new<u32>()
+                args.push(ptr)
+                s.calls.push(CallRecord { name: ">${full_name}", args: args })
+                return
+            }
+        }
+        fail .NotPlain { reason: "frees non-temporary or already-freed pointer" }
+    }
+    if op == "Realloc" {
+        let old_ptr = s.get_reg(mut r.arena, REG_RCX)
+        let new_sz = s.get_reg(mut r.arena, REG_RDX)
+        if r.arena.is_const_val(new_sz, 0u64) {
+            if r.arena.nodes[old_ptr.to_u64()].op.clone() is .Ptr { base_sym, off: 0i64 } {
+                if r.allocs.contains(base_sym) { let _ = s.freed.insert(base_sym) }
+            }
+            let z = r.arena.const_u64(0u64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, z)
+            return
+        }
+        let exact: Option<u64> = if r.arena.is_const_any(new_sz) { .Some(r.arena.const_val(new_sz)) } else { .None }
+        let hid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let hsym = r.arena.intern_sym("heap${hid}")
+        r.allocs.insert(hsym, AllocInfo { size_node: new_sz, exact_size: exact })
+        let new_blk = HeapBlock { bytes: Map.new<i64, u32>() }
+        if r.arena.nodes[old_ptr.to_u64()].op.clone() is .Ptr { base_sym: old_sym, off: 0i64 } {
+            if r.allocs.lookup(old_sym) is .Some(old_info) {
+                if s.freed.contains(old_sym) {
+                    fail .NotPlain { reason: "realloc of freed block" }
+                }
+                let _ = s.freed.insert(old_sym)
+                if exact is .Some(nsz) {
+                    if old_info.exact_size is .Some(osz) {
+                        let copy_n = if nsz < osz { nsz } else { osz }
+                        if s.heap.lookup(old_sym) is .Some(old_blk) {
+                            let ci = 0u64
+                            while ci < copy_n {
+                                if old_blk.bytes.lookup(ci.to_i64()) is .Some(bv) {
+                                    new_blk.bytes.insert(ci.to_i64(), bv)
+                                }
+                                ci += 1u64
+                            }
+                        }
+                    }
+                }
+            } else {
+                fail .NotPlain { reason: "realloc of non-heap pointer" }
+            }
+        }
+        s.heap.insert(hsym, new_blk)
+        let ptr = r.arena.ptr_sym(hsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, ptr)
+        let args = Vec.new<u32>()
+        args.push(old_ptr)
+        args.push(new_sz)
+        s.calls.push(CallRecord { name: ">${full_name}", args: args })
+        return
+    }
+    fail .NotPlain { reason: "unknown allocator op ${op}" }
+}
+
+/// Handles a direct `call` instruction: UE4/CRT math & allocator intrinsics, or recursive intra-binary inlining.
+pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, insn: X86Insn, mut s: SymState, depth: u32) -> () fails { LiftError } {
+    if insn.op0.kind != OP_IMM {
+        fail .NotPlain { reason: "indirect call" }
+    }
+    let target_va = insn.op0.imm.to_u64()
+    if pe.image_size == 0u64 || target_va < pe.image_base || target_va >= pe.image_base + pe.image_size {
+        fail .NotPlain { reason: "calls external target" }
+    }
+    let rva = target_va - pe.image_base
+    let .Some(entry) = syms.lookup_rva(rva) else {
+        fail .NotPlain { reason: "calls unnamed target ${format_hex_u64(rva)}" }
+    }
+    let cname = entry.name.clone()
+
+    // 1. Allocator intrinsics
+    if cname == "FMemory::Malloc" { r.handle_allocator("Malloc", cname, mut s)?; return }
+    if cname == "FMemory::Realloc" { r.handle_allocator("Realloc", cname, mut s)?; return }
+    if cname == "FMemory::Free" { r.handle_allocator("Free", cname, mut s)?; return }
+
+    // 2. CRT / FMath unary & binary math intrinsics
+    let math_u = match cname {
+        "sqrtf" | "FMath::Sqrt" => "sqrt"
+        "sinf" | "FMath::Sin" => "sin"
+        "cosf" | "FMath::Cos" => "cos"
+        "tanf" | "FMath::Tan" => "tan"
+        "asinf" | "FMath::Asin" => "asin"
+        "acosf" | "FMath::Acos" => "acos"
+        "atanf" | "FMath::Atan" => "atan"
+        "expf" | "FMath::Exp" => "exp"
+        "logf" | "FMath::Loge" => "log"
+        "floorf" | "FMath::FloorToFloat" => "floor"
+        "ceilf" | "FMath::CeilToFloat" => "ceil"
+        _ => ""
+    }
+    if !math_u.is_empty() {
+        let x0 = s.get_reg(mut r.arena, REG_XMM0)
+        let a = r.arena.ext(x0, 0u32, 32u32)
+        let res = if math_u == "sqrt" {
+            r.arena.f_unary(UOP_FSQRT, a)
+        } else {
+            let msym = r.arena.intern_sym(math_u)
+            r.arena.raw_node(32u32, ExprOp.Math { name_sym: msym, a: a, b: 0u32, has_b: false })
+        }
+        let z128 = r.arena.zext(res, 128u32)
+        s.set_reg(mut r.arena, REG_XMM0, z128)
+        return
+    }
+    let math_b = match cname {
+        "atan2f" | "FMath::Atan2" => "atan2"
+        "fmodf" | "FMath::Fmod" => "fmod"
+        "powf" | "FMath::Pow" => "pow"
+        _ => ""
+    }
+    if !math_b.is_empty() {
+        let x0 = s.get_reg(mut r.arena, REG_XMM0)
+        let x1 = s.get_reg(mut r.arena, REG_XMM0 + 1u8)
+        let a = r.arena.ext(x0, 0u32, 32u32)
+        let b = r.arena.ext(x1, 0u32, 32u32)
+        let msym = r.arena.intern_sym(math_b)
+        let res = r.arena.raw_node(32u32, ExprOp.Math { name_sym: msym, a: a, b: b, has_b: true })
+        let z128 = r.arena.zext(res, 128u32)
+        s.set_reg(mut r.arena, REG_XMM0, z128)
+        return
+    }
+
+    // 3. Recursive inter-procedural inlining for small intra-binary callees
+    if r.call_depth >= 6u32 || entry.size == 0u64 || entry.size > 4096u64 {
+        fail .NotPlain { reason: "calls ${cname}" }
+    }
+    let .Some(callee_code) = pe.read_rva(rva, entry.size) else {
+        fail .NotPlain { reason: "cannot read callee ${cname}" }
+    }
+    let callee_cfg = build_cfg(callee_code.view_of(), target_va) catch {
+        _ => fail .NotPlain { reason: "cannot decode callee ${cname}" }
+    }
+    // Simulate Windows x64 `call`: decrement rsp by 8 for return slot
+    let saved_rsp = s.get_reg(mut r.arena, REG_RSP)
+    let m8 = r.arena.const_i64(-8i64, 64u32)
+    let call_rsp = r.arena.add(saved_rsp, m8)
+    s.set_reg(mut r.arena, REG_RSP, call_rsp)
+    let callee_in = s.clone()
+    r.call_depth += 1u32
+    let callee_out = try {
+        r.run_cfg_with_syms(pe, syms, callee_cfg, target_va, .None, move callee_in, depth + 1u32)?
+    } catch {
+        e => {
+            r.call_depth -= 1u32
+            fail e
+        }
+    }
+    r.call_depth -= 1u32
+    // Restore rsp (ret popped the return address)
+    callee_out.set_reg(mut r.arena, REG_RSP, saved_rsp)
+    s = callee_out
+}
+
 /// Runs symbolic execution on `cfg` starting at `at` until `stop` (exclusive) or `ret`.
 pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s: SymState, depth: u32) -> SymState fails { LiftError } {
+    r.run_cfg_with_syms(pe, SymbolTable.empty(), cfg, at_in, stop, move s, depth)?
+}
+
+pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s: SymState, depth: u32) -> SymState fails { LiftError } {
     let at = at_in
     if depth > 64u32 { fail .NotPlain { reason: "branch depth exceeded" } }
     let steps = 0u32
@@ -557,6 +796,13 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
         steps += 1u32
         if stop is .Some(st) {
             if at == st { return s }
+        }
+        // Natural loop head detection
+        if cfg.loop_bodies.contains(at) {
+            let (linfo, after_s) = lift_natural_loop(mut r, pe, syms, cfg, at, s, depth)?
+            s = after_s
+            at = linfo.exit_addr
+            continue
         }
         let .Some(blk) = cfg.blocks.lookup(at) else {
             fail .NotPlain { reason: "missing basic block" }
@@ -573,7 +819,9 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
                 fail .NotPlain { reason: "hit int3" }
             }
             if mnem == "call" {
-                fail .NotPlain { reason: "calls external function" }
+                r.handle_call(pe, syms, ins, mut s, depth)?
+                i += 1u64
+                continue
             }
             if mnem == "jmp" {
                 if ins.op0.kind == OP_IMM {
@@ -605,8 +853,8 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
                 let ncond = r.arena.no(cond)
                 let s_fall = s.clone()
                 s_fall.facts = r.arena.add_fact(s_fall.facts.clone(), ncond)
-                let out_t = r.run_cfg(pe, cfg.clone(), taken_addr, join_at, move s_taken, depth + 1u32)?
-                let out_f = r.run_cfg(pe, cfg.clone(), fall_addr, join_at, move s_fall, depth + 1u32)?
+                let out_t = r.run_cfg_with_syms(pe, syms, cfg.clone(), taken_addr, join_at, move s_taken, depth + 1u32)?
+                let out_f = r.run_cfg_with_syms(pe, syms, cfg.clone(), fall_addr, join_at, move s_fall, depth + 1u32)?
                 s = join_states(mut r.arena, cond, out_t, out_f)
                 match join_at {
                     .Some(ja) => {
@@ -631,8 +879,12 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
     fail .NotPlain { reason: "CFG step limit exceeded" }
 }
 
-/// Lifts a complete acyclic x86-64 function from raw machine code bytes into symbolic return values & writes.
+/// Lifts a complete x86-64 function from raw machine code bytes into symbolic return values & writes.
 pub fn SymReader.lift_function(mut r: SymReader, pe: PeImage, name: str, code: [u8], start: u64) -> LiftedFunction fails { LiftError } {
+    r.lift_function_with_syms(pe, SymbolTable.empty(), name, code, start)?
+}
+
+pub fn SymReader.lift_function_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, name: str, code: [u8], start: u64) -> LiftedFunction fails { LiftError } {
     let cfg = build_cfg(code, start) catch {
         CfgError.DecodeFailed { addr } => fail .NotPlain { reason: "decode failed at ${format_hex_u64(addr)}" }
         CfgError.RunsOffEnd { addr } => fail .NotPlain { reason: "runs off end at ${format_hex_u64(addr)}" }
@@ -659,7 +911,7 @@ pub fn SymReader.lift_function(mut r: SymReader, pe: PeImage, name: str, code: [
     s.set_reg(mut r.arena, REG_XMM0 + 2u8, n_x2)
     s.set_reg(mut r.arena, REG_XMM0 + 3u8, n_x3)
 
-    let out = r.run_cfg(pe, cfg, start, .None, move s, 0u32)?
+    let out = r.run_cfg_with_syms(pe, syms, cfg, start, .None, move s, 0u32)?
     let ret_rax = out.get_reg(mut r.arena, REG_RAX)
     let ret_xmm0 = out.get_reg(mut r.arena, REG_XMM0)
     LiftedFunction {

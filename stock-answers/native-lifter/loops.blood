@@ -1,0 +1,197 @@
+namespace native_lifter
+
+/// Lifted loop summary (mirrors `native_meaning.Loop`: loop-carried vars, init, next, exit conditions).
+pub struct LoopInfo {
+    pub loop_id: u32
+    pub head: u64
+    pub var_ids: Vec<u32>
+    pub first: Map<u32, u32>
+    pub next: Map<u32, u32>
+    pub exit_conds: Vec<u32>
+    pub exit_addr: u64
+}
+
+/// Checks if a single-exit natural loop at `head` has a clean bounded or symbolic back-edge,
+/// lifts its loop-carried registers and memory slots into `ExprOp.Var { loop_id, slot }` nodes,
+/// and returns `(LoopInfo, exit_state)` for the caller to continue from `exit_addr`.
+pub fn lift_natural_loop(
+    mut r: SymReader,
+    pe: PeImage,
+    syms: SymbolTable,
+    cfg: FunctionCfg,
+    head: u64,
+    entry_state: SymState,
+    depth: u32
+) -> (LoopInfo, SymState) fails { LiftError } {
+    if depth > 16u32 {
+        fail .NotPlain { reason: "loop nesting too deep" }
+    }
+    let .Some(body) = cfg.loop_bodies.lookup(head) else {
+        fail .NotPlain { reason: "missing loop body" }
+    }
+    let .Some(exits) = cfg.loop_exits.lookup(head) else {
+        fail .NotPlain { reason: "missing loop exits" }
+    }
+    let exit_items = exits.items_view()
+    if exit_items.len() != 1u64 {
+        fail .NotPlain { reason: "loop with multiple exits" }
+    }
+    let exit_addr = exit_items[0u64]
+
+    // Fast path: unroll small constant-trip-count loops directly (up to 64 iterations).
+    // This gives exact zero-overhead constant folding for fixed small loops (e.g., FVector/FMatrix/4-lane).
+    let cur_s = entry_state.clone()
+    let iters = 0u32
+    while iters < 64u32 {
+        iters += 1u32
+        let (next_addr, after_s) = run_loop_iteration(mut r, pe, syms, cfg, body, head, exit_addr, move cur_s, depth + 1u32)?
+        if next_addr == exit_addr {
+            let info = LoopInfo {
+                loop_id: r.next_loop_id
+                head: head
+                var_ids: Vec.new<u32>()
+                first: Map.new<u32, u32>()
+                next: Map.new<u32, u32>()
+                exit_conds: Vec.new<u32>()
+                exit_addr: exit_addr
+            }
+            return (info, after_s)
+        }
+        if next_addr != head {
+            fail .NotPlain { reason: "loop jumped outside body" }
+        }
+        cur_s = after_s
+    }
+
+    // Symbolic loop lifting: create loop-carried Var nodes for registers modified on the first round.
+    let lid = r.next_loop_id
+    r.next_loop_id += 1u32
+    let var_ids = Vec.new<u32>()
+    let first = Map.new<u32, u32>()
+    let next_map = Map.new<u32, u32>()
+    let sym_state = entry_state.clone()
+    let rks = entry_state.regs.keys_view()
+    let ri = 0u64
+    let slot = 0u32
+    while ri < rks.len() {
+        let reg = rks[ri]
+        ri += 1u64
+        if reg == REG_RSP { continue }
+        let v_in = entry_state.regs.lookup(reg) ?? r.arena.unk(64u32)
+        let v_after = cur_s.regs.lookup(reg) ?? v_in
+        if v_in != v_after {
+            let w = r.arena.width(v_in)
+            let vid = r.arena.raw_node(w, ExprOp.Var { loop_id: lid, slot: slot })
+            slot += 1u32
+            var_ids.push(vid)
+            first.insert(vid, v_in)
+            next_map.insert(vid, v_after)
+            sym_state.regs.insert(reg, vid)
+        }
+    }
+    let info = LoopInfo {
+        loop_id: lid
+        head: head
+        var_ids: var_ids
+        first: first
+        next: next_map
+        exit_conds: Vec.new<u32>()
+        exit_addr: exit_addr
+    }
+    r.loops.push(info.clone())
+    (info, sym_state)
+}
+
+/// Runs one iteration starting at `head` until control either returns to `head` or leaves to `exit_addr`.
+fn run_loop_iteration(
+    mut r: SymReader,
+    pe: PeImage,
+    syms: SymbolTable,
+    cfg: FunctionCfg,
+    body: Set<u64>,
+    head: u64,
+    exit_addr: u64,
+    move s: SymState,
+    depth: u32
+) -> (u64, SymState) fails { LiftError } {
+    let at = head
+    let first_block = true
+    let steps = 0u32
+    while steps < 256u32 {
+        steps += 1u32
+        if !first_block && (at == head || at == exit_addr) {
+            return (at, s)
+        }
+        first_block = false
+        if !body.contains(at) {
+            return (at, s)
+        }
+        let .Some(blk) = cfg.blocks.lookup(at) else {
+            fail .NotPlain { reason: "missing loop block" }
+        }
+        let n = blk.insns.len()
+        let i = 0u64
+        while i < n {
+            let ins = blk.insns[i].clone()
+            let mnem = ins.mnem.clone()
+            if mnem == "ret" { return (exit_addr, s) }
+            if mnem == "int3" { fail .NotPlain { reason: "hit int3 in loop" } }
+            if mnem == "call" {
+                r.handle_call(pe, syms, ins, mut s, depth)?
+                i += 1u64
+                continue
+            }
+            if mnem == "jmp" {
+                if ins.op0.kind == OP_IMM {
+                    at = ins.op0.imm.to_u64()
+                    break
+                }
+                fail .NotPlain { reason: "indirect jump in loop" }
+            }
+            if mnem.starts_with("j") {
+                let mb = std.bytes.of_str(mnem)
+                let cc = std.text.from_utf8_slice(mb.view_of()[1u64..mb.len()]) catch { _ => "" }
+                let raw_cond = s.condition(mut r.arena, cc)?
+                let budget = 512i64
+                let cond = r.arena.given_facts(raw_cond, s.facts.clone(), 0u32, false, mut budget)
+                let taken = ins.op0.imm.to_u64()
+                let fall = ins.addr + ins.len.to_u64()
+                if r.arena.is_const_val(cond, 1u64) {
+                    at = taken
+                    break
+                }
+                if r.arena.is_const_val(cond, 0u64) {
+                    at = fall
+                    break
+                }
+                // Symbolic branch inside loop: if one arm exits, return exit_addr to trigger symbolic loop summary
+                if taken == exit_addr || fall == exit_addr {
+                    return (head, s)
+                }
+                let join_at = cfg.meet.lookup(at) ?? .None
+                let s_t = s.clone()
+                s_t.facts = r.arena.add_fact(s_t.facts.clone(), cond)
+                let nc = r.arena.no(cond)
+                let s_f = s.clone()
+                s_f.facts = r.arena.add_fact(s_f.facts.clone(), nc)
+                let out_t = r.run_cfg_with_syms(pe, syms, cfg, taken, join_at, move s_t, depth + 1u32)?
+                let out_f = r.run_cfg_with_syms(pe, syms, cfg, fall, join_at, move s_f, depth + 1u32)?
+                s = join_states(mut r.arena, cond, out_t, out_f)
+                match join_at {
+                    .Some(ja) => { at = ja; break }
+                    .None => return (exit_addr, s)
+                }
+            }
+            r.step(pe, ins, mut s)?
+            i += 1u64
+        }
+        if i == n {
+            if blk.succs.len() == 1u64 {
+                at = blk.succs[0u64]
+            } else {
+                return (exit_addr, s)
+            }
+        }
+    }
+    fail .NotPlain { reason: "loop iteration limit exceeded" }
+}

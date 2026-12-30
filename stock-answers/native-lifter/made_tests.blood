@@ -1,0 +1,35 @@
+namespace native_lifter
+
+test "made_package emits multi-file Blood package with classes, symbols, things, parents, and tied dispatch" {
+    let mp = MadePackage.new("server", "ShooterGameServer.pdb", "blood_ark_functions")
+    let _ = mp.register_type("AActor")
+    let flds = Vec.new<FieldSpec>()
+    flds.push(FieldSpec { off: 0x10i64, width: 32u32, name: "health", kind: "f32" })
+    mp.fields.insert("AActor", flds)
+    let _ = mp.intern_symbol("AActor::$$S1")
+    let _ = mp.intern_name("None")
+    let _ = mp.intern_class("AActor")
+    mp.parents.insert("AActor", "UObject")
+
+    let bind = Vec.new<str>()
+    bind.push("f.write_u64(0u64)")
+    mp.functions.push(EmittedFunction {
+        name: "AActor::GetHealth"
+        family: "server_call"
+        text: "pub fn a_actor_get_health() -> u64 { 0u64 }"
+        binding: bind
+        row_types: Map.new<str, str>()
+    })
+
+    let files = mp.emit_files(true)
+    let cls = files.lookup("classes.blood") ?? ""
+    assert(cls.contains("/// @derived ShooterGameServer.pdb AActor"))
+    assert(cls.contains("pub health: f32 = 0.0f32"))
+
+    let syms = files.lookup("symbols.blood") ?? ""
+    assert(syms.contains("\"AActor::$$$$S1\""))
+
+    let tied = files.lookup("tied.blood") ?? ""
+    assert(tied.contains("server_call_tied_1(function, mut f)"))
+    assert(tied.contains("\"AActor::GetHealth\" => true"))
+}

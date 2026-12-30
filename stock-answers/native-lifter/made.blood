@@ -1,0 +1,288 @@
+namespace native_lifter
+
+pub struct EmittedFunction {
+    pub name: str
+    pub family: str
+    pub text: str
+    pub binding: Vec<str>
+    pub row_types: Map<str, str>
+}
+
+pub struct MadePackage {
+    pub side: str
+    pub pdb_name: str
+    pub ns: str
+    pub types: Map<str, str>
+    pub fields: Map<str, Vec<FieldSpec>>
+    pub symbols: Vec<str>
+    pub sym_idx: Map<str, u32>
+    pub names: Vec<str>
+    pub name_idx: Map<str, u32>
+    pub classes: Vec<str>
+    pub class_idx: Map<str, u32>
+    pub parents: Map<str, str>
+    pub functions: Vec<EmittedFunction>
+}
+
+pub fn MadePackage.new(side: str, pdb_name: str, ns: str) -> MadePackage {
+    MadePackage {
+        side: side.clone()
+        pdb_name: pdb_name.clone()
+        ns: ns.clone()
+        types: Map.new<str, str>()
+        fields: Map.new<str, Vec<FieldSpec>>()
+        symbols: Vec.new<str>()
+        sym_idx: Map.new<str, u32>()
+        names: Vec.new<str>()
+        name_idx: Map.new<str, u32>()
+        classes: Vec.new<str>()
+        class_idx: Map.new<str, u32>()
+        parents: Map.new<str, str>()
+        functions: Vec.new<EmittedFunction>()
+    }
+}
+
+pub fn MadePackage.intern_symbol(mut mp: MadePackage, s: str) -> u32 {
+    match mp.sym_idx.lookup(s.clone()) {
+        .Some(id) => id
+        .None => {
+            let id = mp.symbols.len().to_u32()
+            mp.symbols.push(s.clone())
+            mp.sym_idx.insert(s.clone(), id)
+            id
+        }
+    }
+}
+
+pub fn MadePackage.intern_name(mut mp: MadePackage, s: str) -> u32 {
+    match mp.name_idx.lookup(s.clone()) {
+        .Some(id) => id
+        .None => {
+            let id = mp.names.len().to_u32()
+            mp.names.push(s.clone())
+            mp.name_idx.insert(s.clone(), id)
+            id
+        }
+    }
+}
+
+pub fn MadePackage.intern_class(mut mp: MadePackage, s: str) -> u32 {
+    match mp.class_idx.lookup(s.clone()) {
+        .Some(id) => id
+        .None => {
+            let id = mp.classes.len().to_u32()
+            mp.classes.push(s.clone())
+            mp.class_idx.insert(s.clone(), id)
+            id
+        }
+    }
+}
+
+pub fn MadePackage.register_type(mut mp: MadePackage, cpp_kind: str) -> str {
+    let bname = camel(cpp_kind.clone())
+    if !mp.types.contains(bname.clone()) {
+        mp.types.insert(bname.clone(), cpp_kind.clone())
+    }
+    bname
+}
+
+pub fn escape_blood_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 8u64)
+    out.push_byte(34u8) // '"'
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 34u8 {
+            out.push_str("\\\"")
+        } else if b == 92u8 {
+            out.push_str("\\\\")
+        } else if b == 36u8 {
+            out.push_byte(36u8)
+            out.push_byte(36u8)
+        } else if b == 10u8 {
+            out.push_str("\\n")
+        } else {
+            out.push_byte(b)
+        }
+        i += 1u64
+    }
+    out.push_byte(34u8)
+    out.to_str() catch { _ => "\"\"" }
+}
+
+fn file_header(side: str, what: str, ns: str) -> str {
+    "// Read from ARK's ${side} machine code by native-lifter: ${what}.\nnamespace ${ns}\n"
+}
+
+/// Emits the complete multi-file Blood package (`classes.blood`, `symbols.blood`, `things.blood`,
+/// `parents.blood`, `<family>.blood`, `<family>_tied.blood`, `tied.blood`).
+pub fn MadePackage.emit_files(mp: MadePackage, include_lookup: bool) -> Map<str, str> {
+    let out = Map.new<str, str>()
+
+    // 1. classes.blood
+    let cls_buf = std.bytes.Bytes.with_capacity(1024u64)
+    cls_buf.push_str(file_header(mp.side, "the classes its functions work on, with the fields they touch", mp.ns))
+    let tnames = Vec.new<str>()
+    let tks = mp.types.keys_view()
+    let ti = 0u64
+    while ti < tks.len() { tnames.push(tks[ti].clone()); ti += 1u64 }
+    tnames.sort()
+    let ti2 = 0u64
+    while ti2 < tnames.len() {
+        let bname = tnames[ti2].clone()
+        let cpp = mp.types.lookup(bname.clone()) ?? bname.clone()
+        cls_buf.push_str("\n/// @derived ${mp.pdb_name} ${cpp}\n")
+        let flist = mp.fields.lookup(bname.clone()) ?? Vec.new<FieldSpec>()
+        if flist.is_empty() {
+            cls_buf.push_str("pub struct ${bname} {}\n")
+        } else {
+            cls_buf.push_str(emit_struct(StructSpec { name: bname, fields: flist }))
+        }
+        ti2 += 1u64
+    }
+    out.insert("classes.blood", cls_buf.to_str() catch { _ => "" })
+
+    // 2. symbols.blood
+    let sym_buf = std.bytes.Bytes.with_capacity(256u64)
+    sym_buf.push_str(file_header(mp.side, "the things of the program itself these functions name", mp.ns))
+    sym_buf.push_str("\nfn ark_symbols() -> Vec<str> {\n    [\n")
+    let si = 0u64
+    while si < mp.symbols.len() {
+        sym_buf.push_str("        ${escape_blood_str(mp.symbols[si])},\n")
+        si += 1u64
+    }
+    sym_buf.push_str("    ]\n}\n")
+    out.insert("symbols.blood", sym_buf.to_str() catch { _ => "" })
+
+    // 3. things.blood
+    let th_buf = std.bytes.Bytes.with_capacity(256u64)
+    th_buf.push_str(file_header(mp.side, "the classes and names these functions hold", mp.ns))
+    th_buf.push_str("\nfn ark_names() -> Vec<str> {\n    [")
+    if !mp.names.is_empty() {
+        th_buf.push_str("\n")
+        let ni = 0u64
+        while ni < mp.names.len() {
+            th_buf.push_str("        ${escape_blood_str(mp.names[ni])},\n")
+            ni += 1u64
+        }
+        th_buf.push_str("    ")
+    }
+    th_buf.push_str("]\n}\n\nfn ark_classes() -> Vec<str> {\n    [")
+    if !mp.classes.is_empty() {
+        th_buf.push_str("\n")
+        let ci = 0u64
+        while ci < mp.classes.len() {
+            th_buf.push_str("        ${escape_blood_str(mp.classes[ci])},\n")
+            ci += 1u64
+        }
+        th_buf.push_str("    ")
+    }
+    th_buf.push_str("]\n}\n")
+    out.insert("things.blood", th_buf.to_str() catch { _ => "" })
+
+    // 4. parents.blood
+    let par_buf = std.bytes.Bytes.with_capacity(256u64)
+    par_buf.push_str(file_header(mp.side, "the class each class is made from", mp.ns))
+    par_buf.push_str("\npriv fn ark_parent(of: str) -> str {\n    match of {\n")
+    let pkeys = Vec.new<str>()
+    let pks = mp.parents.keys_view()
+    let pi = 0u64
+    while pi < pks.len() { pkeys.push(pks[pi].clone()); pi += 1u64 }
+    pkeys.sort()
+    let pi2 = 0u64
+    while pi2 < pkeys.len() {
+        let k = pkeys[pi2].clone()
+        let v = mp.parents.lookup(k.clone()) ?? ""
+        par_buf.push_str("        \"${k}\" => \"${v}\"\n")
+        pi2 += 1u64
+    }
+    par_buf.push_str("        _ => \"\"\n    }\n}\n")
+    out.insert("parents.blood", par_buf.to_str() catch { _ => "" })
+
+    // 5. Group functions by family -> <family>.blood & <family>_tied.blood
+    let by_fam = Map.new<str, Vec<EmittedFunction>>()
+    let fam_order = Vec.new<str>()
+    let fi = 0u64
+    while fi < mp.functions.len() {
+        let f = mp.functions[fi].clone()
+        if !by_fam.contains(f.family.clone()) {
+            fam_order.push(f.family.clone())
+        }
+        let lst = by_fam.lookup(f.family.clone()) ?? Vec.new<EmittedFunction>()
+        lst.push(f.clone())
+        by_fam.insert(f.family, lst)
+        fi += 1u64
+    }
+
+    let tie_fns = Vec.new<str>()
+    let all_names = Vec.new<str>()
+    let foi = 0u64
+    while foi < fam_order.len() {
+        let fam = fam_order[foi].clone()
+        foi += 1u64
+        let flist = by_fam.lookup(fam.clone()) ?? Vec.new<EmittedFunction>()
+        if flist.is_empty() { continue }
+
+        let fbuf = std.bytes.Bytes.with_capacity(1024u64)
+        fbuf.push_str(file_header(mp.side, "the functions of the part \"${fam}\"", mp.ns))
+        let j = 0u64
+        while j < flist.len() {
+            fbuf.push_str("\n${flist[j].text}\n")
+            all_names.push(flist[j].name.clone())
+            j += 1u64
+        }
+        out.insert("${fam}.blood", fbuf.to_str() catch { _ => "" })
+
+        let tbuf = std.bytes.Bytes.with_capacity(1024u64)
+        tbuf.push_str(file_header(mp.side, "how the general comparer calls the functions of the part \"${fam}\"", mp.ns))
+        let chunk_idx = 1u64
+        let off = 0u64
+        while off < flist.len() {
+            let end = if off + 60u64 < flist.len() { off + 60u64 } else { flist.len() }
+            let tname = "${fam}_tied_${chunk_idx}"
+            tie_fns.push(tname.clone())
+            tbuf.push_str("\npriv fn ${tname}(function: str, mut f: Frame) -> bool {\n    match function {\n")
+            let k = off
+            while k < end {
+                let ef = flist[k].clone()
+                tbuf.push_str("        \"${ef.name}\" => {\n")
+                let bi = 0u64
+                while bi < ef.binding.len() {
+                    tbuf.push_str("            ${ef.binding[bi]}\n")
+                    bi += 1u64
+                }
+                tbuf.push_str("        }\n")
+                k += 1u64
+            }
+            tbuf.push_str("        _ => return false\n    }\n    true\n}\n")
+            off = end
+            chunk_idx += 1u64
+        }
+        out.insert("${fam}_tied.blood", tbuf.to_str() catch { _ => "" })
+    }
+
+    // 6. tied.blood
+    let tied_buf = std.bytes.Bytes.with_capacity(512u64)
+    tied_buf.push_str(file_header(mp.side, "which function answers a frame", mp.ns))
+    tied_buf.push_str("\npub fn answer_frame(function: str, mut f: Frame) -> bool {\n")
+    let tfi = 0u64
+    while tfi < tie_fns.len() {
+        tied_buf.push_str("    if ${tie_fns[tfi]}(function, mut f) { return true }\n")
+        tfi += 1u64
+    }
+    tied_buf.push_str("    false\n}\n")
+    if include_lookup {
+        all_names.sort()
+        tied_buf.push_str("\npub fn has_function(function: str) -> bool {\n    match function {\n")
+        let ai = 0u64
+        while ai < all_names.len() {
+            if ai == 0u64 || all_names[ai] != all_names[ai - 1u64] {
+                tied_buf.push_str("        \"${all_names[ai]}\" => true\n")
+            }
+            ai += 1u64
+        }
+        tied_buf.push_str("        _ => false\n    }\n}\n")
+    }
+    out.insert("tied.blood", tied_buf.to_str() catch { _ => "" })
+    out
+}
