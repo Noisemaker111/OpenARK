@@ -27,12 +27,11 @@ priv fn host_set_prop_quiet(mut host: ArkNativeHost, id: ObjectId, prop: str, mo
 }
 
 /// What a name stands for in a collection that materials share: what was last set, or what its file says.
-priv fn material_param_value(host: ArkNativeHost, target: Option<ObjectId>, args: Vec<Value>, list: str, mi_list: str, allow_collection_default: bool) -> Option<Value> {
+priv fn material_param_value(host: ArkNativeHost, target: Option<ObjectId>, args: Vec<Value>, list: str, mi_list: str) -> Option<Value> {
     if args.len() >= 3u64 && arg_at(args, 1).as_object() is .Some(of) {
         let name = arg_at(args, 2).as_str_value()
         let now = host.held(of, "$list ${ascii_lower(name)}")
         if !(now is .None) { return .Some(now) }
-        if !allow_collection_default { return .None }
         if host.held(of, list) is .Array(items) {
             for i in 0..items.len() {
                 if !eq_ignore_ascii_case(items[i].get_struct_field("ParameterName").as_str_value(), name) { continue }
@@ -716,15 +715,15 @@ pub fn route_actor(
         "getlastmovementinputvector" => .Some(.Vector(Vec3.zero()))
         // Asked of a collection of numbers and colours that materials share, or of one material.
         // @derived ShooterGameServer.pdb UKismetMaterialLibrary::GetScalarParameterValue, UMaterialParameterCollectionInstance::GetScalarParameterValue, UMaterialInstance::K2_GetScalarParameterValue
-        "getscalarparametervalue" | "k2_getscalarparametervalue" => .Some(.Float((material_param_value(host, target, args, "ScalarParameters", "ScalarParameterValues", true) ?? .None).as_f32()))
+        "getscalarparametervalue" | "k2_getscalarparametervalue" => .Some(.Float((material_param_value(host, target, args, "ScalarParameters", "ScalarParameterValues") ?? .None).as_f32()))
         // @derived ShooterGameServer.pdb UKismetMaterialLibrary::GetVectorParameterValue, UMaterialInstance::K2_GetVectorParameterValue: black when nobody has it
-        "getvectorparametervalue" | "k2_getvectorparametervalue" => .Some(material_param_value(host, target, args, "VectorParameters", "VectorParameterValues", !host.lists_nobody) ?? make_linear_color(0.0f32, 0.0f32, 0.0f32, 1.0f32))
+        "getvectorparametervalue" | "k2_getvectorparametervalue" => .Some(material_param_value(host, target, args, "VectorParameters", "VectorParameterValues") ?? make_linear_color(0.0f32, 0.0f32, 0.0f32, 1.0f32))
         // @derived ShooterGameServer.pdb UMaterialParameterCollectionInstance::SetScalarParameterValue, SetVectorParameterValue, UMaterialInstanceDynamic::SetScalarParameterValue, SetVectorParameterValue
         "setscalarparametervalue" | "setvectorparametervalue" => {
             let list = if lower_name == "setscalarparametervalue" { "ScalarParameters" } else { "VectorParameters" }
             let mi_list = if lower_name == "setscalarparametervalue" { "ScalarParameterValues" } else { "VectorParameterValues" }
             if args.len() > 3u64 && arg_at(args, 1).as_object() is .Some(of) {
-                if material_param_value(host, .None, args, list, mi_list, true) is .Some(_) {
+                if material_param_value(host, .None, args, list, mi_list) is .Some(_) {
                     host.keep(of, "$list ${ascii_lower(arg_at(args, 2).as_str_value())}", arg_at(args, 3))
                 }
             } else if target is .Some(mi) && args.len() >= 2u64 {
