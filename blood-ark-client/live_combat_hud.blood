@@ -734,3 +734,78 @@ pub fn hud_has_active_mission(mission_ptr: u64, mission_state: u8) -> bool {
     let m = blood_ark_functions.AMissionType { mission_state }
     w.have_active_mission(m)
 }
+
+/// Interactive death/respawn flow state supporting random spawn zones and bed selection with cooldown.
+pub struct RespawnScreenState {
+    pub open: bool = false
+    pub selected_zone: u32 = 0u32
+    pub selected_bed_guid: u32 = 0u32
+    pub bed_cooldown_s: f32 = 0.0f32
+    pub zone_count: u32 = 6u32
+    pub bed_guids: Vec<u32> = []
+}
+
+pub fn RespawnScreenState.closed() -> RespawnScreenState {
+    RespawnScreenState {}
+}
+
+pub fn RespawnScreenState.open_with_beds(mut r: RespawnScreenState, beds: [u32], bed_cooldown_s: f32) {
+    r.open = true
+    r.selected_zone = 0u32
+    r.selected_bed_guid = 0u32
+    r.bed_cooldown_s = if bed_cooldown_s > 0.0f32 { bed_cooldown_s } else { 0.0f32 }
+    r.bed_guids = Vec.new<u32>()
+    for i in 0..beds.len() { r.bed_guids.push(beds[i]) }
+}
+
+pub fn RespawnScreenState.tick(mut r: RespawnScreenState, dt: f32) {
+    if !r.open || dt <= 0.0f32 || r.bed_cooldown_s <= 0.0f32 { return }
+    r.bed_cooldown_s -= dt
+    if r.bed_cooldown_s < 0.0f32 { r.bed_cooldown_s = 0.0f32 }
+}
+
+pub fn RespawnScreenState.select_bed(mut r: RespawnScreenState, bed_guid: u32) -> bool {
+    if !r.open || r.bed_cooldown_s > 0.0f32 { return false }
+    for i in 0..r.bed_guids.len() {
+        if r.bed_guids[i] == bed_guid {
+            r.selected_bed_guid = bed_guid
+            return true
+        }
+    }
+    false
+}
+
+pub fn RespawnScreenState.cycle_zone(mut r: RespawnScreenState) {
+    if !r.open || r.zone_count == 0u32 { return }
+    r.selected_bed_guid = 0u32
+    r.selected_zone = (r.selected_zone + 1u32) % r.zone_count
+}
+
+/// Confirms the respawn choice and closes the screen, returning `(use_bed, bed_guid_or_zone)`.
+pub fn RespawnScreenState.confirm(mut r: RespawnScreenState) -> Option<(bool, u32)> {
+    if !r.open { return .None }
+    let out = if r.selected_bed_guid != 0u32 && r.bed_cooldown_s <= 0.0f32 {
+        (true, r.selected_bed_guid)
+    } else {
+        (false, r.selected_zone)
+    }
+    r.open = false
+    r.selected_bed_guid = 0u32
+    .Some(out)
+}
+
+test "RespawnScreenState handles bed cooldown, bed selection, zone cycling, and confirm" {
+    let r = RespawnScreenState.closed()
+    assert r.confirm().is_none()
+    r.open_with_beds([101u32, 202u32], 2.0f32)
+    assert r.open && !r.select_bed(101u32)
+    r.tick(2.5f32)
+    assert r.bed_cooldown_s == 0.0f32
+    assert r.select_bed(202u32) && !r.select_bed(999u32)
+    let .Some((use_bed, target)) = r.confirm() else { assert false; return }
+    assert use_bed && target == 202u32 && !r.open
+    r.open_with_beds([101u32], 0.0f32)
+    r.cycle_zone()
+    let .Some((use_bed2, zone)) = r.confirm() else { assert false; return }
+    assert !use_bed2 && zone == 1u32 && !r.open
+}
