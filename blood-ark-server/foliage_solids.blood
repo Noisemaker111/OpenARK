@@ -277,6 +277,83 @@ pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: 
     bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None, all_instances: false }, t_max_in, still)
 }
 
+/// Zero-allocation AABB overlap query against static world triangles and placed foliage solids.
+/// @derived ShooterGameServer.pdb UWorld::OverlapBlockingTestByChannel (0x02827c90)
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.overlaps_aabb(bvh: TriMeshBvh, query: Aabb) -> bool {
+    if !bvh.nodes.is_empty() {
+        let stack: [u32; 64] = [0u32; 64]
+        let depth = 1u64
+        while depth > 0u64 {
+            depth -= 1u64
+            let node = bvh.nodes[stack[depth].to_u64()]
+            if !node.aabb().overlaps(query) { continue }
+            if !node.is_leaf() {
+                assert depth + 2u64 <= 64u64
+                stack[depth] = node.left_or_first
+                stack[depth + 1u64] = node.left_or_first + 1u32
+                depth += 2u64
+                continue
+            }
+            let first = node.left_or_first.to_u64()
+            for i in first..(first + node.count.to_u64()) {
+                let tri = bvh.tris[i]
+                if query.overlaps_tri(tri.v0, tri.v1, tri.v2) { return true }
+            }
+        }
+    }
+    bvh.placed.overlaps_aabb(query)
+}
+
+/// Zero-allocation AABB overlap query against placed trees and rocks.
+/// @derived ShooterGameServer.pdb UWorld::OverlapBlockingTestByChannel (0x02827c90)
+@budget(max_heap_allocs: 0)
+pub fn PlacedSolids.overlaps_aabb(p: PlacedSolids, query: Aabb) -> bool {
+    if p.nodes.is_empty() { return false }
+    let stack: [u32; 64] = [0u32; 64]
+    let depth = 1u64
+    while depth > 0u64 {
+        depth -= 1u64
+        let node = p.nodes[stack[depth].to_u64()]
+        if !node.aabb().overlaps(query) { continue }
+        if !node.is_leaf() {
+            assert depth + 2u64 <= 64u64
+            stack[depth] = node.left_or_first
+            stack[depth + 1u64] = node.left_or_first + 1u32
+            depth += 2u64
+            continue
+        }
+        let first = node.left_or_first.to_u64()
+        for i in first..(first + node.count.to_u64()) {
+            let number = p.order[i]
+            let solid = p.solids[number.to_u64()]
+            if solid.hidden { continue }
+            let mesh = solid.mesh.to_u64()
+            let xf = solid.at
+            if p.meshes[mesh].nodes.is_empty() { continue }
+            let mstack: [u32; 64] = [0u32; 64]
+            let mdepth = 1u64
+            while mdepth > 0u64 {
+                mdepth -= 1u64
+                let mnode = p.meshes[mesh].nodes[mstack[mdepth].to_u64()]
+                if !mnode.is_leaf() {
+                    assert mdepth + 2u64 <= 64u64
+                    mstack[mdepth] = mnode.left_or_first
+                    mstack[mdepth + 1u64] = mnode.left_or_first + 1u32
+                    mdepth += 2u64
+                    continue
+                }
+                let mf = mnode.left_or_first.to_u64()
+                for t in mf..(mf + mnode.count.to_u64()) {
+                    let own = p.meshes[mesh].tris[t]
+                    if query.overlaps_tri(xf.apply_point(own.v0), xf.apply_point(own.v1), xf.apply_point(own.v2)) { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
 @budget(max_heap_allocs: 0)
 fn TriMeshBvh.sweep_capsule_filtered(

@@ -430,6 +430,55 @@ pub fn Aabb.overlaps(a: Aabb, b: Aabb) -> bool {
         && a.min.z <= b.max.z && a.max.z >= b.min.z
 }
 
+/// Separating-axis test for an AABB against a triangle (Akenine-Möller).
+@budget(max_heap_allocs: 0)
+priv fn sat_axis_overlaps(axis: Vec3, he: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> bool {
+    let p0 = v0.dot(axis)
+    let p1 = v1.dot(axis)
+    let p2 = v2.dot(axis)
+    let r = he.x * f32_abs(axis.x) + he.y * f32_abs(axis.y) + he.z * f32_abs(axis.z)
+    let lo = f32_min(p0, f32_min(p1, p2))
+    let hi = f32_max(p0, f32_max(p1, p2))
+    !(lo > r || hi < -r)
+}
+
+/// Exact AABB-triangle overlap test with zero heap allocation.
+@budget(max_heap_allocs: 0)
+pub fn Aabb.overlaps_tri(b: Aabb, a: Vec3, c: Vec3, d: Vec3) -> bool {
+    let ctr = b.center()
+    let he = Vec3 {
+        x: (b.max.x - b.min.x) * 0.5f32,
+        y: (b.max.y - b.min.y) * 0.5f32,
+        z: (b.max.z - b.min.z) * 0.5f32,
+    }
+    let v0 = a.sub(ctr)
+    let v1 = c.sub(ctr)
+    let v2 = d.sub(ctr)
+    // 3 box face axes.
+    if f32_min(v0.x, f32_min(v1.x, v2.x)) > he.x || f32_max(v0.x, f32_max(v1.x, v2.x)) < -he.x { return false }
+    if f32_min(v0.y, f32_min(v1.y, v2.y)) > he.y || f32_max(v0.y, f32_max(v1.y, v2.y)) < -he.y { return false }
+    if f32_min(v0.z, f32_min(v1.z, v2.z)) > he.z || f32_max(v0.z, f32_max(v1.z, v2.z)) < -he.z { return false }
+    let e0 = v1.sub(v0)
+    let e1 = v2.sub(v1)
+    let e2 = v0.sub(v2)
+    // Triangle normal axis.
+    let n = e0.cross(e1)
+    let np = n.dot(v0)
+    let nr = he.x * f32_abs(n.x) + he.y * f32_abs(n.y) + he.z * f32_abs(n.z)
+    if f32_abs(np) > nr { return false }
+    // 9 edge cross-product axes.
+    if !sat_axis_overlaps(Vec3 { x: 0.0f32, y: -e0.z, z: e0.y }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: 0.0f32, y: -e1.z, z: e1.y }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: 0.0f32, y: -e2.z, z: e2.y }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: e0.z, y: 0.0f32, z: -e0.x }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: e1.z, y: 0.0f32, z: -e1.x }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: e2.z, y: 0.0f32, z: -e2.x }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: -e0.y, y: e0.x, z: 0.0f32 }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: -e1.y, y: e1.x, z: 0.0f32 }, he, v0, v1, v2) { return false }
+    if !sat_axis_overlaps(Vec3 { x: -e2.y, y: e2.x, z: 0.0f32 }, he, v0, v1, v2) { return false }
+    true
+}
+
 /// Slab ray-AABB intersection; returns entry `t >= 0` when intersecting `[0, t_max]`.
 /// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 pub fn Aabb.intersect_ray(b: Aabb, origin: Vec3, inv_dir: Vec3, t_max: f32) -> Option<f32> {

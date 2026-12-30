@@ -778,3 +778,55 @@ test "time_to_make avoids infinity when crafting speed is zero" {
     assert time_to_make(10.0f32, 2.0f32, 2.0f32) == 5.0f32
     assert time_to_make(10.0f32, 8.0f32, 2.0f32) == 8.0f32
 }
+
+test "Aabb.overlaps_tri and TriMeshBvh.overlaps_aabb detect blocking spawn extent" {
+    let box = Aabb { min: Vec3.new(-10.0f32, -10.0f32, -10.0f32), max: Vec3.new(10.0f32, 10.0f32, 10.0f32) }
+    assert box.overlaps_tri(Vec3.new(-5.0f32, 0.0f32, 0.0f32), Vec3.new(5.0f32, 0.0f32, 0.0f32), Vec3.new(0.0f32, 5.0f32, 0.0f32))
+    assert !box.overlaps_tri(Vec3.new(50.0f32, 0.0f32, 0.0f32), Vec3.new(60.0f32, 0.0f32, 0.0f32), Vec3.new(55.0f32, 5.0f32, 0.0f32))
+    // Diagonal plane x + y + z = 32 passes outside the box corner (10, 10, 10) while overlapping all 3 box axes (caught by triangle normal SAT axis).
+    assert !box.overlaps_tri(Vec3.new(16.0f32, 16.0f32, 0.0f32), Vec3.new(16.0f32, 0.0f32, 16.0f32), Vec3.new(0.0f32, 16.0f32, 16.0f32))
+
+    let tris = Vec.new<WorldTri>()
+    tris.push(WorldTri.new(Vec3.new(-50.0f32, -50.0f32, 50.0f32), Vec3.new(50.0f32, -50.0f32, 50.0f32), Vec3.new(0.0f32, 50.0f32, 50.0f32), 0u32, 0u16))
+    let bvh = TriMeshBvh.build(move tris, 4u64, true)
+    assert bvh.overlaps_aabb(Aabb { min: Vec3.new(-10.0f32, -10.0f32, 40.0f32), max: Vec3.new(10.0f32, 10.0f32, 60.0f32) })
+    assert !bvh.overlaps_aabb(Aabb { min: Vec3.new(-10.0f32, -10.0f32, 0.0f32), max: Vec3.new(10.0f32, 10.0f32, 20.0f32) })
+
+    let srv = ArkServer.new("Extent", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.collision.static_bvh = move bvh
+    assert srv.spawn_extent_clear(0.0f32, 0.0f32, 0.0f32, Vec3.zero())
+    assert srv.spawn_extent_clear(0.0f32, 0.0f32, 0.0f32, Vec3.new(20.0f32, 20.0f32, 20.0f32))
+    assert !srv.spawn_extent_clear(0.0f32, 0.0f32, 0.0f32, Vec3.new(40.0f32, 40.0f32, 60.0f32))
+}
+
+test "thin_zone removes one stasis wild dino in overfull zone and respects interval" {
+    let srv = ArkServer.new("Thin", "TheIsland", 7777u16, spawn_dino_herd(2u64))
+    let w = WildSpawner.off()
+    w.enabled = true
+    w.zones.push(SpawnZone {
+        name: "TestZone", manual: false, desired: 1u32, container: 0u64,
+        count_volumes: Vec.new<u64>(), spawn_volumes: Vec.new<(u64, f32)>(),
+        never_water: false, only_water: false, interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
+        only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(), forced_level: 0i32, level_scale: 1.0f32,
+    })
+    w.decrease.push((20.0f32, 0.0f64))
+    // Mark actor 0 awake, actor 1 in stasis.
+    srv.actors.kind[0] = KIND_DINO
+    srv.actors.kind[1] = KIND_DINO
+    srv.gameplay.is_tamed[0] = 0u8
+    srv.gameplay.is_tamed[1] = 0u8
+    srv.gameplay.stasis[0] = 0u8
+    srv.gameplay.stasis[1] = 1u8
+    let counted: Vec<u64> = [0u64, 1u64]
+    assert srv.thin_zone(mut w, 0u64, counted, 200.0)
+    assert srv.actors.mode[0] != MODE_NONE
+    assert srv.actors.mode[1] == MODE_NONE
+    assert srv.gameplay.is_dead[1] == 1u8
+    // Cooldown prevents removing another until 220.0s.
+    assert !srv.thin_zone(mut w, 0u64, counted, 210.0)
+    // Reset actor 1 to live stasis to verify cooldown expires at 220.0s.
+    srv.actors.mode[1] = MODE_WALKING
+    srv.gameplay.is_dead[1] = 0u8
+    assert srv.thin_zone(mut w, 0u64, counted, 220.0)
+    assert srv.actors.mode[1] == MODE_NONE
+}

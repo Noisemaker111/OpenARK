@@ -8,6 +8,8 @@ const FULL_INCREASE_SECS: f64 = 120.0f64
 const FULL_INCREASE_TRIES: u32 = 50u32
 /// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheIncreaseNPCInterval
 const INCREASE_INTERVAL_SECS: f32 = 45.0f32
+/// ANPCZoneManager::TheDecreaseNPCInterval default.
+const DECREASE_INTERVAL_SECS: f32 = 20.0f32
 /// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheMinimumPlayerDistanceFromSpawnPoint
 const PLAYER_DISTANCE_CM: f32 = 22000.0f32
 /// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheMinimumTamedDinoDistanceFromSpawnPoint
@@ -110,6 +112,8 @@ pub struct WildSpawner {
     pub keepouts: Vec<(Vec3, f32, bool)>
     /// The next throws of the dice when they are given, 0 to 32767, last first.
     pub given: Vec<u32>
+    /// Per-zone `(TheDecreaseNPCInterval, next_decrease_at)` for overfull zone thinning.
+    pub decrease: Vec<(f32, f64)>
 }
 
 
@@ -119,6 +123,7 @@ pub fn WildSpawner.off() -> WildSpawner {
         enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
         containers: Vec.new<SpawnContainer>(), cursor: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
         keepouts: Vec.new<(Vec3, f32, bool)>(), given: Vec.new<u32>(),
+        decrease: Vec.new<(f32, f64)>(),
     }
 }
 
@@ -445,6 +450,7 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
             }
         }
         if flag_of(pkg, props, chains[ci], "bIgnoreNPCRandomClassReplacements", false) { srv.swaps.exempt_zones.push(w.zones.len()) }
+        w.decrease.push((f32_of(pkg, props, chains[ci], "TheDecreaseNPCInterval", DECREASE_INTERVAL_SECS), 0.0f64))
         w.zones.push(move zone)
     }
 }
@@ -510,7 +516,7 @@ pub fn ArkServer.load_spawn_zones(mut srv: ArkServer) needs { std.sys.Fs } {
     }
     w.enabled = !w.zones.is_empty()
     srv.wild = move w
-    srv.not_1to1("wild-spawns-partial", "no spawn-point overrides, extent test or thinning of overfull zones")
+    srv.not_1to1("wild-spawns-partial", "no spawn-point overrides")
 }
 
 /// Puts one wild dino of a loaded species into the world and returns its actor row.
@@ -648,6 +654,38 @@ priv fn ArkServer.counted_of(srv: ArkServer, counted: Vec<u64>, limited: str) ->
     n
 }
 
+/// Whether an entry's `ExtentCheck` box at `(x, y, floor)` is free of blocking geometry.
+fn ArkServer.spawn_extent_clear(srv: ArkServer, x: f32, y: f32, floor: f32, extent: Vec3) -> bool {
+    if extent.x <= 0.0f32 && extent.y <= 0.0f32 && extent.z <= 0.0f32 { return true }
+    let he = Vec3.new(std.f32.max(extent.x, 0.0f32), std.f32.max(extent.y, 0.0f32), std.f32.max(extent.z, 0.0f32))
+    let ctr_z = floor + he.z + 1.0f32
+    let query = Aabb {
+        min: Vec3.new(x - he.x, y - he.y, ctr_z - he.z),
+        max: Vec3.new(x + he.x, y + he.y, ctr_z + he.z),
+    }
+    !srv.collision.static_bvh.overlaps_aabb(query)
+}
+
+/// Removes one stasis wild dino from an overfull zone when its decrease interval has elapsed.
+fn ArkServer.thin_zone(mut srv: ArkServer, mut w: WildSpawner, zi: u64, counted: Vec<u64>, now: f64) -> bool {
+    if counted.len() <= w.zones[zi].desired.to_u64() { return false }
+    while w.decrease.len() <= zi { w.decrease.push((DECREASE_INTERVAL_SECS, 0.0f64)) }
+    let (interval, next_at) = w.decrease[zi]
+    if now < next_at { return false }
+    for i in 0..counted.len() {
+        let ai = counted[i]
+        if ai >= srv.actors.len() || srv.actors.mode[ai] == MODE_NONE { continue }
+        if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.is_tamed[ai] != 0u8 { continue }
+        if srv.gameplay.stasis[ai] == 0u8 { continue }
+        srv.actors.mode[ai] = MODE_NONE
+        srv.gameplay.is_dead[ai] = 1u8
+        let wait = if interval > 0.0f32 { interval } else { DECREASE_INTERVAL_SECS }
+        w.decrease[zi] = (wait, now + wait.to_f64())
+        return true
+    }
+    false
+}
+
 /// Brings one weighted entry to one weighted spawn volume, adding the new rows to `counted`.
 /// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs (0x003b0810), ANPCZoneManager::SpawnFromEntries (0x003b2250)
 priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, mut counted: Vec<u64>) {
@@ -665,6 +703,7 @@ priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, m
     if !w.volumes[vi].holds(x, y, w.volumes[vi].lo.z) { return }
     let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return }
     if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, floor), list.entries[ei].keeps) { return }
+    if !srv.spawn_extent_clear(x, y, floor, list.entries[ei].extent) { return }
     // How high in the water: between the entry's shares of it, or where our swimmers have always begun.
     let (least, most) = list.entries[ei].open_water
     let high = if least >= 0.0f32 && most > 0.0f32 && least <= most { least + (std.f32.min(most, 1.0f32) - least) * w.roll() } else { 0.25f32 + 0.5f32 * w.roll() }
@@ -791,6 +830,11 @@ pub fn ArkServer.step_wild_spawner(mut srv: ArkServer) {
     if srv.wild.zones[zi].manual || (!young && now < srv.wild.zones[zi].next_at) { return }
     let w = std.mem.replace(mut srv.wild, WildSpawner.off())
     let counted = srv.zone_population(w, zi)
+    if !young && counted.len() > w.zones[zi].desired.to_u64() {
+        let _ = srv.thin_zone(mut w, zi, counted, now)
+        srv.wild = move w
+        return
+    }
     if counted.len() < w.zones[zi].desired.to_u64() { srv.spawn_keepouts(mut w.keepouts) }
     for _ in 0..(if young { FULL_INCREASE_TRIES } else { 1u32 }) {
         let had = counted.len()
