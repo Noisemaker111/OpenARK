@@ -2157,6 +2157,17 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 }
             }
         }
+        // Case C4: UE4 `UObject::GetWorld()` is virtual slot `0x108` on every `UObject` subclass.
+        if slot == 0x108i64 {
+            let wsym = r.arena.intern_sym("world")
+            if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
+            let wptr = r.arena.ptr_sym(wsym, 0i64)
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            s.calls.push(CallRecord.simple(">UObject::GetWorld", args))
+            s.set_reg(mut r.arena, REG_RAX, wptr)
+            return
+        }
         let fn_dbg = r.eval_op(pe, syms, mut pl, insn, insn.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
         let fn_tag = match r.arena.nodes[fn_dbg.to_u64()].op.clone() {
             .Const { lo, .. } => "const_${format_hex_u64(lo)}"
@@ -2526,23 +2537,34 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname.starts_with("FMessageLog::")
         || cname == "USkeletalMeshComponent::InitAnim"
         || cname == "USkeletalMeshComponent::CreateBodySetup"
+        || cname == "USkeletalMeshComponent::GetBodySetup"
+        || cname == "USkeletalMeshComponent::WakeAllRigidBodies"
         || cname == "USkeletalMeshComponent::SetAnimInstanceClass"
         || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
+        || cname == "UPrimitiveComponent::GetCollisionEnabled"
         || cname == "USceneComponent::AttachTo"
+        || cname == "USceneComponent::SetWorldLocation"
         || cname == "USceneComponent::SetWorldRotation"
         || cname == "USceneComponent::SetWorldScale3D"
         || cname == "UWorld::UpdateInternalOctreeTransform"
         || cname == "AActor::RegisterActorTickFunctions"
         || cname == "AActor::Stasis"
+        || cname == "AActor::Unstasis"
         || cname == "AActor::PreReplication"
         || cname == "FAIMessage::Send"
         || cname == "AShooterGameMode::LoadPlayerData"
         || cname == "APlayerController::GetPlayerViewPoint"
+        || cname == "APlayerController::DestroySpectatorPawn"
         || cname == "APawn::GetActorEyesViewPoint"
         || cname == "APrimalStructureItemContainer::DrawHUD"
         || cname == "UUI_Hub::GetOrCreateSubMenu"
-        || cname == "HHitProxy::`vftable'"
+        || cname == "UWidget::SetIsEnabled"
+        || cname == "UObject::SaveConfig"
+        || cname.starts_with("FText::AsNumber")
+        || cname == "FText::ToString"
+        || cname.ends_with("::`vftable'")
         || (cname.starts_with("TSet<TPair<FName,FString>,") && cname.ends_with("::Remove"))
+        || (cname.starts_with("TSet<TPair<__int64,FActiveSubtitle>,") && cname.ends_with("::Remove"))
         || cname == "UPrimalUI::HighlightedWidgetPressed"
         || cname == "FActorIteratorBase::FActorIteratorBase"
         || (cname.starts_with("TBaseMulticastDelegate_") && (cname.contains("::AddUObject") || cname.contains("::AddStatic") || cname.contains("::AddRaw") || cname.contains("::AddDynamic") || cname.ends_with("::Broadcast")))
@@ -2647,6 +2669,13 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(rcx)
         args.push(rdx)
         s.calls.push(CallRecord.simple(">${cname}", args))
+        s.set_reg(mut r.arena, REG_RAX, rcx)
+        return true
+    }
+    if cname == "TSizedHeapAllocator<32,FMemory>::ForElementType<float>::ForElementType<float>" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try { r.store_mem(mut pl, rcx, z64, mut s)? } catch { _ => {} }
         s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
     }
