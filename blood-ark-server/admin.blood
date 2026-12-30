@@ -212,12 +212,17 @@ pub fn ArkServer.notify_motd(mut srv: ArkServer, pi: u64) {
 /// @derived ShooterGameServer.pdb ServerReadMessageOFTheDay_Implementation [MessageOfTheDay] Duration default 10.0
 priv const MOTD_SECS: f32 = 10.0f32
 
-/// A server message only `who` sees.
+/// Sends a direct server chat message to joined peer `pi`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendDirectMessage_Implementation
-pub fn ArkServer.direct_message(mut srv: ArkServer, who: str, message: str) -> bool {
-    let .Some(pi) = srv.joined_named(who) else { return false }
+pub fn ArkServer.direct_message_peer(mut srv: ArkServer, pi: u64, message: str) -> bool {
     let white: RepPropValue = .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: 1.0f32 }, .Float { v: 1.0f32 }, .Float { v: 1.0f32 }].to_vec() }
     srv.send_pc_rpc(pi, "ClientServerChatDirectMessage", [RepPropValue.Str { v: message.clone() }, white, .Bool { v: false }].to_vec())
+}
+
+/// A server message only `who` sees.
+pub fn ArkServer.direct_message(mut srv: ArkServer, who: str, message: str) -> bool {
+    let .Some(pi) = srv.joined_named(who) else { return false }
+    srv.direct_message_peer(pi, message)
 }
 
 /// @derived ShooterGameServer.pdb APlayerController::ClientMessage
