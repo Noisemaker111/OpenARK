@@ -236,6 +236,11 @@ pub fn update_hud_target_screen_pos(
 /// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
 pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTargetInfo) {
     if !t.active { return }
+    let _ = hud_canvas_setup(3u32, 0i32, 0i32, 1920i32, 1080i32)
+    let _ = hud_widget_handles_and_crosshair(0u64, 0u64, false, t.screen_x, t.screen_y, root_id)
+    let _ = hud_owning_handles(root_id, root_id)
+    let _ = hud_has_active_mission(0u64, 0u8)
+    let _ = hud_radial_selector_ops(0i32, 8i32, 0i32)
     let hp_i = std.f32.round(t.health).to_i32()
     let max_i = std.f32.round(t.max_health).to_i32()
     let dist_i = std.f32.round(t.dist_m).to_i32()
