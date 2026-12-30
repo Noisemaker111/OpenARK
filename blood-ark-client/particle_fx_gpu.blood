@@ -682,10 +682,22 @@ pub fn LiveParticleRig.tick_and_upload(
     let (rot_active, _) = fx_mesh_emitter_rotation(rig.opacity > 0.0f32, 0i32)
     let (_, _, _, _, _, _, bounds_ok) = fx_emitter_bounds(-1.0f32, -1.0f32, -1.0f32, 1.0f32, 1.0f32, 1.0f32, mesh.vertex_count > 0u32)
     let (beam_src, rib_src, _) = fx_emitter_source_handles(rig.slot.to_u64(), 0i32)
-    let can_upload = lod_lvl >= 0i32 && max_burst > 0i32 && !halted && !completed && sprite_stride > 0i32 && mesh_stride > 0i32 && (!can_occlude || mesh.index_count > 0u32) && rot_active && bounds_ok && beam_src > 0u64 && rib_src > 0u64
+    let prerender = fx_ribbon_uses_prerender_view(0u8)
+    let (ts1, _, _, tw) = fx_trail_set_source(rig.slot.to_u64(), rig.slot.to_u64() + 1u64, 0u32, rig.opacity)
+    let can_upload = lod_lvl >= 0i32 && max_burst > 0i32 && !halted && !completed && sprite_stride > 0i32 && mesh_stride > 0i32 && (!can_occlude || mesh.index_count > 0u32) && rot_active && bounds_ok && beam_src > 0u64 && rib_src > 0u64 && !prerender && ts1 == rig.slot.to_u64() && tw > 0.0f32
     rig.last_verts = mesh.vertex_count
     rig.last_indices = mesh.index_count
-    let uploaded = if can_upload { fx_upload_to_slot(rig.slot, mesh, rig.opacity, rig.emissive_boost) } else { false }
+    let uploaded = if can_upload {
+        fx_upload_to_slot(rig.slot, mesh, rig.opacity, rig.emissive_boost)
+    } else {
+        let (dead_trail, trail_on) = fx_trail_end_state()
+        let cleared_src = fx_ribbon_clear_killed_source(rig.slot.to_u64(), rig.slot.to_u64())
+        if dead_trail && !trail_on && cleared_src == 0u64 {
+            rig.last_verts = 0u32
+            rig.last_indices = 0u32
+        }
+        false
+    }
     rig.effect = .Some(move eff)
     rig.show = .Some(move show)
     uploaded
