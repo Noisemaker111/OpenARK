@@ -94,4 +94,8 @@ test "ucrtbase double-rounded f32 math matches exact ARK bit patterns" {
         ],
     }
     assert light_of(col, "R").to_bits() == 0x3f160253u32
+    // UE4 FVector::Rotation / FMatrix::Rotator (180.f / PI = 57.29578f32 = 0x42652ee1)
+    assert degrees_of(std.f64.sin(-8.778136 * 3.1415926535897932 / 180.0).to_f32(), std.f64.cos(-8.778136 * 3.1415926535897932 / 180.0).to_f32()).to_bits() == 0xc10c733fu32
+    assert degrees_of(std.f64.sin(-21.801409 * 3.1415926535897932 / 180.0).to_f32(), std.f64.cos(-21.801409 * 3.1415926535897932 / 180.0).to_f32()).to_bits() == 0xc1ae6949u32
+    assert degrees_of(std.f64.sin(100.0 * 3.1415926535897932 / 180.0).to_f32(), std.f64.cos(100.0 * 3.1415926535897932 / 180.0).to_f32()).to_bits() == 0x42c80000u32
 }

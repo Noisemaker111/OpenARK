@@ -247,4 +247,13 @@ test "Deactivate and newly wired plain natives dispatch cleanly" {
     let m = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
     let e5: Vec<Value> = [.Object(.None), .Object(.None), .Array([])]
     let _ = host.call_native(.Some(m), .None, "GetPerPlayerWorldIndicators", mut e5)?
+
+    // Static library receiver (Default__VictoryCore / Object) calling UnRegisterComponentBP, SetTickGroupBP, UpdateNextAllowedMatingTime
+    let lib = host.memory.spawn_object("Default__VictoryCore", "VictoryCore")
+    let e6: Vec<Value> = [.Object(.Some(comp))]
+    let _ = host.call_native(.Some(lib), .None, "UnRegisterComponentBP", mut e6)?
+    let e7: Vec<Value> = [.Object(.Some(comp)), .Byte(0u8)]
+    let _ = host.call_native(.Some(lib), .None, "SetTickGroupBP", mut e7)?
+    let e8: Vec<Value> = []
+    let _ = host.call_native(.Some(lib), .None, "UpdateNextAllowedMatingTime", mut e8)?
 }

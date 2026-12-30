@@ -15,9 +15,9 @@ pub fn ark_sin_cos(angle: f32) -> (f32, f32) {
     (sine, cosine)
 }
 
-/// C's `atan2f` in degrees, worked out in double and rounded once, as Microsoft's `ucrtbase.dll` does.
+/// C's `atan2f` in degrees, worked out in double and rounded once, multiplied by UE4's `(180.f / PI)` (`57.29578f32`).
 /// @derived ShooterGameServer.exe FVector::Rotation (0x1ef3300), FMatrix::Rotator (0x1ef4050)
-fn degrees_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() * 180.0f32 * 0.31830987f32 }
+fn degrees_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() * 57.29578f32 }
 
 fn radians_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() }
 
