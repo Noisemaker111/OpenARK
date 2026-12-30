@@ -254,19 +254,23 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
         ""
     }
     let label = "${t.species_label}  HP ${hp_i}/${max_i}  (${dist_i}m)$tag"
-    let col = if t.is_knocked_out {
-        UmgColor.rgba(0.75f32, 0.45f32, 1.0f32, 1.0f32)
+    let ov = HudRichTextOverlay.new()
+    if t.is_knocked_out {
+        ov.set_default_color(0.75f32, 0.45f32, 1.0f32, 1.0f32)
     } else if t.is_hurt {
-        UmgColor.rgba(1.0f32, 0.42f32, 0.32f32, 1.0f32)
+        ov.set_default_color(1.0f32, 0.42f32, 0.32f32, 1.0f32)
     } else {
-        UmgColor.rgba(0.95f32, 0.98f32, 0.82f32, 0.96f32)
+        ov.set_default_color(0.95f32, 0.98f32, 0.82f32, 0.96f32)
     }
+    ov.set_scale(1.0f32)
+    let col = UmgColor.rgba(ov.raw.default_text_color_r, ov.raw.default_text_color_g, ov.raw.default_text_color_b, ov.raw.default_text_color_a)
     let nid = doc.nodes.len()
     let sl = UmgSlotData.default_canvas()
     if t.has_screen_pos {
+        ov.set_position(t.screen_x, t.screen_y)
         sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 0.0f32
         sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 0.0f32
-        sl.off_left = t.screen_x - 220.0f32; sl.off_top = t.screen_y - 14.0f32
+        sl.off_left = ov.raw.position_x - 220.0f32; sl.off_top = ov.raw.position_y - 14.0f32
     } else {
         sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.0f32
         sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.0f32
@@ -465,7 +469,8 @@ pub fn hud_append_toast_overlay(mut doc: UmgDocument, root_id: u64, toasts: [str
         sl.off_right = 360.0f32; sl.off_bottom = 22.0f32
         sl.z_order = 21i32
         let is_add = toasts[ti].starts_with("+")
-        let col = if is_add { UmgColor.rgba(0.45f32, 1.0f32, 0.55f32, 0.96f32) } else { UmgColor.rgba(1.0f32, 0.72f32, 0.35f32, 0.96f32) }
+        let (tr, tg, tb, ta) = if is_add { hud_color_with_alpha(115u8, 255u8, 140u8, 245u8) } else { hud_color_with_alpha(255u8, 184u8, 89u8, 245u8) }
+        let col = UmgColor.rgba(tr.to_f32() / 255.0f32, tg.to_f32() / 255.0f32, tb.to_f32() / 255.0f32, ta.to_f32() / 255.0f32)
         let fnt = UmgFontInfo.default_ark(); fnt.size = 15i32
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudToast_$ti", scope_path: "hud/toast_$ti",

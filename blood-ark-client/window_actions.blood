@@ -161,6 +161,8 @@ fn handle_hotbar_and_fire(
             if mounted && build.kind == 0u16 { prev_lmb_down = false; return }
             let active_wname = if vm_bank_opt is .Some(b) { b.active_weapon_name.clone() } else { "" }
             let proj_fam = catalog_projectile_family(active_wname)
+            let wstate = WeaponLiveState.new(proj_fam > 0u8, true, if proj_fam > 0u8 { 1i32 } else { 0i32 })
+            wstate.raw.current_state = if lmb_down { 1u32 } else { 0u32 }
             let input_blocked = inv_ui_on || ui_busy || hotbar_clicked
             if lmb_down && !prev_lmb_down && !input_blocked && build.kind != 0u16 {
                 match std.mem.replace(mut live_sess_opt, .None) {
@@ -211,7 +213,7 @@ fn handle_hotbar_and_fire(
                     }
                 }
             } else if lmb_down && !prev_lmb_down && !input_blocked {
-                let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
+                let is_ranged = wstate.uses_ammo() || (if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false })
                 sounds.weapon_sound(vm_bank_opt, "FireSound")
                 if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                     bank.use_tool(is_ranged)

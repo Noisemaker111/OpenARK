@@ -421,7 +421,7 @@ pub fn SurvivorController.step(
             let probe_x = s.x + s.vx * dt
             let probe_z = s.z + s.vz * dt
             let (nx, ny, nz) = terrain.sample_normal_m(probe_x, probe_z)
-            if ny < s.max_walkable_ny {
+            if !movement_is_on_walkable_floor(true, ny >= s.max_walkable_ny) {
                 let cur_y = terrain.sample_y_m(s.x, s.z)
                 let next_y = terrain.sample_y_m(probe_x, probe_z)
                 if next_y > cur_y + 0.02f32 {
@@ -461,7 +461,7 @@ pub fn SurvivorController.step(
 
         // Jump impulse (Space = WIN_KEY_UP)
         if s.grounded && (input.key_mask & WIN_KEY_UP) != 0u32 {
-            s.vy = s.jump_speed
+            s.vy = movement_jump_z_velocity(s.jump_speed * 100.0f32) * 0.01f32
             s.grounded = false
             s.stats.stamina -= 0.06f32
             if s.stats.stamina < 0.0f32 { s.stats.stamina = 0.0f32 }
@@ -761,7 +761,8 @@ pub fn reconcile_survivor_from_adjust(
     if err2 < 0.01f32 { return false }
     if err2 >= 2.25f32 {
         surv.x = tx; surv.y = ty; surv.z = tz
-        surv.vx = 0.0f32; surv.vy = 0.0f32; surv.vz = 0.0f32
+        let (sx, sy, sz, _) = movement_stop_active(surv.vx, surv.vy, surv.vz)
+        surv.vx = sx; surv.vy = sy; surv.vz = sz
     } else {
         surv.x += dx * 0.45f32
         surv.y += dy * 0.45f32

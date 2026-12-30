@@ -231,7 +231,8 @@ pub fn gpu_vol_taa_update_cbs(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32)
 /// Returns the draws it made (three 2D fades and the ten view passes): zero without a loaded frame.
 /// @derived FTrueSkyPlugin::RenderFrame (after the base pass and lighting)
 pub fn gpu_truesky_encode(enc: u64, mut st: GpuVolTaaState, t: GpuTargets, uf: [f32], origin_ue: (f32, f32, f32)) -> u32 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
-    if st.sky.is_empty() || uf.len() < 74u64 || t.gbuf_depth_view == 0u64 || t.gbuf_dir_view == 0u64 { return 0u32 }
+    let (ts_enabled, _) = ts_plugin_config(!st.sky.is_empty(), 0u64)
+    if !ts_enabled || uf.len() < 74u64 || t.gbuf_depth_view == 0u64 || t.gbuf_dir_view == 0u64 { return 0u32 }
     let cam = ts_camera_from_frame(uf, origin_ue)
     let ran = ts_frame_record(mut st.sky[0u64], enc, cam, uf[68u64], uf[39u64], t.gbuf_depth_view, t.gbuf_dir_view, t.width, t.height)
     if ran { 13u32 } else { 0u32 }

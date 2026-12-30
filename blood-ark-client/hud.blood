@@ -415,8 +415,10 @@ priv fn hud_bind_status_bar(mut doc: UmgDocument, feed: HudBarFeed, bars: [HudBa
         }
     }
     let .Some(style) = doc.nodes[id].bar.clone() else { return }
+    let el = HudCustomElement.new()
+    el.set_progress(feed.percent)
     let live = UmgBarLive.new()
-    live.set_percent(style, feed.percent, HUD_BAR_KEY, feed.value, feed.most, 0.0f32)
+    live.set_percent(style, el.raw.progress, HUD_BAR_KEY, feed.value, feed.most, 0.0f32)
     doc.nodes[id].bar_live = .Some(move live)
 }
 
