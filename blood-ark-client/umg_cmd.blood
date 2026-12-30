@@ -710,3 +710,20 @@ test "split_stack_half_qty and compute_transfer_qty handle odd, even, singleton,
     assert compute_transfer_qty(1u32, 10u32, true) == 1u32
     assert compute_transfer_qty(5u32, 0u32, false) == 0u32
 }
+
+/// Formats a compact remote container or dino inventory panel header (`[LIT]` when active).
+pub fn build_remote_container_header(name: str, item_count: u32, max_slots: u32, is_activated: bool) -> str {
+    let label = if name.is_empty() { "Container" } else { name }
+    let lit = if is_activated { " [LIT]" } else { "" }
+    if max_slots > 0u32 {
+        "$label$lit  ($item_count/$max_slots)"
+    } else {
+        "$label$lit  ($item_count items)"
+    }
+}
+
+test "build_remote_container_header formats container, campfire, and uncapped dino headers" {
+    assert build_remote_container_header("", 0u32, 15u32, false) == "Container  (0/15)"
+    assert build_remote_container_header("Campfire", 4u32, 8u32, true) == "Campfire [LIT]  (4/8)"
+    assert build_remote_container_header("Raptor", 3u32, 0u32, false) == "Raptor  (3 items)"
+}
