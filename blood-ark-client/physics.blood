@@ -396,8 +396,25 @@ pub fn SurvivorController.step(
             s.stats.oxygen += 0.28f32 * dt
             if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
         }
-        s.vx = wish_x * target_speed
-        s.vz = wish_z * target_speed
+        if s.grounded {
+            s.vx = wish_x * target_speed
+            s.vz = wish_z * target_speed
+        } else {
+            // UE4 air control driven by lifted ShooterGame.exe UCharacterMovementComponent::BoostAirControl
+            let air_ctrl = movement_boost_air_control(s.vx * 100.0f32, s.vz * 100.0f32, dt, 0.25f32, 2.0f32, 25.0f32)
+            let blend = std.f32.min(1.0f32, air_ctrl * 8.0f32 * dt)
+            let goal_vx = wish_x * target_speed
+            let goal_vz = wish_z * target_speed
+            if moving {
+                s.vx += (goal_vx - s.vx) * blend
+                s.vz += (goal_vz - s.vz) * blend
+            } else {
+                // Gentle air drag when no directional input is held
+                let drag = std.f32.max(0.0f32, 1.0f32 - 0.35f32 * dt)
+                s.vx *= drag
+                s.vz *= drag
+            }
+        }
 
         // Prevent climbing cliffs steeper than `max_walkable_ny` when grounded
         if s.grounded && moving {

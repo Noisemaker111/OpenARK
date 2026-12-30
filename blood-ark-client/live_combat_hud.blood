@@ -22,6 +22,13 @@ pub struct HudTargetInfo {
     pub is_tamed: bool = false
     pub has_saddle: bool = false
     pub is_rideable_species: bool = false
+    pub has_world_pos: bool = false
+    pub world_x: f32 = 0.0f32
+    pub world_y: f32 = 0.0f32
+    pub world_z: f32 = 0.0f32
+    pub has_screen_pos: bool = false
+    pub screen_x: f32 = 0.0f32
+    pub screen_y: f32 = 0.0f32
 }
 
 /// Returns an inactive `HudTargetInfo` (emits zero HUD widgets).
@@ -72,6 +79,7 @@ pub fn find_aimed_live_dino(
             dist_m: dist * 0.01f32,
             torpor: st.torpor, max_torpor: st.max_torpor, tame_pct: tp,
             is_tamed: st.is_tamed, has_saddle: st.has_saddle, is_rideable_species: rideable,
+            has_world_pos: true, world_x: st.px, world_y: st.py, world_z: st.pz + 140.0f32,
         }
     }
     best
@@ -105,6 +113,7 @@ pub fn find_aimed_live_structure(
             health: st.health, max_health: st.max_health,
             is_hurt: st.health < st.max_health, is_knocked_out: false,
             dist_m: dist * 0.01f32, struct_guid: st.actor_guid,
+            has_world_pos: true, world_x: st.px, world_y: st.py, world_z: st.pz + 120.0f32,
         }
     }
     best
@@ -131,27 +140,85 @@ pub fn sync_hud_combat_target(
         if umg_hud.hud_state.combat_fb.step(ls.actors, ls.player_status.current_health, 0.01666667f32) {
             inv_ui_dirty = true
         }
+        let ox = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x - eye.x * 100.0f32 } else { 0.0f32 }
+        let oy = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y - eye.z * 100.0f32 } else { 0.0f32 }
+        let oz = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_z - eye.y * 100.0f32 } else { 0.0f32 }
         let px = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
         let py = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
-        let dino_t = find_aimed_live_dino(ls.actors, px, py, surv.yaw_rad)
-        if dino_t.active {
-            if dino_t.species_label == "Survivor" {
+        let found = find_aimed_live_dino(ls.actors, px, py, surv.yaw_rad)
+        let chosen = if found.active {
+            if found.species_label == "Survivor" {
                 if ls.rpc_events.pending_tribe_inviter_guid != 0u32 {
-                    dino_t.species_label = "Survivor [E Accept Tribe Invite]"
+                    found.species_label = "Survivor [E Accept Tribe Invite]"
                 } else {
-                    dino_t.species_label = "Survivor [E Invite to Tribe]"
+                    found.species_label = "Survivor [E Invite to Tribe]"
                 }
             }
-            move dino_t
+            move found
         } else {
             find_aimed_live_structure(ls.structures, px, py, surv.yaw_rad)
         }
+        if chosen.active && chosen.has_world_pos {
+            // Convert UE4 cm coordinates (x, y, z) to Blood world meters (x, z_up, y)
+            let wx = (chosen.world_x - ox) * 0.01f32
+            let wy = (chosen.world_z - oz) * 0.01f32
+            let wz = (chosen.world_y - oy) * 0.01f32
+            chosen.world_x = wx
+            chosen.world_y = wy
+            chosen.world_z = wz
+        }
+        move chosen
     } else {
         HudTargetInfo.none()
+    }
+    if next.active && umg_hud.hud_state.target.active && next.struct_guid == umg_hud.hud_state.target.struct_guid && next.species_label == umg_hud.hud_state.target.species_label {
+        next.has_screen_pos = umg_hud.hud_state.target.has_screen_pos
+        next.screen_x = umg_hud.hud_state.target.screen_x
+        next.screen_y = umg_hud.hud_state.target.screen_y
     }
     if next != umg_hud.hud_state.target {
         umg_hud.hud_state.target = move next
         inv_ui_dirty = true
+    }
+}
+
+/// Projects the active HUD target's world position into viewport pixel coordinates using the lifted
+/// `ShooterGame.exe` `FSceneView::WorldToPixel` function, dirtying the HUD only on >= 4px movement.
+/// @derived ShooterGame.exe FSceneView::WorldToPixel, AShooterHUD::DrawActorFloatingHUD
+pub fn update_hud_target_screen_pos(
+    cam: Camera,
+    width: u32,
+    height: u32,
+    mut umg_hud: UmgHudUi,
+    mut inv_ui_dirty: bool,
+) {
+    if !umg_hud.hud_state.target.active || !umg_hud.hud_state.target.has_world_pos { return }
+    let wpos = math.Vec3.new(
+        umg_hud.hud_state.target.world_x,
+        umg_hud.hud_state.target.world_y,
+        umg_hud.hud_state.target.world_z,
+    )
+    match project_target_screen_pos(cam, wpos, width, height) {
+        .Some((px, py)) => {
+            let max_x = std.f32.max(240.0f32, width.to_f32() - 240.0f32)
+            let max_y = std.f32.max(80.0f32, height.to_f32() - 120.0f32)
+            let cx = if px < 240.0f32 { 240.0f32 } else if px > max_x { max_x } else { px }
+            let cy = if py < 28.0f32 { 28.0f32 } else if py > max_y { max_y } else { py }
+            let dx = cx - umg_hud.hud_state.target.screen_x
+            let dy = cy - umg_hud.hud_state.target.screen_y
+            if !umg_hud.hud_state.target.has_screen_pos || dx * dx + dy * dy >= 16.0f32 {
+                umg_hud.hud_state.target.has_screen_pos = true
+                umg_hud.hud_state.target.screen_x = cx
+                umg_hud.hud_state.target.screen_y = cy
+                inv_ui_dirty = true
+            }
+        }
+        .None => {
+            if umg_hud.hud_state.target.has_screen_pos {
+                umg_hud.hud_state.target.has_screen_pos = false
+                inv_ui_dirty = true
+            }
+        }
     }
 }
 
@@ -186,9 +253,15 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     }
     let nid = doc.nodes.len()
     let sl = UmgSlotData.default_canvas()
-    sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.0f32
-    sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.0f32
-    sl.off_left = -220.0f32; sl.off_top = 28.0f32
+    if t.has_screen_pos {
+        sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 0.0f32
+        sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 0.0f32
+        sl.off_left = t.screen_x - 220.0f32; sl.off_top = t.screen_y - 14.0f32
+    } else {
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.0f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.0f32
+        sl.off_left = -220.0f32; sl.off_top = 28.0f32
+    }
     sl.off_right = 440.0f32; sl.off_bottom = 28.0f32
     sl.z_order = 22i32
     let fnt = UmgFontInfo.default_ark()

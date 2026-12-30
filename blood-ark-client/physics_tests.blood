@@ -263,3 +263,20 @@ test "lifted ShooterGame.exe UCharacterMovementComponent helpers match UE4 seman
     assert movement_is_within_edge_tolerance(0.0f32, 0.0f32, 20.0f32, 0.0f32, 42.0f32)
     assert !movement_is_within_edge_tolerance(0.0f32, 0.0f32, 42.0f32, 0.0f32, 42.0f32)
 }
+
+test "airborne survivor steers gradually via lifted BoostAirControl instead of instant snapping" {
+    let terrain = make_test_sloped_terrain()
+    let no_boxes = Vec.new<WorldColliderBox>()
+    let s = SurvivorController.spawn_grounded(0.0f32, 0.0f32, math.Vec3.new(0.0f32, 4.0f32, 10.0f32), terrain, no_boxes.view_of())
+
+    // Launch straight up with zero horizontal velocity
+    let jump_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_UP, mouse_dx: 0i32, mouse_dy: 0i32 }
+    s.step(jump_in, 0.01666667f32, terrain, no_boxes.view_of())
+    assert !s.grounded
+
+    // One tick of forward input mid-air must accelerate gradually (not snap to full walk_speed = 4.8 m/s)
+    let fwd_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
+    s.step(fwd_in, 0.01666667f32, terrain, no_boxes.view_of())
+    assert s.vz > 0.05f32
+    assert s.vz < s.walk_speed * 0.5f32
+}

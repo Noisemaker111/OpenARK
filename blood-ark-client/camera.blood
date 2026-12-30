@@ -1340,7 +1340,7 @@ pub fn upload_ark_post_process_and_clouds(
 @budget(max_heap_allocs: 0)
 priv fn compute_sun_dir_for_hour(h: f32) -> (math.Vec3, bool, f32) {
     let day_t = (h - 5.5f32) / 13.0f32
-    let is_day = day_t > 0.0f32 && day_t < 1.0f32
+    let is_day = day_cycle_is_daytime(h, 5.5f32, 18.5f32, 1.0f32)
     if is_day {
         // Matinee_MasterDayCycle: sun rises East (+X, low pitch ~8 deg), reaches ~60.7 deg at noon, sets West (-X)
         let sun_arc = std.f32.sin(clamp01(day_t) * std.f32.PI)

@@ -2163,6 +2163,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             } else if pause_menu.tpv_zoom_m > 0.25f32 { tpv_survivor_camera(surv, terrain, pause_menu.tpv_zoom_m, cur_w, cur_h, pause_menu.fov_y) } else {
                 surv.to_camera(cur_w, cur_h, pause_menu.fov_y, 1650.0f32)
             }
+            update_hud_target_screen_pos(cam, cur_w, cur_h, mut umg_hud, mut inv_ui_dirty)
             if live_sess_opt is .Some(ls) {
                 let st = ls.player_status
                 let origin = if st.has_spawn_pos {
