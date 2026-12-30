@@ -366,6 +366,36 @@ pub fn fx_pack_particle_drawing(
     }
 }
 
+/// Computes the alpha-weighted mean RGB emissive color across all 80-byte FX vertices
+/// so untextured `SLOT_KIND_BEAM` particle batches emit their real particle color in `ge_encode_fx`.
+@budget(max_heap_allocs: 0)
+pub fn fx_mean_emissive_rgb(data: FxMeshData) -> (f32, f32, f32) {
+    let n = data.fx_verts_80b.len() / 80u64
+    if n == 0u64 { return (0.0f32, 0.0f32, 0.0f32) }
+    let sr = 0.0f32
+    let sg = 0.0f32
+    let sb = 0.0f32
+    let sw = 0.0f32
+    let bytes = data.fx_verts_80b.view_of()
+    for i in 0u64..n {
+        let off = i * 80u64
+        let r = std.f32.from_bits(std.bytes.load_u32_le(bytes, off + 48u64))
+        let g = std.f32.from_bits(std.bytes.load_u32_le(bytes, off + 52u64))
+        let b = std.f32.from_bits(std.bytes.load_u32_le(bytes, off + 56u64))
+        let a = std.f32.from_bits(std.bytes.load_u32_le(bytes, off + 60u64))
+        let w = if std.f32.is_finite(a) && a > 0.0f32 { a } else { 1.0f32 }
+        if std.f32.is_finite(r) && std.f32.is_finite(g) && std.f32.is_finite(b) {
+            sr += r * w
+            sg += g * w
+            sb += b * w
+            sw += w
+        }
+    }
+    if sw <= 1.0e-5f32 { return (0.0f32, 0.0f32, 0.0f32) }
+    let inv = 1.0f32 / sw
+    (sr * inv, sg * inv, sb * inv)
+}
+
 /// Uploads `FxMeshData` onto a `SLOT_KIND_BEAM` GPU slot rendered by `ge_encode_fx`.
 pub fn fx_upload_to_slot(slot: u32, data: FxMeshData, opacity: f32, emissive_boost: f32) -> bool needs { WgpuFfi, ArkWgpuHost } {
     if data.index_count == 0u32 || data.vertex_count == 0u32 { return false }
@@ -377,6 +407,8 @@ pub fn fx_upload_to_slot(slot: u32, data: FxMeshData, opacity: f32, emissive_boo
     let _ = WgpuFfi.write_buffer(vbo, 0u64, data.fx_verts_80b.view_of())
     let _ = ArkWgpuHost.set_slot_dxbc_vbo(slot, vbo)
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+    let (er, eg, eb) = fx_mean_emissive_rgb(data)
+    let _ = ArkWgpuHost.set_slot_emissive(slot, er, eg, eb, 0u32)
     let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, opacity, 0.0f32, 0.0f32, emissive_boost)
     true
 }
