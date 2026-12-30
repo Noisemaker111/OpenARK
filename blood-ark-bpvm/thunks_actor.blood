@@ -1080,9 +1080,12 @@ pub fn route_actor(
         }
         "getvisibility" => {
             let vis = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "bVisible") {
-                    .Some(pv) => if !pv.as_bool() { 1u8 } else { 0u8 }
-                    .None => 0u8
+                .Some(id) => match host_get_prop_opt(host, id, "Visibility") {
+                    .Some(pv) => pv.as_u8()
+                    .None => match host_get_prop_opt(host, id, "bVisible") {
+                        .Some(pv) => if !pv.as_bool() { 1u8 } else { 0u8 }
+                        .None => 0u8
+                    }
                 }
                 .None => 0u8
             }
@@ -1168,10 +1171,11 @@ pub fn route_actor(
             .None
         }
         "create" => {
-            let cls = match arg_at(args, 1) {
-                .Class(c) => match c { .Some(s) => s.clone(), .None => "UserWidget" }
-                _ => "UserWidget"
+            let cls_opt: Option<str> = match arg_at(args, 1) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
+                _ => .None
             }
+            let .Some(cls) = cls_opt else { return .Some(.Some(.Object(.None))) }
             let owner = arg_at(args, 2).as_object()
             let widget = host.spawn_actor_at(cls, Vec3.zero(), owner)
             .Some(.Object(.Some(widget)))

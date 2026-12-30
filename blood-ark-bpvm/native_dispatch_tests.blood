@@ -263,6 +263,29 @@ test "Deactivate and newly wired plain natives dispatch cleanly" {
     let w = host.memory.spawn_object("Widget0", "UserWidget")
     let e10: Vec<Value> = []
     let _ = host.call_native(.Some(w), .None, "SetAnchorsInViewport", mut e10)?
+
+    // Client UI/Matinee missing natives: Tick on PrimalUI/HUDPointOfInterestWidget, Initialize, ShowChatBox, Pause, ForceLevelStreamingToBlock
+    let pui = host.memory.spawn_object("PressureGame0", "PrimalUI")
+    let e11: Vec<Value> = []
+    let _ = host.call_native(.Some(pui), .None, "Tick", mut e11)?
+    let poi = host.memory.spawn_object("POIWidget0", "HUDPointOfInterestWidget")
+    let e12: Vec<Value> = []
+    let _ = host.call_native(.Some(poi), .None, "Tick", mut e12)?
+    let e13: Vec<Value> = []
+    assert host.call_native(.Some(pui), .None, "Initialize", mut e13)? == .Some(.Bool(true))
+    let e14: Vec<Value> = []
+    let _ = host.call_native(.Some(pui), .None, "ShowChatBox", mut e14)?
+    let e15: Vec<Value> = []
+    let _ = host.call_native(.Some(lib), .None, "Pause", mut e15)?
+    let e16: Vec<Value> = []
+    let _ = host.call_native(.Some(lib), .None, "ForceLevelStreamingToBlock", mut e16)?
+
+    // GetVisibility reads ESlateVisibility property before bVisible; Create returns null for null WidgetType
+    host.keep(w, "Visibility", .Byte(1u8))
+    let e17: Vec<Value> = []
+    assert host.call_native(.Some(w), .None, "GetVisibility", mut e17)? == .Some(.Byte(1u8))
+    let e18: Vec<Value> = [.Object(.None), .Class(.None), .Object(.None)]
+    assert host.call_native(.Some(lib), .None, "Create", mut e18)? == .Some(.Object(.None))
 }
 
 test "EX_ObjectConst resolves Engine assets and CanDragCharacter/AllowToggleActivation handle edge cases" {
