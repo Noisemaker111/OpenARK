@@ -1,5 +1,7 @@
 # OpenARK
 
+[![BloodPkg](https://bloodpkg.org/badge/noisemaker111/openark.svg)](https://bloodpkg.org/pkg/noisemaker111/openark/)
+
 Pure-Blood **ARK: Survival Evolved (ASE, UE 4.5)** server, client, and public desktop app (with Mod Studio), built directly from the real game's files and binaries. The repository also contains the live cluster panel and frozen compatibility shims for stock `ShooterGame.exe` and `ShooterGameServer`.
 
 - Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/)
