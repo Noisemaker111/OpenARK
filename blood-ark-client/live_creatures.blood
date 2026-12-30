@@ -804,6 +804,46 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert fading && cam_style == 99u64 && voice_ok
     let (is_adm, is_paint, paint_ok, tame_cnt) = shooter_pc_admin_paint_tame_count(true, 17i32)
     assert is_adm && !is_paint && paint_ok && tame_cnt == 17i32
+    let (s_act, s_done_before, s_done_after) = slide_data_lifecycle(0.5f32, 2.0f32)
+    assert s_act && !s_done_before && s_done_after
+    let (phys_ok, prev_m, ai_p, free_craft, cable_y, interp_r) = world_actor_misc_state(true, 33u64, 44u64, true, 7.0f32)
+    assert phys_ok && prev_m == 33u64 && ai_p == 44u64 && free_craft && std.f32.abs(cable_y - 7.0f32) < 1.0e-3f32 && interp_r > 0.0f32
+}
+
+/// Checks slide active/complete/force-complete transitions via lifted `ShooterGame.exe` `FSlideData`.
+/// @derived ShooterGame.exe FSlideData::IsActive
+@budget(max_heap_allocs: 0)
+pub fn slide_data_lifecycle(cur_time: f32, duration: f32) -> (bool, bool, bool) {
+    let s = blood_ark_functions.FSlideData { cur_time, duration }
+    let active = s.is_active()
+    let done_before = s.is_complete()
+    s.force_complete()
+    (active, done_before, s.is_complete())
+}
+
+/// Exercises component physics flag, preview mesh, AI pawn, free crafting, cable midpoint, and color interp via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
+pub fn world_actor_misc_state(phys_created: bool, preview_mesh: u64, ai_pawn: u64, free_craft: bool, cable_mid_y: f32) -> (bool, u64, u64, bool, f32, f32) {
+    let ac = blood_ark_functions.UActorComponent { b_physics_state_created: phys_created }
+    let pi = blood_ark_functions.UPreviewImage { preview_mesh }
+    let ai = blood_ark_functions.UPrimalAIState {}
+    ai.set_pawn(ai_pawn)
+    let inv = blood_ark_functions.UPrimalInventoryComponent {}
+    inv.client_update_free_crafting_mode_implementation(free_craft)
+    let pts: Vec<blood_ark_functions.FCableParticle> = [
+        blood_ark_functions.FCableParticle { position_y: 0.0f32 },
+        blood_ark_functions.FCableParticle { position_y: cable_mid_y },
+        blood_ark_functions.FCableParticle { position_y: 14.0f32 },
+    ]
+    let cable = blood_ark_functions.UPrimalCableComponent { particles_count: 3i32, particles: pts }
+    let mid = cable.get_cable_mid_point()
+    let c = blood_ark_functions.FMath.c_interp_to(
+        blood_ark_functions.FLinearColor { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 },
+        blood_ark_functions.FLinearColor { r: 1.0f32, g: 0.5f32, b: 0.0f32, a: 1.0f32 },
+        0.1f32,
+        5.0f32,
+    )
+    (ac.is_physics_state_created(), pi.get_preview_mesh(), ai.pawn, inv.b_free_crafting_mode, mid.y, c.r)
 }
 
 /// Applies landed mode and movement speed variables via lifted `ShooterGame.exe` `APrimalDinoCharacter`.

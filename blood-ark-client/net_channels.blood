@@ -343,6 +343,17 @@ test "lifted network channel, dormancy, socket, server, and ping functions match
     assert online_beacon_conn(55u64) == 55u64
     assert online_beacon_host_port(7777i32) == 7777i32
     assert world_net_relevant_actor_count(100i32, 20i32) == 80i32
+    let (full, secs) = beacon_full_and_timespan_secs(4i32, 4i32, 650_000_000i64)
+    assert full && secs == 5i32
+}
+
+/// Checks beacon capacity and timespan seconds modulo 60 via lifted `ShooterGame.exe` `UPartyBeaconState` / `FTimespan`.
+/// @derived ShooterGame.exe UPartyBeaconState::IsBeaconFull
+@budget(max_heap_allocs: 0)
+pub fn beacon_full_and_timespan_secs(consumed: i32, max_res: i32, ticks: i64) -> (bool, i32) {
+    let pb = blood_ark_functions.UPartyBeaconState { num_consumed_reservations: consumed, max_reservations: max_res }
+    let ts = blood_ark_functions.FTimespan { ticks }
+    (pb.is_beacon_full(), ts.get_seconds())
 }
 
 /// Sets and reads beacon net connection via lifted `ShooterGame.exe` `AOnlineBeacon`.

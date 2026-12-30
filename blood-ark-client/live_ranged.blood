@@ -151,6 +151,19 @@ test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
     assert can_run && firing && melee && fpv && uses_ammo && !reloaded_after && !melee_after
     let (rec, unequip, climbing, wire) = weapon_climb_and_tripwire(1u8, true)
     assert rec && !unequip && climbing && wire
+    let (fpv_gps, show_gps2, show_map, owner_p, skel_p, ammo_set, alt_aim, gp_use) = weapon_gps_and_owner_info(true, 11u64, 22u64, 12i32)
+    assert fpv_gps && show_gps2 && !show_map && owner_p == 11u64 && skel_p == 22u64 && ammo_set == 12i32 && alt_aim && gp_use
+}
+
+/// Queries GPS/map flags, weapon owner/mesh/ammo/aim-offset, and gamepad use-press via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe APrimalWeaponGPS::ForceFirstPerson
+@budget(max_heap_allocs: 0)
+pub fn weapon_gps_and_owner_info(zoom_gps: bool, owner_ptr: u64, mesh_ptr: u64, ammo: i32) -> (bool, bool, bool, u64, u64, i32, bool, bool) {
+    let gps = blood_ark_functions.APrimalWeaponGPS { b_zoom_in_gps: zoom_gps, b_show_gps: zoom_gps, b_show_map: false }
+    let w = blood_ark_functions.AShooterWeapon { my_pawn: owner_ptr, mesh3_p_object: mesh_ptr, b_use_alternate_aim_offset: true }
+    w.set_ammo_in_clip(ammo)
+    let pc = blood_ark_functions.AShooterPlayerController { b_use_pressed_from_gamepad: true }
+    (gps.force_first_person(), gps.is_showing_gps(), gps.is_showing_map(), w.get_pawn_owner(), w.get_skeletal_mesh_component(), w.current_ammo_in_clip, w.use_alternate_aim_offset_anim(), pc.use_was_pressed_from_gamepad())
 }
 
 /// Clamps bow projectile speed and queries alternate aim offset via lifted `ShooterGame.exe` `APrimalWeaponBow`.
