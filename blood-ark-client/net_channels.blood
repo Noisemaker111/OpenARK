@@ -38,7 +38,6 @@ pub fn ChannelsIn.take(mut c: ChannelsIn, move raw: RawBunch, mut out: Vec<Clien
     let b = move raw
     let ch = b.whole.ch_index
     if b.reliable {
-        let _ = beacon_full_and_timespan_secs(0i32, 1i32, 0i64)
         let last = c.reliable.lookup(ch) ?? 0i32
         b.seq = whole_number(b.seq, last, NET_MAX_CH_SEQ)
         if b.seq <= last { return }

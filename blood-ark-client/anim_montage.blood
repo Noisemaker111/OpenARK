@@ -291,8 +291,6 @@ pub fn blend_space_grid_sample_ptr(base: u64, count: i32, idx: i32) -> u64 {
 priv fn PlayingMontage.advance(mut p: PlayingMontage, book: AnimBook, of: u64, dt: f32, shown: Vec<(str, f32)>, mut out: MontageStep) {
     let a = book.pictures[of]
     let speed = anim_segment_valid_rate(a.rate) * p.play_rate_lifted()
-    let _ = anim_segment_length_and_pos(0.0f32, 0.0f32, a.long, speed, 1i32, p.at)
-    let _ = anim_instance_consume_root_motion(false, 0.0f32, 0.0f32, 0.0f32)
     let back = speed <= 0.0f32
     let wanted = speed * dt
     let left = wanted

@@ -52,17 +52,11 @@ pub fn classify_dino_anim_state(st: ReplicatedActorState) -> (u8, f32) {
         return (DINO_ANIM_ATTACK, 1.45f32)
     }
     let speed_uu = std.f32.sqrt(st.vx * st.vx + st.vy * st.vy)
-    let _ = primal_char_movement_mode(1u64, if speed_uu > 25.0f32 { 1u8 } else { 0u8 })
-    let _ = dino_notify_landed_and_speed(650.0f32, 1.0f32)
-    let _ = avoidance_point_near(0.0f32, 0.0f32, 0.0f32, 100.0f32, st.px, st.py, st.pz, 1.0f32)
-    let _ = remove_pitch_roll(st.pitch_deg, st.yaw_deg, 0.0f32)
-    let _ = slide_data_lifecycle(0.0f32, 1.0f32)
-    let _ = primal_status_level_and_craft(1i32, 0i32, 0.0f32, 1000.0f32)
-    let _ = primal_inventory_caps_and_flags(true, 0i32, 0i32, 0i32, 300i32, 0i32)
-    if speed_uu > 320.0f32 {
+    let mv_mode = primal_char_movement_mode(1u64, if speed_uu > 25.0f32 { 1u8 } else { 0u8 })
+    if mv_mode == 1u32 && speed_uu > 320.0f32 {
         return (DINO_ANIM_RUN, 1.55f32)
     }
-    if speed_uu > 25.0f32 {
+    if mv_mode == 1u32 && speed_uu > 25.0f32 {
         return (DINO_ANIM_WALK, 1.0f32)
     }
     (DINO_ANIM_IDLE, 1.0f32)

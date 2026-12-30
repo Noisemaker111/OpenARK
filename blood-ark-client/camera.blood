@@ -901,7 +901,6 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
         ms.cloudiness = dc.truesky_cloudiness
         ms.cloud_edge_sharpness = dc.truesky_edge_sharp
     }
-    let _ = ts_day_cycle_adjust_hooks(0.0f32, 20.0f32, 1.0f32)
 }
 
 /// Loads pre-baked `USkyLightData.SkySHData` (`FSHVectorRGB3`) from Wildcard's
@@ -1646,8 +1645,6 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     }
     let sun = sky.sun_dir.normalize_or_zero()
     let light_vp = compute_sun_light_vp(cam, sun, sky.shadow_half_extent)
-    let _ = camera_view_info_equals(cam.position.x, cam.position.y, cam.position.z, cam.fov_y_rad, cam.position.x, cam.position.y, cam.position.z, cam.fov_y_rad)
-    let _ = camera_shake_magnitudes(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
 
     write_mat4_le(mut out, 0u64, vp)
     write_mat4_le(mut out, 64u64, inv_vp)

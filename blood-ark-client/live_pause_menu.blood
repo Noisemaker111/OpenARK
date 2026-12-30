@@ -265,9 +265,6 @@ pub fn handle_pause_and_craft_progress(
 /// onto `PlayerHUDNew_C` (emits zero nodes when idle).
 /// @derived UUI_PauseMenu::DrawWidget (ShooterGame.pdb)
 pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st: HudUiState) {
-    let _ = umg_item_bar_visibility(0u16, false, 0.0f32, false, 2u8, true)
-    let _ = umg_user_settings_display_audio(1920i32, 1080i32, 1u32, 1.0f32, 1.0f32, 3i32)
-    let _ = umg_slate_rect_and_texture_ops(4.0f32, 1920i32, 1080i32)
     if st.diag_open && !st.diag_text.is_empty() {
         let nid = doc.nodes.len()
         let sl = UmgSlotData.default_canvas()
@@ -311,6 +308,8 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         doc.nodes[root_id].children.push(nid)
     }
     if !st.craft_banner.is_empty() {
+        let (show_craft_bar, _, _, _, _) = umg_item_bar_visibility(1u16, false, 0.0f32, false, 2u8, true)
+        if !show_craft_bar { return }
         let nid = doc.nodes.len()
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 1.0f32
