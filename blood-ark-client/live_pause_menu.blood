@@ -783,3 +783,51 @@ pub fn umg_inventory_panel_widgets(creatures: u64, craft: u64, inv: u64, search:
     }
     (p.get_ark_creatures_panel(), p.get_crafting_data_list(), p.get_inventory_data_list(), p.get_search_text_box(), p.get_sort_menu_button(), p.get_tooltip_toggle_button())
 }
+
+/// Reads host/list/main-menu session entry button pointers via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetButton
+@budget(max_heap_allocs: 0)
+pub fn umg_session_entry_buttons(host_btn: u64, save_btn: u64, srv_btn: u64, list_btn: u64, main_btn: u64) -> (u64, u64, u64, u64, u64) {
+    let hs = blood_ark_functions.UDataListEntryButton_HostSession {
+        button: host_btn,
+        delete_save_data_button: save_btn,
+        delete_server_data_button: srv_btn,
+    }
+    let ls = blood_ark_functions.UDataListEntryButton_ListSession { button: list_btn }
+    let mm = blood_ark_functions.UDataListEntryButton_MainMenu { button: main_btn }
+    (hs.get_button(), hs.get_save_data_button(), hs.get_server_data_button(), ls.get_button(), mm.get_button())
+}
+
+/// Reads dino upload entry widget pointers and upload-ready flag via lifted `ShooterGame.exe` `UDinoListButtonWidget`.
+/// @derived ShooterGame.exe UDinoListButtonWidget::IsValidForUpload
+@budget(max_heap_allocs: 0)
+pub fn umg_dino_list_entry(btn: u64, ready_upload: bool) -> (u64, u64, bool) {
+    let d = blood_ark_functions.UDinoListButtonWidget { button: btn, b_is_ready_to_upload: ready_upload }
+    (d.get_button(), d.get_dino_info(), d.is_valid_for_upload())
+}
+
+/// Reads creature/stats panel parent UI and sub-panel pointers via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UInventoryStatsPanel::GetPlayerStatsPanel
+@budget(max_heap_allocs: 0)
+pub fn umg_stats_and_equipment_panels(inv_ui: u64, player_p: u64, remote_p: u64, char_eq: u64, struct_eq: u64) -> (u64, u64, u64, u64, u64, u64) {
+    let ac = blood_ark_functions.UInventoryArkCreaturesPanel { inventory_ui: inv_ui }
+    let sp = blood_ark_functions.UInventoryStatsPanel { inventory_ui: inv_ui, player_stats_panel: player_p, remote_stats_panel: remote_p }
+    let sc = blood_ark_functions.UStatsPanelWidget_Character { equipment_data_list_panel: char_eq }
+    let ss = blood_ark_functions.UStatsPanelWidget_Structure { equipment_data_list_panel: struct_eq }
+    (ac.get_parent_primal_ui(), sp.get_parent_primal_ui(), sp.get_player_stats_panel(), sp.get_remote_stats_panel(), sc.get_equipment_data_list(), ss.get_equipment_data_list())
+}
+
+/// Reads mission/submenu/stat/trade widget handles and gamepad state via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UPrimalUI::OnGamepadActiveChanged
+@budget(max_heap_allocs: 0)
+pub fn umg_misc_panel_handles(hub: u64, gamepad: bool, btn: u64) -> (u64, u64, u64, u64, u64, u64, u64, bool) {
+    let mb = blood_ark_functions.UMissionBiomeCompletionWidget { button: btn }
+    let ml = blood_ark_functions.UMissionListEntryWidget { button: btn }
+    let sm = blood_ark_functions.UPrimalSubMenuUI { parent_hub_ui: hub }
+    let ui = blood_ark_functions.UPrimalUI {}
+    ui.on_gamepad_active_changed(gamepad)
+    let sw = blood_ark_functions.UStatWidget { stat_upgrade_button: btn }
+    let tr = blood_ark_functions.UTradeItemButtonWidget { button: btn }
+    let sb = blood_ark_functions.USizeBox {}
+    (mb.get_button(), ml.get_button(), sm.get_parent_hub(), ui.get_parent_primal_ui_1(), sw.get_upgrade_button(), tr.get_button(), sb.get_slot_class(), ui.b_cached_is_gamepad_active)
+}
