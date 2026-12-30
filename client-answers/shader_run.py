@@ -167,9 +167,17 @@ class Inputs:
     def numbers(self, *shape):
         """The first round has what most of a picture is made of, the others also what is below nought and large."""
         x = self.rng.random(shape, dtype=np.float32)
+        if CALM:
+            # Ordered small non-negative numbers so unsigned range differences (e.g. total - lod0) do not underflow into huge loops.
+            size = np.float32([3.0, 4.0, 2.0][self.round]) if self.round < ROUNDS else self.rng.choice(np.float32([0, 0.5, 1, 2, 4]), (*shape[:-1], 1))
+            return np.sort(size * x, axis=-1)
         if self.round >= ROUNDS:
+            if self.round % 2 == 1:
+                # Per-lane positive scales so constant rows packing small counts beside world-scale distances open together.
+                size = self.rng.choice(np.float32([1, 1, 2, 1000, 100000]), shape)
+                return size * x
             # Then each line of numbers is of a size of its own, with one sign or both, so that what is gated by them opens.
-            size = self.rng.choice(np.float32([0, 0.01, 1, 1, 10] if CALM else [0, 0.01, 1, 1, 10, 1000, 100000]), (*shape[:-1], 1))
+            size = self.rng.choice(np.float32([0, 0.01, 1, 1, 10, 1000, 100000]), (*shape[:-1], 1))
             return size * (x * 2 - self.rng.integers(0, 3, (*shape[:-1], 1)).astype(np.float32))
         return x if self.round == 0 else x * 3 - 1 if self.round == 1 else np.float32(np.exp(x * 8 - 4))
 
@@ -179,7 +187,12 @@ class Inputs:
             bits = x.view(np.uint32)
             for b, rows, c in sorted(x for x in self.whole if isinstance(x, tuple)):
                 for row in rows if b == k else ():
-                    bits[row, c] = self.rng.integers(0, 4) if self.round < ROUNDS else self.rng.choice([0, 1, 2, 4] if CALM else [0, 1, 2, 4, 16, 64])
+                    if self.round < ROUNDS:
+                        bits[row, c] = self.rng.integers(0, 4)
+                    elif self.round % 2 == 1 and not CALM:
+                        bits[row, c] = self.rng.choice([0, 0, 1, 2])
+                    else:
+                        bits[row, c] = self.rng.choice([0, 1, 2, 4] if CALM else [0, 1, 2, 4, 16, 64])
             buf = self.dv.create_buffer_with_data(data=x.tobytes(), usage=B.UNIFORM)
             self.kept[k] = buf
         return self.kept[k]
@@ -209,7 +222,7 @@ class Inputs:
             for level in range(levels):
                 w, d = edge >> level, size[2] >> level if dim == "3D" else size[2]
                 # Most pictures hold what lies between nought and one.
-                plain = self.round >= ROUNDS and self.rng.random() < 0.5
+                plain = self.round >= ROUNDS and (self.round % 2 == 1 and not CALM or self.rng.random() < 0.5)
                 data = self.rng.random((d, w, w, 4), dtype=np.float32) if plain and sampled == "Float" else self.numbers(d, w, w, 4) if sampled == "Float" else self.rng.integers(0, 4, (d, w, w, 4), dtype=np.uint32)
                 self.dv.queue.write_texture({"texture": t, "mip_level": level}, data.tobytes(), {"bytes_per_row": 16 * w, "rows_per_image": w}, (w, w, d))
         self.kept[key] = t.create_view(dimension={"2D": "2d", "2DArray": "2d-array", "3D": "3d", "Cube": "cube", "CubeArray": "cube-array", "1D": "1d"}[dim])

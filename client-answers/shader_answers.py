@@ -50,6 +50,106 @@ def programs(data):
     return out
 
 
+def uasset_names(data):
+    """The NameTable of a cooked UE4 `.uasset`/`.umap` package, or None if not a UE4 package."""
+    if len(data) < 64:
+        return None
+    tag, legacy = struct.unpack_from("<Ii", data, 0)
+    if tag != 0x9E2A83C1 or legacy >= 0:
+        return None
+    off = 20  # tag, legacy, legacy_ue3, ver_ue4, ver_lic
+    if legacy <= -2:
+        ncv, = struct.unpack_from("<i", data, off)
+        off += 4
+        if ncv < 0 or ncv > 10000:
+            return None
+        for _ in range(ncv):
+            off += 20  # 16-byte GUID + int32 version
+            if legacy <= -3:
+                if off + 4 > len(data):
+                    return None
+                fl, = struct.unpack_from("<i", data, off)
+                off += 4 + (fl if fl > 0 else -fl * 2)
+    if off + 8 > len(data):
+        return None
+    off += 4  # TotalHeaderSize
+    flen, = struct.unpack_from("<i", data, off)
+    off += 4
+    if abs(flen) > 4096:
+        return None
+    off += flen if flen > 0 else -flen * 2
+    if off + 12 > len(data):
+        return None
+    _, name_cnt, name_off = struct.unpack_from("<Iii", data, off)
+    if name_cnt <= 0 or name_cnt > 1000000 or name_off < 0 or name_off >= len(data):
+        return None
+    names, p = [], name_off
+    for _ in range(name_cnt):
+        if p + 4 > len(data):
+            return None
+        l, = struct.unpack_from("<i", data, p)
+        p += 4
+        if l > 0:
+            if p + l > len(data):
+                return None
+            names.append(data[p:p + l - 1].decode("latin1"))
+            p += l
+        elif l < 0:
+            if p + (-l) * 2 > len(data):
+                return None
+            names.append(data[p:p + (-l - 1) * 2].decode("utf-16le", errors="ignore"))
+            p += (-l) * 2
+        else:
+            names.append("")
+    return names
+
+
+def uasset_programs(root, want):
+    """Extracts material/mesh shader DXBC blobs from cooked `.uasset`/`.umap` shader maps under `root`."""
+    out = {}
+    if not want or not root.is_dir():
+        return out
+    files = sorted(
+        (p for p in (*root.rglob("*.uasset"), *root.rglob("*.umap")) if p.is_file()),
+        key=lambda p: p.stat().st_size,
+    )
+    remaining = set(want)
+    for f in files:
+        if not remaining:
+            break
+        data = f.read_bytes()
+        if b"DXBC" not in data:
+            continue
+        names = uasset_names(data)
+        if not names:
+            continue
+        wanted_idx = {i: n for i, n in enumerate(names) if n in remaining}
+        if not wanted_idx:
+            continue
+        for idx, name in wanted_idx.items():
+            pat = struct.pack("<ii", idx, 0)
+            start = 0
+            while True:
+                pos = data.find(pat, start)
+                if pos < 0:
+                    break
+                start = pos + 4
+                d = data.find(b"DXBC", pos + 28, min(len(data), pos + 320))
+                if d >= 0 and d + 32 <= len(data):
+                    sz, = struct.unpack_from("<I", data, d + 24)
+                    if 64 <= sz <= 4 * 1024 * 1024 and d + sz <= len(data):
+                        blob = data[d:d + sz]
+                        try:
+                            st = stage(blob)
+                        except (ValueError, struct.error, IndexError):
+                            continue
+                        if st in name:
+                            out[name] = [blob]
+                            remaining.discard(name)
+                            break
+    return out
+
+
 def listed():
     """The shaders of the whole list that count: name to its key."""
     out = {}
@@ -131,7 +231,12 @@ def main():
     client, file, code = sys.argv[1:4]
     part = sys.argv[4] if len(sys.argv) > 4 else ""
     keys = listed()
-    found = {n: p for n, p in programs(Path(file).read_bytes()).items() if n in keys and part in n}
+    gsc = Path(file)
+    found = {n: p for n, p in programs(gsc.read_bytes()).items() if n in keys and part in n}
+    missing_want = {n for n in keys if n not in found and part in n}
+    if missing_want:
+        ark_root = Path(os.environ["ARK_DIR"]) if os.environ.get("ARK_DIR") else gsc.resolve().parent.parent
+        found.update(uasset_programs(ark_root, missing_want))
     home = Path(os.environ.get("TMPDIR", "/var/tmp")) / "shader-answers"
     folder = home / code
     for old in home.glob("*"):
