@@ -1,21 +1,19 @@
 name: checks
-# Every push to a branch: one small job. Trunk's are not checked again: 44 such runs in a week found nothing.
-# Nobody outside can push a branch here, so no stranger's code runs with this repo's rights.
-# What no change may break (a recording, a secret, the recorded score) is judged by queue.yml, from trunk's copy.
-# So are the Rust tests and the tests that read the game's files: they take minutes and run once per batch, not per push.
+# External human PR checks only. Internal development lands directly on main via `land` and is verified by trunk.yml.
 on:
-  push:
-    branches: ["**", "!main"]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 env: # a download that hangs is dropped after half a minute, and actions/checkout asks again: one hung for eleven minutes
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 30
 jobs:
   changed:
+    if: github.event.pull_request.user.login != 'Noisemaker111' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -28,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           all=false
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename') || all=true
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename') || all=true
           if [ "$all" = true ] || [ "$(wc -l <<<"$files")" -ge 300 ]; then
             printf 'app=true\nclient=true\nmods=true\n' >> "$GITHUB_OUTPUT"
             exit 0
@@ -95,6 +93,7 @@ jobs:
           rustup toolchain install
           bash tools/mod-check.sh
   checks:
+    if: github.event.pull_request.user.login != 'Noisemaker111' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -103,7 +102,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename') || files=workspace.blood
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename') || files=workspace.blood
           if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|blood-mods/|blood-ark-client/(mod-host|functions|compare)/|openark-blood-studio/|openark-mod-check/|blood/cli/|ark-(server|client)-list/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
           if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood/cli/|blood-ark-core/|tools/openark\.ts|tools/openark-native(\.(test|integration))?\.ts|\.github/workflows/checks\.yml)' <<<"$files"; then echo native_cli=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5

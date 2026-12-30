@@ -4,7 +4,7 @@ name: scripts
 # only for new, changed, or non-exact scripts. Our half runs over what changed since the last run, and over all of it
 # once a night. Verdicts go to `script-verdicts` (`verdicts.tsv` and `client-verdicts.tsv`), which `server-list.yml` reads.
 on:
-  workflow_dispatch: # queue.yml starts it at most every forty minutes, when a merge touched either interpreter or what is asked
+  workflow_dispatch: # trunk.yml starts it at most every forty minutes, when a push to main touched either interpreter or what is asked
     inputs:
       all:
         description: run our interpreter over every script (not only what changed)
