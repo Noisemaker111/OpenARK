@@ -1770,6 +1770,24 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
 
     let uw_reef = find_underwater_reef_pose(terrain)
 
+    let live_fx_slot = slot
+    slot += 1u32
+    let live_fx = LiveParticleRig.empty(live_fx_slot, terrain.world_scale)
+    if drop_rep.loaded {
+        let fx_eye = ParticleVec {
+            x: terrain.origin_ue_x + drop_rep.world_x / terrain.world_scale,
+            y: terrain.origin_ue_y + drop_rep.world_z / terrain.world_scale,
+            z: terrain.origin_ue_z + drop_rep.crate_y / terrain.world_scale,
+        }
+        let _ = live_fx.load_cooked(
+            dirs.content_root,
+            "PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset",
+            drop_rep.world_x, drop_rep.crate_y, drop_rep.world_z,
+            terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z,
+            fx_eye,
+        )
+    }
+
     let t_load1 = std.sys.Clock.now()
 
     if cfg.underwater_cam {
@@ -2161,6 +2179,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 }
                 vm_bank_opt = .Some(move bank)
             }
+            if live_fx.is_loaded() {
+                let _ = live_fx.tick_and_upload(dt, cam, terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
+            }
             let fsky = live_sky_from_server(map_sky, cfg.time_of_day, live_sess_opt, sim_t)
             let view_ue = camera_ue_position(cam, terrain)
             sounds.listen(cam.head(view_ue), dt)
@@ -2217,6 +2238,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         if bank.update_frame(cam, cfg.anim_time) is .Some((tx, ty, tz)) {
             env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())
         }
+    }
+    if live_fx.is_loaded() {
+        let _ = live_fx.tick_and_upload(0.016f32, cam, terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
     }
     let ui_st_headless = if live_sess_opt is .Some(ls) {
         build_inventory_ui_state(

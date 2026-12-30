@@ -1,0 +1,476 @@
+/// Bridges `particle_draw*.blood` (`ParticleBatchKind.Sprites` and `ParticleBatchKind.Trails`)
+/// into the existing 80-byte `dxbc_vbo` FX vertex format rendered by `ge_encode_fx`
+/// (`gpu_encode.blood`, `gpu_world.blood`).
+/// @derived ShooterGame.pdb FDynamicSpriteEmitterData, FDynamicTrailsEmitterData, DefaultParticle.uasset
+namespace blood_ark_client
+
+/// Packed GPU buffers ready for upload to a `SLOT_KIND_BEAM` slot rendered by `ge_encode_fx`.
+pub struct FxMeshData {
+    pub fx_verts_80b: Vec<u8>
+    pub pos_verts_64b: Vec<u8>
+    pub index_bytes: Vec<u8>
+    pub index_count: u32
+    pub vertex_count: u32
+}
+
+pub fn FxMeshData.empty() -> FxMeshData {
+    FxMeshData {
+        fx_verts_80b: [],
+        pos_verts_64b: [],
+        index_bytes: [],
+        index_count: 0u32,
+        vertex_count: 0u32,
+    }
+}
+
+/// Appends one 80-byte vertex matching `DefaultParticle` VS[10] (`gpu_world.blood:278-280`),
+/// preserving per-vertex alpha and secondary UV.
+@budget(max_heap_allocs: 0)
+pub fn fx_push_vertex_80b(
+    mut out: std.bytes.Bytes,
+    px: f32, py: f32, pz: f32,
+    tx: f32, ty: f32, tz: f32,
+    nx: f32, ny: f32, nz: f32,
+    r: f32, g: f32, b: f32, a: f32,
+    u: f32, v: f32, u2: f32, v2: f32,
+) {
+    out.push_u32_le(px.to_bits()); out.push_u32_le(py.to_bits()); out.push_u32_le(pz.to_bits()); out.push_u32_le(1.0f32.to_bits())
+    out.push_u32_le((tx * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le((ty * 0.5f32 + 0.5f32).to_bits())
+    out.push_u32_le((tz * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le(0.5f32.to_bits())
+    out.push_u32_le((nx * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le((ny * 0.5f32 + 0.5f32).to_bits())
+    out.push_u32_le((nz * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le(1.0f32.to_bits())
+    out.push_u32_le(r.to_bits()); out.push_u32_le(g.to_bits()); out.push_u32_le(b.to_bits()); out.push_u32_le(a.to_bits())
+    out.push_u32_le(u.to_bits()); out.push_u32_le(v.to_bits()); out.push_u32_le(u2.to_bits()); out.push_u32_le(v2.to_bits())
+}
+
+/// Appends one 64-byte OpenARK position vertex so `upload_mesh_slot` computes bounding radius.
+@budget(max_heap_allocs: 0)
+pub fn fx_push_pos_64b(
+    mut out: std.bytes.Bytes,
+    px: f32, py: f32, pz: f32,
+    nx: f32, ny: f32, nz: f32,
+    u: f32, v: f32,
+    r: f32, g: f32, b: f32,
+) {
+    out.push_u32_le(px.to_bits()); out.push_u32_le(py.to_bits()); out.push_u32_le(pz.to_bits())
+    out.push_u32_le(nx.to_bits()); out.push_u32_le(ny.to_bits()); out.push_u32_le(nz.to_bits())
+    out.push_u32_le(1.0f32.to_bits()); out.push_u32_le(0.0f32.to_bits()); out.push_u32_le(0.0f32.to_bits()); out.push_u32_le(1.0f32.to_bits())
+    out.push_u32_le(u.to_bits()); out.push_u32_le(v.to_bits())
+    out.push_u32_le(r.to_bits()); out.push_u32_le(g.to_bits()); out.push_u32_le(b.to_bits())
+    out.push_u32_le(0u32)
+}
+
+/// Converts a packed `Trails` strip index buffer (`pack_indices` 16-bit or 32-bit words)
+/// into a `u32` triangle list, dropping degenerate strip-join triangles.
+pub fn fx_unpack_trail_strip_indices(spots: [u32], byte_len: u32) -> Vec<u32> {
+    if spots.is_empty() || byte_len == 0u32 { return [] }
+    // `particle_draw_beam.blood:211` switches from 16-bit to 32-bit only when `idx_count > 15000`
+    // (i.e. `byte_len >= 60004`); `particle_draw_ribbon.blood:231` is always 16-bit.
+    let is_u16 = byte_len < 60004u32 || (byte_len % 4u32) != 0u32
+    let raw_count = if is_u16 { (byte_len / 2u32).to_u64() } else { (byte_len / 4u32).to_u64() }
+    if raw_count < 3u64 { return [] }
+    let strip = Vec.with_capacity<u32>(raw_count)
+    if is_u16 {
+        let max_words = spots.len()
+        for i in 0u64..raw_count {
+            let wi = i / 2u64
+            if wi >= max_words { break }
+            let word = spots[wi]
+            let idx = if (i & 1u64) == 0u64 { word & 0xffffu32 } else { (word >> 16u32) & 0xffffu32 }
+            strip.push(idx)
+        }
+    } else {
+        let n = std.num.min(raw_count, spots.len())
+        for i in 0u64..n {
+            strip.push(spots[i])
+        }
+    }
+    if strip.len() < 3u64 { return [] }
+    let out = Vec.with_capacity<u32>((strip.len() - 2u64) * 3u64)
+    for k in 0u64..(strip.len() - 2u64) {
+        let a = strip[k]
+        let b = strip[k + 1u64]
+        let c = strip[k + 2u64]
+        if a == b || b == c || a == c { continue }
+        if (k & 1u64) == 0u64 {
+            out.push(a); out.push(b); out.push(c)
+        } else {
+            out.push(a); out.push(c); out.push(b)
+        }
+    }
+    out
+}
+
+/// Computes normalized camera `(right, up)` basis vectors in OpenARK Y-up world space.
+pub fn fx_camera_basis(cam: Camera) -> (ParticleVec, ParticleVec) {
+    let fx = cam.target.x - cam.position.x
+    let fy = cam.target.y - cam.position.y
+    let fz = cam.target.z - cam.position.z
+    let fl = std.f32.sqrt(fx * fx + fy * fy + fz * fz)
+    if fl > 0.00001f32 { fx = fx / fl; fy = fy / fl; fz = fz / fl } else { fx = 0.0f32; fy = 0.0f32; fz = -1.0f32 }
+    // right = normalize(fwd x world_up(0,1,0)) = (-fz, 0, fx)
+    let rx = -fz
+    let ry = 0.0f32
+    let rz = fx
+    let rl = std.f32.sqrt(rx * rx + ry * ry + rz * rz)
+    if rl > 0.00001f32 { rx = rx / rl; ry = ry / rl; rz = rz / rl } else { rx = 1.0f32; ry = 0.0f32; rz = 0.0f32 }
+    // up = right x fwd
+    let ux = ry * fz - rz * fy
+    let uy = rz * fx - rx * fz
+    let uz = rx * fy - ry * fx
+    (ParticleVec { x: rx, y: ry, z: rz }, ParticleVec { x: ux, y: uy, z: uz })
+}
+
+/// Builds a `ParticleView` in UE cm Z-up space from an OpenARK `Camera` (meters Y-up).
+pub fn particle_view_from_camera(
+    cam: Camera,
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+) -> ParticleView {
+    let inv_s = if world_scale > 0.00001f32 { 1.0f32 / world_scale } else { 100.0f32 }
+    let eye = ParticleVec {
+        x: origin_ue_x + cam.position.x * inv_s,
+        y: origin_ue_y + cam.position.z * inv_s,
+        z: origin_ue_z + cam.position.y * inv_s,
+    }
+    let tgt = ParticleVec {
+        x: origin_ue_x + cam.target.x * inv_s,
+        y: origin_ue_y + cam.target.z * inv_s,
+        z: origin_ue_z + cam.target.y * inv_s,
+    }
+    let fwd = tgt.minus(eye).way()
+    let up_world = particle_vec(0.0f32, 0.0f32, 1.0f32)
+    let right = ParticleVec {
+        x: up_world.y * fwd.z - up_world.z * fwd.y,
+        y: up_world.z * fwd.x - up_world.x * fwd.z,
+        z: up_world.x * fwd.y - up_world.y * fwd.x,
+    }.way()
+    let up = ParticleVec {
+        x: fwd.y * right.z - fwd.z * right.y,
+        y: fwd.z * right.x - fwd.x * right.z,
+        z: fwd.x * right.y - fwd.y * right.x,
+    }.way()
+    let tx = -(right.x * eye.x + right.y * eye.y + right.z * eye.z)
+    let ty = -(up.x * eye.x + up.y * eye.y + up.z * eye.z)
+    let tz = -(fwd.x * eye.x + fwd.y * eye.y + fwd.z * eye.z)
+    let look: [[f32; 4]; 4] = [
+        [right.x, up.x, fwd.x, 0.0f32],
+        [right.y, up.y, fwd.y, 0.0f32],
+        [right.z, up.z, fwd.z, 0.0f32],
+        [tx, ty, tz, 1.0f32],
+    ]
+    let f = 1.0f32 / std.f32.tan(cam.fov_y_rad * 0.5f32)
+    let both: [[f32; 4]; 4] = [
+        [right.x * (f / cam.aspect), up.x * f, fwd.x, fwd.x],
+        [right.y * (f / cam.aspect), up.y * f, fwd.y, fwd.y],
+        [right.z * (f / cam.aspect), up.z * f, fwd.z, fwd.z],
+        [tx * (f / cam.aspect), ty * f, tz, tz],
+    ]
+    ParticleView { eye, look, both }
+}
+
+/// Converts a `ParticleBatchKind.Sprites` batch into `FxMeshData` quads in the 80-byte FX format.
+pub fn fx_pack_sprites_batch(
+    b: ParticleBatch,
+    cam_right: ParticleVec,
+    cam_up: ParticleVec,
+    world_scale: f32,
+    ue_to_world: bool,
+) -> FxMeshData {
+    let n = b.count
+    if n == 0u64 || b.corners.len() < n * PARTICLE_SPRITE {
+        return FxMeshData.empty()
+    }
+    let across = if b.told.len() >= 24u64 && b.told[20u64] >= 1.0f32 { b.told[20u64] } else { 1.0f32 }
+    let down = if b.told.len() >= 24u64 && b.told[21u64] >= 1.0f32 { b.told[21u64] } else { 1.0f32 }
+    let inv_across = 1.0f32 / across
+    let inv_down = 1.0f32 / down
+    let pivot_x = if b.told.len() >= 34u64 { b.told[32u64] } else { -0.5f32 }
+    let pivot_y = if b.told.len() >= 34u64 { b.told[33u64] } else { -0.5f32 }
+
+    let v80 = std.bytes.Bytes.with_capacity(n * 4u64 * 80u64)
+    let v64 = std.bytes.Bytes.with_capacity(n * 4u64 * 64u64)
+    let ib = std.bytes.Bytes.with_capacity(n * 6u64 * 4u64)
+
+    for i in 0u64..n {
+        let base = i * PARTICLE_SPRITE
+        let ax = b.corners[base]
+        let ay = b.corners[base + 1u64]
+        let az = b.corners[base + 2u64]
+        let (cx, cy, cz) = if ue_to_world {
+            (ax * world_scale, az * world_scale, ay * world_scale)
+        } else {
+            (ax, ay, az)
+        }
+        let wide = b.corners[base + 8u64] * world_scale
+        let tall = b.corners[base + 9u64] * world_scale
+        let rot = b.corners[base + 10u64]
+        let sub = b.corners[base + 11u64]
+        let cr = b.corners[base + 12u64]
+        let cg = b.corners[base + 13u64]
+        let cb = b.corners[base + 14u64]
+        let ca = b.corners[base + 15u64]
+
+        let cs = std.f32.cos(rot)
+        let sn = std.f32.sin(rot)
+        let rx = cam_right.x * cs + cam_up.x * sn
+        let ry = cam_right.y * cs + cam_up.y * sn
+        let rz = cam_right.z * cs + cam_up.z * sn
+        let ux = cam_up.x * cs - cam_right.x * sn
+        let uy = cam_up.y * cs - cam_right.y * sn
+        let uz = cam_up.z * cs - cam_right.z * sn
+        let nx = ry * uz - rz * uy
+        let ny = rz * ux - rx * uz
+        let nz = rx * uy - ry * ux
+
+        let total_cells = across * down
+        let cell = if sub < 0.0f32 { 0u32 } else if sub >= total_cells { total_cells.to_u32() - 1u32 } else { sub.to_u32() }
+        let across_u = across.to_u32()
+        let col = cell % across_u
+        let row = cell / across_u
+        let u0 = col.to_f32() * inv_across
+        let u1 = u0 + inv_across
+        let v0 = row.to_f32() * inv_down
+        let v1 = v0 + inv_down
+
+        let x0 = pivot_x * wide
+        let x1 = (pivot_x + 1.0f32) * wide
+        let y0 = pivot_y * tall
+        let y1 = (pivot_y + 1.0f32) * tall
+
+        let dx: [f32; 4] = [x0, x1, x1, x0]
+        let dy: [f32; 4] = [y0, y0, y1, y1]
+        let us: [f32; 4] = [u0, u1, u1, u0]
+        let vs: [f32; 4] = [v1, v1, v0, v0]
+        for k in 0u64..4u64 {
+            let px = cx + rx * dx[k] + ux * dy[k]
+            let py = cy + ry * dx[k] + uy * dy[k]
+            let pz = cz + rz * dx[k] + uz * dy[k]
+            fx_push_vertex_80b(mut v80, px, py, pz, rx, ry, rz, nx, ny, nz, cr, cg, cb, ca, us[k], vs[k], 0.0f32, 0.0f32)
+            fx_push_pos_64b(mut v64, px, py, pz, nx, ny, nz, us[k], vs[k], cr, cg, cb)
+        }
+        let vbase = (i * 4u64).to_u32()
+        ib.push_u32_le(vbase); ib.push_u32_le(vbase + 1u32); ib.push_u32_le(vbase + 2u32)
+        ib.push_u32_le(vbase); ib.push_u32_le(vbase + 2u32); ib.push_u32_le(vbase + 3u32)
+    }
+
+    FxMeshData {
+        fx_verts_80b: std.bytes.Bytes.into_vec(move v80),
+        pos_verts_64b: std.bytes.Bytes.into_vec(move v64),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        index_count: (n * 6u64).to_u32(),
+        vertex_count: (n * 4u64).to_u32(),
+    }
+}
+
+/// Converts a `ParticleBatchKind.Trails` batch (Beam2 / Ribbon) into `FxMeshData` triangle lists
+/// in the 80-byte FX format.
+pub fn fx_pack_trails_batch(
+    b: ParticleBatch,
+    world_scale: f32,
+    ue_to_world: bool,
+) -> FxMeshData {
+    let n = b.count
+    if n == 0u64 || b.corners.len() < n * PARTICLE_BEAM_TRAIL_VERTEX {
+        return FxMeshData.empty()
+    }
+    let tris = fx_unpack_trail_strip_indices(b.spots.view_of(), b.offset)
+    if tris.is_empty() { return FxMeshData.empty() }
+
+    let v80 = std.bytes.Bytes.with_capacity(n * 80u64)
+    let v64 = std.bytes.Bytes.with_capacity(n * 64u64)
+    for i in 0u64..n {
+        let base = i * PARTICLE_BEAM_TRAIL_VERTEX
+        let ax = b.corners[base]
+        let ay = b.corners[base + 1u64]
+        let az = b.corners[base + 2u64]
+        let (px, py, pz) = if ue_to_world {
+            (ax * world_scale, az * world_scale, ay * world_scale)
+        } else {
+            (ax, ay, az)
+        }
+        let cr = b.corners[base + 12u64]
+        let cg = b.corners[base + 13u64]
+        let cb = b.corners[base + 14u64]
+        let ca = b.corners[base + 15u64]
+        let u = b.corners[base + 16u64]
+        let v = b.corners[base + 17u64]
+        let u2 = b.corners[base + 18u64]
+        let v2 = b.corners[base + 19u64]
+        fx_push_vertex_80b(mut v80, px, py, pz, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, cr, cg, cb, ca, u, v, u2, v2)
+        fx_push_pos_64b(mut v64, px, py, pz, 0.0f32, 1.0f32, 0.0f32, u, v, cr, cg, cb)
+    }
+
+    let ib = std.bytes.Bytes.with_capacity(tris.len() * 4u64)
+    for idx in tris {
+        ib.push_u32_le(idx)
+    }
+    FxMeshData {
+        fx_verts_80b: std.bytes.Bytes.into_vec(move v80),
+        pos_verts_64b: std.bytes.Bytes.into_vec(move v64),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        index_count: tris.len().to_u32(),
+        vertex_count: n.to_u32(),
+    }
+}
+
+/// Converts a single `ParticleBatch` (`Sprites` or `Trails`) into `FxMeshData`.
+pub fn fx_pack_particle_batch(
+    b: ParticleBatch,
+    cam_right: ParticleVec,
+    cam_up: ParticleVec,
+    world_scale: f32,
+    ue_to_world: bool,
+) -> Option<FxMeshData> {
+    let data = match b.kind {
+        .Sprites => fx_pack_sprites_batch(b, cam_right, cam_up, world_scale, ue_to_world)
+        .Trails => fx_pack_trails_batch(b, world_scale, ue_to_world)
+        _ => { return .None }
+    }
+    if data.index_count == 0u32 || data.vertex_count == 0u32 { .None } else { .Some(move data) }
+}
+
+/// Merges all `Sprites` and `Trails` batches from a `ParticleDrawing` into a single `FxMeshData`.
+pub fn fx_pack_particle_drawing(
+    drawing: ParticleDrawing,
+    cam: Camera,
+    world_scale: f32,
+    ue_to_world: bool,
+) -> FxMeshData {
+    let (cam_right, cam_up) = fx_camera_basis(cam)
+    let v80 = std.bytes.Bytes.new()
+    let v64 = std.bytes.Bytes.new()
+    let ib = std.bytes.Bytes.new()
+    let v_total = 0u32
+    let i_total = 0u32
+    for b in drawing.batches {
+        let .Some(part) = fx_pack_particle_batch(b, cam_right, cam_up, world_scale, ue_to_world) else { continue }
+        v80.push_bytes(part.fx_verts_80b.view_of())
+        v64.push_bytes(part.pos_verts_64b.view_of())
+        let idx_n = part.index_count.to_u64()
+        for ii in 0u64..idx_n {
+            let local_idx = std.bytes.load_u32_le(part.index_bytes.view_of(), ii * 4u64)
+            ib.push_u32_le(local_idx + v_total)
+        }
+        v_total += part.vertex_count
+        i_total += part.index_count
+    }
+    FxMeshData {
+        fx_verts_80b: std.bytes.Bytes.into_vec(move v80),
+        pos_verts_64b: std.bytes.Bytes.into_vec(move v64),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        index_count: i_total,
+        vertex_count: v_total,
+    }
+}
+
+/// Uploads `FxMeshData` onto a `SLOT_KIND_BEAM` GPU slot rendered by `ge_encode_fx`.
+pub fn fx_upload_to_slot(slot: u32, data: FxMeshData, opacity: f32, emissive_boost: f32) -> bool needs { WgpuFfi, ArkWgpuHost } {
+    if data.index_count == 0u32 || data.vertex_count == 0u32 { return false }
+    if ArkWgpuHost.upload_mesh_slot(slot, data.pos_verts_64b.view_of(), data.index_bytes.view_of(), data.index_count) != 0i32 {
+        return false
+    }
+    let vbo = WgpuFfi.create_buffer(data.fx_verts_80b.len(), WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    if vbo == 0u64 { return false }
+    let _ = WgpuFfi.write_buffer(vbo, 0u64, data.fx_verts_80b.view_of())
+    let _ = ArkWgpuHost.set_slot_dxbc_vbo(slot, vbo)
+    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, opacity, 0.0f32, 0.0f32, emissive_boost)
+    true
+}
+
+/// Manages one live cooked `UParticleSystem` ticking and uploading `Sprites`/`Trails`
+/// into a dedicated `SLOT_KIND_BEAM` slot rendered by `ge_encode_fx`.
+/// @derived ShooterGame.pdb UParticleSystemComponent
+pub struct LiveParticleRig {
+    pub slot: u32
+    pub world_scale: f32
+    pub opacity: f32
+    pub emissive_boost: f32
+    pub effect: Option<ParticleEffect>
+    pub show: Option<ParticleShow>
+    pub last_verts: u32
+    pub last_indices: u32
+}
+
+pub fn LiveParticleRig.empty(slot: u32, world_scale: f32) -> LiveParticleRig {
+    LiveParticleRig {
+        slot,
+        world_scale,
+        opacity: 0.85f32,
+        emissive_boost: 1.25f32,
+        effect: .None,
+        show: .None,
+        last_verts: 0u32,
+        last_indices: 0u32,
+    }
+}
+
+pub fn LiveParticleRig.is_loaded(rig: LiveParticleRig) -> bool {
+    rig.effect.is_some() && rig.show.is_some()
+}
+
+/// Loads a cooked `UParticleSystem` `.uasset` relative to `content_root` and spawns it at
+/// `(world_x, world_y, world_z)` in OpenARK meters Y-up space.
+pub fn LiveParticleRig.load_cooked(
+    mut rig: LiveParticleRig,
+    content_root: str,
+    rel_uasset: str,
+    world_x: f32,
+    world_y: f32,
+    world_z: f32,
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    origin_ue_z: f32,
+    eye: ParticleVec,
+) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(content_root, rel_uasset)
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { return false } }
+    let kinds = ParticleKinds.read()
+    let seed = 0x51a7f3u32
+    let eff = try { ParticleEffect.read(kinds, raw.view_of(), mut seed)? } catch { Ue4Error { .. } => { return false } }
+    let inv_s = if rig.world_scale > 0.00001f32 { 1.0f32 / rig.world_scale } else { 100.0f32 }
+    let stand = ParticleStand {
+        turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 },
+        at: ParticleVec {
+            x: origin_ue_x + world_x * inv_s,
+            y: origin_ue_y + world_z * inv_s,
+            z: origin_ue_z + world_y * inv_s,
+        },
+        size: particle_vec(1.0f32, 1.0f32, 1.0f32),
+    }
+    let show = ParticleShow.start(eff, stand, seed, seed ^ 0x9e37u32, PARTICLE_DETAIL_HIGH, 2i32)
+    show.run_ahead(eff, eye)
+    rig.effect = .Some(move eff)
+    rig.show = .Some(move show)
+    true
+}
+
+/// Advances the live particle simulation by `dt` seconds, packs its `Sprites`/`Trails`
+/// batches into 80-byte `dxbc_vbo` geometry, and uploads them to `rig.slot`.
+pub fn LiveParticleRig.tick_and_upload(
+    mut rig: LiveParticleRig,
+    dt: f32,
+    cam: Camera,
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    origin_ue_z: f32,
+) -> bool needs { WgpuFfi, ArkWgpuHost } {
+    let .Some(eff) = std.mem.replace(mut rig.effect, .None) else { return false }
+    let .Some(show) = std.mem.replace(mut rig.show, .None) else {
+        rig.effect = .Some(move eff)
+        return false
+    }
+    let pv = particle_view_from_camera(cam, origin_ue_x, origin_ue_y, origin_ue_z, rig.world_scale)
+    show.tick(eff, dt, pv.eye)
+    let drawing = show.draw(eff, pv)
+    let mesh = fx_pack_particle_drawing(drawing, cam, rig.world_scale, true)
+    rig.last_verts = mesh.vertex_count
+    rig.last_indices = mesh.index_count
+    let uploaded = fx_upload_to_slot(rig.slot, mesh, rig.opacity, rig.emissive_boost)
+    rig.effect = .Some(move eff)
+    rig.show = .Some(move show)
+    uploaded
+}
