@@ -389,3 +389,26 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f32.abs(rx - 20.0f32) < 1.0e-4f32 && std.f32.abs(ry - 20.0f32) < 1.0e-4f32 && std.f32.abs(rr - 90.0f32) < 1.0e-4f32 && std.f32.abs(rb - 70.0f32) < 1.0e-4f32 && !remp && tw == 256u32 && th == 128u32 && ch > 0u64 && !wrapped)
     assert(umg_rhi_window_draw_cycle())
 }
+
+test "LiveCameraShake triggers, decays, offsets camera, and settles cleanly to rest" {
+    let base = Camera.look_at(
+        math.Vec3.new(0.0f32, 2.0f32, 10.0f32),
+        math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
+        1920u32, 1080u32, 0.82f32, 1000.0f32,
+    )
+    let shake = LiveCameraShake.idle()
+    let (s0, moved0) = shake.apply_to_camera(base)
+    assert(!moved0 && camera_views_equal(base, s0))
+    // Weapon recoil / heavy landing shake
+    shake.trigger(0.18f32, 0.04f32, 0.30f32, 22.0f32)
+    shake.step(0.05f32)
+    let (s1, moved1) = shake.apply_to_camera(base)
+    assert(moved1 && !camera_views_equal(base, s1))
+    // Stronger overlapping explosion overrides amplitude
+    shake.trigger(0.45f32, 0.10f32, 0.40f32, 16.0f32)
+    assert(camera_shake_loc_magnitude(shake.loc_amp_x, shake.loc_amp_y, shake.loc_amp_z) > 0.45f32)
+    // Decay past end returns exact base camera
+    shake.step(0.50f32)
+    let (s2, moved2) = shake.apply_to_camera(base)
+    assert(!moved2 && camera_views_equal(base, s2))
+}

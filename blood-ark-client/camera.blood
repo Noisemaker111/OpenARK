@@ -2097,6 +2097,104 @@ pub fn material_usage_flags(domain: u8, morph: bool, spline: bool, static_lit: b
     )
 }
 
+/// Live camera shake controller driven by lifted `ShooterGame.exe` `UCameraShake` oscillation magnitudes
+/// and `FMinimalViewInfo::Equals` change detection (weapon recoil, damage hits, landings, dino stomps).
+/// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
+@derive(Copy, Eq, Show)
+pub struct LiveCameraShake {
+    pub loc_amp_x: f32 = 0.0f32
+    pub loc_amp_y: f32 = 0.0f32
+    pub loc_amp_z: f32 = 0.0f32
+    pub rot_amp_pitch: f32 = 0.0f32
+    pub rot_amp_yaw: f32 = 0.0f32
+    pub rot_amp_roll: f32 = 0.0f32
+    pub duration_s: f32 = 0.0f32
+    pub time_left_s: f32 = 0.0f32
+    pub freq_hz: f32 = 18.0f32
+    pub phase_rad: f32 = 0.0f32
+}
+
+/// Returns an idle `LiveCameraShake`.
+@budget(max_heap_allocs: 0)
+pub fn LiveCameraShake.idle() -> LiveCameraShake {
+    LiveCameraShake {}
+}
+
+/// Triggers or blends in a stronger shake (weapon fire, damage, heavy landing, explosion/stomp).
+@budget(max_heap_allocs: 0)
+pub fn LiveCameraShake.trigger(
+    mut s: LiveCameraShake,
+    loc_amp: f32,
+    rot_amp_rad: f32,
+    duration_s: f32,
+    freq_hz: f32,
+) {
+    if duration_s <= 0.0f32 { return }
+    let cur_loc = camera_shake_loc_magnitude(s.loc_amp_x, s.loc_amp_y, s.loc_amp_z)
+    let cur_rot = camera_shake_rot_magnitude(s.rot_amp_pitch, s.rot_amp_yaw, s.rot_amp_roll)
+    let cur_env = if s.duration_s > 0.0f32 { s.time_left_s / s.duration_s } else { 0.0f32 }
+    if loc_amp >= cur_loc * cur_env {
+        s.loc_amp_x = loc_amp * 0.65f32
+        s.loc_amp_y = loc_amp
+        s.loc_amp_z = loc_amp * 0.45f32
+    }
+    if rot_amp_rad >= cur_rot * cur_env {
+        s.rot_amp_pitch = rot_amp_rad
+        s.rot_amp_yaw = rot_amp_rad * 0.55f32
+        s.rot_amp_roll = rot_amp_rad * 0.35f32
+    }
+    if s.time_left_s < duration_s {
+        s.duration_s = duration_s
+        s.time_left_s = duration_s
+    }
+    if freq_hz > 0.1f32 { s.freq_hz = freq_hz }
+}
+
+/// Advances the camera shake timer and oscillation phase by `dt` seconds.
+@budget(max_heap_allocs: 0)
+pub fn LiveCameraShake.step(mut s: LiveCameraShake, dt: f32) {
+    if s.time_left_s <= 0.0f32 || dt <= 0.0f32 { return }
+    s.time_left_s -= dt
+    s.phase_rad += dt * s.freq_hz * 6.2831853f32
+    if s.time_left_s <= 0.0f32 {
+        s.time_left_s = 0.0f32
+        s.loc_amp_x = 0.0f32; s.loc_amp_y = 0.0f32; s.loc_amp_z = 0.0f32
+        s.rot_amp_pitch = 0.0f32; s.rot_amp_yaw = 0.0f32; s.rot_amp_roll = 0.0f32
+    }
+}
+
+/// Returns `(active, loc_offset, fov_delta)` and produces the shaken `Camera` using lifted magnitudes.
+@budget(max_heap_allocs: 0)
+pub fn LiveCameraShake.apply_to_camera(s: LiveCameraShake, cam: Camera) -> (Camera, bool) {
+    let (loc_mag, rot_mag) = camera_shake_magnitudes(
+        s.loc_amp_x, s.loc_amp_y, s.loc_amp_z,
+        s.rot_amp_pitch, s.rot_amp_yaw, s.rot_amp_roll,
+    )
+    if s.time_left_s <= 0.0f32 || s.duration_s <= 0.0f32 || (loc_mag <= 1.0e-5f32 && rot_mag <= 1.0e-5f32) {
+        return (cam, false)
+    }
+    let env = std.f32.clamp(s.time_left_s / s.duration_s, 0.0f32, 1.0f32)
+    let w = env * env
+    let ox = std.f32.sin(s.phase_rad) * s.loc_amp_x * w
+    let oy = std.f32.cos(s.phase_rad * 1.37f32) * s.loc_amp_y * w
+    let oz = std.f32.sin(s.phase_rad * 0.83f32) * s.loc_amp_z * w
+    let kick_pitch = std.f32.sin(s.phase_rad * 1.13f32) * s.rot_amp_pitch * w
+    let kick_yaw = std.f32.cos(s.phase_rad * 0.91f32) * s.rot_amp_yaw * w
+    let shaken = Camera {
+        position: math.Vec3.new(cam.position.x + ox, cam.position.y + oy, cam.position.z + oz),
+        target: math.Vec3.new(cam.target.x + ox + kick_yaw, cam.target.y + oy + kick_pitch, cam.target.z + oz),
+        aspect: cam.aspect,
+        fov_y_rad: cam.fov_y_rad,
+        z_near: cam.z_near,
+        z_far: cam.z_far,
+    }
+    let changed = !camera_views_equal(cam, shaken) || !camera_view_info_equals(
+        cam.position.x, cam.position.y, cam.position.z, cam.fov_y_rad,
+        shaken.position.x, shaken.position.y, shaken.position.z, shaken.fov_y_rad,
+    )
+    (shaken, changed)
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
