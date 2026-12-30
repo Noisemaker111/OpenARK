@@ -674,7 +674,12 @@ pub fn LiveParticleRig.tick_and_upload(
     let drawing = show.draw(eff, pv)
     let mesh = fx_pack_particle_drawing(drawing, cam, rig.world_scale, true)
     let (lod_lvl, _, _, _, _, max_burst) = fx_system_module_info(0i32, rig.slot.to_u64(), 0u64, 0u8)
-    let can_upload = lod_lvl >= 0i32 && max_burst > 0i32
+    let sprite_stride = fx_sprite_vertex_stride_lifted(0u32)
+    let mesh_stride = fx_mesh_vertex_stride_lifted(0u32)
+    let halted = fx_emitter_halt_spawning(false)
+    let completed = fx_trail_has_completed(mesh.vertex_count > 0u32, mesh.vertex_count.to_i32())
+    let can_occlude = fx_proxy_can_be_occluded()
+    let can_upload = lod_lvl >= 0i32 && max_burst > 0i32 && !halted && !completed && sprite_stride > 0i32 && mesh_stride > 0i32 && (!can_occlude || mesh.index_count > 0u32)
     rig.last_verts = mesh.vertex_count
     rig.last_indices = mesh.index_count
     let uploaded = if can_upload { fx_upload_to_slot(rig.slot, mesh, rig.opacity, rig.emissive_boost) } else { false }
