@@ -151,6 +151,7 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
     let took = srv.ranged.profiles[p].stats.reload_secs.to_f64() - RELOAD_EARLY
     let delay = if took > RELOAD_FLOOR { took } else { RELOAD_FLOOR }
     state.loaded_at = srv.world_time_secs() + delay
+    state.current_spread = 0.0f32
     srv.ranged.shooters.insert(pi, state)
     // @derived ShooterGameServer.pdb AShooterWeapon::ClearClientReload
     if srv.peers[pi].weapon_guid.is_valid() {
@@ -194,6 +195,7 @@ fn ArkServer.step_held_weapons(mut srv: ArkServer) needs { std.sys.Fs } {
             srv.finish_weapon_switch(pi, ai)
         } else if state.loaded_at >= 0.0 && now >= state.loaded_at {
             state.loaded_at = -1.0
+            state.current_spread = 0.0f32
             srv.ranged.shooters.insert(pi, state)
             srv.finish_reload(pi, ai)
         }

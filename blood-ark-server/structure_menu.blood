@@ -50,8 +50,11 @@ fn ArkServer.pick_structure_option(mut srv: ArkServer, pi: u64, ai: u64, si: u64
     if looks == 0i32 || look < -1i32 || look >= looks { return false }
     if first_look(s, look) != look { return true }
     if look >= 0i32 && s.list("Variants")[look.to_u64()].field("bUseBPAllowSwitchToVariant").as_flag() {
-        srv.not_1to1("look-asks-blueprint:${srv.structure_package(srv.structures.structures[si].kind)}", "its Blueprint decides whether it may wear this look and is not asked, so it may not")
-        return true
+        let allowed = match srv.tell_structure_of(si, .Some((pi, ai)), "", "BPAllowSwitchToVariant", [.Int(look)]) {
+            .Some(v) => v.as_bool()
+            .None => false
+        }
+        if !allowed { return true }
     }
     srv.wear_look(si, look)
     true
