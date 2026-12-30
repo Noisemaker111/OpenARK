@@ -548,12 +548,15 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
             let er = ms.emissive_r * ms.emissive_boost
             let eg = ms.emissive_g * ms.emissive_boost
             let eb = ms.emissive_b * ms.emissive_boost
+            let op = if ms.alpha_cutoff > 0.01f32 { ms.alpha_cutoff } else { 1.0f32 }
+            let (pass_kind, dir_lit, ref_bias) = classify_material_pass(0u8, 0u8, 0u8, op < 0.999f32, op)
             let (_, _, _) = material_resource_extras(0u8, false, ms.emissive_boost)
-            let (_, is_rough, _, _, _, _, _, inject_lpv, _) = material_render_feature_flags(false, rough >= 0.99f32, false, false, true, true, false, ms.emissive_boost > 0.001f32, true)
+            let (_, is_rough, _, _, _, _, _, inject_lpv, _) = material_render_feature_flags(ref_bias > 0.0f32, rough >= 0.99f32, pass_kind >= 2u8, false, true, true, false, ms.emissive_boost > 0.001f32, true)
             let (_, _, _, _, is_nonmetal, _) = material_shader_pin_flags(true, false, false, 0u8, spec > 0.5f32)
-            let (use_decal, _, _, static_lit, _, _, _, _) = material_usage_flags(0u8, false, false, true, false, false, true, false)
+            let (use_decal, _, _, static_lit, _, _, _, _) = material_usage_flags(if pass_kind == 1u8 { 1u8 } else { 0u8 }, false, false, true, false, false, true, false)
             if inject_lpv && !linear_color_is_almost_black(er, eg, eb) {
-                c3[0u64] = er; c3[1u64] = eg; c3[2u64] = eb
+                let scale = if dir_lit > 0.0f32 { dir_lit } else { 1.0f32 }
+                c3[0u64] = er * scale; c3[1u64] = eg * scale; c3[2u64] = eb * scale
             }
             if is_rough { rough = 1.0f32 }
             if is_nonmetal && spec > 0.5f32 && static_lit && !use_decal { spec = 0.5f32 }
@@ -571,6 +574,29 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
         r.meshes[idx].dxbc_bg = WgpuFfi.create_bg(opq_bgl, g.view_of())
     }
     r.meshes[idx].mat_dirty = false
+}
+
+/// Classifies a material into opaque (`0`), deferred decal (`1`), full-scene translucent (`2`),
+/// or standard translucent (`3`) pass routing via lifted `ShooterGame.exe` `FMaterialResource`.
+/// @derived ShooterGame.exe FMaterialResource::AllowFullTransPath
+@budget(max_heap_allocs: 0)
+pub fn classify_material_pass(
+    domain: u8,
+    decal_mode: u8,
+    trans_mode: u8,
+    allow_full_trans: bool,
+    opacity: f32,
+) -> (u8, f32, f32) {
+    let (full_path, _, _, _, ref_bias, _) = material_resource_pipeline(allow_full_trans, decal_mode, 1i32, domain, 0.0f32, 0u8)
+    let (dir_lit, _, _, _, _, _, _) = material_resource_translucency(1.0f32, trans_mode, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    let (_, mdm, t_ref_bias, _, t_dir_lit, _, _, _, _) = material_translucency_and_domain_props(domain, decal_mode, 0u8, trans_mode, ref_bias, dir_lit, 1.0f32, 1.0f32, 0.0f32)
+    let (id_a, _, _, _) = material_resource_id(1u32, domain.to_u32(), decal_mode.to_u32(), trans_mode.to_u32())
+    if id_a == 0u32 { return (0u8, 1.0f32, 0.0f32) }
+    if mdm == 1i32 { return (1u8, t_dir_lit, t_ref_bias) }
+    if opacity < 0.999f32 {
+        return (if full_path { 2u8 } else { 3u8 }, t_dir_lit, t_ref_bias)
+    }
+    (0u8, t_dir_lit, t_ref_bias)
 }
 
 /// Initializes WebGPU device, default textures/samplers, shadow/LUT textures, post-PS shaders, UMG, and render targets.

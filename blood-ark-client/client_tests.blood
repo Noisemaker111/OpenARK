@@ -412,3 +412,14 @@ test "LiveCameraShake triggers, decays, offsets camera, and settles cleanly to r
     let (s2, moved2) = shake.apply_to_camera(base)
     assert(!moved2 && camera_views_equal(base, s2))
 }
+
+test "classify_material_pass routes opaque, deferred decal, and translucent passes via lifted FMaterialResource" {
+    let (p_op, d_op, _) = classify_material_pass(0u8, 0u8, 0u8, false, 1.0f32)
+    assert(p_op == 0u8 && std.f32.abs(d_op - 1.0f32) < 1.0e-4f32)
+    let (p_dec, _, _) = classify_material_pass(1u8, 2u8, 0u8, false, 1.0f32)
+    assert(p_dec == 1u8)
+    let (p_full, _, _) = classify_material_pass(0u8, 0u8, 3u8, true, 0.5f32)
+    assert(p_full == 2u8)
+    let (p_std, _, _) = classify_material_pass(0u8, 0u8, 3u8, false, 0.5f32)
+    assert(p_std == 3u8)
+}
