@@ -774,6 +774,7 @@ pub fn reconcile_survivor_from_adjust(
         let (sx, sy, sz, _) = movement_stop_active(surv.vx, surv.vy, surv.vz)
         surv.vx = sx; surv.vy = sy; surv.vz = sz
         let _ = movement_valid_perch_radius(surv.radius * 100.0f32, 1.0f32, 0.0f32)
+        let _ = movement_base_and_verify_ts(0u64, 0.0f32, 0.016f32)
     } else {
         surv.x += dx * 0.45f32
         surv.y += dy * 0.45f32
