@@ -1876,6 +1876,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         gpu_passes_rebuild_bgs(mut gpu_passes)
         let flyer_ctrl = MountedFlyerController.from_pose(compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time))
         flyer_ctrl.mounted = cfg.mount_flyer && mounted_argent_opt.is_some()
+        let ground_mount_ctrl = MountedGroundDinoController.new(surv.x, surv.y, surv.z, surv.yaw_rad, 6.0f32, 12.0f32, 5.0f32)
+        let ground_mount_active = false
         let poll_buf = Vec.filled(40u64, 0u8)
         let cur_w = cfg.width
         let cur_h = cfg.height
@@ -1948,6 +1950,18 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 if umg_hud.hud_state.craft_queue.queued == 0u32 {
                     let f_spd = std.f32.sqrt(flyer_ctrl.vx * flyer_ctrl.vx + flyer_ctrl.vz * flyer_ctrl.vz)
                     umg_hud.hud_state.craft_banner = format_mount_hud_banner(flyer_ctrl.airborne, flyer_ctrl.stamina, f_spd, flyer_ctrl.y - terrain.sea_y_m)
+                    inv_ui_dirty = true
+                }
+                if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
+            } else if ground_mount_active {
+                let gm_atk = ground_mount_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
+                surv.x = ground_mount_ctrl.x; surv.y = ground_mount_ctrl.y; surv.z = ground_mount_ctrl.z
+                surv.yaw_rad = ground_mount_ctrl.yaw_rad
+                surv.stats.stamina = ground_mount_ctrl.stamina
+                if gm_atk { cam_shake.trigger(0.08f32, 0.03f32, 0.14f32, 18.0f32) }
+                if umg_hud.hud_state.craft_queue.queued == 0u32 {
+                    let gm_spd = std.f32.sqrt(ground_mount_ctrl.vx * ground_mount_ctrl.vx + ground_mount_ctrl.vz * ground_mount_ctrl.vz)
+                    umg_hud.hud_state.craft_banner = format_mount_hud_banner(false, ground_mount_ctrl.stamina, gm_spd, ground_mount_ctrl.y - terrain.sea_y_m)
                     inv_ui_dirty = true
                 }
                 if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
@@ -2064,6 +2078,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         last_move_rpc_t = sim_t
                         let (mx, my, mz, mvx, mvy, mvz, myaw, mpitch, mmode, mflags) = if flyer_ctrl.mounted {
                             (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.vx, flyer_ctrl.vy, flyer_ctrl.vz, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad, if flyer_ctrl.airborne { 5u8 } else { 1u8 }, 0u8)
+                        } else if ground_mount_active {
+                            (ground_mount_ctrl.x, ground_mount_ctrl.y, ground_mount_ctrl.z, ground_mount_ctrl.vx, ground_mount_ctrl.vy, ground_mount_ctrl.vz, ground_mount_ctrl.yaw_rad, surv.pitch_rad, if ground_mount_ctrl.swimming { 3u8 } else if !ground_mount_ctrl.grounded { 2u8 } else { 1u8 }, 0u8)
                         } else {
                             let md = if surv.swimming { 3u8 } else if !surv.grounded { 2u8 } else { 1u8 }
                             let fl = movement_compressed_flags((pst.key_mask & WIN_KEY_UP) != 0u32, surv.stance == 1u8, surv.stance == 2u8)
@@ -2239,6 +2255,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
 
             let base_cam = if flyer_ctrl.mounted {
                 Camera.mounted_flyer(math.Vec3.new(flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z), flyer_ctrl.yaw_rad, cur_w, cur_h)
+            } else if ground_mount_active {
+                Camera.mounted_flyer(math.Vec3.new(ground_mount_ctrl.x, ground_mount_ctrl.y + 1.4f32, ground_mount_ctrl.z), ground_mount_ctrl.yaw_rad, cur_w, cur_h)
             } else if cfg.fly_camera || cfg.aerial_cam {
                 fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
             } else if pause_menu.tpv_zoom_m > 0.25f32 { tpv_survivor_camera(surv, terrain, pause_menu.tpv_zoom_m, cur_w, cur_h, pause_menu.fov_y) } else {
