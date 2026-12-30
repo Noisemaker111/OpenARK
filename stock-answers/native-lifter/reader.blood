@@ -67,7 +67,7 @@ pub fn SymReader.new() -> SymReader {
         gengine_rva: 0u64
         gworld_rva: 0u64
         insns_executed: 0u64
-        max_insns: 120000u64
+        max_insns: 24000u64
     }
 }
 
@@ -911,7 +911,7 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
         s.store_bytes(mut r.arena, r.allocs, arr_sym, lin.offset, val)?
         return
     }
-    fail .NotPlain { reason: "writes computed pointer" }
+    fail .NotPlain { reason: "writes computed pointer (h=${holders.len()}, r=${rest_terms.len()})" }
 }
 
 /// Executes one decoded x86-64 instruction on `s` (mirrors `Reader.step` + `Reader.vector`).
@@ -2085,6 +2085,20 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, reg_c)
         return true
     }
+    if cname.starts_with("GetPrivateStaticClassBody<") && cname.ends_with(">") {
+        let cb = std.bytes.of_str(cname)
+        let cls_name = std.text.from_utf8_slice(cb.view_of()[26u64..cb.len() - 1u64]) catch { _ => "UObject" }
+        let reg_c = r.arena.registered(REG_CLASS, cls_name)
+        s.set_reg(mut r.arena, REG_RAX, reg_c)
+        return true
+    }
+    if cname == "AActor::GetNetDriver" || cname == "UWorld::GetNetDriver" {
+        let nsym = r.arena.intern_sym("net_driver")
+        if !r.base_kinds.contains(nsym) { r.base_kinds.insert(nsym, "UNetDriver") }
+        let np = r.arena.ptr_sym(nsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, np)
+        return true
+    }
     if cname.ends_with("::GetWorld") || cname.ends_with("::K2_GetWorld") {
         let wsym = r.arena.intern_sym("world")
         if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
@@ -2121,6 +2135,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "IOnlineSubsystem::Get"
         || cname == "FBodyInstance::UpdateInstanceSimulatePhysics"
         || cname == "FBodyInstance::GetAllShapes"
+        || cname == "FBodyInstance::TermBody"
         || cname == "USkeletalMeshComponent::PutAllRigidBodiesToSleep"
         || cname == "USceneComponent::SetVisibility"
         || cname == "APlayerCameraManager::AssignViewTarget"

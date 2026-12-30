@@ -135,6 +135,7 @@ pub struct ExprArena {
     intern: Map<NodeKey, u32>
     cat_cache: Map<Vec<u32>, u32>
     linear_cache: Map<u32, LinearForm>
+    no_cache: Map<u32, u32>
     pub syms: Vec<str>
     sym_map: Map<str, u32>
     pub sym_stack: u32
@@ -233,6 +234,7 @@ pub fn ExprArena.new() -> ExprArena {
         intern: Map.new<NodeKey, u32>()
         cat_cache: Map.new<Vec<u32>, u32>()
         linear_cache: Map.new<u32, LinearForm>()
+        no_cache: Map.new<u32, u32>()
         syms: Vec.with_capacity<str>(64u64)
         sym_map: Map.new<str, u32>()
         sym_stack: 0u32
@@ -956,7 +958,10 @@ pub fn ExprArena.ite(mut ea: ExprArena, c: u32, a_in: u32, b_in: u32) -> u32 {
 }
 
 pub fn ExprArena.no(mut ea: ExprArena, c: u32) -> u32 {
-    match ea.nodes[c.to_u64()].op.clone() {
+    if ea.no_cache.lookup(c) is .Some(cached) {
+        return cached
+    }
+    let res = match ea.nodes[c.to_u64()].op.clone() {
         .Const { lo, .. } => ea.const_u64(if lo != 0u64 { 0u64 } else { 1u64 }, 1u32)
         .Unary { op: uop, a } => {
             if uop == UOP_NOT { a } else { ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c }) }
@@ -968,13 +973,18 @@ pub fn ExprArena.no(mut ea: ExprArena, c: u32) -> u32 {
                 if a_not || b_not {
                     let na = ea.no(a)
                     let nb = ea.no(b)
-                    return if bop == BOP_BOTH { ea.either(na, nb) } else { ea.both(na, nb) }
+                    if bop == BOP_BOTH { ea.either(na, nb) } else { ea.both(na, nb) }
+                } else {
+                    ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c })
                 }
+            } else {
+                ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c })
             }
-            ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c })
         }
         _ => ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c })
     }
+    ea.no_cache.insert(c, res)
+    res
 }
 
 fn ExprArena.bound_of(ea: ExprArena, p: u32, signed: bool) -> Option<Bound> {
