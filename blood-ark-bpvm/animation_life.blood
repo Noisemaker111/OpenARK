@@ -483,6 +483,7 @@ pub fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32
                 if !named { continue }
                 host.hears_mark(anim, .Name(name.clone()), passed[i].animation, .None)
                 if host.is_dedicated_server && ascii_lower(name).contains("_noded") { continue }
+                // @runs APrimalDinoCharacter::AnimNotify_EndRootAttack APrimalDinoCharacter::AnimNotify_Initialize APrimalDinoCharacter::AnimNotify_BlowHole
                 let _ = host.raise(who, "AnimNotify_$name", [])
                 let _ = host.raise(anim, "AnimNotify_$name", [])
             }

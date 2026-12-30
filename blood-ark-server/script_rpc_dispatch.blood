@@ -59,10 +59,10 @@ pub fn rep_args_to_bpvm(args: Vec<RepPropValue>) -> Vec<blood_ark_bpvm.Value> {
 /// @runs APrimalDinoCharacter::Server_ScaledJump APrimalDinoCharacter::Server_SetControlRot APrimalDinoCharacter::Server_SetImpendingLand APrimalDinoCharacter::Server_SetParachuteInput APrimalDinoCharacter::Server_SetSkiffFlight
 /// @runs APrimalDinoCharacter::Server_SetWantsToSwitchStance APrimalDinoCharacter::Server_StartSkiffLanding APrimalDinoCharacter::Server_SyncAim APrimalDinoCharacter::Server_SyncHasValidPounceTarget APrimalDinoCharacter::Server_SyncMovementInputs
 /// @runs APrimalDinoCharacter::Server_TailWeb APrimalDinoCharacter::Server_ToggleTallModeState APrimalDinoCharacter::Server_ToggleTurret APrimalDinoCharacter::Server_WebShootybang APrimalDinoCharacter::Server_WebShootybang_BioGrapple
-/// @runs APrimalDinoCharacter::Server_WebShootybang_One APrimalStingerShip::ServerDispatchLandFX AShooterWeapon::ServerTugCable AShooterWeapon_Melee::Server_SetCanoeWantsToBeach AShooterWeapon_Projectile::ServerNotifySetArcDisplay
+/// @runs APrimalDinoCharacter::Server_WebShootybang_One APrimalDinoCharacter::SERVER_GrabAttackSpawnVines APrimalDinoCharacter::SERVER_SetScoutTargeting APrimalStingerShip::ServerDispatchLandFX AShooterWeapon::ServerTugCable AShooterWeapon_Melee::Server_SetCanoeWantsToBeach AShooterWeapon_Projectile::ServerNotifySetArcDisplay
 /// @runs mods APrimalDinoCharacter::ServerDinosStopAndHold
 pub fn ArkServer.dispatch_blueprint_server_rpc(mut srv: ArkServer, actor_idx: u64, fn_name: str, args: Vec<RepPropValue>) -> bool {
-    if !fn_name.starts_with("Server") && !fn_name.starts_with("SRV_") { return false }
+    if !fn_name.starts_with("Server") && !fn_name.starts_with("SRV_") && !fn_name.starts_with("SERVER_") { return false }
     let key = srv.script_key(actor_idx)
     let .Some(body_idx) = srv.creature_scripts.by_key.lookup(key) else { return false }
     let object = srv.creature_scripts.bodies[body_idx].object

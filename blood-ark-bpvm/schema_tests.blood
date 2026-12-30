@@ -76,3 +76,31 @@ test "data-driven plain_natives table keeps is_plain_native and call_plain_nativ
     let _ = host.memory.try_set_property(dino, "RiderSocketName", .Name("SaddleSocket"))
     assert call_plain_native(mut host, dino, "bpgetridersocket", []) == .Some(.Some(.Name("SaddleSocket")))
 }
+
+test "macro move 2 missing native thunks are supported and update real fields" {
+    assert is_supported_thunk(.None, "SetMissionData_Bool")
+    assert is_supported_thunk(.None, "GetMissionData_Int")
+    assert is_supported_thunk(.None, "SaveProfile")
+    assert is_supported_thunk(.None, "ServerRequestItems")
+    assert is_supported_thunk(.None, "UpdateCachedFuelInfo")
+    assert is_supported_thunk(.None, "RefreshStructurePlacement")
+    assert is_supported_thunk(.None, "LoadSkyTextureIndexArray")
+    assert is_supported_thunk(.None, "CacheFirstFoundShipFuel")
+    assert is_supported_thunk(.None, "SpawnElementNodePostProcess")
+    assert is_supported_thunk(.None, "NetSpawnDinoEmitter")
+
+    let host = ArkNativeHost.new()
+    let obj = host.memory.spawn_object("TestObj", "Object")
+    assert call_plain_native(mut host, obj, "saveprofile", []) == .Some(.None)
+    assert host.held_flag(obj, "bProfileSaved")
+    assert call_plain_native(mut host, obj, "setastemporary", []) == .Some(.None)
+    assert host.held_flag(obj, "bIsTemporary")
+
+    let sky = host.memory.spawn_object("TestSky", "SkyBoxLoader")
+    assert call_plain_native(mut host, sky, "setfogovertimeindices", [.Int(3i32)]) == .Some(.None)
+    assert host.held(sky, "FogOverTimeIndex") == .Int(3i32)
+
+    let light = host.memory.spawn_object("TestLight", "Light")
+    assert call_plain_native(mut host, light, "setbrightness", [.Float(4.5f32)]) == .Some(.None)
+    assert host.held(light, "Brightness") == .Float(4.5f32)
+}
