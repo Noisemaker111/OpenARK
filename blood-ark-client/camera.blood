@@ -1579,7 +1579,9 @@ priv fn ortho_rh_zo(left: f32, right: f32, bottom: f32, top: f32, near: f32, far
 /// of `cam` so 2048x2048 PCF shadows cover foreground dinos, ruins, palms, and cliffs crisply.
 @budget(max_heap_allocs: 0)
 pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: f32) -> math.Mat4 {
-    let half = if half_extent_in > 4.0f32 { half_extent_in } else { 36.0f32 }
+    let ism_rad = ism_single_instance_largest_radius(half_extent_in)
+    let hism_ok = hism_allow_threaded_dynamic_get(true) && hism_has_subprimitive_occlusion(1i32)
+    let half = if hism_ok && ism_rad > 4.0f32 { ism_rad } else { 36.0f32 }
     let sun = sun_dir_in.normalize_or_zero()
     let dir = if sun.x * sun.x + sun.y * sun.y + sun.z * sun.z > 1.0e-5f32 {
         sun
