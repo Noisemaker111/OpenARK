@@ -332,4 +332,63 @@ test "lifted network channel, dormancy, socket, server, and ping functions match
     assert net_driver_is_server(0u64) && !net_driver_is_server(1u64)
     let (p8, exact) = net_recalculate_avg_ping(2u8, 80u16, 2u8, 120u16)
     assert p8 == 12u8 && std.f32.abs(exact - 50.0f32) < 1.0e-3f32
+    assert net_conn_driver(42u64) == 42u64
+    assert net_conn_is_ready(0i32, 0i64) == 1i32 && net_conn_is_ready(10i32, 0i64) == 0i32
+    assert net_engine_version_compatible()
+    assert config_file_ops_disabled(true) && !config_file_ops_disabled(false)
+    assert archive_has_extra_data(1u64, 2u64) && !archive_has_extra_data(1u64, 1u64)
+    assert archive_dummy_write_pos(10i64, 24i64) == 34i64
+    assert dynamic_mesh_pool_bucket(128u32) == 1u32 && dynamic_mesh_pool_bucket(256u32) == 2u32
+}
+
+/// Reads net connection driver pointer via lifted `ShooterGame.exe` `UNetConnection::GetDriver`.
+/// @derived ShooterGame.exe UNetConnection::GetDriver
+@budget(max_heap_allocs: 0)
+pub fn net_conn_driver(driver_ptr: u64) -> u64 {
+    blood_ark_functions.UNetConnection { driver: driver_ptr }.get_driver()
+}
+
+/// Checks send-buffer readiness via lifted `ShooterGame.exe` `UNetConnection::IsNetReady`.
+/// @derived ShooterGame.exe UNetConnection::IsNetReady
+@budget(max_heap_allocs: 0)
+pub fn net_conn_is_ready(queued_bytes: i32, send_buffer_bits: i64) -> i32 {
+    let c = blood_ark_functions.UNetConnection { queued_bytes, send_buffer_num: send_buffer_bits }
+    c.is_net_ready(false)
+}
+
+/// Checks engine version compatibility via lifted `ShooterGame.exe` `FEngineVersion::IsCompatibleWith`.
+/// @derived ShooterGame.exe FEngineVersion::IsCompatibleWith
+@budget(max_heap_allocs: 0)
+pub fn net_engine_version_compatible() -> bool {
+    blood_ark_functions.FEngineVersion {}.is_compatible_with(blood_ark_functions.FEngineVersion {})
+}
+
+/// Queries INI file-operation disable state via lifted `ShooterGame.exe` `FConfigCacheIni::AreFileOperationsDisabled`.
+/// @derived ShooterGame.exe FConfigCacheIni::AreFileOperationsDisabled
+@budget(max_heap_allocs: 0)
+pub fn config_file_ops_disabled(disabled: bool) -> bool {
+    blood_ark_functions.FConfigCacheIni { b_are_file_operations_disabled: disabled }.are_file_operations_disabled()
+}
+
+/// Checks whether an archive has extra data archives via lifted `ShooterGame.exe` `FArchive::HasExtraDataArchives`.
+/// @derived ShooterGame.exe FArchive::HasExtraDataArchives
+@budget(max_heap_allocs: 0)
+pub fn archive_has_extra_data(first: u64, last: u64) -> bool {
+    blood_ark_functions.FArchive { extra_data_archives_myfirst: first, extra_data_archives_mylast: last }.has_extra_data_archives()
+}
+
+/// Advances dummy writer archive position via lifted `ShooterGame.exe` `FArchiveFileWriterDummy::Serialize`.
+/// @derived ShooterGame.exe FArchiveFileWriterDummy::Serialize
+@budget(max_heap_allocs: 0)
+pub fn archive_dummy_write_pos(pos: i64, len: i64) -> i64 {
+    let w = blood_ark_functions.FArchiveFileWriterDummy { pos }
+    w.serialize(0u64, len)
+    w.pos
+}
+
+/// Computes dynamic mesh pool bucket index via lifted `ShooterGame.exe` `FGlobalDynamicMeshPoolPolicy::GetPoolBucketIndex`.
+/// @derived ShooterGame.exe FGlobalDynamicMeshPoolPolicy::GetPoolBucketIndex
+@budget(max_heap_allocs: 0)
+pub fn dynamic_mesh_pool_bucket(size: u32) -> u32 {
+    blood_ark_functions.FGlobalDynamicMeshPoolPolicy {}.get_pool_bucket_index(size)
 }
