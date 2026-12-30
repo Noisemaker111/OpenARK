@@ -463,8 +463,16 @@ class Calls:
         if (not ops or ops[-1].address + ops[-1].size != address + length
                 or ops[-1].mnemonic != "ret" or ops[-1].op_str not in ("", "0")):
             return False
-        if len(ops) == 1 or (len(ops) == 2 and ops[0].mnemonic == "xor" and ops[0].op_str == "eax, eax"):
+        if len(ops) == 1 or (len(ops) == 2 and ops[0].mnemonic == "xor" and ops[0].op_str in ("eax, eax", "al, al")):
             self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
+            return True
+        if (len(ops) == 5
+                and ops[0].mnemonic == "xor" and ops[0].op_str == "eax, eax"
+                and ops[1].mnemonic == "mov" and ops[1].op_str == "qword ptr [rcx], rax"
+                and ops[2].mnemonic == "mov" and ops[2].op_str == "qword ptr [rcx + 8], rax"
+                and ops[3].mnemonic == "mov" and ops[3].op_str == "rax, rcx"):
+            arg = self.frame.describe("void *", self.a.arg(0))
+            self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "(" + arg + ")")
             return True
         if len(ops) != 2 or ops[0].mnemonic != "mov":
             return False

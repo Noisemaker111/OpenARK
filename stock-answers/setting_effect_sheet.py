@@ -696,6 +696,6 @@ if __name__ == "__main__":
     if args.refresh_reason:
         refresh_reason(args.refresh_reason, args.links, args.members, only=args.method)
     else:
-        allowed_fields = prod_fields() if (args.from_prod and not args.method) else None
+        allowed_fields = prod_fields() if args.from_prod else None
         only = args.method if args.method else (sorted({m for m, _ in allowed_fields}) if allowed_fields is not None else None)
         record(args.links, args.members, args.new, only=only, allowed_fields=allowed_fields)

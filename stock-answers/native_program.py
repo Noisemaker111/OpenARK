@@ -121,10 +121,31 @@ def signature(text):
     # A constructor or destructor has no return type. Do not parse its access
     # specifier as a type, or put a hidden result pointer before its arguments.
     text = re.sub(r"^((?:public|private|protected): (?:virtual )?)__cdecl ", r"\1void __cdecl ", text)
-    m = re.fullmatch(r"(?:(?:public|private|protected): )?(static |virtual )?(.+?) __cdecl [^(]+\((.*)\)(?: const)?", text)
-    if not m or "[thunk]" in text or "..." in text or "(" in m[3]:
+    if "[thunk]" in text or "..." in text:
         raise Unanswered("no plain x64 signature")
-    return Signature(": " in text and m[1] != "static ", clean(m[2]), tuple(arguments(m[3])) if m[3] != "void" else ())
+    # Split off the trailing parameter list `(params)[ const]` without letting
+    # function-pointer template arguments inside `<...>` break the method name.
+    stripped = text[:-6] if text.endswith(" const") else text
+    if not stripped.endswith(")"):
+        raise Unanswered("no plain x64 signature")
+    depth, open_at = 0, -1
+    for i in range(len(stripped) - 1, -1, -1):
+        c = stripped[i]
+        if c == ")":
+            depth += 1
+        elif c == "(":
+            depth -= 1
+            if depth == 0:
+                open_at = i
+                break
+    if open_at < 0:
+        raise Unanswered("no plain x64 signature")
+    params_text = stripped[open_at + 1:-1]
+    head = stripped[:open_at]
+    m = re.fullmatch(r"(?:(?:public|private|protected): )?(static |virtual )?(.+?) __cdecl .+", head)
+    if not m or "(" in params_text:
+        raise Unanswered("no plain x64 signature")
+    return Signature(": " in text and m[1] != "static ", clean(m[2]), tuple(arguments(params_text)) if params_text != "void" else ())
 
 
 def graph(ark):

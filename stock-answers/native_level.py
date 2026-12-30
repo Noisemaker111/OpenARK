@@ -4,7 +4,7 @@ import struct
 import ark_image as image
 from ark_image import BASE, Unanswered
 from iced_x86 import Decoder, Mnemonic, OpKind, MemorySizeExt
-from engine_calls import COUNTER_SAMPLE, class_of, construct, register, weak
+from engine_calls import COUNTER_SAMPLE, class_of, construct, name_bytes, register, weak
 from stock_archive import clear_allocations
 from world import first_actor, make_level, make_timers, set_world_time
 
@@ -36,6 +36,11 @@ class Level:
         # This world is running. It is neither loading a save nor writing a package.
         for flag in ("GWorldIsLoadingSaveGame", "GWorldIsSaveGame", "GIsSavingPackage"):
             a.set_global(flag, bytes(1))
+        # Initialize UE4's static Blueprint event FName globals (`SHOOTERGAME_<Event>`).
+        for sym, places in a.by_name.items():
+            if sym.startswith("SHOOTERGAME_") and not sym.endswith("$initializer$"):
+                if any(kind == "data" and sz == 8 and m.endswith("@@3VFName@@A") for _, sz, kind, m in places):
+                    a.set_global(sym, name_bytes(a, sym.removeprefix("SHOOTERGAME_")))
         # There is only the recorded game thread in the offline world.
         for name in ("GRenderingThread", "GRHIThread", "GSlateLoadingThreadId", "GIsThreadedRendering", "GIsRenderingThreadSuspended"):
             sizes = {n for _, n, kind, _ in a.by_name.get(name, ()) if kind == "data" and n}
@@ -49,6 +54,7 @@ class Level:
             register(a, obj)
         for field, value in (("PersistentLevel", level), ("CurrentLevel", level),
                              ("ObjectFlags", 0), ("Outer", 0), ("NetDriver", 0),
+                             ("Name", name_bytes(a, "World")),
                              ("WorldType", a.layouts.enum("EWorldType::Type")["Game"])):
             a.set(world, "UWorld", field, value)
         a.set(world, "UWorld", "StreamingLevels", bytes(a.layouts.field("UWorld", "StreamingLevels")[1]))

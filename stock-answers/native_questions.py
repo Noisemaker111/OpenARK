@@ -479,7 +479,7 @@ class Ask:
         if array := re.fullmatch(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)", kind):
             base = array[1]
             n = self.size(base)
-            if not n or len(data) > 512 or len(data) % n:
+            if not n or len(data) > 2048 or len(data) % n:
                 raise Unanswered("array type " + kind)
             return "[" + ",".join(self.aggregate(base, data[i:i+n]) for i in range(0,len(data),n)) + "]"
         if kind.startswith("TSharedRef<") and not any(data[:8]):
