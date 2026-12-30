@@ -1884,6 +1884,42 @@ pub fn material_resource_extras(decal_resp: u8, allow_dev: bool, backscatter: f3
     (mr.get_material_decal_response(mat), mr.get_allow_development_shader_compile(mat), mr.get_translucent_backscattering_exponent(mat))
 }
 
+/// Reads interactive foliage impulse direction and rotation axis-angle via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FInteractiveFoliageSceneProxy::GetFoliageParameters
+@budget(max_heap_allocs: 0)
+pub fn foliage_proxy_parameters(ix: f32, iy: f32, iz: f32, rx: f32, ry: f32, rz: f32, rw: f32) -> (math.Vec3, f32, f32, f32, f32) {
+    let proxy = blood_ark_functions.FInteractiveFoliageSceneProxy {
+        foliage_impluse_direction_x: ix,
+        foliage_impluse_direction_y: iy,
+        foliage_impluse_direction_z: iz,
+        foliage_normalized_rotation_axis_and_angle_x: rx,
+        foliage_normalized_rotation_axis_and_angle_y: ry,
+        foliage_normalized_rotation_axis_and_angle_z: rz,
+        foliage_normalized_rotation_axis_and_angle_w: rw,
+    }
+    let imp = blood_ark_functions.FVector {}
+    let rot = blood_ark_functions.FVector4 {}
+    proxy.get_foliage_parameters(mut imp, mut rot)
+    (math.Vec3.new(imp.x, imp.y, imp.z), rot.x, rot.y, rot.z, rot.w)
+}
+
+/// Computes light scissor rect from a scene view via lifted `ShooterGame.exe` `FLightSceneProxy::GetScissorRect`.
+/// @derived ShooterGame.exe FLightSceneProxy::GetScissorRect
+@budget(max_heap_allocs: 0)
+pub fn light_scissor_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
+    let sr = blood_ark_functions.FIntRect {}
+    let sv = blood_ark_functions.FSceneView { view_rect_min_x: min_x, view_rect_min_y: min_y, view_rect_max_x: max_x, view_rect_max_y: max_y }
+    let _ = blood_ark_functions.FLightSceneProxy {}.get_scissor_rect(mut sr, sv)
+    (sr.min_x, sr.min_y, sr.max_x, sr.max_y)
+}
+
+/// Checks whether a primitive is queued for distance-field removal via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FDistanceFieldSceneData::HasPendingRemovePrimitive
+pub fn df_scene_has_pending_remove(queued_prim: u64, target_prim: u64) -> bool {
+    let ops: Vec<blood_ark_functions.FPrimitiveRemoveInfo> = [blood_ark_functions.FPrimitiveRemoveInfo { primitive: queued_prim }]
+    blood_ark_functions.FDistanceFieldSceneData { pending_remove_operations_count: 1i32, pending_remove_operations: ops }.has_pending_remove_primitive(target_prim)
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

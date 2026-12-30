@@ -348,4 +348,9 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f64.abs(tk - 12.5f64) < 1.0e-6f64 && rd && bl == 3i16 && mh == 256u32 && ft == 93u64)
     let (mdr, mdev, mbs) = material_resource_extras(2u8, true, 16.0f32)
     assert(mdr == 2u32 && mdev && std.f32.abs(mbs - 16.0f32) < 1.0e-4f32)
+    let (fimp, frx, fry, frz, frw) = foliage_proxy_parameters(1.0f32, 2.0f32, 3.0f32, 0.0f32, 1.0f32, 0.0f32, 0.5f32)
+    assert(std.f32.abs(fimp.y - 2.0f32) < 1.0e-4f32 && std.f32.abs(fry - 1.0f32) < 1.0e-4f32 && std.f32.abs(frw - 0.5f32) < 1.0e-4f32 && std.f32.abs(frx) < 1.0e-4f32 && std.f32.abs(frz) < 1.0e-4f32)
+    let (ls0, ls1, ls2, ls3) = light_scissor_rect(0i32, 0i32, 1920i32, 1080i32)
+    assert(ls0 == 0i32 && ls1 == 0i32 && ls2 == 1920i32 && ls3 == 1080i32)
+    assert(df_scene_has_pending_remove(42u64, 42u64) && !df_scene_has_pending_remove(42u64, 99u64))
 }

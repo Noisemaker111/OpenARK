@@ -1030,7 +1030,10 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r => gpu_umg_set_panel_bg_textures(mut r.umg, w0, h0, r0, w1, h1, r1, w2, h2, r2, time_sec, r.lin_samp) }
     }
     fn umg_add_batch(tex_slot: u32, verts: [u8], indices: [u8], index_count: u32) -> i32 {
-        state.with { mut r => gpu_umg_add_batch_clipped(mut r.umg, tex_slot, 0u32, 0u32, 0u32, r.targets.width, r.targets.height, verts, indices, index_count) }
+        state.with { mut r =>
+            let (sx0, sy0, sx1, sy1) = light_scissor_rect(0i32, 0i32, r.targets.width.to_i32(), r.targets.height.to_i32())
+            gpu_umg_add_batch_clipped(mut r.umg, tex_slot, 0u32, sx0.to_u32(), sy0.to_u32(), (sx1 - sx0).to_u32(), (sy1 - sy0).to_u32(), verts, indices, index_count)
+        }
     }
     fn umg_add_batch_clipped(tex_slot: u32, shader_kind: u32, cx: u32, cy: u32, cw: u32, ch: u32, verts: [u8], indices: [u8], ic: u32) -> i32 {
         state.with { mut r => gpu_umg_add_batch_clipped(mut r.umg, tex_slot, shader_kind, cx, cy, cw, ch, verts, indices, ic) }
