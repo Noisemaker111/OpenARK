@@ -281,6 +281,8 @@ def packages_in(lines):
             pkg = c[1].split(".")[0]
             if pkg.startswith("/Game/"):
                 pkgs.add(pkg)
+        elif c[0] == "line" and len(c) >= 2:
+            pkgs.update(p for p in c[1].split("|") if p.startswith("/Game/"))
     return pkgs
 
 

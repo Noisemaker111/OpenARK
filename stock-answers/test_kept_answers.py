@@ -184,6 +184,18 @@ class KeptAnswersTest(unittest.TestCase):
         idx_rows = ka.rows(self.dir / "index.tsv")
         self.assertEqual({(r[1], r[4]) for r in idx_rows}, {("ReceiveBeginPlay", "ask1"), ("LayEgg", "ask2")})
 
+    def test_packages_in_includes_line_row_chain(self):
+        lines = [
+            "line\t/Game/A/Child|/Game/A/Parent|UParentNative\n",
+            "line\t/Game/B/Only|UNative\n",
+            "line\tUNativeOnly\n",
+            "makes\t/Game/C/Made|/Game/C/Also\n",
+        ]
+        self.assertEqual(
+            ka.packages_in(lines),
+            {"/Game/A/Child", "/Game/A/Parent", "/Game/B/Only", "/Game/C/Made", "/Game/C/Also"},
+        )
+
     def test_reach_modes(self):
         v = self.dir / "last.tsv"
         v.write_text("/Game/A\tF\texact\t1\t1\t1\t\t\n", encoding="utf-8")
