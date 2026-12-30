@@ -1671,15 +1671,18 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     // light_vp (directional shadow ortho view-proj)
     write_mat4_le(mut out, 192u64, light_vp)
     // sun_color (rgb) + shadow_strength (a)
+    let dyn_sh = light_should_per_object_shadow_dynamic(true, false)
+    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(sky.shadow_strength > 0.0f32 && dyn_sh, sky.shadow_strength, cam.z_far)
     write_f32_le(mut out, 256u64, sky.sun_r)
     write_f32_le(mut out, 260u64, sky.sun_g)
     write_f32_le(mut out, 264u64, sky.sun_b)
-    write_f32_le(mut out, 268u64, sky.shadow_strength)
+    write_f32_le(mut out, 268u64, if occ_on { occ_dark } else { 0.0f32 })
     // atmo_params (time_of_day_hr, mie_strength, rayleigh_strength, ambient_scale)
+    let amb_mult = directional_light_ambient_shadow_mult(sky.ambient_scale)
     write_f32_le(mut out, 272u64, sky.time_of_day_hours)
     write_f32_le(mut out, 276u64, sky.mie_strength)
     write_f32_le(mut out, 280u64, sky.rayleigh_strength)
-    write_f32_le(mut out, 284u64, sky.ambient_scale)
+    write_f32_le(mut out, 284u64, amb_mult)
     // water_params (sea_y_m, underwater_factor, caustic_strength, fire_light_count)
     let uw = compute_underwater_factor(cam.position.y, fx.sea_y_m)
     write_f32_le(mut out, 288u64, fx.sea_y_m)
@@ -1909,8 +1912,8 @@ pub fn foliage_proxy_parameters(ix: f32, iy: f32, iz: f32, rx: f32, ry: f32, rz:
 pub fn light_scissor_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
     let sr = blood_ark_functions.FIntRect {}
     let sv = blood_ark_functions.FSceneView { view_rect_min_x: min_x, view_rect_min_y: min_y, view_rect_max_x: max_x, view_rect_max_y: max_y }
-    let _ = blood_ark_functions.FLightSceneProxy {}.get_scissor_rect(mut sr, sv)
-    (sr.min_x, sr.min_y, sr.max_x, sr.max_y)
+    let clipped = blood_ark_functions.FLightSceneProxy {}.get_scissor_rect(mut sr, sv)
+    if clipped { (sr.min_x, sr.min_y, sr.max_x, sr.max_y) } else { (min_x, min_y, max_x, max_y) }
 }
 
 /// Checks whether a primitive is queued for distance-field removal via lifted `ShooterGame.exe`.
