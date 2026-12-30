@@ -1608,7 +1608,9 @@ pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: 
     let light_view = math.Mat4.look_at_rh(light_eye, focus, up)
 
     // Texel-snap light-space X/Y origin to eliminate shadow shimmer when moving the camera
-    let texel = (2.0f32 * half) / 2048.0f32
+    let (s_min, s_max) = box_build_aabb(focus, math.Vec3.new(half, half, half))
+    let (mat_sv, _) = matrix_scale_and_extract(1.0f32, 1.0f32, 1.0f32)
+    let texel = ((s_max.x - s_min.x) * mat_sv.x) / 2048.0f32
     let f_ls = light_view.mul_vec4(math.Vec4.new(focus.x, focus.y, focus.z, 1.0f32))
     let snap_x = std.f32.floor(f_ls.x / texel) * texel - f_ls.x
     let snap_y = std.f32.floor(f_ls.y / texel) * texel - f_ls.y
