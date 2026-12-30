@@ -307,4 +307,48 @@ test "dino taming progress, saddle indicator, and cooked armor/saddle icons reso
         ReplicatedInventoryItem { item_id1: 4u32, item_id2: 0u32, archetype_guid: 0u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItemArmor_MetalHelmet_C" },
     ]
     assert equipped_armor_tier_from_inventory(backpack.view_of()) == 2u8
+    assert std.f32.abs(sotf_notification_interval(4.5f32) - 4.5f32) < 1.0e-4f32
+    assert sotf_notification_active(true) && !sotf_notification_active(false)
+    assert sotf_victory_notification_queued(2u8) && !sotf_victory_notification_queued(0u8)
+    assert mission_type_is_active(1u8) && !mission_type_is_active(0u8)
+    let (wcat, hptr, pptr) = player_controller_ui_handles(11u64, 22u64, 33u64)
+    assert wcat == -1i32 && hptr == 11u64 && pptr == 22u64
+    let (_, _, sptr) = player_controller_ui_handles(11u64, 0u64, 33u64)
+    assert sptr == 33u64
+}
+
+/// Reads notification display interval via lifted `ShooterGame.exe` `ASOTFNotification::GetDefaultDisplayInterval`.
+/// @derived ShooterGame.exe ASOTFNotification::GetDefaultDisplayInterval
+@budget(max_heap_allocs: 0)
+pub fn sotf_notification_interval(interval: f32) -> f32 {
+    blood_ark_functions.ASOTFNotification { default_notification_interval: interval }.get_default_display_interval(0u8)
+}
+
+/// Checks notification active state via lifted `ShooterGame.exe` `ASOTFNotification::IsNotificationActive`.
+/// @derived ShooterGame.exe ASOTFNotification::IsNotificationActive
+@budget(max_heap_allocs: 0)
+pub fn sotf_notification_active(active: bool) -> bool {
+    blood_ark_functions.ASOTFNotification { current_notification_b_is_active: active }.is_notification_active()
+}
+
+/// Checks queued victory notification via lifted `ShooterGame.exe` `ASOTFNotification::IsAnyVictoryNotificationInQueue`.
+/// @derived ShooterGame.exe ASOTFNotification::IsAnyVictoryNotificationInQueue
+pub fn sotf_victory_notification_queued(notif_type: u8) -> bool {
+    let q: Vec<blood_ark_functions.FSOTFNotificationInfo> = [blood_ark_functions.FSOTFNotificationInfo { type_: notif_type }]
+    blood_ark_functions.ASOTFNotification { notifications_queue_count: 1i32, notifications_queue: q }.is_any_victory_notification_in_queue()
+}
+
+/// Checks whether a mission is active via lifted `ShooterGame.exe` `AMissionType::IsActive`.
+/// @derived ShooterGame.exe AMissionType::IsActive
+@budget(max_heap_allocs: 0)
+pub fn mission_type_is_active(state: u8) -> bool {
+    blood_ark_functions.AMissionType { mission_state: state }.is_active()
+}
+
+/// Queries wheel category, HUD pointer, and pawn-or-spectator via lifted `ShooterGame.exe` `APlayerController`.
+/// @derived ShooterGame.exe APlayerController::GetPawnOrSpectator
+@budget(max_heap_allocs: 0)
+pub fn player_controller_ui_handles(hud: u64, pawn: u64, spectator: u64) -> (i32, u64, u64) {
+    let pc = blood_ark_functions.APlayerController { my_hud: hud, pawn, spectator_pawn: spectator }
+    (pc.get_current_multi_use_wheel_category(), pc.get_hud(), pc.get_pawn_or_spectator())
 }

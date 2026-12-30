@@ -770,6 +770,11 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     let (sx, sy, sz) = actor_scale_3d(1.5f32, 2.0f32, 2.5f32)
     assert std.f32.abs(sx - 1.5f32) < 1.0e-4f32 && std.f32.abs(sy - 2.0f32) < 1.0e-4f32 && std.f32.abs(sz - 2.5f32) < 1.0e-4f32
     assert primal_char_biome_zone(77u64) == 77u64
+    let (bmin, bmax, balt) = bot_attack_ranges_and_alt_mesh(150.0f32, 420.0f32, true)
+    assert std.f32.abs(bmin - 150.0f32) < 1.0e-3f32 && std.f32.abs(bmax - 420.0f32) < 1.0e-3f32 && balt
+    assert std.f32.abs(ship_speed_for_gear(0u8, -50.0f32, 100.0f32, 200.0f32, 400.0f32) + 50.0f32) < 1.0e-3f32
+    assert std.f32.abs(ship_speed_for_gear(1u8, -50.0f32, 100.0f32, 200.0f32, 400.0f32)) < 1.0e-3f32
+    assert std.f32.abs(ship_speed_for_gear(4u8, -50.0f32, 100.0f32, 200.0f32, 400.0f32) - 400.0f32) < 1.0e-3f32
 }
 
 /// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
@@ -847,4 +852,33 @@ pub fn actor_scale_3d(sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
     }
     let v = a.get_actor_scale3_d(rc)
     (v.x, v.y, v.z)
+}
+
+/// Queries bot min/max attack range and alternate mesh state via lifted `ShooterGame.exe` `APrimalBotCharacter`.
+/// @derived ShooterGame.exe APrimalBotCharacter::GetMaxAttackRange
+pub fn bot_attack_ranges_and_alt_mesh(min_r: f32, max_r: f32, alt_mesh: bool) -> (f32, f32, bool) {
+    let infos: Vec<blood_ark_functions.FDinoAttackInfo> = [
+        blood_ark_functions.FDinoAttackInfo { min_attack_range: min_r, attack_range: max_r },
+    ]
+    let bot = blood_ark_functions.APrimalBotCharacter {
+        current_attack_index: 255u8,
+        last_attack_index: 255u8,
+        attack_infos_count: 1i32,
+        attack_infos_: infos,
+        b_is_using_alternate_mesh: alt_mesh,
+    }
+    (bot.get_min_attack_range(), bot.get_max_attack_range(), bot.is_using_alternate_skel_mesh())
+}
+
+/// Queries ship speed for the active gear via lifted `ShooterGame.exe` `APrimalShip::GetCurrentSpeedForGear`.
+/// @derived ShooterGame.exe APrimalShip::GetCurrentSpeedForGear
+@budget(max_heap_allocs: 0)
+pub fn ship_speed_for_gear(gear: u8, rev: f32, slow: f32, half: f32, full: f32) -> f32 {
+    blood_ark_functions.APrimalShip {
+        current_gear: gear,
+        ship_movement_speed_reversed: rev,
+        ship_movement_speed_slow: slow,
+        ship_movement_speed_half: half,
+        ship_movement_speed_full: full,
+    }.get_current_speed_for_gear()
 }
