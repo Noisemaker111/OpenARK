@@ -92,7 +92,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	SpawnTentacle	exact	72	72	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	StartVulnerableStateAfterDelay	exact	22	22	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	StopTentaShock	exact	44	44	6		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	SummonElementProjectiles	differs	51	51	9	handed to EqualEqual_ByteByte	SpawnElementBubble:1394 argument 1: ARK 2, ours Value.Name { 0: E_ElementBubbleTargetTypes::NewEnumerator1 }
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	SummonElementProjectiles	differs	51	51	9	Multiply_FloatFloat	SpawnElementBubble:2006: ARK f453b8000, ours Value.Float { 0: 1800.0 }
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	TentaShock	exact	142	142	15		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	TestBoss	exact	131	131	10		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	TimedPlayRoarAnim	exact	9	9	5		
@@ -3881,7 +3881,7 @@
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Point Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Spot Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	UserConstructionScript	differs	72	72	5	GetTransform	UserConstructionScript:1614: Rotation.at X ours is Value.Float { 0: -0.87252694 }; ARK (Transform Rotation=(Quat X=f3f5f5dee,Y=fbe64de59,Z=fbed77a87,W=fbddcc935),Translation=(Vector X=f44960000,Y=fc5548000,Z=f440c0000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: -0.87252694, y: 0.22350441, z: 0.4208565, w: 0.1078055 }, translation: Vec3 { x: 1200.0, y: -3400.0, z: 560.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
-/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	partly	67	91	11	Subtract_IntInt: more steps than are followed	
+/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	exact	91	91	16		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_383_ComponentEndOverlapSignature__DelegateSignature	partly	18	30	4	Conv_IntToString: more steps than are followed	
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	CheckHelmet	exact	67	67	12		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	ConstructionProcess	unasked	0	71	0	Convert To Base: more steps than are followed	
@@ -3920,13 +3920,13 @@
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Multi_DeathUpdateParticles	exact	14	14	4		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Multi_UpdateDamage	exact	14	14	5		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	OnDied_Event	exact	25	25	5		
-/Game/EndGame/Dinos/Drone/EndDrone_Character_BP	ReceiveBeginPlay	differs	29	37	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Drone/EndDrone_Character_BP	ReceiveBeginPlay	partly	29	37	3	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Update Turn Anims And Rate	exact	50	50	7		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Update Visual Roll and Pitch	exact	38	38	4		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	UpdateAccel	exact	11	11	4		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	UpdateDamageEffect	exact	8	8	2		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned	BP_OnSetDeath	exact	8	8	1		
-/Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned	ReceiveBeginPlay	differs	17	23	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned	ReceiveBeginPlay	partly	17	23	1	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/EndGame/Dinos/Drone/ProjEndDrone	UserConstructionScript	exact	3	3	1		
 /Game/EndGame/Dinos/Endboss/AI/EndBoss_HasReachedDestination	IsBossStuck	exact	35	35	5		
 /Game/EndGame/Dinos/Endboss/AI/EndBoss_HasReachedDestination	ReceiveActivation	exact	3	3	3		
@@ -3959,7 +3959,7 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBossSetDissolvePercent	exact	23	23	6		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBoss_GetDifficultyColor	exact	32	32	5		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	FindMinionSpawnLoc	exact	61	61	7		
-/Game/EndGame/Dinos/Endboss/EndBoss_Character	FireBeamAroundCircle	differs	46	56	1	MakeRotFromX	ExecuteUbergraph_EndBoss_Character:4066: at Pitch ours is Value.Float { 0: 68.87528 }; ARK (Rotator Pitch=f4289c024,Yaw=f42340001,Roll=f35e52ee0), ours Value.Rotator { 0: Rotator { pitch: 68.87528, yaw: 45.000004, roll: 1.7075473e-6 } }
+/Game/EndGame/Dinos/Endboss/EndBoss_Character	FireBeamAroundCircle	differs	41	56	1	MakeRotFromX	ExecuteUbergraph_EndBoss_Character:4066: at Pitch ours is Value.Float { 0: 68.87528 }; ARK (Rotator Pitch=f4289c024,Yaw=f42340001,Roll=f35e52ee0), ours Value.Rotator { 0: Rotator { pitch: 68.87528, yaw: 45.000004, roll: 1.7075473e-6 } }
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	FireBeamNum	differs	82	82	1	MakeRotFromX	ExecuteUbergraph_EndBoss_Character:4066: at Pitch ours is Value.Float { 0: 68.87528 }; ARK (Rotator Pitch=f4289c024,Yaw=f42340001,Roll=f35e52ee0), ours Value.Rotator { 0: Rotator { pitch: 68.87528, yaw: 45.000004, roll: 1.7075473e-6 } }
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	ForceImpulsePrimalCharacter	exact	14	14	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	GetRandomGroundPoint	exact	14	14	4		
@@ -4018,20 +4018,20 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam_PreFire	UserConstructionScript	exact	7	7	2		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	BPAdjustDamage	exact	12	12	4		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	OnDied_Event	exact	13	13	4		
-/Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	ReceiveBeginPlay	differs	32	45	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	ReceiveBeginPlay	partly	32	45	5	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	ReceiveTick	exact	11	11	4		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	StartPulse	exact	14	14	5		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	StartRipple	exact	33	33	7		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	BPAdjustDamage	exact	12	12	4		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	BlueprintAnimNotifyCustomEvent	exact	15	15	4		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	OnDied_Event	exact	13	13	4		
-/Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	ReceiveBeginPlay	differs	32	45	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	ReceiveBeginPlay	partly	32	45	5	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	StartPulse	exact	14	14	5		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	StartRipple	exact	33	33	7		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	UserConstructionScript	exact	7	7	2		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	BPAdjustDamage	exact	12	12	4		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	OnDied_Event	exact	13	13	4		
-/Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	ReceiveBeginPlay	differs	32	45	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	ReceiveBeginPlay	partly	32	45	5	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	StartPulse	exact	17	17	6		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	StartRipple	exact	33	33	7		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/ProjSpiderAcid_EndSpider	UserConstructionScript	exact	3	3	1		
@@ -4049,7 +4049,7 @@
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	Multi_UpdateDamageEffects	exact	14	14	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	OnDied_Event	exact	29	29	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	OnRep_IsRolled	exact	9	9	3		
-/Game/EndGame/Dinos/Tank/EndTank_Character_BP	ReceiveBeginPlay	exact	84	84	10		
+/Game/EndGame/Dinos/Tank/EndTank_Character_BP	ReceiveBeginPlay	differs	84	84	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.1168 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.1168 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.522682 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.971954 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	RollUp	exact	22	22	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	SetRolledSettings	exact	57	57	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	SetUnrolledSettings	exact	62	62	5		
@@ -4057,7 +4057,7 @@
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	UpdateDamageFX	exact	8	8	2		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	UpdateNoTargetRollState	exact	15	15	2		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned	BP_OnSetDeath	exact	8	8	1		
-/Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned	ReceiveBeginPlay	differs	17	23	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned	ReceiveBeginPlay	partly	17	23	1	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/EndGame/Dinos/Tank/Tank_AnimBP		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName_DynamicAnimOverride	GroundBones
 /Game/EndGame/Effects/Blueprints/BP_AscensionLightRig	BndEvt__TargetMatinee_K2Node_ComponentBoundEvent_25_ActorMatineeUpdated__DelegateSignature	exact	15	15	4		
 /Game/EndGame/Effects/Blueprints/BP_AscensionLightRig	UserConstructionScript	exact	12	12	4		
@@ -4465,7 +4465,7 @@
 /Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPContainerActivated	exact	5	5	1		
 /Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPContainerDeactivated	exact	3	3	1		
 /Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPGetFuelConsumptionMultiplier	exact	9	9	1		
-/Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPGetMultiUseEntries	exact	300	300	13		
+/Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPGetMultiUseEntries	differs	300	300	6	AllowToggleActivation	BPGetMultiUseEntries: ARK runs BPCanBeActivatedByPlayer, ours goes to 980
 /Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPHitEffect	exact	15	15	5		
 /Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPImpactEffect	exact	25	25	5		
 /Game/Extinction/CoreBlueprints/HordeCrates/StorageBox_HordeShield	BPOverrideAllowStructureAccess	exact	18	18	5		
@@ -7757,7 +7757,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ScaledJump	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetDesiredTurnIndex	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetRepAimRot	exact	15	15	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	5		
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ToggleTurret	exact	64	64	11		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_UpdateSliding	differs	43	43	5	a step without a call	UpdateMovementVars:921: ARK f461c4000, ours Value.None
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SetCameraTurretVisibility	exact	6	6	3		
@@ -8264,7 +8264,7 @@
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	GetSpawnLocsForMinions	exact	55	55	4		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	LaunchBlizzardProjs	exact	145	145	12		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	LimitIK	exact	16	16	5		
-/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	MakeIceRockBear	exact	70	70	6		
+/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	MakeIceRockBear	partly	62	70	4	Array_Get: still going when its time was up	
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Multi_ShrinkAttachedMeshComps	exact	21	21	6		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Multi_SpawnEmitters	exact	50	50	9		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	OnRep_bBlizzardActive	exact	25	25	7		
@@ -8313,7 +8313,7 @@
 /Game/Fjordur/Items/Mjolnir/PrimalItem_WeaponTekSword_Mjolnir	BPPreventWeaponEquip	exact	28	28	1		
 /Game/Genesis/CoreAI/DK_BogSpider_IsStuckToWall	ReceiveConditionCheck	exact	17	17	5		
 /Game/Genesis/CoreAI/Decorator_IsAtMissionPathDestination	ReceiveConditionCheck	exact	24	24	6		
-/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	6		
+/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	5		
 /Game/Genesis/CoreAI/Service_MissionFollowPath	ReceiveTick	exact	56	56	10		
 /Game/Genesis/CoreAI/Service_MissionFollowPath_EelBoss	ReceiveTick	exact	71	71	11		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	BPOverrideCharacterNewFallVelocity	exact	9	9	4		
@@ -8625,7 +8625,7 @@
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Kill All Occupants	exact	63	63	6		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	ReceiveBeginPlay	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Teleport Back to Home	exact	65	65	5		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	83	123	11	Array_Length: still going when its time was up	
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	70	123	7	Array_Get: still going when its time was up	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Awaiting Set Of Initial Spawn Intro Anim Timer	exact	3	3	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPAnimNotifyCustomEvent	partly	14	18	4	AsyncLoadAssetFromPath: read of global LastLoadRequest, which nothing set, by TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation+0x14	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPClientDoMultiUse	partly	137	260	23	SaveSettings: read of an address, which nothing filled, by FConfigCacheIni::Flush+0x99	
@@ -8729,8 +8729,8 @@
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play HLNA Initial Spawn Anim	exact	6	6	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play HLNA Respawn Anim	exact	6	6	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play Post Scan Reaction	exact	21	21	6		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play Scan Reactions	differs	37	37	5	Greater_FloatFloat	ExecuteUbergraph_Buff_Companion_HLNA:5575: ARK T, ours Value.Bool { 0: false }
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play Scanning SFX and VFX	differs	31	31	1	Greater_FloatFloat	ExecuteUbergraph_Buff_Companion_HLNA:5575: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play Scan Reactions	exact	37	37	6		
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play Scanning SFX and VFX	exact	31	31	6		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play World Reaction	exact	117	117	15		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Play movement sound	exact	59	59	10		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	PlayJustAboutToTeleportReaction	exact	5	5	1		
@@ -8810,7 +8810,7 @@
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	is fixing glitch	exact	22	22	8		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	is player on mission and cant teleport	exact	34	34	9		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	is player tpv and hlna is in the way	partly	17	54	6	GetCameraStyle: access of 0x4b8 by AController::IsInState	
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	keep looping scans	differs	39	39	7	Greater_FloatFloat	ExecuteUbergraph_Buff_Companion_HLNA:5575: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	keep looping scans	exact	39	39	8		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	move hlna to focused target for tooltip	exact	38	38	6		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	notify player that they cannot teleport rafts	exact	14	14	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	notify players that they exceed final boss tame count	exact	17	17	1		
@@ -8828,7 +8828,7 @@
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	spawn mass teleport vfx	exact	5	5	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	spawn post mass teleport vfx	exact	3	3	4		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	start boss battle	exact	199	199	21		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	start looping scans	differs	36	36	1	Greater_FloatFloat	ExecuteUbergraph_Buff_Companion_HLNA:5575: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	start looping scans	exact	36	36	4		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	start mission and set reverse teleports	exact	81	81	10		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	stop looping scans	exact	30	30	6		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	try play attacked opponent reaction	exact	26	26	8		
@@ -10170,7 +10170,7 @@
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerLeftRightInputDuringSequentialJump	exact	37	37	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestJumpOffWallWithAnticipation	exact	38	38	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestSequentialJump	exact	23	23	5		
-/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	6		
+/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetLastTimeReleaseJumpWhileFalling	exact	36	36	5		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceAnticipationIdle	exact	22	22	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceTarget	exact	22	22	4		
@@ -11491,7 +11491,7 @@
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	IsMissionComplete	exact	44	44	10		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	OnMissionPhaseEnded	exact	99	99	10		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	OnMissionPhaseStarted	exact	86	86	13		
-/Game/Genesis/Missions/Hunt/MissionType_Hunt	OnThrottledServerTick	exact	223	223	22		
+/Game/Genesis/Missions/Hunt/MissionType_Hunt	OnThrottledServerTick	exact	223	223	23		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	ReceiveBeginPlay	exact	18	18	1		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	ReceiveDestroyed	exact	5	5	1		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	RestartUsingFallbackSeed	exact	39	39	7		
@@ -11968,7 +11968,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnPrepPhaseStarted	exact	40	40	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnReadyToSpawn_Event	exact	16	16	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnRep_MainBossCharacter	exact	8	8	1		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	7		
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseStarted	exact	33	33	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnThrottledServerTick	exact	91	91	16		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	PlayCompanionReactionForAllPlayers	exact	8	8	3		
@@ -12101,7 +12101,7 @@
 /Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	AdjustTargetDetectSphereRadius	exact	17	17	4		
 /Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPApplyPinCode	differs	47	47	12	AddToValidatedByPinCodePlayerControllers	BPApplyPinCode:725: ARK 0, ours Value.Int { 0: -1 }
 /Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPChangedActorTeam	exact	6	6	1		
-/Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPClientHandleNetExecCommand	missing	15	15	5	engine function ShowPinEntryUI	ours stopped after BPClientHandleNetExecCommand:197
+/Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPClientHandleNetExecCommand	exact	15	15	5		
 /Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPContainerActivated	exact	17	17	2		
 /Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPContainerDeactivated	exact	18	18	6		
 /Game/Genesis/Structures/TekAlarm/Structure_TekAlarm	BPGetMultiUseEntries	partly	2498	3194	1	Conv_LinearColorToColor: more steps than are followed	
@@ -12411,7 +12411,7 @@
 /Game/Genesis/Weapons/FishingNet/FishingNetHelperFunction	Update Rope	exact	17	17	6		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BPProjectileBounced	exact	25	25	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh2_K2Node_ComponentBoundEvent_313_ComponentBeginOverlapSignature__DelegateSignature	exact	22	22	5		
-/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	7		
+/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Check For Fish Incrementally	exact	19	19	7		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Launch a little faster initially	exact	11	11	2		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	ReceiveActorBeginOverlap	exact	57	57	7		
@@ -15267,7 +15267,7 @@
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	Start Gather VFX	exact	9	9	3		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	UserConstructionScript	exact	3	3	1		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	bind item added	exact	36	36	9		
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	create material on mining drill	differs	145	145	8	K2_GetScalarParameterValue	create material on mining drill:4320: ARK f3f000000, ours Value.Float { 0: 0.0 }
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	create material on mining drill	exact	145	145	9		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	set strider ref	exact	16	16	5		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	set strider ref on clients	exact	17	17	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStrider_Saddlebags	BPDeactivated	exact	24	24	5		
@@ -16297,7 +16297,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Buff_Mission_Modular_FinalBattle	Multi_StopCompanionReaction	exact	18	18	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Buff_Mission_Modular_FinalBattle	Server_UpdateHLNAScan	exact	23	23	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Buff_Mission_Modular_FinalBattle	StopCompanionReaction	exact	25	25	7		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Buff_Mission_Modular_FinalBattle	UpdateHLNAScan	differs	32	32	6	Greater_FloatFloat	ExecuteUbergraph_Buff_Companion_HLNA:5575: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Buff_Mission_Modular_FinalBattle	UpdateHLNAScan	exact	32	32	9		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Difficulties/Alpha/MissionModule_FinalBattleAlt_Alpha	HandleMissionDinoDied	partly	31	32	5	its own bIsDead is never true	
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Difficulties/Alpha/MissionType_FinalBattleImmersive_Alpha	BPOnMissionComplete	exact	14	14	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Exosuit_Character_BP_FinalFight	AllowPlayMontage	exact	10	10	2		
@@ -17006,7 +17006,7 @@
 /Game/Genesis2/Missions/ModularMission/Maze/MissionServerSidePoint_ModularMission_EscapeRoomText	SetTextRenderString	exact	11	11	1		
 /Game/Genesis2/Missions/ModularMission/Maze/MissionServerSidePoint_ModularMission_EscapeRoomText	StartPulseColors	exact	14	14	5		
 /Game/Genesis2/Missions/ModularMission/Maze/MissionServerSidePoint_ModularMission_EscapeRoomText	StopPulseColors	exact	19	19	4		
-/Game/Genesis2/Missions/ModularMission/Maze/MissionServerSidePoint_ModularMission_EscapeRoomText	UserConstructionScript	differs	13	13	1	handed to SetMaterial	UserConstructionScript:10 argument 2: ARK @asset /Engine/ArtTools/RenderToTexture/Materials/M_UnlitText_01.M_UnlitText_01;, ours Value.Object { 0: Option.None }
+/Game/Genesis2/Missions/ModularMission/Maze/MissionServerSidePoint_ModularMission_EscapeRoomText	UserConstructionScript	exact	13	13	2		
 /Game/Genesis2/Missions/ModularMission/Maze/MissionTrigger_ModularMission_EscapeRoomDoor	OnRep_bHasPassedThrough	exact	11	11	4		
 /Game/Genesis2/Missions/ModularMission/Maze/MissionTrigger_ModularMission_EscapeRoomDoor	OnRep_bIsLocked	exact	41	41	7		
 /Game/Genesis2/Missions/ModularMission/Maze/MissionTrigger_ModularMission_EscapeRoomDoor	SetDoorColorIndex	exact	18	18	5		
@@ -17305,7 +17305,7 @@
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base	MC_SetShowTimer	exact	19	19	4		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base	OnThrottledServerTick	exact	59	59	6		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Submodule_TeleportPlayers	HandleMissionModuleBegin	exact	92	92	10		
-/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	BndEvt__Collision_K2Node_ComponentBoundEvent_258_ComponentBeginOverlapSignature__DelegateSignature	exact	81	81	11		
+/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	BndEvt__Collision_K2Node_ComponentBoundEvent_258_ComponentBeginOverlapSignature__DelegateSignature	exact	81	81	12		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	MC_PlayVFXOnPickup	exact	27	27	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	ReceiveBeginPlay	exact	13	13	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	SetupVisuals	exact	76	76	8		
@@ -18500,7 +18500,7 @@
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveDestroyed	exact	38	38	5		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveTick	exact	50	50	8	GetCameraStyle: access of 0x4b8 by AController::IsInState	
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SecondaryAction	exact	15	15	1		
-/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	7		
+/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	6		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetAnimIsFiring	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetTPVFireAnim	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	StartReload	exact	25	25	4		
@@ -19478,7 +19478,7 @@
 /Game/Maps/Abyss/Aquatica	LoadRiftWeather	exact	19	19	4		
 /Game/Maps/Abyss/Aquatica	OnRep_bIsRaining	exact	5	5	3		
 /Game/Maps/Abyss/Aquatica	ReceiveBeginPlay	exact	57	57	8		
-/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	21		
+/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	20		
 /Game/Maps/Abyss/Aquatica	TrueskyVis	exact	44	44	4		
 /Game/Maps/Abyss/Aquatica	UnloadRiftWeather	exact	404	404	6		
 /Game/Maps/Abyss/BossArena_Angler	Ascend1	exact	9	9	1		
@@ -19671,8 +19671,8 @@
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	StartBoss	exact	12	12	4		
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	StartIntro	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/BossArena_Gorilla	ReceiveBeginPlay	exact	17	17	4		
-/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend1	partly	34	123	5	SetSkeletalMesh: read of asset SkeletalMesh'/Game/PrimalEarth/Human/Male/Human_Male_Gamma_FPV.Human_Male_Gamma_FPV'.0x100, which nothing filled, by USkeletalMeshComponent::SetSkeletalMesh+0x5a	
-/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend2	partly	34	123	5	SetSkeletalMesh: read of asset SkeletalMesh'/Game/PrimalEarth/Human/Male/Human_Male_Gamma_FPV.Human_Male_Gamma_FPV'.0x100, which nothing filled, by USkeletalMeshComponent::SetSkeletalMesh+0x5a	
+/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend1	differs	34	123	5	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_AscensionLevel:140: at R ours is Value.Float { 0: 0.34 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.34 } }, StructFieldEntry { name: G, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.388602 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend2	differs	34	123	5	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_AscensionLevel:140: at R ours is Value.Float { 0: 0.34 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.34 } }, StructFieldEntry { name: G, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.388602 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	BndEvt__MatineeActor_0_K2Node_ActorBoundEvent_2592_ActorMatineeUpdated__DelegateSignature	exact	24	24	1		
 /Game/Maps/TheIslandSubMaps/LandscapeSublevel	HideLandscape	exact	11	11	1	SetActorHiddenInGame: read of asset Landscape_0 (Landscape).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
 /Game/Maps/TheIslandSubMaps/LandscapeSublevel	ShowLandscape	exact	11	11	1	SetActorHiddenInGame: read of asset Landscape_0 (Landscape).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
@@ -22136,7 +22136,7 @@
 /Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPChangedActorTeam	exact	5	5	1		
 /Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPContainerActivated	exact	5	5	1		
 /Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPContainerDeactivated	exact	5	5	1		
-/Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPGetMultiUseEntries	differs	42	42	5	AllowToggleActivation	BPGetMultiUseEntries: ARK goes to 177, ours runs BPCanBeActivatedByPlayer
+/Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPGetMultiUseEntries	exact	42	42	6		
 /Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPIsAllowedToBuild	exact	7	7	4		
 /Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPPostSetStructureCollisionChannels	exact	5	5	3		
 /Game/Mods/StructuresPlusMod/Misc/GeneratorTek/BP_GeneratorTek	BPRefreshedStructureColors	exact	6	6	1		
@@ -24029,7 +24029,7 @@
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	CleanQtyItems	exact	90	90	11		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	DoInventoryClean	exact	28	28	3		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	DoInventoryCleanEvent	exact	11	11	1		
-/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	EventBuffTickClient_-_PullResources	missing	38	38	6	engine function SetAnchorsInViewport	ours stopped after AddWidgetToViewport:138
+/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	EventBuffTickClient_-_PullResources	missing	38	38	6	engine function SetAlignmentInViewport	ours stopped after AddWidgetToViewport:238
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	GetInventoryToClean	exact	38	38	7		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	GetRemoteInventoryOwner	exact	37	37	8		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff	InventoryCleaningCheck	exact	25	25	4		
@@ -26375,7 +26375,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	KillAllOccupants	exact	63	63	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveBeginPlay	exact	19	19	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	12	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	13	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	StartBoss	exact	54	54	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	BackupCallArenaDidTeleportOnLevelLoaded	exact	24	24	4		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	Do TeleportSound	exact	56	56	4		
@@ -26442,7 +26442,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Bola	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	BuffAdjustDamage	exact	13	13	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	MultiSetDamageEffect	exact	21	21	4		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	ReceiveBeginPlay	differs	51	65	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	ReceiveBeginPlay	partly	51	65	3	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Carcha_Attacked	ReceiveBeginPlay	exact	23	23	3		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Carcha_Attacked	StartWatch	exact	25	25	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Carcha_Attacked	UserConstructionScript	exact	3	3	1		
@@ -26544,7 +26544,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	BuffAdjustDamage	exact	6	6	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	Disable Boss Visuals	exact	32	32	7		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	PlayTauntAnims	exact	35	35	2		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	ReceiveBeginPlay	exact	32	32	5		
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	ReceiveBeginPlay	differs	32	32	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.1168 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.1168 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.522682 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.971954 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	UpdateAdditionalParameters	exact	48	48	7		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	UserConstructionScript	exact	7	7	2		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm_Intro	Additional Set Dissolve	exact	3	3	4		
@@ -28148,7 +28148,7 @@
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	BPPreSpawnedDino	exact	149	149	19		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	OnShooterCharacterSpawned_Event	exact	13	13	4		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveBeginPlay	exact	26	26	5		
-/Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveTick	partly	225	226	21	PrintMessageInShippingBuild: read of an address, which nothing filled, by FOutputDevice::Logf__VA+0x121	
+/Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveTick	differs	225	226	11	K2_GetActorRotation	SpawnNewYearGift:1476: at Yaw ours is Value.Float { 0: 28.202763 }; ARK (Rotator Pitch=f00000000,Yaw=f41e19f43,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 28.202763, roll: -0.0 } }
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	SetNewYearLocation	exact	38	38	4		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	SpawnNewYearGift	differs	77	77	3	K2_GetActorRotation	SpawnNewYearGift:1476: at Yaw ours is Value.Float { 0: 123.78672 }; ARK (Rotator Pitch=f00000000,Yaw=f42f792cf,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 123.78672, roll: -0.0 } }
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	StartNewYear	exact	28	28	5		
@@ -28440,7 +28440,7 @@
 /Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	OnRep_bIsHidden	exact	5	5	1		
 /Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	ReceiveBeginPlay	exact	35	35	5		
 /Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	SearchTreesForValidHiveSpawnLocation	exact	77	77	9		
-/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	SpawnDrone	partly	82	91	8	RandomFloatInRange: an unplanned random roll by an address	
+/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	SpawnDrone	exact	91	91	9	RandomFloatInRange: an unplanned random roll by an address	
 /Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	SpawnSmoke	exact	12	12	4		
 /Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	SpawnedDronePart	exact	13	13	4		
 /Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP	Suicide	differs	17	17	1	GetDinoDeathTime	ExecuteUbergraph_Bee_Queen_Character_BP:5358: ARK d40a5e00000000000, ours Value.Float { 0: 0.0 }
@@ -28508,7 +28508,7 @@
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPOnTamedProcessOrder	exact	34	34	15		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPOverrideMoveToOrder	exact	9	9	4		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPTimerServer	exact	18	18	3		
-/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintAnimNotifyCustomEvent	exact	126	126	12		
+/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintAnimNotifyCustomEvent	exact	126	126	13		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintOverrideWantsToRun	exact	17	17	6		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	CreateZiplineBuffAndStartRiding	exact	20	20	5		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	DoZiplineTurn	differs	88	88	5	Conv_VectorToRotator	ExecuteUbergraph_DinoCharacter_BP_Zipline:2735: at Yaw ours is Value.Float { 0: -180.0 }; ARK (Rotator Pitch=f00000000,Yaw=fc333ffff,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -180.0, roll: 0.0 } }
@@ -29055,7 +29055,7 @@
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_AIController_BP	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	AllowLanding	differs	18	18	2	a step without a call	AllowLanding:215: ARK fc5bb8000, ours Value.None
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	ApplyChewDamage	exact	34	34	6		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCanAutodrag	missing	10	10	3	engine function CanDragCharacter	ours stopped after BPCanAutodrag:124
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCanAutodrag	differs	10	10	3	CanDragCharacter	BPCanAutodrag:10: ARK F, ours Value.Bool { 0: true }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCanDragCharacter	exact	12	12	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCharacterSleeped	differs	15	15	1	a step without a call	OnRep_divingStatus:1291: ARK 3, ours Value.None
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPClientHandleNetExecCommand	exact	50	50	6		
@@ -29592,7 +29592,7 @@
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	OnJumped	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayCombinedHolding	partly	53	58	9	its own CallFunc_BPIsTamed_ReturnValue2 is never true	
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingForTime	exact	30	30	6		
-/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1.0, yaw: 2.0, roll: 3.0 } }
+/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1000.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1000.0, yaw: -500.0, roll: 250.5 } }
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PostAttackActions	exact	54	54	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ProcessUsedItem	exact	57	57	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ReceiveAnyDamage	exact	54	54	12		
@@ -30815,7 +30815,7 @@
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	StopMovement	exact	25	25	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryInterruptLanding	exact	29	29	10		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryLatch	exact	113	113	14		
-/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	6		
+/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	5		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchMoveAndRotate	exact	18	18	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchStartAnimation	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	Update Jet FX	exact	74	74	8		
@@ -31435,7 +31435,7 @@
 /Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPContainerActivated	exact	10	10	1		
 /Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPContainerDeactivated	exact	21	21	2		
 /Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPGetFuelConsumptionMultiplier	exact	9	9	1		
-/Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPGetMultiUseEntries	differs	359	359	3	AllowToggleActivation	BPGetMultiUseEntries: ARK goes to 928, ours runs BPCanBeActivatedByPlayer
+/Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPGetMultiUseEntries	differs	359	359	5	AllowToggleActivation	BPGetMultiUseEntries: ARK runs BPCanBeActivatedByPlayer, ours goes to 928
 /Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPOverrideAllowStructureAccess	exact	7	7	4		
 /Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPPostInitializeComponents	exact	3	3	1		
 /Game/PrimalEarth/Structures/StorageBox_TekGenerator	BPPostSetStructureCollisionChannels	exact	12	12	5		
@@ -31466,7 +31466,7 @@
 /Game/PrimalEarth/Structures/StorageBox_TekShield	BPContainerActivated	exact	5	5	1		
 /Game/PrimalEarth/Structures/StorageBox_TekShield	BPContainerDeactivated	exact	21	21	2		
 /Game/PrimalEarth/Structures/StorageBox_TekShield	BPGetFuelConsumptionMultiplier	exact	9	9	1		
-/Game/PrimalEarth/Structures/StorageBox_TekShield	BPGetMultiUseEntries	differs	300	300	6	AllowToggleActivation	BPGetMultiUseEntries: ARK goes to 980, ours runs BPCanBeActivatedByPlayer
+/Game/PrimalEarth/Structures/StorageBox_TekShield	BPGetMultiUseEntries	exact	300	300	13		
 /Game/PrimalEarth/Structures/StorageBox_TekShield	BPHitEffect	exact	15	15	5		
 /Game/PrimalEarth/Structures/StorageBox_TekShield	BPImpactEffect	exact	25	25	5		
 /Game/PrimalEarth/Structures/StorageBox_TekShield	BPOverrideAllowStructureAccess	exact	18	18	5		
@@ -32362,7 +32362,7 @@
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	PhoenixRise_MeshVisuals	exact	19	19	5		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveBeginPlay	exact	61	61	11		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveHit	differs	14	14	5	a step without a call	OnRep_isCharging:1054: ARK f44fa0000, ours Value.None
-/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	7		
+/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	8		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	RiseFailsafe	exact	34	34	7		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AllEffects	exact	19	19	4		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AshFireParticles	exact	19	19	4		
