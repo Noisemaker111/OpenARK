@@ -2,7 +2,7 @@
 
 # OpenARK client: 5528 of 14172 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`ac7384d27`](https://github.com/Noisemaker111/OpenARK/commit/ac7384d274976bc8620dc30490d34c0fe01d9555), 2026-12-30 02:31 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`ac7384d27`](https://github.com/Noisemaker111/OpenARK/commit/ac7384d274976bc8620dc30490d34c0fe01d9555), 2026-12-30 02:37 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -33,7 +33,7 @@ Trunk is missing, and still expected to have:
 - walks (crossbow), walks (storage), since a merge that is being looked for
 - answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), every request reaches its target (building), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, state Chalico_Character_BP_C, state ShooterGameState.NumTamedDinos, walks (rejoin-after), since a merge that is being looked for
 - joining PlayerControllerBlueprint_C.ClientAddActorItem, joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems, since a merge that is being looked for
-- answers ServerActorViewRemoteInventory (tame), answers ServerGiveDefaultWeapon (tame), answers ServerStopFire (tame), shows Dodo_Character_BP_C, walks (tame), since a merge that is being looked for
+- answers ServerActorViewRemoteInventory (tame), answers ServerGiveDefaultWeapon (tame), answers ServerStopFire (tame), shows Dodo_Character_BP_C, walks (tame), since a merge nobody can name
 - answers ServerStopAltFire (crafting), shows Lystro_Character_BP_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (save-after), shows no other thing stock never shows (stay), state Argent_Character_BP_C/DinoCharacterStatus_BP_Argent_C1, state Lystro_Character_BP_C/DinoCharacterStatus_BP_Lystro_C1, state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, since a merge nobody can name
 - sends nothing unreadable (mods), state Oviraptor_Character_BP_C, since a merge nobody can name
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge nobody can name
