@@ -83,7 +83,7 @@ pub fn lift_natural_loop(
         if r.arena.nodes.len() > 262144u64 {
             let _ = r.active_loops.remove(head)
             r.loop_depth -= 1u32
-            fail .NotPlain { reason: "arena node budget exceeded" }
+            fail .NotPlain { reason: "arena node budget exceeded in loop ${format_hex_u64(head)} (cd=${r.call_depth})" }
         }
         let (next_addr, after_s, sym_exit) = try {
             run_loop_iteration(mut r, pe, syms, mut pl, cfg, body, exits, head, primary_exit, move cur_s, depth + 1u32)?
@@ -249,7 +249,7 @@ fn run_loop_iteration(
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
         if r.arena.nodes.len() > 262144u64 {
-            fail .NotPlain { reason: "arena node budget exceeded" }
+            fail .NotPlain { reason: "arena node budget exceeded in loop_iter ${format_hex_u64(at)} (cd=${r.call_depth})" }
         }
         if !first_block && (at == head || exits.contains(at) || !body.contains(at)) {
             return (at, s, false)

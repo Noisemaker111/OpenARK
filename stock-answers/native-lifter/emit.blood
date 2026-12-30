@@ -650,7 +650,7 @@ pub fn emit_typed_fn(
             _ => 0u32
         }
         let c = counts.lookup(nid) ?? 0u32
-        if (c >= 2u32 || d >= 4u32) && !is_trivial_node(arena, nid) {
+        if next_tmp <= 420u32 && (c >= 2u32 || d >= 6u32) && !is_trivial_node(arena, nid) {
             let nw = arena.width(nid)
             if nw == 1u32 {
                 let expr_opt: Option<str> = try { .Some(w.b(arena, nid)?) } catch { _ => .None }

@@ -398,8 +398,8 @@ fn is_ptr_holder(arena: ExprArena, nid: u32) -> bool {
 fn SymReader.split_ite_addr(mut r: SymReader, addr: u32) -> Option<(u32, u32, u32, bool, bool)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Ite { cond, t, f } => {
-            let tn = r.arena.is_const_any(t) && r.arena.const_val(t) < 0x10000u64
-            let fn_ = r.arena.is_const_any(f) && r.arena.const_val(f) < 0x10000u64
+            let tn = r.arena.is_const_any(t) && (r.arena.const_val(t) < 0x10000u64 || r.arena.const_val(t) >= 0xffffffffffff0000u64)
+            let fn_ = r.arena.is_const_any(f) && (r.arena.const_val(f) < 0x10000u64 || r.arena.const_val(f) >= 0xffffffffffff0000u64)
             .Some((cond, t, f, tn, fn_))
         }
         .Cat { parts } => {
@@ -529,7 +529,7 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Const { lo, .. } => {
-            if lo < 0x10000u64 {
+            if lo < 0x10000u64 || lo >= 0xffffffffffff0000u64 {
                 fail .NullRead { addr: lo }
             }
             if pe.image_size > 0u64 && lo >= pe.image_base && lo < pe.image_base + pe.image_size {
@@ -599,7 +599,7 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                     return r.arena.const_u128(c_lo, c_hi, nbytes * 8u32)
                 }
             }
-            fail .NotPlain { reason: "reads unmapped constant address" }
+            fail .NotPlain { reason: "reads unmapped constant address ${format_hex_u64(lo)}" }
         }
         _ => {}
     }
@@ -950,7 +950,7 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
     }
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Const { lo, .. } => {
-            if lo < 0x10000u64 {
+            if lo < 0x10000u64 || lo >= 0xffffffffffff0000u64 {
                 fail .NullRead { addr: lo }
             }
             if lo >= ARK_BASE && lo < ARK_TRAPS {
@@ -1083,7 +1083,7 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
         fail .NotPlain { reason: "instruction budget exceeded" }
     }
     if r.arena.nodes.len() > 262144u64 {
-        fail .NotPlain { reason: "arena node budget exceeded" }
+        fail .NotPlain { reason: "arena node budget exceeded at ${format_hex_u64(insn.addr)} (cd=${r.call_depth})" }
     }
     let name = insn.mnem.clone()
     let op0 = insn.op0
@@ -2367,9 +2367,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FLatentActionManager::ProcessLatentActions"
         || cname == "FLatentActionManager::TickLatentActionForObject"
         || cname == "UPrimitiveComponent::UnWeldFromParent"
+        || cname == "UPrimitiveComponent::UpdateOverlaps"
+        || cname == "UClass::AddNativeFunction"
         || cname == "USphereComponent::SetSphereRadius"
         || cname == "UAnimInstance::UpdateAnimation"
         || cname == "USkeletalMeshComponent::TickAnimation"
+        || cname == "USkeletalMeshComponent::TickPose"
+        || cname == "FBoneContainer::Initialize"
+        || cname == "USceneComponent::UpdateComponentToWorldWithParent"
+        || cname == "AGameSession::UnregisterPlayer"
+        || (cname.starts_with("TOctree<") && (cname.ends_with("::PushChild") || cname.ends_with("::AddElement") || cname.ends_with("::RemoveElement")))
         || cname == "UActorComponent::UnregisterComponent"
         || cname == "UChannel::ReceivedNak"
         || cname == "TMulticastScriptDelegate<FWeakObjectPtr>::CompactInvocationList"
@@ -3177,7 +3184,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
         if r.arena.nodes.len() > 262144u64 {
-            fail .NotPlain { reason: "arena node budget exceeded" }
+            fail .NotPlain { reason: "arena node budget exceeded at ${format_hex_u64(at)} (cd=${r.call_depth})" }
         }
         if stop is .Some(st) {
             if at == st {
