@@ -24,7 +24,7 @@ pub fn lift_natural_loop(
     entry_state: SymState,
     depth: u32
 ) -> (LoopInfo, SymState) fails { LiftError } {
-    if depth > 16u32 {
+    if r.loop_depth >= 6u32 {
         fail .NotPlain { reason: "loop nesting too deep" }
     }
     let .Some(body) = cfg.loop_bodies.lookup(head) else {
@@ -37,7 +37,7 @@ pub fn lift_natural_loop(
     // Primary continuation target: post-dominator `meet[head]` if present, else first exit,
     // else 0 (a loop whose exits are `ret` instructions directly inside the loop body).
     let primary_exit = match cfg.meet.lookup(head) ?? .None {
-        .Some(m) => m
+        .Some(m) => if !body.contains(m) { m } else if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
         .None => if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
     }
 
@@ -45,16 +45,34 @@ pub fn lift_natural_loop(
         fail .NotPlain { reason: "loop exit equals head" }
     }
     // handling single-exit AND multi-exit loops (early return / break).
+    r.loop_depth += 1u32
+    let _ = r.active_loops.insert(head)
     let cur_s = entry_state.clone()
     let iters = 0u32
     while iters < 32u32 {
         iters += 1u32
         r.insns_executed += 1u64
         if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+            let _ = r.active_loops.remove(head)
+            r.loop_depth -= 1u32
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
-        let (next_addr, after_s) = run_loop_iteration(mut r, pe, syms, mut pl, cfg, body, exits, head, primary_exit, move cur_s, depth + 1u32)?
+        let (next_addr, after_s, sym_exit) = try {
+            run_loop_iteration(mut r, pe, syms, mut pl, cfg, body, exits, head, primary_exit, move cur_s, depth + 1u32)?
+        } catch {
+            e => {
+                let _ = r.active_loops.remove(head)
+                r.loop_depth -= 1u32
+                fail e
+            }
+        }
+        if sym_exit {
+            cur_s = after_s
+            break
+        }
         if exits.contains(next_addr) || next_addr == primary_exit || !body.contains(next_addr) {
+            let _ = r.active_loops.remove(head)
+            r.loop_depth -= 1u32
             let info = LoopInfo {
                 loop_id: r.next_loop_id
                 head: head
@@ -68,6 +86,8 @@ pub fn lift_natural_loop(
         }
         cur_s = after_s
     }
+    let _ = r.active_loops.remove(head)
+    r.loop_depth -= 1u32
 
     // Symbolic loop lifting: create loop-carried Var nodes for registers modified on the first round.
     let lid = r.next_loop_id
@@ -121,7 +141,7 @@ fn run_loop_iteration(
     primary_exit: u64,
     move s: SymState,
     depth: u32
-) -> (u64, SymState) fails { LiftError } {
+) -> (u64, SymState, bool) fails { LiftError } {
     let at = head
     let first_block = true
     let steps = 0u32
@@ -132,7 +152,19 @@ fn run_loop_iteration(
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
         if !first_block && (at == head || exits.contains(at) || !body.contains(at)) {
-            return (at, s)
+            return (at, s, false)
+        }
+        if !first_block && at != head && cfg.loop_bodies.contains(at) {
+            if r.active_loops.contains(at) {
+                return (at, s, false)
+            }
+            let (inner_info, after_inner) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth + 1u32)?
+            s = after_inner
+            if inner_info.exit_addr == 0u64 {
+                return (primary_exit, s, false)
+            }
+            at = inner_info.exit_addr
+            continue
         }
         first_block = false
         let .Some(blk) = cfg.blocks.lookup(at) else {
@@ -143,26 +175,31 @@ fn run_loop_iteration(
         while i < n {
             let ins = blk.insns[i].clone()
             let mnem = ins.mnem.clone()
-            if mnem == "ret" { return (primary_exit, s) }
+            if mnem == "ret" { return (primary_exit, s, false) }
             if mnem == "int3" { fail .NotPlain { reason: "hit int3 in loop" } }
             if mnem == "call" {
                 r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
+                if s.aborted { return (primary_exit, s, false) }
                 i += 1u64
                 continue
             }
             if mnem == "jmp" {
                 if ins.op0.kind == OP_IMM {
                     let target = ins.op0.imm.to_u64()
+                    if target == ins.addr {
+                        s.aborted = true
+                        return (primary_exit, s, false)
+                    }
                     if cfg.blocks.contains(target) {
                         at = target
                         break
                     }
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                    return (primary_exit, s)
+                    return (primary_exit, s, false)
                 }
                 if ins.op0.kind == OP_MEM || ins.op0.kind == OP_REG {
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                    return (primary_exit, s)
+                    return (primary_exit, s, false)
                 }
                 fail .NotPlain { reason: "indirect jump in loop" }
             }
@@ -182,9 +219,9 @@ fn run_loop_iteration(
                     at = fall
                     break
                 }
-                // Symbolic branch where one arm exits the loop -> return head to trigger symbolic loop summary
+                // Symbolic branch where one arm exits the loop -> immediately trigger symbolic loop summary!
                 if !body.contains(taken) || !body.contains(fall) {
-                    return (head, s)
+                    return (head, s, true)
                 }
                 let join_at = cfg.meet.lookup(at) ?? .None
                 let s_t = s.clone()
@@ -197,7 +234,7 @@ fn run_loop_iteration(
                 s = join_states(mut r.arena, cond, out_t, out_f)
                 match join_at {
                     .Some(ja) => { at = ja; break }
-                    .None => return (primary_exit, s)
+                    .None => return (primary_exit, s, false)
                 }
             }
             r.step(pe, syms, mut pl, ins, mut s)?
@@ -207,7 +244,7 @@ fn run_loop_iteration(
             if blk.succs.len() == 1u64 {
                 at = blk.succs[0u64]
             } else {
-                return (primary_exit, s)
+                return (primary_exit, s, false)
             }
         }
     }

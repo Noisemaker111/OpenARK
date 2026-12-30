@@ -268,7 +268,11 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
             turned(place, k, t)
         }
         .Elem { arr, idx, leaf_id, .. } => {
-            let k = ew.leaf_kinds.lookup(leaf_id) ?? t.clone()
+            let k = if leaf_id != 0xFFFFFFFFu32 {
+                ew.leaf_kinds.lookup(leaf_id) ?? t.clone()
+            } else {
+                t.clone()
+            }
             let arr_name = "${snake(arena.sym_str(arr))}_${k}"
             let idx_s = ew.u(arena, idx)?
             let def_v = if k == "f32" { "0.0f32" } else if k == "f64" { "0.0f64" } else if k == "bool" { "false" } else { "0${k}" }
@@ -416,6 +420,10 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
                 fail .NotPlain { reason: "no Blood for binary op" }
             }
         }
+        .Unk { kind, .. } => fail .NotPlain { reason: "no Blood for unk_${kind}" }
+        .NameText { .. } => fail .NotPlain { reason: "no Blood for NameText" }
+        .NameLen { .. } => fail .NotPlain { reason: "no Blood for NameLen" }
+        .Isa { .. } => fail .NotPlain { reason: "no Blood for Isa" }
         _ => fail .NotPlain { reason: "no Blood for op" }
     }
 }
@@ -626,8 +634,8 @@ pub fn ExprWriter.b(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
             fail .NotPlain { reason: "no Blood for unary condition" }
         }
         .Binary { op: bop, a, b } => {
-            if bop == BOP_BOTH || bop == BOP_EITHER {
-                let sym = if bop == BOP_BOTH { "&&" } else { "||" }
+            if bop == BOP_BOTH || bop == BOP_EITHER || bop == BOP_AND || bop == BOP_OR {
+                let sym = if bop == BOP_BOTH || bop == BOP_AND { "&&" } else { "||" }
                 let ba = ew.b(arena, a)?
                 let bb = ew.b(arena, b)?
                 return "(${ba} ${sym} ${bb})"

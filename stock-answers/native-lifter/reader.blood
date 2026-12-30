@@ -34,9 +34,14 @@ pub struct SymReader {
     pub next_loop_id: u32
     pub loops: Vec<LoopInfo>
     pub call_depth: u32
+    pub active_calls: Set<u64>
+    pub loop_depth: u32
+    pub active_loops: Set<u64>
     pub ite_depth: u32
     pub this_class: str
     pub gmalloc_rva: u64
+    pub gengine_rva: u64
+    pub gworld_rva: u64
     pub insns_executed: u64
     pub max_insns: u64
 }
@@ -53,9 +58,14 @@ pub fn SymReader.new() -> SymReader {
         next_loop_id: 0u32
         loops: Vec.new<LoopInfo>()
         call_depth: 0u32
+        active_calls: Set.new<u64>()
+        loop_depth: 0u32
+        active_loops: Set.new<u64>()
         ite_depth: 0u32
         this_class: ""
         gmalloc_rva: 0u64
+        gengine_rva: 0u64
+        gworld_rva: 0u64
         insns_executed: 0u64
         max_insns: 40000u64
     }
@@ -114,7 +124,10 @@ pub fn SymReader.eval_op(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut p
     if op.kind == OP_MEM {
         let nbytes = if want_w > 0u32 { want_w / 8u32 } else { op.size.to_u32() }
         let addr = r.eval_addr(insn, op, s)
-        return r.fetch_mem(pe, syms, mut pl, addr, nbytes, s)?
+        return r.fetch_mem(pe, syms, mut pl, addr, nbytes, s) catch {
+            LiftError.NullRead { addr: na } => fail .NotPlain { reason: "null read ${format_hex_u64(na)} at ${format_hex_u64(insn.addr)}" }
+            e => fail e
+        }
     }
     fail .NotPlain { reason: "empty operand" }
 }
@@ -386,7 +399,22 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if r.resolve_ptr(addr) is .Some(pair) {
         let (base_sym, off) = pair
         if r.has_places {
-            if r.base_kinds.lookup(base_sym) is .Some(cls) {
+            let eff_cls_opt = r.base_kinds.lookup(base_sym)
+            // Narrow pointer class using proven `Isa(obj, Derived)` facts (handles UE4 `Cast<Derived>(Base)`)
+            let fvs = s.facts.items_view()
+            let fi = 0u64
+            while fi < fvs.len() {
+                if r.arena.nodes[fvs[fi].to_u64()].op.clone() is .Isa { obj, class_sym } {
+                    if r.resolve_ptr(obj) is .Some(opair) {
+                        let (osym, ooff) = opair
+                        if osym == base_sym && ooff == 0i64 {
+                            eff_cls_opt = .Some(r.arena.sym_str(class_sym))
+                        }
+                    }
+                }
+                fi += 1u64
+            }
+            if eff_cls_opt is .Some(cls) {
                 if r.load_typed(pe, syms, mut pl, base_sym, cls, off, nbytes, s) is .Some(tv) {
                     return tv
                 }
@@ -403,6 +431,21 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                 let rva = lo - pe.image_base
                 if r.gmalloc_rva > 0u64 && rva == r.gmalloc_rva && nbytes == 8u32 {
                     return r.arena.registered(REG_GMALLOC, "GMalloc")
+                }
+                if r.gengine_rva > 0u64 && rva == r.gengine_rva && nbytes == 8u32 {
+                    let esym = r.arena.intern_sym("engine")
+                    if !r.base_kinds.contains(esym) { r.base_kinds.insert(esym, "UEngine") }
+                    return r.arena.ptr_sym(esym, 0i64)
+                }
+                if r.gworld_rva > 0u64 && rva == r.gworld_rva && nbytes == 8u32 {
+                    let wsym = r.arena.intern_sym("world")
+                    if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
+                    return r.arena.ptr_sym(wsym, 0i64)
+                }
+                if nbytes == 8u32 {
+                    if syms.own_class.lookup(rva) is .Some(cls) {
+                        return r.arena.registered(REG_CLASS, cls)
+                    }
                 }
                 // Check symbol metadata for function-local static guards (initialized on 2nd+ call -> -1)
                 // and FCommandLine / security cookie globals.
@@ -543,7 +586,7 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                     return if is_bool8 { r.arena.zext(ev, 8u32) } else { ev }
                 }
             }
-            return r.arena.elem(nbytes * 8u32, arr_sym, idx, in_off.to_u32(), false)
+            return r.arena.elem(nbytes * 8u32, arr_sym, idx, 0xFFFFFFFFu32, false)
         }
     }
     // Constant PE `.rdata` table lookup: `base_const + idx * stride`
@@ -1549,11 +1592,37 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
         // addresses for `[obj + 0]` on ANY known class (`this`, `this.Controller`, `this.RootComponent`, etc.),
         // `eval_op` automatically resolves `[vtable + slot]` from PE `.rdata` to a constant function VA!
         if pe.image_size > 0u64 {
-            let fn_ptr = r.eval_op(pe, syms, mut pl, insn, insn.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
+            let raw_fn = r.eval_op(pe, syms, mut pl, insn, insn.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
+            let budget = 256i64
+            let fn_ptr = r.arena.given_facts(raw_fn, s.facts.clone(), 0u32, false, mut budget)
             if r.arena.is_const_any(fn_ptr) {
                 let target_va = r.arena.const_val(fn_ptr)
                 if target_va >= pe.image_base && target_va < pe.image_base + pe.image_size {
                     r.call_rva(pe, syms, mut pl, target_va - pe.image_base, mut s, depth)?
+                    return
+                }
+            }
+            // Conditional indirect call (`Ite(cond, va_t, va_f)` from Cast<T> or ternary receiver)
+            if r.arena.nodes[fn_ptr.to_u64()].op.clone() is .Ite { cond, t, f } {
+                let t_ok = r.arena.is_const_any(t) && r.arena.const_val(t) >= pe.image_base && r.arena.const_val(t) < pe.image_base + pe.image_size
+                let f_ok = r.arena.is_const_any(f) && r.arena.const_val(f) >= pe.image_base && r.arena.const_val(f) < pe.image_base + pe.image_size
+                if t_ok && !f_ok && r.arena.is_const_val(f, 0u64) {
+                    r.call_rva(pe, syms, mut pl, r.arena.const_val(t) - pe.image_base, mut s, depth)?
+                    return
+                }
+                if f_ok && !t_ok && r.arena.is_const_val(t, 0u64) {
+                    r.call_rva(pe, syms, mut pl, r.arena.const_val(f) - pe.image_base, mut s, depth)?
+                    return
+                }
+                if t_ok && f_ok && depth < 16u32 {
+                    let s_t = s.clone()
+                    s_t.facts = r.arena.add_fact(s_t.facts.clone(), cond)
+                    let s_f = s.clone()
+                    let ncond = r.arena.no(cond)
+                    s_f.facts = r.arena.add_fact(s_f.facts.clone(), ncond)
+                    r.call_rva(pe, syms, mut pl, r.arena.const_val(t) - pe.image_base, mut s_t, depth + 1u32)?
+                    r.call_rva(pe, syms, mut pl, r.arena.const_val(f) - pe.image_base, mut s_f, depth + 1u32)?
+                    s = join_states(mut r.arena, cond, s_t, s_f)
                     return
                 }
             }
@@ -1583,7 +1652,21 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 }
             }
         }
-        fail .NotPlain { reason: "indirect call" }
+        let fn_dbg = r.eval_op(pe, syms, mut pl, insn, insn.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
+        let fn_tag = match r.arena.nodes[fn_dbg.to_u64()].op.clone() {
+            .Const { lo, .. } => "const_${format_hex_u64(lo)}"
+            .Unk { kind, .. } => "unk_${kind}"
+            .Leaf { leaf_id, .. } => {
+                if leaf_id.to_u64() < r.leaf_meta.len() {
+                    "leaf_${r.leaf_meta[leaf_id.to_u64()].obj_class}"
+                } else { "leaf" }
+            }
+            .Ite { .. } => "ite"
+            .Elem { .. } => "elem"
+            .Cat { .. } => "cat"
+            _ => "other"
+        }
+        fail .NotPlain { reason: "indirect call (${fn_tag}, slot=${format_hex_u64(slot.to_u64())})" }
     }
     let target_va = insn.op0.imm.to_u64()
     if pe.image_size == 0u64 || target_va < pe.image_base || target_va >= pe.image_base + pe.image_size {
@@ -1648,16 +1731,52 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
+    if cname == "StaticFailDebug" || cname == "FError::LowLevelFatal" || cname == "_purecall" {
+        s.aborted = true
+        return true
+    }
     if cname.starts_with("FMsg::Logf") || cname.starts_with("FDebug::AssertFailed")
-        || cname == "FDebug::LogAssertFailedMessage" || cname == "StaticFailDebug"
-        || cname == "FError::LowLevelFatal" || cname.starts_with("FOutputDeviceRedirector::")
-        || cname == "_purecall" {
+        || cname == "FDebug::LogAssertFailedMessage" || cname.starts_with("FOutputDeviceRedirector::") {
         return true
     }
     if cname.ends_with("::StaticClass") {
         let cls_name = owner_class(cname)
         let reg_c = r.arena.registered(REG_CLASS, cls_name)
         s.set_reg(mut r.arena, REG_RAX, reg_c)
+        return true
+    }
+    if cname == "AActor::GetWorld" || cname == "UActorComponent::GetWorld"
+        || cname == "UWorld::GetWorld" || cname == "UObject::GetWorld"
+        || cname == "UGameViewportClient::GetWorld" || cname == "ULocalPlayer::GetWorld" {
+        let wsym = r.arena.intern_sym("world")
+        if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
+        let wp = r.arena.ptr_sym(wsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, wp)
+        return true
+    }
+    if cname == "UObject::FindFunction" || cname == "UObject::FindFunctionChecked"
+        || cname == "UClass::FindFunctionByName" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord { name: ">${cname}", args: args })
+        let reg_f = r.arena.registered(REG_FUNCTION, "UFunction")
+        s.set_reg(mut r.arena, REG_RAX, reg_f)
+        return true
+    }
+    if cname == "FCommandLine::Get" {
+        let hid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let hsym = r.arena.intern_sym("heap${hid}")
+        let sz2 = r.arena.const_u64(2u64, 64u32)
+        r.allocs.insert(hsym, AllocInfo { size_node: sz2, exact_size: .Some(2u64) })
+        let blk = HeapBlock { bytes: Map.new<i64, u32>() }
+        let z8 = r.arena.const_u64(0u64, 8u32)
+        blk.bytes.insert(0i64, z8)
+        blk.bytes.insert(1i64, z8)
+        s.heap.insert(hsym, blk)
+        let ptr = r.arena.ptr_sym(hsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, ptr)
         return true
     }
     if cname.starts_with("DefaultCalculateSlack<") || cname.ends_with("::CalculateSlack")
@@ -1839,6 +1958,9 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     }
 
     // 3. Recursive inter-procedural inlining for intra-binary callees
+    if r.active_calls.contains(rva) {
+        fail .NotPlain { reason: "recursive call ${cname}" }
+    }
     if r.call_depth >= 12u32 || entry.size == 0u64 || entry.size > 16384u64 {
         fail .NotPlain { reason: "calls ${cname}" }
     }
@@ -1855,14 +1977,17 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     s.set_reg(mut r.arena, REG_RSP, call_rsp)
     let callee_in = s.clone()
     r.call_depth += 1u32
+    r.active_calls.insert(rva)
     let callee_out = try {
         r.run_cfg_with_syms(pe, syms, mut pl, callee_cfg, target_va, .None, move callee_in, depth + 1u32)?
     } catch {
         e => {
+            r.active_calls.remove(rva)
             r.call_depth -= 1u32
             fail e
         }
     }
+    r.active_calls.remove(rva)
     r.call_depth -= 1u32
     callee_out.set_reg(mut r.arena, REG_RSP, saved_rsp)
     s = callee_out
@@ -1887,8 +2012,11 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
         if stop is .Some(st) {
             if at == st { return s }
         }
-        // Natural loop head detection
+        // Natural loop head detection (never re-enter an already-active loop head!)
         if cfg.loop_bodies.contains(at) {
+            if r.active_loops.contains(at) {
+                return s
+            }
             let (linfo, after_s) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth)?
             s = after_s
             if linfo.exit_addr == 0u64 {
@@ -1913,6 +2041,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
             }
             if mnem == "call" {
                 r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
+                if s.aborted { return s }
                 i += 1u64
                 continue
             }
@@ -1920,6 +2049,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 if ins.op0.kind == OP_IMM {
                     let target = ins.op0.imm.to_u64()
                     if target == ins.addr {
+                        s.aborted = true
                         return s
                     }
                     if cfg.blocks.contains(target) {
@@ -1958,8 +2088,8 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 let ncond = r.arena.no(cond)
                 let s_fall = s.clone()
                 s_fall.facts = r.arena.add_fact(s_fall.facts.clone(), ncond)
-                let out_t = r.run_cfg_with_syms(pe, syms, mut pl, cfg.clone(), taken_addr, join_at, move s_taken, depth + 1u32)?
-                let out_f = r.run_cfg_with_syms(pe, syms, mut pl, cfg.clone(), fall_addr, join_at, move s_fall, depth + 1u32)?
+                let out_t = r.run_cfg_with_syms(pe, syms, mut pl, cfg, taken_addr, join_at, move s_taken, depth + 1u32)?
+                let out_f = r.run_cfg_with_syms(pe, syms, mut pl, cfg, fall_addr, join_at, move s_fall, depth + 1u32)?
                 s = join_states(mut r.arena, cond, out_t, out_f)
                 match join_at {
                     .Some(ja) => {
@@ -1997,16 +2127,18 @@ pub fn SymReader.lift_function_with_syms(mut r: SymReader, pe: PeImage, syms: Sy
 pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, use_places: bool, sig: FnSig, name: str, code: [u8], start: u64) -> LiftedFunction fails { LiftError } {
     r.this_class = strip_cv(owner_class(name.clone()))
     r.gmalloc_rva = syms.gmalloc_rva
+    r.gengine_rva = syms.gengine_rva
+    r.gworld_rva = syms.gworld_rva
     r.has_places = use_places
     if use_places {
         if sig.is_member && !r.this_class.is_empty() {
             let arg0_sym = r.arena.intern_sym("arg0")
             r.base_kinds.insert(arg0_sym, r.this_class.clone())
         }
-        // Register pointer parameter classes from MSVC signature (`arg1..arg3`, or `arg0..arg3` for static/free functions)
+        // Register pointer parameter classes from MSVC signature (`arg1..arg7`, or `arg0..arg7` for static/free functions)
         let base_slot: u64 = if sig.is_member { 1u64 } else { 0u64 }
         let pi = 0u64
-        while pi < sig.param_classes.len() && base_slot + pi < 4u64 {
+        while pi < sig.param_classes.len() && base_slot + pi < 8u64 {
             if sig.param_is_ptr[pi] {
                 let pcls = strip_cv(sig.param_classes[pi].clone())
                 if !pcls.is_empty() && pcls != "void" {
@@ -2042,7 +2174,18 @@ pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolT
     s.set_reg(mut r.arena, REG_XMM0 + 1u8, n_x1)
     s.set_reg(mut r.arena, REG_XMM0 + 2u8, n_x2)
     s.set_reg(mut r.arena, REG_XMM0 + 3u8, n_x3)
+    // Pre-populate Windows x64 stack arguments (`[rsp+0x28]`..`[rsp+0x40]` -> `arg4..arg7`)
+    let stack_sym = r.arena.intern_sym("stack")
+    let sa = 0u64
+    while sa < 4u64 {
+        let n_sa = r.arena.named(64u32, "arg${4u64 + sa}")
+        let _ = s.store_bytes(mut r.arena, r.allocs, stack_sym, 0x28i64 + (sa * 8u64).to_i64(), n_sa) catch { _ => () }
+        sa += 1u64
+    }
 
+    if pe.image_size > 0u64 && start >= pe.image_base {
+        r.active_calls.insert(start - pe.image_base)
+    }
     let out = r.run_cfg_with_syms(pe, syms, mut pl, cfg, start, .None, move s, 0u32)?
     let ret_rax = out.get_reg(mut r.arena, REG_RAX)
     let ret_xmm0 = out.get_reg(mut r.arena, REG_XMM0)

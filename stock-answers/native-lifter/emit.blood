@@ -157,6 +157,13 @@ pub fn emit_typed_fn(
 
     let i = 0u64
     while i < arena.nodes.len() {
+        if arena.nodes[i].op.clone() is .Named { sym } {
+            let nstr = arena.sym_str(sym)
+            if (nstr == "arg4" || nstr == "arg5" || nstr == "arg6" || nstr == "arg7") && !extra_seen.contains(nstr.clone()) {
+                let _ = extra_seen.insert(nstr.clone())
+                extra_params.push((nstr, "u64"))
+            }
+        }
         if arena.nodes[i].op.clone() is .Var { loop_id, slot } {
             let lv = "round${loop_id}_${slot}"
             if !loop_var_seen.contains(lv.clone()) {
@@ -165,7 +172,7 @@ pub fn emit_typed_fn(
             }
         }
         if arena.nodes[i].op.clone() is .Elem { arr, leaf_id, .. } {
-            let ek = if leaf_id.to_u64() < leaf_meta.len() {
+            let ek = if leaf_id != 0xFFFFFFFFu32 && leaf_id.to_u64() < leaf_meta.len() {
                 blood_kind_of(leaf_meta[leaf_id.to_u64()].def.clone())
             } else if arena.nodes[i].w == 1u32 {
                 "bool"
@@ -173,7 +180,7 @@ pub fn emit_typed_fn(
                 "u${wide(arena.nodes[i].w)}"
             }
             let arr_name = "${snake(arena.sym_str(arr))}_${ek}"
-            if !w.leaf_kinds.contains(leaf_id) {
+            if leaf_id != 0xFFFFFFFFu32 && !w.leaf_kinds.contains(leaf_id) {
                 w.leaf_kinds.insert(leaf_id, ek.clone())
             }
             if !extra_seen.contains(arr_name.clone()) {
@@ -199,7 +206,8 @@ pub fn emit_typed_fn(
                     let obj_name = arena.sym_str(lm.obj_sym)
                     let prefix = if obj_name == "arg0" {
                         "this"
-                    } else if obj_name == "arg1" || obj_name == "arg2" || obj_name == "arg3" {
+                    } else if obj_name == "arg1" || obj_name == "arg2" || obj_name == "arg3"
+                        || obj_name == "arg4" || obj_name == "arg5" || obj_name == "arg6" || obj_name == "arg7" {
                         "${obj_name}_obj"
                     } else {
                         snake(obj_name)
@@ -535,6 +543,8 @@ pub fn emit_frame_binding_full(
         let (epn, ept) = extra_params[ei].clone()
         if ept.starts_with("Vec<") {
             lines.push("let ${epn}: ${ept} = []")
+        } else if ept == "u64" {
+            lines.push("let ${epn} = f.number([\"${epn}\"])")
         } else {
             lines.push("let ${epn} = ${ept} {}")
         }

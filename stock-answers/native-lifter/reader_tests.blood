@@ -151,3 +151,53 @@ test "emit_frame_binding produces typed Frame dispatch lines" {
     assert(lines[8u64] == "let given = a_actor_get_health(this, arg1, arg2, arg3, xmm0, xmm1, xmm2, xmm3, f.heard)")
     assert(lines[9u64] == "f.give(f.heard.f32(given))")
 }
+
+test "symbol_table prefers primary UObject/AActor vtables over mixin and single vtables" {
+    let st = SymbolTable.empty()
+    st.insert(0x100u64, 8u64, "GEngine", "?GEngine@@3PEAVUEngine@@EA")
+    st.insert(0x200u64, 8u64, "GWorld", "?GWorld@@3PEAVUWorld@@EA")
+    st.insert(0x3000u64, 0u64, "UWorld::`vftable'", "??_7UWorld@@6BUObject@@@")
+    st.insert(0x3400u64, 0u64, "UWorld::`vftable'", "??_7UWorld@@6BFNetworkNotify@@@")
+    st.insert(0x4000u64, 0u64, "UShooterCharacterMovement::`vftable'", "??_7UShooterCharacterMovement@@6B@")
+    st.insert(0x4400u64, 0u64, "UShooterCharacterMovement::`vftable'", "??_7UShooterCharacterMovement@@6BUObject@@@")
+    assert(st.gengine_rva == 0x100u64)
+    assert(st.gworld_rva == 0x200u64)
+    assert(st.vtable_of("UWorld") is .Some(0x3000u64))
+    assert(st.vtable_of("UShooterCharacterMovement") is .Some(0x4400u64))
+}
+
+test "join_states prunes aborted fatal-error branches" {
+    let ea = ExprArena.new()
+    let s_ok = SymState.new()
+    let s_dead = SymState.new()
+    let v_ok = ea.const_u64(42u64, 64u32)
+    let v_bad = ea.const_u64(2u64, 64u32)
+    s_ok.set_reg(mut ea, REG_RDI, v_ok)
+    s_dead.set_reg(mut ea, REG_RDI, v_bad)
+    s_dead.aborted = true
+    let cond = ea.named(1u32, "c")
+    let joined = join_states(mut ea, cond, s_dead, s_ok)
+    assert(!joined.aborted)
+    assert(joined.get_reg(mut ea, REG_RDI) == v_ok)
+}
+
+test "expr_arena folds Registered and Ptr non-null comparisons to zero" {
+    let ea = ExprArena.new()
+    let gm = ea.registered(REG_GMALLOC, "GMalloc")
+    let ptr = ea.ptr("engine", 0i64)
+    let z = ea.const_u64(0u64, 64u32)
+    assert(ea.same(gm, z) == NODE_ZERO)
+    assert(ea.same(z, gm) == NODE_ZERO)
+    assert(ea.same(ptr, z) == NODE_ZERO)
+    assert(ea.same(z, ptr) == NODE_ZERO)
+}
+
+test "sym_reader lifts Windows x64 5th stack argument at rsp+0x28 as arg4" {
+    // mov rax, qword ptr [rsp+0x28]; ret
+    let code: [u8] = [0x48u8, 0x8Bu8, 0x44u8, 0x24u8, 0x28u8, 0xC3u8]
+    let r = SymReader.new()
+    let lifted = r.lift_function(PeImage.empty(), "Test::StackArg", code, 0x1000u64) catch {
+        _ => { assert(false); return }
+    }
+    assert(lifted.ret_rax == r.arena.named(64u32, "arg4"))
+}

@@ -2030,6 +2030,11 @@ pub fn ExprArena.same(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
         a = b
         b = tmp
     }
+    if ea.nodes[a.to_u64()].op is .Registered { .. } || ea.nodes[a.to_u64()].op is .Ptr { .. } {
+        if ea.is_const_val(b, 0u64) {
+            return NODE_ZERO
+        }
+    }
     if ea.nodes[a.to_u64()].op is .NameLen { .. } {
         if ea.is_const_any(b) && ea.const_val(b) < 2u64 {
             return NODE_ZERO

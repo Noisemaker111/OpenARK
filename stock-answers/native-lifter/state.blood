@@ -57,6 +57,8 @@ pub struct SymState {
     pub facts: Set<u32>
     /// Ordered side-effecting calls
     pub calls: Vec<CallRecord>
+    /// True if this path hit a noreturn fatal abort (e.g. `FError::LowLevelFatal`, `jmp $`)
+    pub aborted: bool
 }
 
 pub enum LiftError {
@@ -74,6 +76,7 @@ pub fn SymState.new() -> SymState {
         flags: flags_none()
         facts: Set.new<u32>()
         calls: Vec.new<CallRecord>()
+        aborted: false
     }
 }
 
@@ -305,6 +308,9 @@ pub fn SymState.load_bytes(s: SymState, mut arena: ExprArena, allocs: Map<u32, A
 
 /// Joins two symbolic execution states `a` (when `cond` is true) and `b` (when `cond` is false).
 pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) -> SymState {
+    if a.aborted && !b.aborted { return b.clone() }
+    if b.aborted && !a.aborted { return a.clone() }
+    if a.aborted && b.aborted { return a.clone() }
     let out = SymState.new()
     // Registers
     let rkeys = Set.new<u8>()

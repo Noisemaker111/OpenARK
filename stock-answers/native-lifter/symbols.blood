@@ -12,7 +12,11 @@ pub struct SymbolTable {
     pub by_rva: Map<u64, SymEntry>
     pub by_name: Map<str, Vec<SymEntry>>
     pub vtables: Map<str, u64>
+    pub vtable_ranks: Map<str, u8>
+    pub own_class: Map<u64, str>
     pub gmalloc_rva: u64
+    pub gengine_rva: u64
+    pub gworld_rva: u64
 }
 
 pub fn SymbolTable.empty() -> SymbolTable {
@@ -20,32 +24,55 @@ pub fn SymbolTable.empty() -> SymbolTable {
         by_rva: Map.new<u64, SymEntry>()
         by_name: Map.new<str, Vec<SymEntry>>()
         vtables: Map.new<str, u64>()
+        vtable_ranks: Map.new<str, u8>()
+        own_class: Map.new<u64, str>()
         gmalloc_rva: 0u64
+        gengine_rva: 0u64
+        gworld_rva: 0u64
     }
 }
 
-fn extract_vtable_class(mangled: str) -> Option<str> {
-    // Matches MSVC primary vtable mangling: ??_7ClassName@@6B@ or ??_7ClassName@@6BBase@@@
+fn extract_vtable_class_and_rank(mangled: str) -> Option<(str, u8)> {
+    // Matches MSVC vtable mangling: ??_7ClassName@@6B@ or ??_7ClassName@@6BBase@@@
+    // Priority: 3 = primary UObject/AActor base (@@6BU... / @@6BA...), 2 = single-inheritance (@@6B@),
+    // 1 = other non-interface base (@@6BF...), skip interface mixins (@@6BI[A-Z]...).
     if !mangled.starts_with("??_7") { return .None }
     let at = mangled.find("@@6B") catch { _ => return .None }
     let b = std.bytes.of_str(mangled)
     let cls = std.text.from_utf8_slice(b.view_of()[4u64..at]) catch { _ => return .None }
     if cls.is_empty() { return .None }
-    // Skip secondary interface vtables (??_7Class@@6BIInterface@@@)
     let tail = std.text.from_utf8_slice(b.view_of()[at + 4u64..b.len()]) catch { _ => "" }
-    if tail.len() >= 2u64 && tail.byte(0u64) == 73u8 && tail.byte(1u64) >= 65u8 && tail.byte(1u64) <= 90u8 {
-        return .None
+    if tail == "@" {
+        return .Some((cls, 2u8))
     }
-    .Some(cls)
+    if tail.len() >= 2u64 {
+        let c0 = tail.byte(0u64)
+        let c1 = tail.byte(1u64)
+        if c0 == 73u8 && c1 >= 65u8 && c1 <= 90u8 {
+            // Skip secondary interface vtables (??_7Class@@6BIInterface@@@)
+            return .None
+        }
+        if (c0 == 85u8 || c0 == 65u8) && c1 >= 65u8 && c1 <= 90u8 {
+            return .Some((cls, 3u8))
+        }
+    }
+    .Some((cls, 1u8))
 }
 
 pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, mangled: str) {
     if name == "GMalloc" {
         st.gmalloc_rva = rva
+    } else if name == "GEngine" {
+        st.gengine_rva = rva
+    } else if name == "GWorld" {
+        st.gworld_rva = rva
     }
-    if extract_vtable_class(mangled.clone()) is .Some(cls) {
-        if !st.vtables.contains(cls.clone()) || mangled.ends_with("@@6B@") {
-            st.vtables.insert(cls, rva)
+    if extract_vtable_class_and_rank(mangled.clone()) is .Some(pair) {
+        let (cls, rank) = pair
+        let prev_rank = st.vtable_ranks.lookup(cls.clone()) ?? 0u8
+        if rank > prev_rank {
+            st.vtables.insert(cls.clone(), rva)
+            st.vtable_ranks.insert(cls, rank)
         }
     }
     let entry = SymEntry { rva: rva, size: size, name: name.clone(), mangled: mangled.clone() }
@@ -90,4 +117,67 @@ pub fn SymbolTable.name_at(st: SymbolTable, rva: u64) -> Option<str> {
 
 pub fn SymbolTable.lookup_rva(st: SymbolTable, rva: u64) -> Option<SymEntry> {
     st.by_rva.lookup(rva)
+}
+
+/// Scans `Class::StaticClass` functions (`48 8B 05 <rel32>`) and `GetPrivateStaticClassBody<T>`
+/// functions (`48 89 1D <rel32>`) to map each static `PrivateStaticClass` global RVA to its UE4 class name.
+pub fn SymbolTable.populate_static_classes(mut st: SymbolTable, pe: PeImage) {
+    if pe.image_size == 0u64 { return }
+    let names = st.by_name.keys_view()
+    let ni = 0u64
+    while ni < names.len() {
+        let name = names[ni].clone()
+        ni += 1u64
+        if name.ends_with("::StaticClass") {
+            let nb = std.bytes.of_str(name)
+            if nb.len() <= 13u64 { continue }
+            let cls = std.text.from_utf8_slice(nb.view_of()[0u64..nb.len() - 13u64]) catch { _ => continue }
+            if cls.is_empty() { continue }
+            let .Some(entries) = st.by_name.lookup(name) else { continue }
+            if entries.is_empty() { continue }
+            let rva = entries[0u64].rva
+            let .Some(raw) = pe.read_rva(rva, 32u64) else { continue }
+            let j = 0u64
+            while j + 7u64 <= raw.len() {
+                if raw[j] == 0x48u8 && raw[j + 1u64] == 0x8Bu8 && raw[j + 2u64] == 0x05u8 {
+                    let d32 = (raw[j + 3u64].to_u32()
+                        | (raw[j + 4u64].to_u32() << 8u32)
+                        | (raw[j + 5u64].to_u32() << 16u32)
+                        | (raw[j + 6u64].to_u32() << 24u32)).to_i32().to_i64()
+                    let target_rva = (rva.to_i64() + j.to_i64() + 7i64 + d32).to_u64()
+                    if !st.own_class.contains(target_rva) {
+                        st.own_class.insert(target_rva, cls)
+                    }
+                    break
+                }
+                j += 1u64
+            }
+        } else if name.starts_with("GetPrivateStaticClassBody<") && name.ends_with(">") {
+            let nb = std.bytes.of_str(name)
+            if nb.len() <= 27u64 { continue }
+            let cls = std.text.from_utf8_slice(nb.view_of()[26u64..nb.len() - 1u64]) catch { _ => continue }
+            if cls.is_empty() { continue }
+            let .Some(entries) = st.by_name.lookup(name) else { continue }
+            if entries.is_empty() { continue }
+            let rva = entries[0u64].rva
+            let sz = entries[0u64].size
+            let scan_len = if sz > 0u64 && sz <= 1024u64 { sz } else { 512u64 }
+            let .Some(raw) = pe.read_rva(rva, scan_len) else { continue }
+            let j = 0u64
+            while j + 7u64 <= raw.len() {
+                if raw[j] == 0x48u8 && raw[j + 1u64] == 0x89u8 && raw[j + 2u64] == 0x1Du8 {
+                    let d32 = (raw[j + 3u64].to_u32()
+                        | (raw[j + 4u64].to_u32() << 8u32)
+                        | (raw[j + 5u64].to_u32() << 16u32)
+                        | (raw[j + 6u64].to_u32() << 24u32)).to_i32().to_i64()
+                    let target_rva = (rva.to_i64() + j.to_i64() + 7i64 + d32).to_u64()
+                    if target_rva < pe.image_size && !st.own_class.contains(target_rva) {
+                        st.own_class.insert(target_rva, cls)
+                    }
+                    break
+                }
+                j += 1u64
+            }
+        }
+    }
 }
