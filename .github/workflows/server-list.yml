@@ -26,12 +26,12 @@ jobs:
         side: ${{ github.event_name == 'schedule' && fromJSON('["server","client"]') || fromJSON(inputs.sides) }}
     concurrency:
       group: ${{ matrix.side }}-list
-      cancel-in-progress: true # supersede stale in-progress scoring runs when a newer push to main arrives
+      cancel-in-progress: false # let an in-progress scoring run finish instead of killing it every 5 minutes
     runs-on: ubuntu-24.04
     env:
       BRANCH: ${{ matrix.side == 'server' && 'whole-list' || 'client-list' }}
       ANSWERS: ${{ matrix.side == 'server' && 'stock-answers' || 'client-answers' }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
