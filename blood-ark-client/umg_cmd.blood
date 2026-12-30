@@ -403,7 +403,8 @@ priv fn handle_island_ui_input(
                             let it = cur_ui.items[slot_idx]
                             let structure: Option<ReplicatedInventoryItem> = for ri in 0..sess.rpc_events.inventory_items.len() {
                                 let rit = sess.rpc_events.inventory_items[ri].clone()
-                                if rit.item_id1 == it.item_id1 && rit.item_id2 == it.item_id2 { break .Some(rit) }
+                                let rule = PrimalItemRules.new(rit.item_id1, rit.item_id2, rit.quantity.to_i32(), 0u32)
+                                if rule.matches_id(it.item_id1.to_i32(), it.item_id2.to_i32()) { break .Some(rit) }
                             } else { .None }
                             let sent = if sess.rpc_events.remote_inventory_guid == 0u32 && build.hold(structure) {
                                 // Using a structure item closes the inventory and starts placement.
@@ -427,8 +428,9 @@ priv fn handle_island_ui_input(
             .CraftItem { recipe_item_kind } => {
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
+                        let force_craft = controller_force_craft_state((pst.key_mask & WIN_KEY_SHIFT) != 0u32)
                         let sent = sess.send_craft_item_rpc(recipe_item_kind)
-                        write_line("ui_action: craft_item kind=$recipe_item_kind rpc_sent=$sent")
+                        write_line("ui_action: craft_item kind=$recipe_item_kind force=$force_craft rpc_sent=$sent")
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
                     .None => {}
@@ -647,7 +649,8 @@ priv fn handle_island_ui_input(
                         } else {
                             let structure: Option<ReplicatedInventoryItem> = for ri in 0..sess.rpc_events.inventory_items.len() {
                                 let rit = sess.rpc_events.inventory_items[ri].clone()
-                                if rit.item_id1 == it.item_id1 && rit.item_id2 == it.item_id2 { break .Some(rit) }
+                                let rule = PrimalItemRules.new(rit.item_id1, rit.item_id2, rit.quantity.to_i32(), 0u32)
+                                if rule.matches_id(it.item_id1.to_i32(), it.item_id2.to_i32()) { break .Some(rit) }
                             } else { .None }
                             if sess.rpc_events.remote_inventory_guid == 0u32 && build.hold(structure) {
                                 inv_ui_on = false
