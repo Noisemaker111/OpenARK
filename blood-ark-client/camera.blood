@@ -1588,7 +1588,7 @@ pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: 
     let dir = if sun.x * sun.x + sun.y * sun.y + sun.z * sun.z > 1.0e-5f32 {
         sun
     } else {
-        math.Vec3.new(0.6f32, 0.5f32, 0.6f32).normalize_or_zero()
+        light_component_direction(0.0f32, 0.0f32, 0.0f32, 1.0f32).normalize_or_zero()
     }
     let fwd_raw = cam.target.sub(cam.position)
     let fwd_xz = math.Vec3.new(fwd_raw.x, 0.0f32, fwd_raw.z).normalize_or_zero()
@@ -1661,7 +1661,10 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 136u64, cam.position.z)
     let land_occ = landscape_proxy_can_be_occluded(false)
     let mesh_occ = custom_mesh_can_be_occluded(false)
-    write_f32_le(mut out, 140u64, if land_occ && mesh_occ { cam.z_far } else { cam.z_far * 1.5f32 })
+    let text_occ = text_render_proxy_can_be_occluded(false)
+    let (zb_min, zb_max) = box_sphere_bounds_get_box(cam.position, math.Vec3.new(cam.z_far, cam.z_far, cam.z_far), cam.z_far)
+    let far_span = (zb_max.x - zb_min.x) * 0.5f32
+    write_f32_le(mut out, 140u64, if land_occ && mesh_occ && text_occ { far_span } else { far_span * 1.5f32 })
     // sun_dir (xyz) + time_sec (w)
     write_f32_le(mut out, 144u64, sun.x)
     write_f32_le(mut out, 148u64, sun.y)
