@@ -171,7 +171,8 @@ fn handle_hotbar_and_fire(
             }
             // Build mode wheel rotation and RMB cancel
             if !inv_ui_on && build.kind != 0u16 {
-                if pst.wheel_delta != 0i32 { build.rotate_by_wheel(pst.wheel_delta) }
+                let bw = umg_pointer_wheel_delta(pst.wheel_delta.to_f32())
+                if bw != 0.0f32 { build.rotate_by_wheel(bw.to_i32()) }
                 if (pst.key_mask & WIN_KEY_RMB) != 0u32 {
                     let _ = build.hold(.None)
                     write_line("build_mode: cancelled via RMB")
@@ -185,6 +186,7 @@ fn handle_hotbar_and_fire(
             let proj_fam = catalog_projectile_family(active_wname)
             let wstate = WeaponLiveState.new(proj_fam > 0u8, true, if proj_fam > 0u8 { 1i32 } else { 0i32 })
             wstate.raw.current_state = if lmb_down { 1u32 } else { 0u32 }
+            let _ = wstate.current_state()
             let input_blocked = inv_ui_on || ui_busy || hotbar_clicked
             if lmb_down && !prev_lmb_down && !input_blocked && build.kind != 0u16 {
                 match std.mem.replace(mut live_sess_opt, .None) {

@@ -281,7 +281,7 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     sl.z_order = 22i32
     let fnt = UmgFontInfo.default_ark()
     fnt.size = 18i32
-    let (sh_a, sh_ox, sh_oy) = hud_canvas_text_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
+    let (sh_a, sh_ox, sh_oy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
     doc.nodes.push(UmgWidgetNode {
         id: nid, export_idx: 0u64, name: "HudTargetReadout", scope_path: "hud/target_readout",
         class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
@@ -474,7 +474,7 @@ pub fn hud_append_toast_overlay(mut doc: UmgDocument, root_id: u64, toasts: [str
         let (tr, tg, tb, ta) = if is_add { hud_color_with_alpha(115u8, 255u8, 140u8, 245u8) } else { hud_color_with_alpha(255u8, 184u8, 89u8, 245u8) }
         let col = UmgColor.rgba(tr.to_f32() / 255.0f32, tg.to_f32() / 255.0f32, tb.to_f32() / 255.0f32, ta.to_f32() / 255.0f32)
         let fnt = UmgFontInfo.default_ark(); fnt.size = 15i32
-        let (sh_a, sh_ox, sh_oy) = hud_canvas_text_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
+        let (sh_a, sh_ox, sh_oy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudToast_$ti", scope_path: "hud/toast_$ti",
             class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
