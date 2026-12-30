@@ -67,7 +67,7 @@ pub fn SymReader.new() -> SymReader {
         gengine_rva: 0u64
         gworld_rva: 0u64
         insns_executed: 0u64
-        max_insns: 24000u64
+        max_insns: 48000u64
     }
 }
 
@@ -746,6 +746,23 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                 }
             }
             return r.arena.elem(nbytes * 8u32, arr_sym, idx, 0xFFFFFFFFu32, false)
+        }
+    }
+    // If linear cancellation simplified `Sub(Ite, b) + b + off` down to a single `Ite` term,
+    // re-enter `fetch_mem` so `split_ite_addr` splits both arms cleanly.
+    if holder_count == 0u32 && rest_terms.len() == 1u64 && rest_ks[0u64] == 1i64 && r.ite_depth < 16u32 {
+        let rt0 = rest_terms[0u64]
+        let is_ite_or_cat = match r.arena.nodes[rt0.to_u64()].op { .Ite { .. } | .Cat { .. } => true, _ => false }
+        if is_ite_or_cat {
+            let simplified = if lin.offset == 0i64 { rt0 } else { r.arena.add(rt0, r.arena.const_i64(lin.offset, 64u32)) }
+            if simplified != addr {
+                r.ite_depth += 1u32
+                let res = r.fetch_mem(pe, syms, mut pl, simplified, nbytes, s) catch {
+                    e => { r.ite_depth -= 1u32; fail e }
+                }
+                r.ite_depth -= 1u32
+                return res
+            }
         }
     }
     // Constant PE `.rdata` table lookup: `base_const + idx * stride`
@@ -2175,6 +2192,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UUserWidget::MakeViewportWidget"
         || cname == "UWidget::TakeWidget"
         || cname == "UWidget::GetVisibility"
+        || cname == "UWidget::SetVisibility"
         || cname == "UObject::LoadConfig"
         || cname == "AActor::MulticastProperty"
         || cname.starts_with("FRHICommandListImmediate::")
@@ -2233,7 +2251,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FTaskGraphInterface::WaitUntilTaskCompletes"
         || cname == "SaveToTransactionBuffer"
         || cname == "HashObject"
-        || cname == "UnhashObject" {
+        || cname == "UnhashObject"
+        || (cname.starts_with("TSharedPtr<") && cname.contains("::~TSharedPtr<"))
+        || (cname.starts_with("TSharedRef<") && cname.contains("::~TSharedRef<"))
+        || (cname.starts_with("SharedPointerInternals::FSharedReferencer<") && cname.ends_with("::operator="))
+        || (cname.starts_with("FDelegateBase<") && cname.ends_with("::Unbind"))
+        || (cname.starts_with("TBaseDelegate_") && cname.contains("::~TBaseDelegate_"))
+        || cname == "FUniqueNetIdRepl::~FUniqueNetIdRepl"
+        || cname == "ULandscapeHeightfieldCollisionComponent::~ULandscapeHeightfieldCollisionComponent" {
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
