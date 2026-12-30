@@ -264,7 +264,9 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     }
     ov.set_scale(1.0f32)
     let (tr, tg, tb, ta) = umg_widget_style_tint(ov.raw.default_text_color_r, ov.raw.default_text_color_g, ov.raw.default_text_color_b, ov.raw.default_text_color_a)
-    let col = UmgColor.rgba(tr, tg, tb, ta)
+    let (sr, sg, sb, sa) = umg_slate_color_specified(tr, tg, tb, ta)
+    if sa <= 0.0f32 { return }
+    let col = UmgColor.rgba(sr, sg, sb, sa)
     let nid = doc.nodes.len()
     let sl = UmgSlotData.default_canvas()
     if t.has_screen_pos {

@@ -564,7 +564,12 @@ pub fn pack_dino_mat4x3_yaw_pitch(
     if off + 64u64 > dst.len() { return }
     let (sx, sy, sz) = actor_scale_3d(sc, sc, sc)
     let uw_yaw = unwind_angle_radians(yaw_rad)
-    let uw_pitch = unwind_angle_radians(pitch_rad)
+    let uw_pitch = if std.f32.abs(pitch_rad) < 1.0e-5f32 {
+        let (rp, _, _) = remove_pitch_roll(pitch_rad, uw_yaw, 0.0f32)
+        rp
+    } else {
+        unwind_angle_radians(pitch_rad)
+    }
     let cy = std.f32.cos(uw_yaw); let syaw = std.f32.sin(uw_yaw)
     let cp = std.f32.cos(uw_pitch); let sp = std.f32.sin(uw_pitch)
     let vals: [f32; 16] = [
