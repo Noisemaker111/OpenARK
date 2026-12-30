@@ -388,3 +388,12 @@ test "can_flyer_land allows dry land touchdown and blocks underwater or high-alt
     assert !can_flyer_land(1.0f32, -5.0f32, 0.0f32)
     assert !can_flyer_land(-2.0f32, -5.0f32, 0.0f32)
 }
+
+test "step_swim_oxygen_and_drowning drains oxygen, applies drowning damage at zero, and recovers surfaced" {
+    let (o1, h1) = step_swim_oxygen_and_drowning(0.5f32, 1.0f32, true, 1.0f32)
+    assert o1 < 0.5f32 && h1 == 1.0f32
+    let (o2, h2) = step_swim_oxygen_and_drowning(0.01f32, 1.0f32, true, 1.0f32)
+    assert o2 == 0.0f32 && h2 < 1.0f32
+    let (o3, h3) = step_swim_oxygen_and_drowning(0.2f32, 0.8f32, false, 1.0f32)
+    assert o3 > 0.2f32 && h3 == 0.8f32
+}

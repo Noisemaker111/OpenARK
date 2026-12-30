@@ -1004,6 +1004,9 @@ pub struct DamageNumberEvent {
     pub world_z: f32
     pub age_s: f32
     pub duration_s: f32
+    pub has_screen_pos: bool = false
+    pub screen_x: f32 = 0.0f32
+    pub screen_y: f32 = 0.0f32
 }
 
 /// Normalized fade-out alpha in `[0, 1]` over the popup's lifetime.
@@ -1062,6 +1065,116 @@ pub fn FloatingDamageQueue.step(mut q: FloatingDamageQueue, dt: f32) {
         }
     }
     q.items = kept
+}
+
+/// Projects active floating damage numbers into screen pixel coordinates via `cam.world_to_pixel`.
+pub fn FloatingDamageQueue.project(mut q: FloatingDamageQueue, cam: Camera, width: u32, height: u32) {
+    for i in 0..q.items.len() {
+        let e = q.items[i]
+        let pos = math.Vec3.new(e.world_x, e.world_y, e.world_z)
+        match cam.world_to_pixel(pos, width, height) {
+            .Some((sx, sy)) => { e.has_screen_pos = true; e.screen_x = sx; e.screen_y = sy }
+            .None => { e.has_screen_pos = false }
+        }
+        q.items[i] = e
+    }
+}
+
+/// Appends active floating damage/heal popups onto the cooked `PlayerHUDNew_C` canvas.
+pub fn hud_append_floating_damage(mut doc: UmgDocument, root_id: u64, q: FloatingDamageQueue) {
+    if q.items.is_empty() { return }
+    for i in 0..q.items.len() {
+        let e = q.items[i]
+        let alpha = e.alpha()
+        if alpha <= 0.02f32 { continue }
+        let label = e.format_label()
+        let col = if e.is_heal {
+            UmgColor.rgba(0.35f32, 1.0f32, 0.45f32, alpha)
+        } else if e.is_crit {
+            UmgColor.rgba(1.0f32, 0.85f32, 0.22f32, alpha)
+        } else {
+            UmgColor.rgba(1.0f32, 0.36f32, 0.28f32, alpha)
+        }
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        if e.has_screen_pos {
+            sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 0.0f32
+            sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 0.0f32
+            sl.off_left = e.screen_x - 40.0f32
+            sl.off_top = e.screen_y - 16.0f32 - e.age_s * 38.0f32
+        } else {
+            sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.42f32
+            sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.42f32
+            sl.off_left = -40.0f32 + (i.to_f32() - 1.0f32) * 26.0f32
+            sl.off_top = -e.age_s * 44.0f32
+        }
+        sl.off_right = 80.0f32; sl.off_bottom = 26.0f32
+        sl.z_order = 24i32
+        let fnt = UmgFontInfo.default_ark()
+        fnt.size = if e.is_crit { 22i32 } else { 18i32 }
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudDamagePopup", scope_path: "hud/damage_popup",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: alpha, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: col, has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
+            text: move label, hint_text: "", font: move fnt,
+            justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, alpha),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: true, text_unclipped: true,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+}
+
+/// Formats a compact riding dino telemetry banner (flight/ground state, stamina bar, speed, altitude).
+pub fn format_mount_hud_banner(airborne: bool, stamina: f32, speed_ms: f32, alt_m: f32) -> str {
+    let mode = if airborne { "FLYING" } else { "GROUND" }
+    let stam_pct = std.f32.clamp(stamina, 0.0f32, 1.0f32) * 100.0f32
+    let stam_bar = format_ascii_bar(stam_pct)
+    let spd_i = std.f32.round(std.f32.max(0.0f32, speed_ms)).to_i32()
+    let alt_i = std.f32.round(alt_m).to_i32()
+    "MOUNT [$mode] | Stamina $stam_bar | ${spd_i} m/s | Alt ${alt_i}m"
+}
+
+test "format_mount_hud_banner formats flight state, stamina bar, speed, and altitude" {
+    let b_air = format_mount_hud_banner(true, 0.5f32, 18.4f32, 42.2f32)
+    assert b_air.contains("FLYING") && b_air.contains("[####....]") && b_air.contains("18 m/s") && b_air.contains("42m")
+    let b_gnd = format_mount_hud_banner(false, 1.0f32, 6.2f32, 5.0f32)
+    assert b_gnd.contains("GROUND") && b_gnd.contains("[########]") && b_gnd.contains("6 m/s")
+}
+
+/// Formats a clean kill or knockout banner for the combat HUD.
+pub fn format_combat_outcome_banner(species: str, level: i32, knocked_out: bool) -> str {
+    let name = if species.is_empty() { "Creature" } else { species }
+    let verb = if knocked_out { "KO'd" } else { "Defeated" }
+    if level > 0i32 { "$verb $name (Lvl $level)" } else { "$verb $name" }
+}
+
+test "format_combat_outcome_banner formats KO and defeat banners with optional level" {
+    assert format_combat_outcome_banner("Raptor", 24i32, true) == "KO'd Raptor (Lvl 24)"
+    assert format_combat_outcome_banner("Rex", 0i32, false) == "Defeated Rex"
+    assert format_combat_outcome_banner("", 5i32, false) == "Defeated Creature (Lvl 5)"
 }
 
 test "FloatingDamageQueue drifts upward, fades alpha, formats labels, caps at 16, and expires" {

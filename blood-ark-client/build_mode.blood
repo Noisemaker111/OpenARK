@@ -557,3 +557,19 @@ test "build_preview_tint returns red when obstructed, cyan when snapped, and gre
     let free = build_preview_tint(false, false)
     assert free.1 > free.0 && free.1 > free.2
 }
+
+/// Formats a compact placement mode HUD status label.
+pub fn build_status_label(kind: u16, snapped: bool, obstructed: bool) -> str {
+    if kind == 0u16 { "" }
+    else if obstructed { "OBSTRUCTED - Cannot place" }
+    else if snapped { "SNAPPED - Click to place" }
+    else { "READY - Click to place" }
+}
+
+test "build_status_label covers inactive, obstructed, snapped, and free placement states" {
+    assert build_status_label(0u16, false, false).is_empty()
+    assert build_status_label(STRUCT_KIND_WOOD_FOUNDATION, false, true).contains("OBSTRUCTED")
+    assert build_status_label(STRUCT_KIND_WOOD_FOUNDATION, true, true).contains("OBSTRUCTED")
+    assert build_status_label(STRUCT_KIND_WOOD_CEILING, true, false).contains("SNAPPED")
+    assert build_status_label(STRUCT_KIND_WOOD_FOUNDATION, false, false).contains("READY")
+}

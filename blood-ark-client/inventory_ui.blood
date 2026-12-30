@@ -751,7 +751,7 @@ priv fn inv_append_primal_item_tile(
         action_tag: spec.action_tag.clone()
         content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark()
         text: ""
-        hint_text: ""
+        hint_text: format_item_tooltip(spec.tile_name, 1u32, spec.durability, spec.equipped)
         font: UmgFontInfo.default_ark()
         justify: .Left
         center_vertically: false

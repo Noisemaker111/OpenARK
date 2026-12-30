@@ -97,6 +97,7 @@ pub fn EnvironmentFx.set_held_torch_light(mut fx: EnvironmentFx, x: f32, y: f32,
 /// Computes smooth underwater factor `[0.0 .. 1.0]` when the camera dips below `sea_y_m`.
 @budget(max_heap_allocs: 0)
 pub fn compute_underwater_factor(cam_y: f32, sea_y_m: f32) -> f32 {
+    if !std.f32.is_finite(cam_y) || !std.f32.is_finite(sea_y_m) { return 0.0f32 }
     if cam_y >= sea_y_m { return 0.0f32 }
     clamp01((sea_y_m - cam_y) / 0.35f32)
 }

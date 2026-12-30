@@ -430,6 +430,10 @@ priv fn handle_island_ui_input(
                     .Some(sess) => {
                         let force_craft = controller_force_craft_state((pst.key_mask & WIN_KEY_SHIFT) != 0u32)
                         let sent = sess.send_craft_item_rpc(recipe_item_kind)
+                        if sent {
+                            umg_hud.hud_state.craft_queue.enqueue(1u32, 2.0f32)
+                            push_hud_toast_capped(mut umg_hud.hud_state.toasts, "Crafting item")
+                        }
                         write_line("ui_action: craft_item kind=$recipe_item_kind force=$force_craft rpc_sent=$sent")
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
@@ -442,6 +446,7 @@ priv fn handle_island_ui_input(
                     match std.mem.replace(mut live_sess_opt, .None) {
                         .Some(sess) => {
                             let sent = sess.send_learn_engram_rpc(cp)
+                            if sent { push_hud_toast_capped(mut umg_hud.hud_state.toasts, "Learned engram") }
                             write_line("ui_action: learn_engram kind=$recipe_item_kind class='$cp' rpc_sent=$sent")
                             close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                         }
@@ -458,7 +463,9 @@ priv fn handle_island_ui_input(
                     .Some(sess) => {
                         if sess.item_at_hotbar_slot(slot_idx) is .Some(rit) {
                             eq_class = rit.class_name.clone()
-                            let _ = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
+                            if sess.send_equip_item_rpc(rit.item_id1, rit.item_id2) {
+                                push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Equipped", 1u32, rit.class_name))
+                            }
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
@@ -635,6 +642,7 @@ priv fn handle_island_ui_input(
                             let xfer_q = compute_transfer_qty(it.quantity, it.quantity, false)
                             if xfer_q > 0u32 {
                                 let sent = sess.send_transfer_to_remote_rpc(rguid, it.item_id1, it.item_id2, false, xfer_q.to_i32())
+                                if sent { push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Moved", xfer_q, it.class_name)) }
                                 write_line("ui_action: quick_transfer_t slot=$slot_idx name='${it.name}' qty=$xfer_q rpc_sent=$sent")
                             }
                         }
@@ -665,6 +673,7 @@ priv fn handle_island_ui_input(
                         let it = cur_ui.items[slot_idx]
                         if do_drop {
                             let sent = sess.send_drop_item_rpc(0u32, it.item_id1, it.item_id2)
+                            if sent { push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Dropped", it.quantity, it.class_name)) }
                             write_line("ui_action: drop_item_o slot=$slot_idx name='${it.name}' rpc_sent=$sent")
                         } else {
                             let structure: Option<ReplicatedInventoryItem> = for ri in 0..sess.rpc_events.inventory_items.len() {
@@ -678,6 +687,7 @@ priv fn handle_island_ui_input(
                                 write_line("ui_action: place_item_e slot=$slot_idx name='${it.name}'")
                             } else {
                                 let sent = sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                                if sent { push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Used", 1u32, it.class_name)) }
                                 write_line("ui_action: consume_item_e slot=$slot_idx name='${it.name}' rpc_sent=$sent")
                             }
                         }

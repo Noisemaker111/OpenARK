@@ -403,14 +403,10 @@ pub fn SurvivorController.step(
             s.vy = 0.0f32
             s.grounded = true
         }
-        // Submerged oxygen drain / surfaced oxygen recovery
-        if s.y + s.eye_height < terrain.sea_y_m {
-            s.stats.oxygen -= 0.045f32 * dt
-            if s.stats.oxygen < 0.0f32 { s.stats.oxygen = 0.0f32 }
-        } else {
-            s.stats.oxygen += 0.22f32 * dt
-            if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
-        }
+        // Submerged oxygen drain, drowning damage at 0% oxygen, and surfaced oxygen recovery
+        let (next_o2, next_hp) = step_swim_oxygen_and_drowning(s.stats.oxygen, s.stats.health, s.y + s.eye_height < terrain.sea_y_m, dt)
+        s.stats.oxygen = next_o2
+        s.stats.health = next_hp
     } else {
         if s.stats.oxygen < 1.0f32 {
             s.stats.oxygen += 0.28f32 * dt
@@ -594,6 +590,19 @@ pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerContr
         airborne: true,
         can_fly: true,
         prev_space_down: false,
+    }
+}
+
+/// Steps survivor oxygen and drowning damage over `dt` seconds, clamping both to `[0, 1]`.
+@budget(max_heap_allocs: 0)
+pub fn step_swim_oxygen_and_drowning(o2: f32, hp: f32, submerged: bool, dt: f32) -> (f32, f32) {
+    if dt <= 0.0f32 { return (std.f32.clamp(o2, 0.0f32, 1.0f32), std.f32.clamp(hp, 0.0f32, 1.0f32)) }
+    if submerged {
+        let next_o2 = std.f32.clamp(o2 - 0.045f32 * dt, 0.0f32, 1.0f32)
+        let next_hp = if next_o2 <= 0.0f32 { std.f32.clamp(hp - 0.06f32 * dt, 0.0f32, 1.0f32) } else { std.f32.clamp(hp, 0.0f32, 1.0f32) }
+        (next_o2, next_hp)
+    } else {
+        (std.f32.clamp(o2 + 0.22f32 * dt, 0.0f32, 1.0f32), std.f32.clamp(hp, 0.0f32, 1.0f32))
     }
 }
 

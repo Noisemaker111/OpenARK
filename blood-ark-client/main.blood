@@ -1945,6 +1945,11 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             if flyer_ctrl.mounted {
                 flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
                 surv.stats.stamina = flyer_ctrl.stamina
+                if umg_hud.hud_state.craft_queue.queued == 0u32 {
+                    let f_spd = std.f32.sqrt(flyer_ctrl.vx * flyer_ctrl.vx + flyer_ctrl.vz * flyer_ctrl.vz)
+                    umg_hud.hud_state.craft_banner = format_mount_hud_banner(flyer_ctrl.airborne, flyer_ctrl.stamina, f_spd, flyer_ctrl.y - terrain.sea_y_m)
+                    inv_ui_dirty = true
+                }
                 if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
             } else if cfg.fly_camera || cfg.aerial_cam {
                 let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
@@ -1964,11 +1969,23 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 }
                 let h_spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
                 let (sfx_hit, sfx_gain) = footstep_sfx.step(dt, h_spd, surv.grounded, surv.swimming, surv.stance == 1u8, surv.running, prev_surv_vy)
-                if sfx_hit && sfx_gain >= 0.80f32 {
+                let (uw_sfx_gain, uw_amb_gain) = compute_underwater_audio_mix(compute_underwater_factor(surv.y, terrain.sea_y_m))
+                let eff_sfx_gain = sfx_gain * uw_sfx_gain
+                if sfx_hit && eff_sfx_gain >= 0.80f32 && uw_amb_gain < 0.5f32 {
                     cam_shake.trigger(0.05f32, 0.015f32, 0.12f32, 18.0f32)
                 }
                 if surv.stats.health < prev_surv_hp - 0.005f32 {
+                    let dmg_v = (prev_surv_hp - surv.stats.health) * 100.0f32
+                    umg_hud.hud_state.dmg_popups.push(dmg_v, dmg_v >= 25.0f32, false, surv.x, surv.y + 1.5f32, surv.z)
                     cam_shake.trigger(0.18f32, 0.055f32, 0.26f32, 22.0f32)
+                    inv_ui_dirty = true
+                } else if surv.stats.health > prev_surv_hp + 0.02f32 {
+                    umg_hud.hud_state.dmg_popups.push((surv.stats.health - prev_surv_hp) * 100.0f32, false, true, surv.x, surv.y + 1.5f32, surv.z)
+                    inv_ui_dirty = true
+                }
+                if !umg_hud.hud_state.dmg_popups.items.is_empty() {
+                    umg_hud.hud_state.dmg_popups.step(dt)
+                    inv_ui_dirty = true
                 }
                 prev_surv_grounded = surv.grounded; prev_surv_vy = surv.vy; prev_surv_hp = surv.stats.health
                 if live_sess_opt is .Some(ls_s) {
@@ -2251,6 +2268,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, view_ue)
                 gpu_passes.eye.frames = adapted
                 gpu_passes_rebuild_bgs(mut gpu_passes)
+            }
+            if !umg_hud.hud_state.dmg_popups.items.is_empty() {
+                umg_hud.hud_state.dmg_popups.project(cam, cfg.width, cfg.height)
             }
             env_fx.caustic_strength = if cam.position.y < terrain.sea_y_m { 2.25f32 } else { 1.65f32 }
             env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
