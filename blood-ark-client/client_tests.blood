@@ -357,4 +357,5 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(vf0 > 0u64 && vf1 > 0u64 && vf2 > 0u64 && vf3 > 0u64 && vf4 > 0u64 && vf5 > 0u64)
     let (bs_sm, _, dt_sm) = mesh_component_body_and_data_type(55u64)
     assert(bs_sm == 55u64 && dt_sm > 0u64)
+    assert(umg_rhi_window_draw_cycle())
 }

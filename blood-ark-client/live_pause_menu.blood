@@ -231,7 +231,8 @@ pub fn handle_pause_and_craft_progress(
     let diag_txt = ""
     if umg_hud.hud_state.diag_open {
         let (_, slate_dt, _) = umg_slate_app_state(1.0f32, dt, pause.open)
-        let fps = if slate_dt > 0.0001f32 { std.f32.round(1.0f32 / slate_dt).to_i32() } else { 0i32 }
+        let (tick_s, _, _, _, _) = umg_slate_input_state(sim_t.to_f64(), false, 0i16, 0u32, 0u64)
+        let fps = if slate_dt > 0.0001f32 && tick_s >= 0.0f64 { std.f32.round(1.0f32 / slate_dt).to_i32() } else { 0i32 }
         let ram_mb = (ArkAudioHost.peak_rss_bytes() / (1024u64 * 1024u64)).to_i32()
         let (actors_n, structs_n, ping_ms, srv_fps) = if live_sess_opt is .Some(ls) {
             let p_ms = if ls.rpc_events.last_ack_timestamp > 0.0f32 && sim_t >= ls.rpc_events.last_ack_timestamp {
@@ -705,4 +706,14 @@ pub fn umg_slate_input_state(tick_s: f64, redirected: bool, img_baseline: i16, m
     let mr = blood_ark_functions.FSlateMaterialResource { height: mat_h }
     let fa = blood_ark_functions.FSlateFontAtlasRHI { font_texture_ptr: font_tex }
     (app.get_tick_count(), app.is_redirected_controller_mouse(), ir.get_base_line(1.0f32), mr.get_height(), fa.get_engine_texture())
+}
+
+/// Calls Slate RHI window-drawing begin/end policy hooks via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FSlateRHIRenderingPolicy::BeginDrawingWindows
+@budget(max_heap_allocs: 0)
+pub fn umg_rhi_window_draw_cycle() -> bool {
+    let p = blood_ark_functions.FSlateRHIRenderingPolicy {}
+    p.begin_drawing_windows()
+    p.end_drawing_windows()
+    true
 }

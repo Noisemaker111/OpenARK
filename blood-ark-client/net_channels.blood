@@ -340,6 +340,34 @@ test "lifted network channel, dormancy, socket, server, and ping functions match
     assert archive_has_extra_data(1u64, 2u64) && !archive_has_extra_data(1u64, 1u64)
     assert archive_dummy_write_pos(10i64, 24i64) == 34i64
     assert dynamic_mesh_pool_bucket(128u32) == 1u32 && dynamic_mesh_pool_bucket(256u32) == 2u32
+    assert online_beacon_conn(55u64) == 55u64
+    assert online_beacon_host_port(7777i32) == 7777i32
+    assert world_net_relevant_actor_count(100i32, 20i32) == 80i32
+}
+
+/// Sets and reads beacon net connection via lifted `ShooterGame.exe` `AOnlineBeacon`.
+/// @derived ShooterGame.exe AOnlineBeacon::SetNetConnection
+@budget(max_heap_allocs: 0)
+pub fn online_beacon_conn(conn_ptr: u64) -> u64 {
+    let b = blood_ark_functions.AOnlineBeacon {}
+    b.set_net_connection(conn_ptr)
+    b.get_net_connection()
+}
+
+/// Reads beacon host listen port via lifted `ShooterGame.exe` `AOnlineBeaconHost::GetListenPort`.
+/// @derived ShooterGame.exe AOnlineBeaconHost::GetListenPort
+@budget(max_heap_allocs: 0)
+pub fn online_beacon_host_port(port: i32) -> i32 {
+    blood_ark_functions.AOnlineBeaconHost { listen_port: port }.get_listen_port()
+}
+
+/// Computes net-relevant actor count across one level via lifted `ShooterGame.exe` `UWorld::GetNetRelevantActorCount`.
+/// @derived ShooterGame.exe UWorld::GetNetRelevantActorCount
+pub fn world_net_relevant_actor_count(total_actors: i32, first_net_relevant: i32) -> i32 {
+    let lvls: Vec<blood_ark_functions.ULevel> = [
+        blood_ark_functions.ULevel { actors_items_data_count: total_actors, i_first_net_relevant_actor: first_net_relevant },
+    ]
+    blood_ark_functions.UWorld { levels_count: 1i32 }.get_net_relevant_actor_count(lvls)
 }
 
 /// Reads net connection driver pointer via lifted `ShooterGame.exe` `UNetConnection::GetDriver`.
