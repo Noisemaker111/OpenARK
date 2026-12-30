@@ -32,3 +32,9 @@ test "emit_lifted_fn emits complete Blood function from x86-64 bytes" {
     assert(src.contains("let v1 = arg1.wrapping_add(arg2)"))
     assert(src.contains("v1.wrapping_mul(v1)"))
 }
+
+test "owner_class extracts class name from C++ method and handles templates" {
+    assert(owner_class("AActor::GetNetMode") == "AActor")
+    assert(owner_class("TArray<AActor*,FDefaultAllocator>::Num") == "TArray<AActor*,FDefaultAllocator>")
+    assert(owner_class("FreeFunction") == "")
+}

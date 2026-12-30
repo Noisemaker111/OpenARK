@@ -27,7 +27,7 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
     }
     let lst = st.by_name.lookup(name.clone()) ?? Vec.new<SymEntry>()
     lst.push(entry)
-    st.by_name.insert(name, lst)
+    st.by_name.insert(name.clone(), lst)
 }
 
 /// Loads a TSV symbol table (`name\trva_hex\tsize_hex[\tmangled]`).
