@@ -372,6 +372,8 @@ struct AskedClass {
     files: Set<str>
     /// Where each package's file is.
     shelf: ScriptShelf
+    /// Schema-driven cache of cooked asset exports, CDO defaults, structs, and enums.
+    schema: SchemaRegistry
     /// Cooked `PrimalGameData` defaults read once per run (`LevelExperienceRamps`, etc.).
     game_data_defaults: Vec<PropertyEntry>
     /// The first thing ARK's side could not show.
@@ -439,20 +441,7 @@ fn AskedClass.load_animation(mut k: AskedClass, content: str, path: str, id: Obj
 }
 
 fn AskedClass.load_asset_props(mut k: AskedClass, path: str, class: str, id: ObjectId) needs { std.sys.Fs } {
-    let package = path.split(".")[0u64].clone()
-    if package.len() < 6u64 { return }
-    let .Some(file) = k.shelf.file_of(package) else { return }
-    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return }
-    let all = placed_exports(raw.view_of()) catch { LoaderError { .. } => return }
-    let want_name = short_object_name(path)
-    let want_class = class_text(class)
-    for i in 0..all.len() {
-        if !eq_ignore_ascii_case(all[i].name, want_name) || !eq_ignore_ascii_case(all[i].class, want_class) { continue }
-        for j in 0..all[i].values.len() {
-            let _ = k.host.memory.try_set_property(id, all[i].values[j].name.clone(), all[i].values[j].val.clone())
-        }
-        return
-    }
+    let _ = k.schema.apply_asset_props(mut k.shelf, mut k.host.memory, path, class, id)
 }
 
 /// A host with nothing of the last run in it but the classes.
@@ -704,7 +693,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
     let shelf = ScriptShelf.new(content)
     let gd_defaults = load_game_data_defaults(mut shelf)
-    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, game_data_defaults: move gd_defaults, hidden: "" }
+    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, schema: SchemaRegistry.new(), game_data_defaults: move gd_defaults, hidden: "" }
     let script = ""
     let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64
@@ -746,7 +735,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 if !dirty { k.fresh(); dirty = true }
                 k.load_files(c[3].split("|"))
                 k.object(c[1], c[2])
-                if c[1].starts_with("asset /Game/") && (c[2] == "UCurveFloat" || c[2] == "UCurveVector" || c[2] == "UCurveLinearColor" || c[2] == "UAnimMontage") {
+                if c[1].starts_with("asset /Game/") {
                     if k.cast.ids.lookup(c[1]) is .Some(id) {
                         k.load_asset_props(c[1][6u64..c[1].len()].clone(), c[2], id)
                     }

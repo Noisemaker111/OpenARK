@@ -640,6 +640,18 @@ pub fn Value.get_struct_field(v: Value, field: str) -> Value {
     }
 }
 
+/// Reads a named member from any built-in or dynamic struct value, checking cooked `SchemaRegistry`
+/// struct defaults before falling back to native C++ constructor defaults (`struct_start`).
+pub fn Value.get_struct_field_with_schema(v: Value, reg: SchemaRegistry, field: str) -> Value {
+    match v {
+        .Struct { type_name, fields } => match find_struct_field(fields, field) {
+            .Some(own) => own
+            .None => reg.struct_field_default(type_name, field) ?? .None
+        }
+        _ => v.get_struct_field(field)
+    }
+}
+
 /// Mutates a named member on a built-in or dynamic struct value, returning the updated value.
 pub fn Value.with_struct_field(v: Value, field: str, move val: Value) -> Value {
     match v {

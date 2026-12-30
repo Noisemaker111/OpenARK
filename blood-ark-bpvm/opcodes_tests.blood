@@ -1,0 +1,186 @@
+/// Binary-accurate tests for `token_operand_specs`, `read_script`/`write_script` round-trips,
+/// zero-operand tokens (`0x02`, `0x12`, `0x56`, `0x58`), and strict `ECastToken` rejection.
+namespace blood_ark_bpvm
+
+priv fn op_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn roundtrip_expr(expr: RawExpr) -> RawExpr fails { ScriptError } {
+    let mem = calc_raw_expr_mem_size(expr)
+    let disk = calc_raw_expr_disk_size(expr)
+    let script = RawScript { memory_size: mem.to_i32(), exprs: [expr.clone()] }
+    let bytes = std.bytes.Bytes.new()
+    write_script_checked(mut bytes, script)?
+    assert bytes.len() == 8u64 + disk
+    let c = ScriptCursor.new(0u64, bytes.len())
+    let decoded = read_script(mut c, bytes.view_of())?
+    assert decoded.memory_size == mem.to_i32()
+    assert decoded.exprs.len() == 1u64
+    assert decoded.exprs[0] == expr
+    decoded.exprs[0].clone()
+}
+
+test "zero operand default case tokens match UStruct::SerializeExpr" {
+    let zero_tokens = [
+        OP_DEFAULT_VARIABLE,
+        OP_CLASS_CONTEXT,
+        OP_SWITCH_VALUE,
+        OP_ARRAY_CONST,
+        OP_NOTHING,
+        OP_END_PARM_VALUE,
+        OP_END_FUNCTION_PARMS,
+        OP_SELF_OBJ,
+        OP_INT_ZERO,
+        OP_INT_ONE,
+        OP_TRUE,
+        OP_FALSE,
+        OP_NO_OBJECT,
+        OP_NO_INTERFACE,
+        OP_END_STRUCT_CONST,
+        OP_END_ARRAY,
+        OP_DEPRECATED_OP4A,
+        OP_POP_EXECUTION_FLOW,
+        OP_BREAKPOINT,
+        OP_END_OF_SCRIPT,
+        OP_ARRAY_GET_BY_REF,
+        OP_WIRE_TRACEPOINT,
+        OP_TRACEPOINT,
+    ]
+    for i in 0..zero_tokens.len() {
+        let tok = zero_tokens[i]
+        assert token_operand_specs(tok).is_empty()
+        let e = op_ex(tok, [])
+        assert calc_raw_expr_disk_size(e) == 1u64
+        assert calc_raw_expr_mem_size(e) == 1u64
+        let _ = roundtrip_expr(e)?
+    }
+}
+
+test "all operand bearing tokens roundtrip with exact disk and mem sizes" {
+    let leaf = RawArg.Expr(Box.new(op_ex(OP_INT_ZERO, [])))
+    let samples: Vec<(RawExpr, u64, u64)> = [
+        // Obj (4 disk, 8 mem)
+        (op_ex(OP_LOCAL_VARIABLE, [.Obj(7i32)]), 5u64, 9u64),
+        (op_ex(OP_INSTANCE_VARIABLE, [.Obj(8i32)]), 5u64, 9u64),
+        (op_ex(OP_LOCAL_OUT_VARIABLE, [.Obj(9i32)]), 5u64, 9u64),
+        (op_ex(OP_OBJECT_CONST, [.Obj(-3i32)]), 5u64, 9u64),
+        // Expr (1 + 1)
+        (op_ex(OP_RETURN, [leaf.clone()]), 2u64, 2u64),
+        (op_ex(OP_COMPUTED_JUMP, [leaf.clone()]), 2u64, 2u64),
+        (op_ex(OP_POP_EXECUTION_FLOW_IF_NOT, [leaf.clone()]), 2u64, 2u64),
+        (op_ex(OP_INTERFACE_CONTEXT, [leaf.clone()]), 2u64, 2u64),
+        (op_ex(OP_CLEAR_MULTICAST_DELEGATE, [leaf.clone()]), 2u64, 2u64),
+        // U32 (4 disk, 4 mem)
+        (op_ex(OP_JUMP, [.U32(42u32)]), 5u64, 5u64),
+        (op_ex(OP_PUSH_EXECUTION_FLOW, [.U32(12u32)]), 5u64, 5u64),
+        (op_ex(OP_SKIP_OFFSET_CONST, [.U32(99u32)]), 5u64, 5u64),
+        (op_ex(OP_INT_CONST, [.U32(1234u32)]), 5u64, 5u64),
+        (op_ex(OP_FLOAT_CONST, [.U32(0x3f80_0000u32)]), 5u64, 5u64),
+        // U32 + Expr
+        (op_ex(OP_JUMP_IF_NOT, [.U32(16u32), leaf.clone()]), 6u64, 6u64),
+        (op_ex(OP_SKIP, [.U32(20u32), leaf.clone()]), 6u64, 6u64),
+        // Assert: U16 + U8 + Expr
+        (op_ex(OP_ASSERT, [.U16(88u16), .U8(1u8), leaf.clone()]), 5u64, 5u64),
+        // 2 Exprs
+        (op_ex(OP_LET, [leaf.clone(), leaf.clone()]), 3u64, 3u64),
+        (op_ex(OP_STRING_LOC_CONST, [leaf.clone(), leaf.clone()]), 3u64, 3u64),
+        // Obj + Expr
+        (op_ex(OP_DYNAMIC_CAST, [.Obj(4i32), leaf.clone()]), 6u64, 10u64),
+        (op_ex(OP_STRUCT_MEMBER_CONTEXT, [.Obj(5i32), leaf.clone()]), 6u64, 10u64),
+        // Context: Expr + U32 + Obj + U8 + Expr
+        (op_ex(OP_CONTEXT, [leaf.clone(), .U32(4u32), .Obj(2i32), .U8(0u8), leaf.clone()]), 12u64, 16u64),
+        // VirtualFunction: Name + ExprsUntil(OP_END_FUNCTION_PARMS)
+        (op_ex(OP_VIRTUAL_FUNCTION, [.Name(NameRef { index: 1i32, instance: 0i32 }), .Exprs([op_ex(OP_INT_ONE, []), op_ex(OP_END_FUNCTION_PARMS, [])])]), 11u64, 15u64),
+        // FinalFunction: Obj + ExprsUntil(OP_END_FUNCTION_PARMS)
+        (op_ex(OP_FINAL_FUNCTION, [.Obj(3i32), .Exprs([op_ex(OP_END_FUNCTION_PARMS, [])])]), 6u64, 10u64),
+        // CStr
+        (op_ex(OP_STRING_CONST, [.CStr([65u8, 66u8, 0u8])]), 4u64, 4u64),
+        // Name
+        (op_ex(OP_NAME_CONST, [.Name(NameRef { index: 5i32, instance: 2i32 })]), 9u64, 13u64),
+        // Vector/Rotation (3 words)
+        (op_ex(OP_VECTOR_CONST, [.Words([0u32, 0x3f80_0000u32, 0x4000_0000u32])]), 13u64, 13u64),
+        // ByteConst
+        (op_ex(OP_BYTE_CONST, [.U8(7u8)]), 2u64, 2u64),
+        // TextConst (3 exprs)
+        (op_ex(OP_TEXT_CONST, [leaf.clone(), leaf.clone(), leaf.clone()]), 4u64, 4u64),
+        // TransformConst (10 words)
+        (op_ex(OP_TRANSFORM_CONST, [.Words([0u32, 0u32, 0u32, 0x3f80_0000u32, 0u32, 0u32, 0u32, 0x3f80_0000u32, 0x3f80_0000u32, 0x3f80_0000u32])]), 41u64, 41u64),
+        // StructConst: Obj + U32 + ExprsUntil(OP_END_STRUCT_CONST)
+        (op_ex(OP_STRUCT_CONST, [.Obj(6i32), .U32(12u32), .Exprs([op_ex(OP_END_STRUCT_CONST, [])])]), 10u64, 14u64),
+        // SetArray: Expr + ExprsUntil(OP_END_ARRAY)
+        (op_ex(OP_SET_ARRAY, [leaf.clone(), .Exprs([op_ex(OP_INT_ONE, []), op_ex(OP_END_ARRAY, [])])]), 4u64, 4u64),
+        // WStr
+        (op_ex(OP_UNICODE_STRING_CONST, [.WStr([65u16, 0u16])]), 5u64, 5u64),
+        // PrimitiveCast (valid cast token)
+        (op_ex(OP_PRIMITIVE_CAST, [.U8(CAST_OBJECT_TO_BOOL), leaf.clone()]), 3u64, 3u64),
+        // BindDelegate: Name + 2 Exprs
+        (op_ex(OP_BIND_DELEGATE, [.Name(NameRef { index: 2i32, instance: 0i32 }), leaf.clone(), leaf.clone()]), 11u64, 15u64),
+        // DoubleConst: U64
+        (op_ex(OP_DOUBLE_CONST, [.U64(0x3ff0_0000_0000_0000u64)]), 9u64, 9u64),
+    ]
+    for i in 0..samples.len() {
+        let (e, want_disk, want_mem) = samples[i].clone()
+        assert calc_raw_expr_disk_size(e) == want_disk
+        assert calc_raw_expr_mem_size(e) == want_mem
+        let _ = roundtrip_expr(e)?
+    }
+}
+
+test "unknown ECastToken is explicitly rejected by decoder and VM" {
+    // 1. Binary decoder rejects unknown cast token 0x55
+    let raw = std.bytes.Bytes.new()
+    raw.push_u32_le(3u32) // mem size
+    raw.push_u32_le(3u32) // disk size
+    raw.push_byte(OP_PRIMITIVE_CAST)
+    raw.push_byte(0x55u8)
+    raw.push_byte(OP_NO_OBJECT)
+    let c = ScriptCursor.new(0u64, raw.len())
+    let res: Result<RawScript, ScriptError> = try { .Ok(read_script(mut c, raw.view_of())?) } catch { e => .Err(e) }
+    assert res.is_err()
+
+    // 2. Checked encoder rejects unknown cast token 0x55
+    let bad_expr = op_ex(OP_PRIMITIVE_CAST, [.U8(0x55u8), .Expr(Box.new(op_ex(OP_NO_OBJECT, [])))])
+    let out = std.bytes.Bytes.new()
+    let enc_res: Result<(), ScriptError> = try {
+        write_script_checked(mut out, RawScript { memory_size: 3i32, exprs: [bad_expr.clone()] })?
+        .Ok(())
+    } catch { e => .Err(e) }
+    assert enc_res.is_err()
+
+    // 3. VM rejects unknown cast token 0x55 with UnsupportedCast
+    let host = MemoryHost.new()
+    host.register_class(ClassDef.new("CastObj", .None))
+    let obj = host.spawn_object("Cast_1", "CastObj")
+    let f = compile_raw_script(
+        "BadCast",
+        "CastObj",
+        0u32,
+        [],
+        [],
+        RawScript { memory_size: 4i32, exprs: [op_ex(OP_RETURN, [.Expr(Box.new(move bad_expr))])] },
+        CompileSymbols.empty(),
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let vm_res: Result<CallResult, VmError> = try { .Ok(vm.exec_function(mut host, obj, f, mut args)?) } catch { e => .Err(e) }
+    assert vm_res is .Err(VmError.UnsupportedCast { cast_token: 0x55u8 })
+}
+
+test "EX_DefaultVariable executes as zero-operand returning None" {
+    let host = MemoryHost.new()
+    host.register_class(ClassDef.new("DefObj", .None))
+    let obj = host.spawn_object("Def_1", "DefObj")
+    let f = compile_raw_script(
+        "ZeroDefaultVar",
+        "DefObj",
+        0u32,
+        [],
+        [],
+        RawScript { memory_size: 2i32, exprs: [op_ex(OP_RETURN, [.Expr(Box.new(op_ex(OP_DEFAULT_VARIABLE, [])))])] },
+        CompileSymbols.empty(),
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, f, mut args)?.return_value == .None
+}

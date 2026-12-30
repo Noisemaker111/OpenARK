@@ -1,0 +1,81 @@
+/// Single-precision `f32` parity tests for `turns.blood`, `natives.blood`, and `thunks_math_ext.blood`:
+/// `vec_to_rotator`, `axes_to_rotator`, `ComposeRotators`, `FindLookAtRotation`, `RLerp`, `InvSqrt`,
+/// and `Divide_FloatFloat`.
+namespace blood_ark_bpvm
+
+priv fn approx_f32(a: f32, b: f32, eps: f32) -> bool {
+    std.f32.abs(a - b) <= eps
+}
+
+test "vec_to_rotator and axes_to_rotator use single precision f32 atan2" {
+    let r = vec_to_rotator(Vec3.new(1.0f32, 1.0f32, 0.0f32))
+    assert approx_f32(r.yaw, 45.0f32, 1.0e-4f32)
+    assert approx_f32(r.pitch, 0.0f32, 1.0e-5f32)
+    assert r.roll == 0.0f32
+
+    let up = vec_to_rotator(Vec3.new(0.0f32, 0.0f32, 1.0f32))
+    assert approx_f32(up.pitch, 90.0f32, 1.0e-4f32)
+
+    // Round-trip rotator -> axes -> rotator
+    let orig = Rotator.new(25.0f32, -60.0f32, 15.0f32)
+    let (x, y, z) = rotator_axes(orig)
+    let back = axes_to_rotator(x, y, z)
+    assert approx_f32(back.pitch, orig.pitch, 1.0e-3f32)
+    assert approx_f32(back.yaw, orig.yaw, 1.0e-3f32)
+    assert approx_f32(back.roll, orig.roll, 1.0e-3f32)
+}
+
+test "inverse_root matches FMath::InvSqrt single precision" {
+    assert approx_f32(inverse_root(4.0f32), 0.5f32, 1.0e-6f32)
+    assert approx_f32(inverse_root(1.0f32), 1.0f32, 1.0e-6f32)
+    assert approx_f32(inverse_root(2.0f32), 0.70710677f32, 1.0e-6f32)
+    let n = Vec3.new(3.0f32, 4.0f32, 0.0f32).direction()
+    assert approx_f32(n.x, 0.6f32, 1.0e-6f32)
+    assert approx_f32(n.y, 0.8f32, 1.0e-6f32)
+    assert n.z == 0.0f32
+}
+
+test "ComposeRotators, FindLookAtRotation, and RLerp via math_ext thunks" {
+    let host = ArkNativeHost.new()
+
+    // ComposeRotators(yaw 90, yaw 45) -> yaw 135
+    let comp_args: Vec<Value> = [Value.Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32)), Value.Rotator(Rotator.new(0.0f32, 45.0f32, 0.0f32))]
+    let comp_res = call_math_ext_thunk(mut host, .None, "composerotators", mut comp_args)
+    assert comp_res is .Some(.Some(.Rotator(_)))
+    if comp_res is .Some(.Some(.Rotator(r))) {
+        assert approx_f32(r.yaw, 135.0f32, 1.0e-3f32)
+        assert approx_f32(r.pitch, 0.0f32, 1.0e-3f32)
+    }
+
+    // FindLookAtRotation((0,0,0), (0,10,0)) -> yaw 90
+    let look_args: Vec<Value> = [Value.Vector(Vec3.zero()), Value.Vector(Vec3.new(0.0f32, 10.0f32, 0.0f32))]
+    let look_res = call_math_ext_thunk(mut host, .None, "findlookatrotation", mut look_args)
+    assert look_res is .Some(.Some(.Rotator(_)))
+    if look_res is .Some(.Some(.Rotator(r))) {
+        assert approx_f32(r.yaw, 90.0f32, 1.0e-3f32)
+        assert approx_f32(r.pitch, 0.0f32, 1.0e-3f32)
+    }
+
+    // RLerp shortest path across 170 -> -170 at alpha 0.5 -> +/-180
+    let rlerp_args: Vec<Value> = [
+        Value.Rotator(Rotator.new(0.0f32, 170.0f32, 0.0f32)),
+        Value.Rotator(Rotator.new(0.0f32, -170.0f32, 0.0f32)),
+        Value.Float(0.5f32),
+        Value.Bool(true),
+    ]
+    let rlerp_res = call_math_ext_thunk(mut host, .None, "rlerp", mut rlerp_args)
+    assert rlerp_res is .Some(.Some(.Rotator(_)))
+    if rlerp_res is .Some(.Some(.Rotator(r))) {
+        assert approx_f32(std.f32.abs(r.yaw), 180.0f32, 1.0e-2f32)
+    }
+}
+
+test "Divide_FloatFloat matches ShooterGameServer.exe execDivide_FloatFloat" {
+    assert ark_divide_f32(10.0f32, 4.0f32) == 2.5f32
+    assert ark_divide_f32(-7.0f32, 2.0f32) == -3.5f32
+    // ShooterGameServer.exe 0x29c7bd0 explicitly guards `if (B == 0.0f) return 0.0f;`
+    assert ark_divide_f32(5.0f32, 0.0f32) == 0.0f32
+    assert ark_divide_f32(0.0f32, 0.0f32) == 0.0f32
+    assert call_fast_native(NAT_DIVIDE_FLOATFLOAT, .Float(9.0f32), .Float(3.0f32), .None) == .Float(3.0f32)
+    assert call_fast_native(NAT_DIVIDE_FLOATFLOAT, .Float(9.0f32), .Float(0.0f32), .None) == .Float(0.0f32)
+}

@@ -86,7 +86,7 @@ priv fn build_p5_scalar_props_host() -> (ArkNativeHost, ObjectId) {
                 p5_ex_arg(OP_FINAL_FUNCTION, [
                     .Obj(8i32),
                     .Exprs([
-                        p5_ex(OP_DEFAULT_VARIABLE, [.Obj(5i32)]),
+                        p5_ex(OP_INSTANCE_VARIABLE, [.Obj(5i32)]),
                         p5_ex(OP_FINAL_FUNCTION, [
                             .Obj(7i32),
                             .Exprs([
@@ -206,7 +206,7 @@ priv fn build_p5_scalar_props_host() -> (ArkNativeHost, ObjectId) {
                         p5_ex(OP_FINAL_FUNCTION, [
                             .Obj(12i32),
                             .Exprs([
-                                p5_ex(OP_DEFAULT_VARIABLE, [.Obj(8i32)]),
+                                p5_ex(OP_INSTANCE_VARIABLE, [.Obj(8i32)]),
                                 p5_ex(OP_END_FUNCTION_PARMS, []),
                             ]),
                         ]),

@@ -471,7 +471,7 @@ priv const LAYOUT_SCRIPT_STRUCT: u8 = 6u8
 priv const LAYOUT_CLASS: u8 = 7u8
 priv const LAYOUT_ENUM: u8 = 8u8
 
-priv fn export_layout(pkg: ParsedPkg, e: PkgExport) -> u8 {
+fn export_layout(pkg: ParsedPkg, e: PkgExport) -> u8 {
     if e.class_idx == 0i32 {
         return LAYOUT_CLASS
     }
@@ -1019,7 +1019,7 @@ priv fn read_struct_part(mut r: PkgReader, data: [u8]) -> (i32, i32, i32, RawScr
     (next, super_struct, children, move script)
 }
 
-priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8) -> DecodedField fails { LoaderError } {
+fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8) -> DecodedField fails { LoaderError } {
     if e.serial_offset < 0i64 || e.serial_size < 0i64 {
         fail lerr("negative serial offset/size")
     }
@@ -1521,7 +1521,7 @@ pub struct Choices {
 }
 
 /// @derived UE4.5 UEnum::Serialize; UUserDefinedEnum's DisplayNames
-priv fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> {
+fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> {
     try {
         let df = decode_field_export(pkg, data, e, LAYOUT_ENUM)?
         let names: Vec<str> = []
@@ -1541,7 +1541,7 @@ priv fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> 
 /// Converts serialized `UserDefinedEnum` `FName` values (`EnumName::NewEnumeratorN`) into their
 /// numeric `Byte` enum index using loaded `host.choices`, matching `UByteProperty::SerializeItem`.
 /// @derived UE4.5 UByteProperty::SerializeItem, UEnum::GetValueByName
-priv fn resolve_enum_value(choices: Map<str, Choices>, v: Value) -> Value {
+fn resolve_enum_value(choices: Map<str, Choices>, v: Value) -> Value {
     match v {
         .Name(s) => {
             let sep = s.find("::") catch { NotFound => return .Name(s.clone()) }

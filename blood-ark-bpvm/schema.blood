@@ -1,0 +1,389 @@
+/// Schema-driven cooked UE 4.5 struct, CDO, asset export, and enum default loader.
+///
+/// Extracts and caches `UEnum`/`UserDefinedEnum` tables, `UScriptStruct`/`UserDefinedStruct`
+/// field definitions and defaults, `RF_CLASS_DEFAULT_OBJECT` CDO properties, and placed object
+/// export properties directly from cooked `.uasset` packages, replacing ad-hoc type whitelists.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize, UEnum::Serialize, UScriptStruct::Serialize
+namespace blood_ark_bpvm
+
+/// One cooked object export's decoded properties from a `.uasset` package.
+pub struct CookedExportSchema {
+    pub name: str
+    pub class_name: str
+    pub is_cdo: bool
+    pub properties: Vec<PropertyEntry>
+}
+
+/// One cooked `UScriptStruct` / `UserDefinedStruct` schema and its default field values.
+pub struct CookedStructSchema {
+    pub name: str
+    pub fields: Vec<StructFieldDef>
+    pub defaults: Vec<PropertyEntry>
+}
+
+/// Cached schema extracted from a single cooked `.uasset` package.
+pub struct CookedPackageSchema {
+    pub package: str
+    pub exports: Vec<CookedExportSchema>
+    pub structs: Vec<CookedStructSchema>
+    pub enums: Map<str, Choices>
+    pub cdo_defaults: Map<str, Vec<PropertyEntry>>
+}
+
+pub fn CookedPackageSchema.empty(package: str) -> CookedPackageSchema {
+    CookedPackageSchema {
+        package: package.clone(),
+        exports: [],
+        structs: [],
+        enums: Map.new(),
+        cdo_defaults: Map.new(),
+    }
+}
+
+/// One non-zero default field entry in a struct schema projection.
+pub struct StructFieldDefault {
+    pub field: str
+    pub val: Value
+}
+
+/// Reusable UE 4.5 / Slate / Anim struct default builders used by `struct_starts.blood`.
+pub fn schema_vec2(x: f32, y: f32) -> Value {
+    .Struct {
+        type_name: "Vector2D",
+        fields: [
+            StructFieldEntry { name: "X", val: .Float(x) },
+            StructFieldEntry { name: "Y", val: .Float(y) },
+        ],
+    }
+}
+
+pub fn schema_linear_color(r: f32, g: f32, b: f32, a: f32) -> Value {
+    .Struct {
+        type_name: "LinearColor",
+        fields: [
+            StructFieldEntry { name: "R", val: .Float(r) },
+            StructFieldEntry { name: "G", val: .Float(g) },
+            StructFieldEntry { name: "B", val: .Float(b) },
+            StructFieldEntry { name: "A", val: .Float(a) },
+        ],
+    }
+}
+
+pub fn schema_linear_color_white() -> Value {
+    schema_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32)
+}
+
+pub fn schema_pose_link() -> Value {
+    .Struct { type_name: "PoseLink", fields: [StructFieldEntry { name: "LinkID", val: .Int(-1i32) }] }
+}
+
+pub fn schema_component_pose_link() -> Value {
+    .Struct { type_name: "ComponentSpacePoseLink", fields: [StructFieldEntry { name: "LinkID", val: .Int(-1i32) }] }
+}
+
+pub fn schema_bone_ref() -> Value {
+    .Struct { type_name: "BoneReference", fields: [StructFieldEntry { name: "BoneIndex", val: .Int(-1i32) }] }
+}
+
+pub fn schema_input_scale_bias() -> Value {
+    .Struct { type_name: "InputScaleBias", fields: [StructFieldEntry { name: "Scale", val: .Float(1.0f32) }] }
+}
+
+pub fn schema_generic_team_id() -> Value {
+    .Struct { type_name: "GenericTeamId", fields: [StructFieldEntry { name: "TeamID", val: .Byte(255u8) }] }
+}
+
+pub fn schema_slate_color_white() -> Value {
+    .Struct {
+        type_name: "SlateColor",
+        fields: [StructFieldEntry { name: "SpecifiedColor", val: schema_linear_color_white() }],
+    }
+}
+
+pub fn schema_slate_brush_default() -> Value {
+    .Struct {
+        type_name: "SlateBrush",
+        fields: [
+            StructFieldEntry { name: "ImageSize", val: schema_vec2(32.0f32, 32.0f32) },
+            StructFieldEntry { name: "DrawAs", val: .Byte(3u8) },
+            StructFieldEntry { name: "Tint_DEPRECATED", val: schema_linear_color_white() },
+            StructFieldEntry { name: "TintColor", val: schema_slate_color_white() },
+        ],
+    }
+}
+
+/// Projects a single field's default value from a list of `StructFieldDefault` entries.
+pub fn project_struct_default(entries: Vec<StructFieldDefault>, field: str) -> Option<Value> {
+    let want = ascii_lower(field)
+    for i in 0..entries.len() {
+        if entries[i].field == want {
+            return .Some(entries[i].val.clone())
+        }
+    }
+    .None
+}
+
+/// Extracts enums, structs, CDO defaults, and object export properties from one cooked `.uasset`.
+pub fn extract_package_schema(data: [u8], package: str) -> CookedPackageSchema fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    pkg.keeps_places = true
+    let out = CookedPackageSchema.empty(package)
+
+    // Pass 1: Enums and field metadata
+    let fields: Map<i32, DecodedField> = Map.new()
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let lay = export_layout(pkg, e)
+        if lay == LAYOUT_ENUM {
+            if choices_in(pkg, data, e) is .Some(c) {
+                out.enums.insert(ascii_lower(pkg_name(pkg, e.object_name)), move c)
+            }
+            continue
+        }
+        if lay == LAYOUT_NONE { continue }
+        let res: Result<DecodedField, str> = try {
+            .Ok(decode_field_export(pkg, data, e, lay)?)
+        } catch {
+            LoaderError { detail } => .Err(detail)
+        }
+        if res is .Ok(df) {
+            fields.insert(i.to_i32() + 1i32, move df)
+        }
+    }
+
+    // Pass 2: ScriptStructs and their cooked defaults
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        if fields.get_view(idx) is .Some(df) {
+            if df.layout == LAYOUT_SCRIPT_STRUCT {
+                let defs: Vec<StructFieldDef> = []
+                let cur = df.children
+                let guard: u64 = 0
+                while cur > 0i32 && guard < 1024u64 {
+                    guard += 1u64
+                    let .Some(pf) = fields.get_view(cur) else { break }
+                    defs.push(StructFieldDef {
+                        name: pf.name.clone(),
+                        is_array: eq_ignore_ascii_case(pf.prop_class, "ArrayProperty"),
+                        wire: .None,
+                    })
+                    cur = pf.next
+                }
+                let e = pkg.exports[i]
+                let defaults: Vec<PropertyEntry> = if e.serial_offset >= 0i64 && e.serial_size > 0i64 {
+                    let start = e.serial_offset.to_u64()
+                    let end = start + e.serial_size.to_u64()
+                    if end <= data.len() {
+                        let r = PkgReader { pos: start, end }
+                        try { read_tagged_props(pkg, mut r, data)? } catch { LoaderError { .. } => [] }
+                    } else { [] }
+                } else { [] }
+                if !out.enums.is_empty() {
+                    for d in 0..defaults.len() {
+                        defaults[d].val = resolve_enum_value(out.enums, defaults[d].val)
+                    }
+                }
+                out.structs.push(CookedStructSchema { name: df.name.clone(), fields: move defs, defaults: move defaults })
+            }
+        }
+    }
+
+    // Pass 3: CDOs and placed asset exports
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let lay = export_layout(pkg, e)
+        if lay != LAYOUT_NONE { continue }
+        if e.serial_offset < 0i64 || e.serial_size <= 0i64 { continue }
+        let start = e.serial_offset.to_u64()
+        let end = start + e.serial_size.to_u64()
+        if end > data.len() { continue }
+        let r = PkgReader { pos: start, end }
+        let props: Vec<PropertyEntry> = try {
+            read_tagged_props(pkg, mut r, data)?
+        } catch {
+            LoaderError { .. } => continue
+        }
+        if !out.enums.is_empty() {
+            for p in 0..props.len() {
+                props[p].val = resolve_enum_value(out.enums, props[p].val)
+            }
+        }
+        let exp_name = pkg_name(pkg, e.object_name)
+        let cls_name = pkg_class_of(pkg, e)
+        let is_cdo = (e.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32 || exp_name.starts_with("Default__")
+        if is_cdo && !cls_name.is_empty() {
+            out.cdo_defaults.insert(ascii_lower(cls_name), props.clone())
+        }
+        out.exports.push(CookedExportSchema {
+            name: move exp_name,
+            class_name: move cls_name,
+            is_cdo,
+            properties: move props,
+        })
+    }
+    out
+}
+
+/// Runtime registry of cooked package schemas, enum tables, CDO defaults, and struct defaults.
+pub struct SchemaRegistry {
+    pub packages: Map<str, CookedPackageSchema>
+    pub enums: Map<str, Choices>
+    pub struct_defaults: Map<str, Map<str, Value>>
+    pub cdo_defaults: Map<str, Vec<PropertyEntry>>
+}
+
+pub fn SchemaRegistry.new() -> SchemaRegistry {
+    SchemaRegistry {
+        packages: Map.new(),
+        enums: Map.new(),
+        struct_defaults: Map.new(),
+        cdo_defaults: Map.new(),
+    }
+}
+
+/// Registers a single cooked struct field default value into the registry.
+pub fn SchemaRegistry.register_struct_default(mut reg: SchemaRegistry, struct_name: str, field_name: str, move val: Value) {
+    let sk = ascii_lower(struct_name)
+    let fk = ascii_lower(field_name)
+    let entry = reg.struct_defaults.remove(sk.clone()) ?? Map.new<str, Value>()
+    entry.insert(move fk, move val)
+    reg.struct_defaults.insert(move sk, move entry)
+}
+
+/// Ingests an already-read cooked `.uasset` package into the registry, merging enums, structs, and CDO defaults.
+pub fn SchemaRegistry.ingest_package(mut reg: SchemaRegistry, data: [u8], package: str) fails { LoaderError } {
+    let key = ascii_lower(package)
+    if reg.packages.contains(key) { return }
+    let schema = extract_package_schema(data, package)?
+
+    // Merge enums
+    let ekeys = schema.enums.keys_view()
+    for i in 0..ekeys.len() {
+        if schema.enums.get_view(ekeys[i]) is .Some(c) {
+            reg.enums.insert(ekeys[i].clone(), Choices { names: c.names.clone(), shown: c.shown.clone() })
+        }
+    }
+
+    // Merge struct defaults
+    for i in 0..schema.structs.len() {
+        let s = schema.structs[i]
+        for j in 0..s.defaults.len() {
+            let resolved = resolve_enum_value(reg.enums, s.defaults[j].val.clone())
+            reg.register_struct_default(s.name, s.defaults[j].name, move resolved)
+        }
+    }
+
+    // Merge CDO defaults
+    let ckeys = schema.cdo_defaults.keys_view()
+    for i in 0..ckeys.len() {
+        if schema.cdo_defaults.get_view(ckeys[i]) is .Some(props) {
+            let resolved: Vec<PropertyEntry> = []
+            for j in 0..props.len() {
+                resolved.push(PropertyEntry {
+                    name: props[j].name.clone(),
+                    val: resolve_enum_value(reg.enums, props[j].val.clone()),
+                })
+            }
+            reg.cdo_defaults.insert(ckeys[i].clone(), move resolved)
+        }
+    }
+
+    reg.packages.insert(move key, move schema)
+}
+
+/// Loads and caches a `/Game/...` package from disk via `ScriptShelf` if not already cached.
+pub fn SchemaRegistry.ensure_package(mut reg: SchemaRegistry, mut shelf: ScriptShelf, package: str) -> bool needs { std.sys.Fs } {
+    let key = ascii_lower(package)
+    if reg.packages.contains(key) { return true }
+    let .Some(file) = shelf.file_of(package) else { return false }
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return false }
+    let ok: Result<(), LoaderError> = try {
+        reg.ingest_package(raw.view_of(), package)?
+        .Ok(())
+    } catch { e => .Err(e) }
+    ok.is_ok()
+}
+
+/// Resolves any `EnumName::Enumerator` value using all loaded enum schemas.
+pub fn SchemaRegistry.resolve_enum(reg: SchemaRegistry, v: Value) -> Value {
+    resolve_enum_value(reg.enums, v)
+}
+
+/// Synchronizes all loaded enum tables into `host.choices`.
+pub fn SchemaRegistry.sync_to_host(reg: SchemaRegistry, mut host: MemoryHost) {
+    let keys = reg.enums.keys_view()
+    for i in 0..keys.len() {
+        if !host.choices.contains(keys[i]) {
+            if reg.enums.get_view(keys[i]) is .Some(c) {
+                host.choices.insert(keys[i].clone(), Choices { names: c.names.clone(), shown: c.shown.clone() })
+            }
+        }
+    }
+}
+
+/// Looks up a struct field's default value: cooked `UScriptStruct` defaults first,
+/// then native C++ struct constructor projection (`struct_start`).
+pub fn SchemaRegistry.struct_field_default(reg: SchemaRegistry, struct_name: str, field_name: str) -> Option<Value> {
+    let sk = ascii_lower(struct_name)
+    let fk = ascii_lower(field_name)
+    if reg.struct_defaults.get_view(sk) is .Some(fields) {
+        if fields.lookup(fk) is .Some(v) {
+            return .Some(move v)
+        }
+    }
+    struct_start(sk, fk)
+}
+
+/// Returns cooked CDO default properties for `class_name` if loaded.
+pub fn SchemaRegistry.cdo_defaults_for(reg: SchemaRegistry, class_name: str) -> Option<Vec<PropertyEntry>> {
+    let ck = ascii_lower(class_name)
+    if reg.cdo_defaults.get_view(ck) is .Some(props) {
+        return .Some(props.to_owned())
+    }
+    .None
+}
+
+/// Schema-driven cooked asset property loader for ANY `/Game/...` asset class.
+/// Replaces the 4-type-only (`UCurveFloat`/`UCurveVector`/`UCurveLinearColor`/`UAnimMontage`) whitelist.
+pub fn SchemaRegistry.apply_asset_props(
+    mut reg: SchemaRegistry,
+    mut shelf: ScriptShelf,
+    mut host: MemoryHost,
+    asset_path: str,
+    class_name: str,
+    id: ObjectId,
+) -> u64 needs { std.sys.Fs } {
+    let package = asset_path.split(".")[0u64].clone()
+    if package.len() < 6u64 { return 0u64 }
+    if !reg.ensure_package(mut shelf, package) { return 0u64 }
+    reg.sync_to_host(mut host)
+    let want_name = short_object_name(asset_path)
+    let want_class = class_text(class_name)
+    let applied = 0u64
+
+    // Apply class CDO defaults first if present
+    if reg.cdo_defaults_for(want_class) is .Some(cdo_props) {
+        for j in 0..cdo_props.len() {
+            let v = reg.resolve_enum(cdo_props[j].val.clone())
+            let _ = host.try_set_property(id, cdo_props[j].name.clone(), move v)
+            applied += 1u64
+        }
+    }
+
+    // Overlay the specific cooked export's properties
+    let pkg_key = ascii_lower(package)
+    if reg.packages.get_view(pkg_key) is .Some(pkg_schema) {
+        for i in 0..pkg_schema.exports.len() {
+            let exp = pkg_schema.exports[i]
+            if !eq_ignore_ascii_case(exp.name, want_name) { continue }
+            if !want_class.is_empty() && !exp.class_name.is_empty() && !eq_ignore_ascii_case(exp.class_name, want_class) { continue }
+            for j in 0..exp.properties.len() {
+                let v = reg.resolve_enum(exp.properties[j].val.clone())
+                let _ = host.try_set_property(id, exp.properties[j].name.clone(), move v)
+                applied += 1u64
+            }
+            break
+        }
+    }
+    applied
+}

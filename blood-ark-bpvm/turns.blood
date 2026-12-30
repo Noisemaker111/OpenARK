@@ -16,12 +16,14 @@ pub fn ark_sin_cos(angle: f32) -> (f32, f32) {
 }
 
 /// C's `atan2f` in degrees, as ARK turns it into them.
-fn degrees_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() * 180.0f32 * 0.31830987f32 }
+/// @derived ShooterGameServer.exe FVector::Rotation (0x1ef3300), FMatrix::Rotator (0x1ef4050)
+fn degrees_of(y: f32, x: f32) -> f32 { std.f32.atan2(y, x) * 180.0f32 * 0.31830987f32 }
 
-fn radians_of(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() }
+fn radians_of(y: f32, x: f32) -> f32 { std.f32.atan2(y, x) }
 
-/// A processor's quick guess at 1/sqrt, made better once.
-fn inverse_root(x: f32) -> f32 {
+/// A processor's quick guess at 1/sqrt, made better once (`FWindowsPlatformMath::InvSqrt`).
+/// @derived ShooterGameServer.exe FRotationMatrix::MakeFromX (0x1ef46e0)
+pub fn inverse_root(x: f32) -> f32 {
     let guess = 1.0f32 / std.f32.sqrt(x)
     0.5f32 * guess * (3.0f32 - x * guess * guess)
 }
@@ -362,14 +364,14 @@ pub fn rotator_from_yz(right: Vec3, up: Vec3) -> Rotator {
     axes_to_rotator(x, y, z)
 }
 
-/// C's curves of one number in single precision: worked out in double and rounded once, as Microsoft's own do.
+/// Single-precision elementary math matching UE4/MSVC `sinf`, `cosf`, `tanf`, `asinf`, `acosf`, `atanf`, `expf`, `logf`, `powf`.
 /// @derived ucrtbase.dll sinf, cosf, tanf, asinf, acosf, atanf, expf, logf, powf
-fn single_sin(x: f32) -> f32 { std.f64.sin(x.to_f64()).to_f32() }
-fn single_cos(x: f32) -> f32 { std.f64.cos(x.to_f64()).to_f32() }
-fn single_tan(x: f32) -> f32 { std.f64.tan(x.to_f64()).to_f32() }
-fn single_asin(x: f32) -> f32 { std.f64.asin(x.to_f64()).to_f32() }
-fn single_acos(x: f32) -> f32 { std.f64.acos(x.to_f64()).to_f32() }
-fn single_atan(x: f32) -> f32 { std.f64.atan(x.to_f64()).to_f32() }
-fn single_exp(x: f32) -> f32 { std.f64.exp(x.to_f64()).to_f32() }
-fn single_ln(x: f32) -> f32 { std.f64.ln(x.to_f64()).to_f32() }
-fn single_pow(x: f32, y: f32) -> f32 { std.f64.pow(x.to_f64(), y.to_f64()).to_f32() }
+fn single_sin(x: f32) -> f32 { std.f32.sin(x) }
+fn single_cos(x: f32) -> f32 { std.f32.cos(x) }
+fn single_tan(x: f32) -> f32 { std.f32.tan(x) }
+fn single_asin(x: f32) -> f32 { std.f32.asin(x) }
+fn single_acos(x: f32) -> f32 { std.f32.acos(x) }
+fn single_atan(x: f32) -> f32 { std.f32.atan(x) }
+fn single_exp(x: f32) -> f32 { std.f32.exp(x) }
+fn single_ln(x: f32) -> f32 { std.f32.ln(x) }
+fn single_pow(x: f32, y: f32) -> f32 { std.f32.pow(x, y) }
