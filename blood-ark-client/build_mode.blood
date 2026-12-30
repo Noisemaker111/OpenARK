@@ -193,6 +193,17 @@ pub fn BuildMode.hold(mut bm: BuildMode, item: Option<ReplicatedInventoryItem>) 
     bm.kind != 0u16
 }
 
+/// Returns `true` when structure placement mode is active, delegating to the lifted
+/// `ShooterGame.exe` `APrimalStructurePlacer::IsPlacingActive` function.
+/// @derived ShooterGame.exe APrimalStructurePlacer::IsPlacingActive
+@budget(max_heap_allocs: 0)
+pub fn BuildMode.is_placing_active(bm: BuildMode) -> bool {
+    let placer = blood_ark_functions.APrimalStructurePlacer {
+        current_state: if bm.kind != 0u16 { 2u8 } else { 0u8 },
+    }
+    placer.is_placing_active()
+}
+
 /// Rotates the build placement preview in 15-degree increments from mouse wheel ticks.
 /// @derived ShooterGame.exe APrimalStructurePlacer::RotatePlacement
 pub fn BuildMode.rotate_by_wheel(mut bm: BuildMode, wheel_delta: i32) {
@@ -432,4 +443,9 @@ test "structure_kind_for_item_class maps beds, torches, and tek structures" {
     assert structure_kind_for_item_class("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_StandingTorch.PrimalItemStructure_StandingTorch_C") == STRUCT_KIND_STANDING_TORCH
     assert structure_kind_for_item_class("PrimalItemStructure_TekGenerator_C") == STRUCT_KIND_TEK_GENERATOR
     assert structure_kind_for_item_class("PrimalItemStructure_TurretTek_C") == STRUCT_KIND_AUTO_TURRET_TEK
+
+    let bm = BuildMode.new(10u32, 0u64, 0u32)
+    assert !bm.is_placing_active()
+    bm.kind = STRUCT_KIND_STANDING_TORCH
+    assert bm.is_placing_active()
 }

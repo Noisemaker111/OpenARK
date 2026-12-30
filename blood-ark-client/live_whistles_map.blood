@@ -416,6 +416,23 @@ test "whistle, tribe, and TheIsland GPS helpers produce valid wire payloads" {
     assert whistle_radial_rpc(3i32) == "ServerCallPassive"
     assert whistle_radial_rpc(4i32) == "ServerCallNeutral"
     assert !whistle_radial_label(0i32).is_empty()
+
+    let (sm, sg, ffp, compass) = gps_map_state(true, false, false, true, true)
+    assert sm && !sg && ffp && compass
+    let (sm2, sg2, ffp2, compass2) = gps_map_state(false, true, false, false, false)
+    assert !sm2 && sg2 && !ffp2 && !compass2
+}
+
+/// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
+pub fn gps_map_state(show_map: bool, show_gps: bool, zoom_map: bool, zoom_gps: bool, use_compass: bool) -> (bool, bool, bool, bool) {
+    let g = blood_ark_functions.APrimalWeaponGPS {
+        b_show_map: show_map,
+        b_show_gps: show_gps,
+        b_zoom_in_map: zoom_map,
+        b_zoom_in_gps: zoom_gps,
+    }
+    g.server_set_use_compass_instead_of_gps_implementation(use_compass)
+    (g.is_showing_map(), g.is_showing_gps(), g.force_first_person(), g.b_use_compass_instead_of_gps)
 }
 
 /// Appends the 5-slice whistle radial wheel overlay (`'` key) centered on `PlayerHUDNew_C`.
