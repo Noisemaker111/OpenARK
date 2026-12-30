@@ -992,3 +992,94 @@ test "StatusWarningFlags prioritizes critical survival alerts and returns empty 
     let s_crit = SurvivorStats.healthy_default(); s_crit.health = 0.1f32; s_crit.oxygen = 0.1f32
     assert StatusWarningFlags.evaluate(s_crit, 0.95f32).format_badge() == "LOW HP"
 }
+
+/// One floating world-space damage or heal number shown after combat hits.
+@derive(Copy, Eq, Show)
+pub struct DamageNumberEvent {
+    pub value: f32
+    pub is_crit: bool
+    pub is_heal: bool
+    pub world_x: f32
+    pub world_y: f32
+    pub world_z: f32
+    pub age_s: f32
+    pub duration_s: f32
+}
+
+/// Normalized fade-out alpha in `[0, 1]` over the popup's lifetime.
+@budget(max_heap_allocs: 0)
+pub fn DamageNumberEvent.alpha(e: DamageNumberEvent) -> f32 {
+    if e.duration_s <= 0.001f32 { return 0.0f32 }
+    std.f32.clamp(1.0f32 - e.age_s / e.duration_s, 0.0f32, 1.0f32)
+}
+
+/// Formats a floating combat popup (`"48!"` crit, `"+24"` heal, `"18"` normal hit).
+pub fn DamageNumberEvent.format_label(e: DamageNumberEvent) -> str {
+    let n = std.f32.round(std.f32.abs(e.value)).to_i32()
+    if e.is_heal { "+$n" }
+    else if e.is_crit { "$n!" }
+    else { "$n" }
+}
+
+/// Bounded queue of active floating combat damage/heal numbers (caps at 16 entries).
+pub struct FloatingDamageQueue {
+    pub items: Vec<DamageNumberEvent>
+}
+
+pub fn FloatingDamageQueue.empty() -> FloatingDamageQueue {
+    FloatingDamageQueue { items: Vec.new<DamageNumberEvent>() }
+}
+
+pub fn FloatingDamageQueue.push(
+    mut q: FloatingDamageQueue,
+    value: f32,
+    is_crit: bool,
+    is_heal: bool,
+    wx: f32,
+    wy: f32,
+    wz: f32,
+) {
+    if !std.f32.is_finite(value) || value <= 0.0f32 { return }
+    if q.items.len() >= 16u64 {
+        try { let _ = q.items.remove(0u64)? } catch { std.NotFound { .. } => {} }
+    }
+    q.items.push(DamageNumberEvent {
+        value, is_crit, is_heal, world_x: wx, world_y: wy, world_z: wz,
+        age_s: 0.0f32, duration_s: if is_crit { 1.4f32 } else { 1.0f32 },
+    })
+}
+
+/// Advances all popups upward and drops expired entries.
+pub fn FloatingDamageQueue.step(mut q: FloatingDamageQueue, dt: f32) {
+    if dt <= 0.0f32 { return }
+    let kept = Vec.new<DamageNumberEvent>()
+    for i in 0..q.items.len() {
+        let e = q.items[i]
+        e.age_s += dt
+        e.world_z += dt * 75.0f32
+        if e.age_s < e.duration_s {
+            kept.push(e)
+        }
+    }
+    q.items = kept
+}
+
+test "FloatingDamageQueue drifts upward, fades alpha, formats labels, caps at 16, and expires" {
+    let q = FloatingDamageQueue.empty()
+    q.push(48.2f32, true, false, 10.0f32, 20.0f32, 100.0f32)
+    q.push(24.0f32, false, true, 0.0f32, 0.0f32, 50.0f32)
+    q.push(0.0f32, false, false, 0.0f32, 0.0f32, 0.0f32)
+    assert q.items.len() == 2u64
+    assert q.items[0u64].format_label() == "48!"
+    assert q.items[1u64].format_label() == "+24"
+    q.step(0.5f32)
+    assert q.items[0u64].world_z > 130.0f32
+    assert q.items[0u64].alpha() > 0.6f32 && q.items[1u64].alpha() > 0.45f32
+    q.step(0.6f32)
+    // Normal heal (1.0s) expired, crit (1.4s) remains
+    assert q.items.len() == 1u64 && q.items[0u64].is_crit
+    for k in 0u32..20u32 {
+        q.push(10.0f32 + k.to_f32(), false, false, 0.0f32, 0.0f32, 0.0f32)
+    }
+    assert q.items.len() == 16u64
+}
