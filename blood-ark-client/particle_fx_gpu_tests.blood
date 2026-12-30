@@ -166,4 +166,12 @@ test "fx_mean_emissive_rgb and lifted particle vertex strides match UE4" {
     let _ = fx_proxy_can_be_occluded()
     let (ts_en, ts_rt) = ts_plugin_config(true, 99u64)
     assert ts_en && ts_rt == 99u64
+    assert fx_mesh_vertex_stride_lifted(0u32) == 96i32
+    let (td, ten) = fx_trail_end_state()
+    assert td && !ten
+    let (tb_cur, tb_max) = fx_trail_allocated_size(2i32, 4i32, 80i32)
+    assert tb_cur == 932i32 && tb_max == 1096i32
+    assert fx_ribbon_clear_killed_source(7u64, 7u64) == 0u64
+    assert fx_ribbon_clear_killed_source(7u64, 9u64) == 7u64
+    let _ = fx_mesh_vertex_factory_type()
 }
