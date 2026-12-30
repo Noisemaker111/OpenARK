@@ -57,8 +57,8 @@ if [ "$shader_mode" = 1 ]; then
   (ark_fetch_shader_single && ark_link_shader) &
   pids+=($!)
 elif [ "$shader_mode" = 2 ]; then
-  echo "GlobalShaderCache-PCD3D_SM5.bin missing from local/shared cache and no T3 gateway is available; set ARK_DIR/ARK_CONTENT or populate ~/.cache/openark/client-box" >&2
-  failed=1
+  # GitHub runners have no game install or T3 gateway; the client-answers comparison uses the kept card-moves.tsv fallback there.
+  echo "GlobalShaderCache-PCD3D_SM5.bin not found and no T3 gateway is available; continuing without the GPU particle shader" >&2
 fi
 if [ "${#pids[@]}" -gt 0 ]; then
   for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
