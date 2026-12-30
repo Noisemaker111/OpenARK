@@ -1898,7 +1898,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
-        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let footstep_sfx = FootstepSfxState.new()
+        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1975,6 +1975,20 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     if ls_s.rpc_events.weapon_fire_rpcs_sent > prev_fire_rpcs {
                         cam_shake.trigger(0.08f32, 0.032f32, 0.14f32, 28.0f32)
                         prev_fire_rpcs = ls_s.rpc_events.weapon_fire_rpcs_sent
+                    }
+                    let w_ev = weapon_sfx.poll_event(active_hb_slot, ls_s.rpc_events.weapon_fire_rpcs_sent, surv.swimming, umg_hud.hud_state.combat_fb.hitmarker_s > 0.0f32)
+                    if w_ev == 1u8 {
+                        weapon_anim.trigger(1u8, 0.35f32)
+                        sounds.weapon_sound(vm_bank_opt, weapon_sfx_property_name(w_ev, false))
+                    } else if w_ev == 2u8 {
+                        weapon_anim.trigger(2u8, 0.28f32)
+                        sounds.weapon_sound(vm_bank_opt, weapon_sfx_property_name(w_ev, true))
+                    } else if w_ev == 3u8 {
+                        cam_shake.trigger(0.04f32, 0.012f32, 0.16f32, 12.0f32)
+                    }
+                    let w_prog = weapon_anim.step(dt, surv.running)
+                    if w_prog > 0.0f32 && weapon_anim.state == 2u8 {
+                        cam_shake.trigger(0.015f32, 0.008f32, 0.08f32, 24.0f32)
                     }
                     let (p_ue_x, p_ue_y) = if ls_s.player_status.has_spawn_pos {
                         (ls_s.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32, ls_s.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32)
