@@ -88,6 +88,15 @@ pub fn LiveUdpSession.send_ranged_pull_rpc(mut sess: LiveUdpSession, is_pulling:
     sent > 0u64
 }
 
+/// Normalizes a projectile aim vector, rejecting zero-length and non-finite inputs so NaN never reaches RPCs.
+@budget(max_heap_allocs: 0)
+pub fn normalize_projectile_aim(dx: f32, dy: f32, dz: f32) -> Option<(f32, f32, f32)> {
+    if !std.f32.is_finite(dx) || !std.f32.is_finite(dy) || !std.f32.is_finite(dz) { return .None }
+    let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+    if !std.f32.is_finite(len) || len <= 1.0e-5f32 { return .None }
+    .Some((dx / len, dy / len, dz / len))
+}
+
 /// Sends `ServerFireProjectileEx` (bow/spear) or `ServerFireProjectile` (launcher/Tek Rifle)
 /// on the active held weapon channel with normalized aim direction.
 /// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectile_Implementation
@@ -100,9 +109,8 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     seed: i32,
 ) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 || sess.rpc_events.held_weapon_ch == 0u32 || family == 0u8 { return false }
-    let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
-    if len <= 1.0e-5f32 { return false }
-    let (nx, ny, nz) = projectile_receive_velocity(dx / len, dy / len, dz / len)
+    let .Some((adx, ady, adz)) = normalize_projectile_aim(dx, dy, dz) else { return false }
+    let (nx, ny, nz) = projectile_receive_velocity(adx, ady, adz)
     let (vfx_lock, _) = weapon_lock_and_gps_transponders(speed, false)
     let (clamped_spd, _) = weapon_bow_clamp_and_aim(vfx_lock, 100.0f32, 6000.0f32, true)
     let (_, can_fire, _, _, _, _, _) = weapon_state_flags(1u32, true, false, true)
@@ -337,4 +345,14 @@ pub fn controller_clear_3d_dirty(was_dirty: bool) -> bool {
     let before = pc.get3_d_values_are_dirty()
     pc.clear3_d_values_are_dirty()
     before && !pc.get3_d_values_are_dirty()
+}
+
+test "normalize_projectile_aim rejects zero and NaN vectors and normalizes valid directions" {
+    assert normalize_projectile_aim(0.0f32, 0.0f32, 0.0f32).is_none()
+    let nan = 0.0f32 / 0.0f32
+    assert normalize_projectile_aim(nan, 1.0f32, 0.0f32).is_none()
+    let .Some((nx, ny, nz)) = normalize_projectile_aim(3.0f32, 4.0f32, 0.0f32) else { assert false }
+    assert std.f32.abs(nx - 0.6f32) < 1.0e-4f32
+    assert std.f32.abs(ny - 0.8f32) < 1.0e-4f32
+    assert std.f32.abs(nz) < 1.0e-4f32
 }
