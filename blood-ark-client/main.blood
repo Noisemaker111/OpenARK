@@ -2198,6 +2198,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 gpu_passes.eye.frames = adapted
                 gpu_passes_rebuild_bgs(mut gpu_passes)
             }
+            env_fx.caustic_strength = if cam.position.y < terrain.sea_y_m { 2.25f32 } else { 1.65f32 }
+            env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             gpu_passes_update_frame(mut gpu_passes, uni_buf.view_of())
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
