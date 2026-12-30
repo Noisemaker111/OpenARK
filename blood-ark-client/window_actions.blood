@@ -40,6 +40,28 @@ pub fn WeaponLiveState.clear_client_reload(mut w: WeaponLiveState) { w.raw.clear
 pub fn WeaponLiveState.end_melee_swing(mut w: WeaponLiveState) { w.raw.end_do_melee_swing() }
 @budget(max_heap_allocs: 0)
 pub fn WeaponLiveState.use_alt_aim_offset(w: WeaponLiveState) -> bool { w.raw.use_alternate_aim_offset_anim() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.current_state(w: WeaponLiveState) -> u32 { w.raw.get_current_state() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.consume_durability_per_shot(w: WeaponLiveState) -> f32 { w.raw.get_consume_durability_per_shot() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.is_playing_camera_anim_fpv(w: WeaponLiveState) -> bool { w.raw.is_playing_camera_anim_fpv() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.pawn_owner(w: WeaponLiveState) -> u64 { w.raw.get_pawn_owner() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.skeletal_mesh_component(w: WeaponLiveState) -> u64 { w.raw.get_skeletal_mesh_component() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.is_first_person_mesh_visible(w: WeaponLiveState, owner_no_see: bool) -> bool {
+    w.raw.is_first_person_mesh_visible(blood_ark_functions.USkeletalMeshComponent { b_owner_no_see: owner_no_see })
+}
+@budget(max_heap_allocs: 0)
+pub fn character_weapon_attach_point(attach_point: u64) -> u64 {
+    blood_ark_functions.AShooterCharacter { weapon_attach_point: attach_point }.get_weapon_attach_point()
+}
+@budget(max_heap_allocs: 0)
+pub fn controller_use_from_gamepad(pressed: bool) -> bool {
+    blood_ark_functions.AShooterPlayerController { b_use_pressed_from_gamepad: pressed }.use_was_pressed_from_gamepad()
+}
 
 /// Clamps bow/spear projectile launch speed via the lifted `ShooterGame.exe`
 /// `APrimalWeaponBow::ServerClampProjectileSpeed` function (`blood_ark_functions`).
@@ -402,4 +424,15 @@ test "ranged_muzzle_z_offset_uu tracks standing, crouching, and prone eye height
     w.raw.b_client_already_reloaded = true
     w.clear_client_reload()
     assert !w.raw.b_client_already_reloaded
+    assert w.current_state() == 2u32
+    assert !w.is_playing_camera_anim_fpv()
+    w.raw.b_playing_camera_anim_fpv = true
+    assert w.is_playing_camera_anim_fpv()
+    w.raw.weapon_config_item_durability_to_consume_per_shot = 1.5f32
+    assert std.f32.abs(w.consume_durability_per_shot() - 1.5f32) < 1.0e-4f32
+    w.raw.my_pawn = 7u64
+    assert w.pawn_owner() == 7u64 && w.is_first_person_mesh_visible(false) && !w.is_first_person_mesh_visible(true)
+    assert w.skeletal_mesh_component() == 0u64
+    assert character_weapon_attach_point(11u64) == 11u64
+    assert controller_use_from_gamepad(true) && !controller_use_from_gamepad(false)
 }

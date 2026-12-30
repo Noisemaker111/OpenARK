@@ -347,4 +347,9 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     assert std.f32.abs(sp1.x - 5.0f32) < 1.0e-3f32 && std.f32.abs(sp2.x - 5.0f32) < 1.0e-3f32 && std.f32.abs(sp2.y - 2.0f32) < 1.0e-3f32
     let (hit_ok, hit_pt) = math_segment_plane_intersection(math.Vec3.new(0.0f32, -2.0f32, 0.0f32), math.Vec3.new(0.0f32, 6.0f32, 0.0f32), 0.0f32, 1.0f32, 0.0f32, 2.0f32)
     assert hit_ok && std.f32.abs(hit_pt.y - 2.0f32) < 1.0e-4f32
+    assert movement_is_crouching(true) && !movement_is_crouching(false)
+    assert movement_is_prone(true) && !movement_is_prone(false)
+    let (ma, pt, rm) = movement_max_accel_and_perch(2000.0f32, 1.5f32, 12.0f32, true)
+    assert std.f32.abs(ma - 3000.0f32) < 1.0e-2f32 && std.f32.abs(pt - 12.0f32) < 1.0e-4f32 && rm
+    assert body_is_simulating_physics(true, 1u64, 0u64) && !body_is_simulating_physics(true, 0u64, 0u64)
 }

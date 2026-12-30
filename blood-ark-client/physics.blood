@@ -303,7 +303,7 @@ pub fn SurvivorController.step(
         s.stance = 0u8
     }
     s.prev_c_down = c_down
-    let target_eye_h = if s.stance == 2u8 { 0.52f32 } else if s.stance == 1u8 { 1.05f32 } else { 1.72f32 }
+    let target_eye_h = if movement_is_prone(s.stance == 2u8) { 0.52f32 } else if movement_is_crouching(s.stance == 1u8) { 1.05f32 } else { 1.72f32 }
     s.eye_height += (target_eye_h - s.eye_height) * std.f32.min(1.0f32, 10.0f32 * dt)
 
     // Only who already goes the way they face runs: strafing and backing off stay a walk.
@@ -312,7 +312,7 @@ pub fn SurvivorController.step(
     let want_sprint = moving && onward && s.stance == 0u8 && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && s.stats.stamina > 0.04f32
     s.running = want_sprint && s.grounded && !s.swimming
     s.forward = f_in > 0.0f32 && (!s.swimming || std.f32.sin(s.pitch_rad) > -0.9f32)
-    let stance_mul = if s.stance == 2u8 { 0.28f32 } else if s.stance == 1u8 { 0.55f32 } else { 1.0f32 }
+    let stance_mul = if movement_is_prone(s.stance == 2u8) { 0.28f32 } else if movement_is_crouching(s.stance == 1u8) { 0.55f32 } else { 1.0f32 }
     let target_speed = (if want_sprint { s.sprint_speed } else { s.walk_speed }) * stance_mul
 
     if want_sprint {
@@ -1012,6 +1012,49 @@ pub fn collision_shape_capsule(rx: f32, ry: f32, hz: f32) -> (u32, f32, f32) {
     let e = blood_ark_functions.FVector { x: rx, y: ry, z: hz }
     let s = blood_ark_functions.FCollisionShape.make_capsule_2(e)
     (s.shape_type, s.box_half_extent_x, s.box_half_extent_y)
+}
+
+/// Checks crouched state via lifted `ShooterGame.exe` `UCharacterMovementComponent::IsCrouching`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsCrouching
+@budget(max_heap_allocs: 0)
+pub fn movement_is_crouching(crouched: bool) -> bool {
+    blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 }.is_crouching(
+        blood_ark_functions.ACharacter { b_is_crouched: crouched },
+    )
+}
+
+/// Checks prone state via lifted `ShooterGame.exe` `UCharacterMovementComponent::IsProne`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsProne
+@budget(max_heap_allocs: 0)
+pub fn movement_is_prone(prone: bool) -> bool {
+    blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 }.is_prone(
+        blood_ark_functions.ACharacter { b_is_prone: prone },
+    )
+}
+
+/// Queries max acceleration, root motion, and perch radius threshold via lifted `ShooterGame.exe` `UCharacterMovementComponent`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxAcceleration
+@budget(max_heap_allocs: 0)
+pub fn movement_max_accel_and_perch(max_accel: f32, accel_mod: f32, perch_thresh: f32, has_root_motion: bool) -> (f32, f32, bool) {
+    let mc = blood_ark_functions.UCharacterMovementComponent {
+        character_owner: 1u64,
+        max_acceleration: max_accel,
+        perch_radius_threshold: perch_thresh,
+        root_motion_params_b_has_root_motion: has_root_motion,
+    }
+    let ch = blood_ark_functions.ACharacter { extra_max_acceleration_modifier: accel_mod }
+    (mc.get_max_acceleration(ch), mc.get_perch_radius_threshold(), mc.has_root_motion())
+}
+
+/// Checks whether a physics body is actively simulating via lifted `ShooterGame.exe` `FBodyInstance::IsInstanceSimulatingPhysics`.
+/// @derived ShooterGame.exe FBodyInstance::IsInstanceSimulatingPhysics
+@budget(max_heap_allocs: 0)
+pub fn body_is_simulating_physics(sim_flag: bool, sync_actor: u64, async_actor: u64) -> bool {
+    blood_ark_functions.FBodyInstance {
+        b_simulate_physics: sim_flag,
+        rigid_actor_sync: sync_actor,
+        rigid_actor_async: async_actor,
+    }.is_instance_simulating_physics()
 }
 
 /// Closest point on finite line segment `a..b` to `pt` via lifted `ShooterGame.exe` `FMath::ClosestPointOnLine`.
