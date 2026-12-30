@@ -145,7 +145,15 @@ pub fn SymReader.put_op(mut r: SymReader, mut pl: Places, insn: X86Insn, op: X86
     }
     if op.kind == OP_MEM {
         let addr = r.eval_addr(insn, op, s)
-        r.store_mem(mut pl, addr, val, mut s)?
+        r.store_mem(mut pl, addr, val, mut s) catch {
+            LiftError.NullRead { addr: na } => fail .NotPlain { reason: "null write ${format_hex_u64(na)} at ${format_hex_u64(insn.addr)}" }
+            LiftError.NotPlain { reason } => {
+                if reason.starts_with("writes computed") {
+                    fail .NotPlain { reason: "${reason} at ${format_hex_u64(insn.addr)}" }
+                }
+                fail .NotPlain { reason: reason }
+            }
+        }
         return
     }
     fail .NotPlain { reason: "cannot write to immediate operand" }
@@ -1942,7 +1950,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "OutputDebugStringW" || cname == "OutputDebugStringA"
         || cname == "rand" || cname == "GetModuleFileNameW" || cname == "GetModuleFileNameA"
         || cname == "_wcsnicmp" || cname == "_strnicmp" || cname == "wcsncmp" || cname == "strncmp"
-        || cname == "_wcsicmp" || cname == "_stricmp" || cname == "wcscmp" || cname == "strcmp" {
+        || cname == "_wcsicmp" || cname == "_stricmp" || cname == "wcscmp" || cname == "strcmp"
+        || cname == "wcsstr" || cname == "strstr" || cname == "wcschr" || cname == "strchr" {
         if cname == "rand" || cname == "GetModuleFileNameW" || cname == "GetModuleFileNameA" {
             let args = Vec.new<u32>()
             s.calls.push(CallRecord.simple(">${cname}", args))
@@ -2051,11 +2060,31 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord.simple(">${cname}", args))
         return true
     }
-    if cname == "FName::FName" || cname == "FName::Init" {
+    if cname.starts_with("TArray<FLifetimeProperty") && cname.contains("::AddUnique") {
+        let arr_ptr = s.get_reg(mut r.arena, REG_RCX)
+        let item_ptr = s.get_reg(mut r.arena, REG_RDX)
+        let item_val = r.fetch_mem(pe, syms, mut pl, item_ptr, 8u32, s) catch { _ => item_ptr }
+        let args = Vec.new<u32>()
+        args.push(arr_ptr)
+        args.push(item_val)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "FName::FName" || cname == "FName::Init" || cname.starts_with("FName::InitInternal<") {
         let dst = s.get_reg(mut r.arena, REG_RCX)
         let name_val = r.arena.const_u64(0x100000000u64, 64u32)
         r.store_mem(mut pl, dst, name_val, mut s)?
         s.set_reg(mut r.arena, REG_RAX, dst)
+        return true
+    }
+    if cname.starts_with("FName::InitInternal_FindOrAddNameEntry") {
+        let out_idx = s.get_reg(mut r.arena, REG_R9)
+        let z32 = r.arena.const_u64(0u64, 32u32)
+        let _ = try { r.store_mem(mut pl, out_idx, z32, mut s)? } catch { _ => {} }
+        let o = r.arena.const_u64(1u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, o)
         return true
     }
     if cname == "FName::ToString" || cname == "FName::GetPlainNameString" || cname == "FName::AppendString" {
@@ -2076,7 +2105,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname.starts_with("FMsg::Logf") || cname.starts_with("FDebug::AssertFailed")
-        || cname == "FDebug::LogAssertFailedMessage" || cname.starts_with("FOutputDeviceRedirector::") {
+        || cname == "FDebug::LogAssertFailedMessage" || cname.starts_with("FOutputDeviceRedirector::")
+        || cname.starts_with("FOutputDevice::Logf") {
         return true
     }
     if cname.ends_with("::StaticClass") || cname.ends_with("::GetPrivateStaticClass") {
@@ -2136,6 +2166,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FBodyInstance::UpdateInstanceSimulatePhysics"
         || cname == "FBodyInstance::GetAllShapes"
         || cname == "FBodyInstance::TermBody"
+        || cname == "FBodyInstance::OverlapMulti"
+        || cname == "FString::ReplaceInline"
+        || (cname.starts_with("TTransArray<") && cname.ends_with("::AddUninitialized"))
         || cname == "USkeletalMeshComponent::PutAllRigidBodiesToSleep"
         || cname == "USceneComponent::SetVisibility"
         || cname == "APlayerCameraManager::AssignViewTarget"
@@ -2187,6 +2220,28 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if cname == "GetReplicatedProperty" || cname == "FindFieldChecked<UProperty>" || cname == "FindField<UProperty>" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let pid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let psym = r.arena.intern_sym("prop_${pid}")
+        r.base_kinds.insert(psym, "UProperty")
+        let pp = r.arena.ptr_sym(psym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, pp)
+        return true
+    }
+    if cname.starts_with("Z_Construct_UPackage_") {
+        let pid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let psym = r.arena.intern_sym("pkg_${pid}")
+        r.base_kinds.insert(psym, "UPackage")
+        let pp = r.arena.ptr_sym(psym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, pp)
+        return true
+    }
     if cname == "UClass::CreateDefaultObject" || cname == "UClass::GetDefaultObject" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let cls = match r.arena.nodes[rcx.to_u64()].op.clone() {
@@ -2199,7 +2254,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, cp)
         return true
     }
-    if cname == "StaticConstructObject" || cname == "StaticConstructObject_Internal" {
+    if cname == "StaticConstructObject" || cname == "StaticConstructObject_Internal" || cname == "StaticAllocateObject" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)
         let args = Vec.new<u32>()
@@ -2213,6 +2268,25 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let oid = r.next_heap_id
         r.next_heap_id += 1u32
         let osym = r.arena.intern_sym("obj_${oid}")
+        r.base_kinds.insert(osym, cls)
+        let op = r.arena.ptr_sym(osym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, op)
+        return true
+    }
+    if cname == "UWorld::SpawnActor" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let cls = match r.arena.nodes[rdx.to_u64()].op.clone() {
+            .Registered { kind: REG_CLASS, sym } => r.arena.sym_str(sym)
+            _ => "AActor"
+        }
+        let oid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let osym = r.arena.intern_sym("actor_${oid}")
         r.base_kinds.insert(osym, cls)
         let op = r.arena.ptr_sym(osym, 0i64)
         s.set_reg(mut r.arena, REG_RAX, op)
