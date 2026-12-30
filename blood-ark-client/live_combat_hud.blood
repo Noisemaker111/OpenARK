@@ -1177,6 +1177,31 @@ test "format_combat_outcome_banner formats KO and defeat banners with optional l
     assert format_combat_outcome_banner("", 5i32, false) == "Defeated Creature (Lvl 5)"
 }
 
+/// Detects a wild dino KO or death transition between replicated snapshots and formats its banner.
+pub fn detect_wild_combat_outcome(
+    prev_dead: bool,
+    prev_ko: bool,
+    next_dead: bool,
+    next_ko: bool,
+    species_kind: u8,
+    level: i32,
+) -> Option<str> {
+    if !prev_dead && next_dead {
+        return .Some(format_combat_outcome_banner(dino_species_display_name(species_kind), level, false))
+    }
+    if !prev_ko && !next_dead && next_ko {
+        return .Some(format_combat_outcome_banner(dino_species_display_name(species_kind), level, true))
+    }
+    .None
+}
+
+test "detect_wild_combat_outcome emits banner only on fresh KO or defeat transitions" {
+    assert detect_wild_combat_outcome(false, false, false, false, DINO_SPECIES_RAPTOR, 12i32).is_none()
+    assert detect_wild_combat_outcome(false, false, false, true, DINO_SPECIES_RAPTOR, 12i32) is .Some(ko) && ko == "KO'd Raptor (Lvl 12)"
+    assert detect_wild_combat_outcome(false, true, false, true, DINO_SPECIES_RAPTOR, 12i32).is_none()
+    assert detect_wild_combat_outcome(false, true, true, true, DINO_SPECIES_REX, 50i32) is .Some(kill) && kill == "Defeated Rex (Lvl 50)"
+}
+
 test "FloatingDamageQueue drifts upward, fades alpha, formats labels, caps at 16, and expires" {
     let q = FloatingDamageQueue.empty()
     q.push(48.2f32, true, false, 10.0f32, 20.0f32, 100.0f32)

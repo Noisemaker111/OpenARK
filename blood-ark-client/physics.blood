@@ -515,6 +515,10 @@ pub fn SurvivorController.step(
             }
             s.y += s.vy * dt
             if s.y <= support_y && s.vy <= 0.0f32 {
+                let fall_dmg = compute_fall_damage_frac(s.vy)
+                if fall_dmg > 0.0f32 {
+                    s.stats.health = std.f32.clamp(s.stats.health - fall_dmg, 0.0f32, 1.0f32)
+                }
                 s.y = support_y
                 s.vy = 0.0f32
                 s.grounded = true
@@ -525,16 +529,10 @@ pub fn SurvivorController.step(
             s.swimming = true
             s.grounded = false
         }
-    }
-
-    // Drain survivor oxygen smoothly when submerged below sea level; recover at the surface
-    let eye_y = s.y + s.eye_height
-    if eye_y < terrain.sea_y_m {
-        s.stats.oxygen -= 0.055f32 * dt
-        if s.stats.oxygen < 0.0f32 { s.stats.oxygen = 0.0f32 }
-    } else {
-        s.stats.oxygen += 0.24f32 * dt
-        if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
+        // Drain survivor oxygen when submerged below sea level and apply drowning damage at 0%
+        let (next_o2, next_hp) = step_swim_oxygen_and_drowning(s.stats.oxygen, s.stats.health, s.y + s.eye_height < terrain.sea_y_m, dt)
+        s.stats.oxygen = next_o2
+        s.stats.health = next_hp
     }
 }
 
@@ -593,6 +591,15 @@ pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerContr
     }
 }
 
+/// Computes fractional fall damage in `[0, 1]` from downward landing velocity (`m/s`).
+/// Safe below `9.0 m/s`, scales linearly to lethal `1.0` at `24.0 m/s` or faster.
+@budget(max_heap_allocs: 0)
+pub fn compute_fall_damage_frac(landing_vy_ms: f32) -> f32 {
+    if !std.f32.is_finite(landing_vy_ms) || landing_vy_ms >= -9.0f32 { return 0.0f32 }
+    let excess = (-landing_vy_ms) - 9.0f32
+    std.f32.clamp(excess / 15.0f32, 0.0f32, 1.0f32)
+}
+
 /// Steps survivor oxygen and drowning damage over `dt` seconds, clamping both to `[0, 1]`.
 @budget(max_heap_allocs: 0)
 pub fn step_swim_oxygen_and_drowning(o2: f32, hp: f32, submerged: bool, dt: f32) -> (f32, f32) {
@@ -603,6 +610,20 @@ pub fn step_swim_oxygen_and_drowning(o2: f32, hp: f32, submerged: bool, dt: f32)
         (next_o2, next_hp)
     } else {
         (std.f32.clamp(o2 + 0.22f32 * dt, 0.0f32, 1.0f32), std.f32.clamp(hp, 0.0f32, 1.0f32))
+    }
+}
+
+/// Steps mounted flyer stamina in `[0, 1]` with non-finite guards.
+@budget(max_heap_allocs: 0)
+pub fn compute_flyer_stamina_step(stamina: f32, boosting: bool, airborne: bool, dt: f32) -> f32 {
+    let base = if std.f32.is_finite(stamina) { std.f32.clamp(stamina, 0.0f32, 1.0f32) } else { 0.0f32 }
+    if !std.f32.is_finite(dt) || dt <= 0.0f32 { return base }
+    if boosting {
+        std.f32.clamp(base - 0.085f32 * dt, 0.0f32, 1.0f32)
+    } else if !airborne {
+        std.f32.clamp(base + 0.22f32 * dt, 0.0f32, 1.0f32)
+    } else {
+        base
     }
 }
 
@@ -667,13 +688,7 @@ pub fn MountedFlyerController.step(
         if boosting { 11.0f32 } else { 6.2f32 }
     }
     let (spd, _, _) = movement_max_accel_and_perch(raw_spd, 1.0f32, 0.0f32, false)
-    if boosting {
-        f.stamina -= 0.085f32 * dt
-        if f.stamina < 0.0f32 { f.stamina = 0.0f32 }
-    } else if !f.airborne {
-        f.stamina += 0.22f32 * dt
-        if f.stamina > 1.0f32 { f.stamina = 1.0f32 }
-    }
+    f.stamina = compute_flyer_stamina_step(f.stamina, boosting, f.airborne, dt)
 
     let tvx = (fwd_x * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_x * r_in * 0.72f32) * spd
     let tvz = (fwd_z * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_z * r_in * 0.72f32) * spd
