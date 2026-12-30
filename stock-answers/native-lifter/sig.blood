@@ -1,0 +1,201 @@
+namespace native_lifter
+
+/// Parsed C++ function signature from an MSVC mangled symbol name (`?Name@Class@@...`).
+pub struct FnSig {
+    pub is_member: bool
+    pub ret_kind: str        // "void", "bool", "i8".."i64", "u8".."u64", "f32", "f64", "u64" (ptr/ref), or struct name
+    pub ret_is_ptr: bool
+    pub param_kinds: Vec<str>
+    pub param_is_ptr: Vec<bool>
+    pub param_classes: Vec<str>
+}
+
+pub fn FnSig.unknown(is_member: bool) -> FnSig {
+    FnSig {
+        is_member: is_member
+        ret_kind: "u64"
+        ret_is_ptr: false
+        param_kinds: Vec.new<str>()
+        param_is_ptr: Vec.new<bool>()
+        param_classes: Vec.new<str>()
+    }
+}
+
+struct MsvcCursor {
+    buf: [u8]
+    pos: u64
+}
+
+fn MsvcCursor.peek(c: MsvcCursor) -> u8 {
+    if c.pos < c.buf.len() { c.buf[c.pos] } else { 0u8 }
+}
+
+fn MsvcCursor.next(mut c: MsvcCursor) -> u8 {
+    if c.pos < c.buf.len() {
+        let b = c.buf[c.pos]
+        c.pos += 1u64
+        b
+    } else {
+        0u8
+    }
+}
+
+fn MsvcCursor.read_ident(mut c: MsvcCursor) -> str {
+    let start = c.pos
+    while c.pos < c.buf.len() && c.buf[c.pos] != 64u8 { // '@'
+        c.pos += 1u64
+    }
+    let end = c.pos
+    if c.pos < c.buf.len() && c.buf[c.pos] == 64u8 {
+        c.pos += 1u64
+    }
+    std.text.from_utf8_slice(c.buf[start..end]) catch { _ => "" }
+}
+
+fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
+    // MSVC encodes qualified names innermost-first terminated by '@'
+    let parts = Vec.new<str>()
+    while c.pos < c.buf.len() && c.buf[c.pos] != 64u8 {
+        let ch = c.buf[c.pos]
+        if ch >= 48u8 && ch <= 57u8 {
+            // Backref digit (0..9)
+            c.pos += 1u64
+            parts.push("")
+        } else if ch == 63u8 && c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 36u8 {
+            // Template name `?$Name@...@`
+            c.pos += 2u64
+            let tname = c.read_ident()
+            // Skip template args until matching '@'
+            let depth = 1i32
+            while c.pos < c.buf.len() && depth > 0i32 {
+                let b = c.buf[c.pos]
+                if b == 63u8 && c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 36u8 {
+                    depth += 1i32
+                    c.pos += 2u64
+                } else if b == 64u8 {
+                    if c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 64u8 {
+                        depth -= 1i32
+                        c.pos += 2u64
+                    } else {
+                        c.pos += 1u64
+                    }
+                } else {
+                    c.pos += 1u64
+                }
+            }
+            parts.push(tname)
+        } else {
+            parts.push(c.read_ident())
+        }
+    }
+    if c.pos < c.buf.len() && c.buf[c.pos] == 64u8 {
+        c.pos += 1u64
+    }
+    if parts.is_empty() { return "" }
+    // Reverse parts to outer::inner
+    let rev = Vec.new<str>()
+    let i = parts.len()
+    while i > 0u64 {
+        i -= 1u64
+        if !parts[i].is_empty() { rev.push(parts[i].clone()) }
+    }
+    std.text.join(rev, "::")
+}
+
+/// Parses one MSVC mangled type code -> `(blood_kind, is_ptr, pointee_class)`.
+fn MsvcCursor.read_type(mut c: MsvcCursor) -> (str, bool, str) {
+    let b = c.next()
+    if b == 88u8 { return ("void", false, "") }       // X
+    if b == 67u8 || b == 68u8 { return ("i8", false, "") }  // C, D (signed char, char)
+    if b == 69u8 { return ("u8", false, "") }         // E (unsigned char)
+    if b == 70u8 { return ("i16", false, "") }        // F (short)
+    if b == 71u8 { return ("u16", false, "") }        // G (unsigned short)
+    if b == 72u8 || b == 74u8 { return ("i32", false, "") } // H (int), J (long)
+    if b == 73u8 || b == 75u8 { return ("u32", false, "") } // I (uint), K (ulong)
+    if b == 77u8 { return ("f32", false, "") }        // M (float)
+    if b == 78u8 || b == 79u8 { return ("f64", false, "") } // N (double), O (long double)
+    if b == 95u8 { // '_' extended primitives
+        let b2 = c.next()
+        if b2 == 78u8 { return ("bool", false, "") }  // _N (bool)
+        if b2 == 74u8 { return ("i64", false, "") }   // _J (__int64)
+        if b2 == 75u8 { return ("u64", false, "") }   // _K (unsigned __int64)
+        if b2 == 87u8 { return ("u16", false, "") }   // _W (wchar_t)
+        return ("u64", false, "")
+    }
+    if b == 80u8 || b == 81u8 || b == 65u8 || b == 66u8 { // P/Q (ptr), A/B (ref)
+        // Skip x64 'E' (__ptr64) and CV qualifiers A/B/C/D
+        if c.peek() == 69u8 { let _ = c.next() }
+        let cv = c.peek()
+        if cv == 65u8 || cv == 66u8 || cv == 67u8 || cv == 68u8 { let _ = c.next() }
+        let (inner_k, _, inner_cls) = c.read_type()
+        let cls = if !inner_cls.is_empty() { inner_cls } else if inner_k != "void" && inner_k != "u64" { inner_k } else { "" }
+        return ("u64", true, cls)
+    }
+    if b == 85u8 || b == 86u8 || b == 84u8 { // U (struct), V (class), T (union)
+        let cls = c.read_qual_name()
+        return (cls.clone(), false, cls)
+    }
+    if b == 87u8 { // W (enum): W4Name@@
+        let _ = c.next() // underlying size code '4' etc.
+        let _ = c.read_qual_name()
+        return ("i32", false, "")
+    }
+    if b >= 48u8 && b <= 57u8 { // backref 0..9
+        return ("u64", false, "")
+    }
+    ("u64", false, "")
+}
+
+/// Parses an MSVC mangled function symbol name (`?Method@Class@@QEAA...`) into a `FnSig`.
+pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
+    if !mangled.starts_with("?") {
+        return FnSig.unknown(fallback_is_member)
+    }
+    let at = mangled.find("@@") catch { _ => return FnSig.unknown(fallback_is_member) }
+    let bytes = std.bytes.of_str(mangled)
+    let v = bytes.view_of()
+    let c = MsvcCursor { buf: v, pos: at + 2u64 }
+    let access = c.next()
+    // Member functions start with access code: A-V (non-static), static member S/K/C/..., free function Y
+    let is_member = access != 89u8 && access != 83u8 && access != 75u8 && access != 67u8
+    if is_member {
+        // Skip x64 'E' (__ptr64) + this-CV (A/B/C/D)
+        if c.peek() == 69u8 { let _ = c.next() }
+        let tcv = c.peek()
+        if tcv == 65u8 || tcv == 66u8 || tcv == 67u8 || tcv == 68u8 { let _ = c.next() }
+    }
+    // Calling convention (A = __cdecl, E = __thiscall, I = __fastcall, etc.)
+    let _cc = c.next()
+    // Optional return-type storage class '?' followed by CV
+    if c.peek() == 63u8 {
+        let _ = c.next()
+        let _ = c.next()
+    }
+    let (ret_kind, ret_is_ptr, _) = c.read_type()
+    let param_kinds = Vec.new<str>()
+    let param_is_ptr = Vec.new<bool>()
+    let param_classes = Vec.new<str>()
+    // Read parameter list until '@' or 'Z' (or single 'X' for void)
+    if c.peek() == 88u8 {
+        // 'X' = (void)
+        let _ = c.next()
+    } else {
+        while c.pos < c.buf.len() {
+            let p = c.peek()
+            if p == 64u8 || p == 90u8 || p == 0u8 { break }
+            let (pk, pis_ptr, pcls) = c.read_type()
+            param_kinds.push(pk)
+            param_is_ptr.push(pis_ptr)
+            param_classes.push(pcls)
+            if param_kinds.len() >= 12u64 { break }
+        }
+    }
+    FnSig {
+        is_member: is_member
+        ret_kind: ret_kind
+        ret_is_ptr: ret_is_ptr
+        param_kinds: param_kinds
+        param_is_ptr: param_is_ptr
+        param_classes: param_classes
+    }
+}

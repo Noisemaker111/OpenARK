@@ -1,0 +1,31 @@
+namespace native_lifter
+
+test "parse_msvc_sig decodes real ARK member and free function signatures" {
+    let s1 = parse_msvc_sig("?AddFlyerTakeOffImpulse@APrimalDinoCharacter@@QEAAXXZ", true)
+    assert(s1.is_member)
+    assert(s1.ret_kind == "void")
+    assert(s1.param_kinds.is_empty())
+
+    let s2 = parse_msvc_sig("?ReceiveTick@UBTDecorator_BlueprintBase@@MEAAXPEAVAActor@@M@Z", true)
+    assert(s2.is_member)
+    assert(s2.ret_kind == "void")
+    assert(s2.param_kinds.len() == 2u64)
+    assert(s2.param_kinds[0u64] == "u64")
+    assert(s2.param_is_ptr[0u64])
+    assert(s2.param_classes[0u64] == "AActor")
+    assert(s2.param_kinds[1u64] == "f32")
+    assert(!s2.param_is_ptr[1u64])
+
+    let s3 = parse_msvc_sig("?Z_Construct_UFunction_AFadingDestructibleActor_SetupFade@@YAPEAVUFunction@@XZ", false)
+    assert(!s3.is_member)
+    assert(s3.ret_kind == "u64")
+    assert(s3.ret_is_ptr)
+    assert(s3.param_kinds.is_empty())
+
+    let s4 = parse_msvc_sig("?IsAlive@APrimalCharacter@@QEBA_NHN@Z", true)
+    assert(s4.is_member)
+    assert(s4.ret_kind == "bool")
+    assert(s4.param_kinds.len() == 2u64)
+    assert(s4.param_kinds[0u64] == "i32")
+    assert(s4.param_kinds[1u64] == "f64")
+}

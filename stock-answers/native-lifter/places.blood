@@ -432,6 +432,10 @@ pub fn Places.new(move layouts: PdbTypeIndex) -> Places {
     }
 }
 
+pub fn Places.empty() -> Places {
+    Places.new(PdbTypeIndex.from_bytes(Vec.new<u8>()))
+}
+
 pub fn Places.size_of(mut pl: Places, t_in: str) -> u32 fails { PlacesError } {
     let t = strip_cv(t_in)
     let (elem, count) = parse_array_decl(t.clone())

@@ -126,7 +126,7 @@ pub fn main() -> u8 {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
             }
 
-            let mp = MadePackage.new("server", "ShooterGameServer.pdb", "blood_ark_functions")
+            let mp = MadePackage.new("server", "ShooterGameServer.pdb", "blood_ark_server_functions")
             let ok_cnt = 0u64
             let stop_cnt = 0u64
             let hit_cnt = 0u64
@@ -167,25 +167,30 @@ pub fn main() -> u8 {
                 let r = SymReader.new()
                 let start = pe.image_base + rva
                 let owner = owner_class(name.clone())
-                let res: Result<str, str> = try {
-                    let lifted = r.lift_function_with_syms(pe, syms, name.clone(), code.view_of(), start)?
-                    let fn_src = emit_typed_fn(r.arena, lifted, owner, mut pl, mut mp, "u64") catch {
+                let mangled = match syms.lookup_rva(rva) {
+                    .Some(e) => e.mangled.clone()
+                    .None => ""
+                }
+                let sig = parse_msvc_sig(mangled, !owner.is_empty())
+                let res: Result<(str, Vec<str>), str> = try {
+                    let lifted = r.lift_function_full(pe, syms, mut pl, true, name.clone(), code.view_of(), start)?
+                    let (fn_src, bind_lines) = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, owner, mut pl, mut mp, sig) catch {
                         EmitError.NotPlain { reason } => fail LiftError.NotPlain { reason: reason }
                     }
-                    .Ok(fn_src)
+                    .Ok((fn_src, bind_lines))
                 } catch {
                     LiftError.NotPlain { reason } => .Err(reason)
                     LiftError.NullRead { addr } => .Err("null read ${format_hex_u64(addr)}")
                 }
                 match res {
-                    .Ok(fn_src) => {
+                    .Ok((fn_src, bind_lines)) => {
                         ok_cnt += 1u64
                         if use_cache { fc.put(name, code.view_of(), fn_src.clone()) }
                         mp.functions.push(EmittedFunction {
                             name: name.clone()
                             family: family
                             text: fn_src.clone()
-                            binding: emit_frame_binding(name, owner, fn_src.contains(") {\n"), "u64")
+                            binding: bind_lines
                             row_types: Map.new<str, str>()
                         })
                     }

@@ -168,6 +168,10 @@ pub fn SymState.condition(s: SymState, mut arena: ExprArena, cc: str) -> u32 fai
             "ne" => arena.no(arena.same(v, z))
             "s" => arena.ext(v, w - 1u32, 1u32)
             "ns" => arena.no(arena.ext(v, w - 1u32, 1u32))
+            "a" => arena.no(arena.same(v, z))
+            "be" => arena.same(v, z)
+            "b" => NODE_ZERO
+            "ae" => NODE_ONE
             "l" => if f.kind == FLAGS_LOGIC { arena.ext(v, w - 1u32, 1u32) } else { fail .NotPlain { reason: "sum overflow l" } }
             "ge" => if f.kind == FLAGS_LOGIC { arena.no(arena.ext(v, w - 1u32, 1u32)) } else { fail .NotPlain { reason: "sum overflow ge" } }
             "le" => if f.kind == FLAGS_LOGIC { arena.either(arena.same(v, z), arena.ext(v, w - 1u32, 1u32)) } else { fail .NotPlain { reason: "sum overflow le" } }
