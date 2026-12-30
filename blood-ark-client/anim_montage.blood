@@ -36,9 +36,8 @@ pub struct MontageStep {
 
 /// @derived ShooterGame.pdb UAnimInstance::Montage_Play_WithBlending, FAnimMontageInstance::RefreshNextPrevSections
 pub fn PlayingMontage.of(book: AnimBook, of: u64, rate: f32, blend_in: f32, blend_out: f32, stays: bool) -> PlayingMontage {
+    let p = PlayingMontage { of: .Some(of), rate, wish: 1.0f32, blend_s: blend_in, blend_out_s: blend_out, stays, plays: true }
     let a = book.pictures[of]
-    let playable = anim_sequence_is_valid_to_play(a.long, a.sections.len().to_i32(), a.sections.len().to_i32()) || anim_compressed_offset_is_valid(a.slots.len().to_i32())
-    let p = PlayingMontage { of: .Some(of), rate, wish: 1.0f32, blend_s: blend_in, blend_out_s: blend_out, stays, plays: playable || a.long > 0.0f32 }
     for _ in 0..a.sections.len() { p.before.push(-1i64) }
     for i in 0..a.sections.len() {
         let to = a.section(a.sections[i].next)
@@ -317,8 +316,7 @@ priv fn PlayingMontage.advance(mut p: PlayingMontage, book: AnimBook, of: u64, d
         let moved = now_in - was_in
         left -= moved
         p.at = clamp_as_ark(before + moved, from, top)
-        let (rm_was, _, rtx, _, _) = anim_instance_consume_root_motion(std.f32.abs(moved) > 0.0f32, moved, 0.0f32, 0.0f32)
-        if !rm_was || std.f32.abs(rtx) <= 0.0f32 { return }
+        if std.f32.abs(moved) <= 0.0f32 { return }
         // With nothing to follow it goes in time to be gone at the end.
         if follows == -1i64 {
             let rest = (if back { now_in } else { long - now_in }) / speed
