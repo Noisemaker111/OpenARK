@@ -423,3 +423,25 @@ test "classify_material_pass routes opaque, deferred decal, and translucent pass
     let (p_std, _, _) = classify_material_pass(0u8, 0u8, 3u8, false, 0.5f32)
     assert(p_std == 3u8)
 }
+
+test "LiveSubMenuState cycles Engram, Tribe, Mission, and Session tabs with wrapped row selection" {
+    let sub = LiveSubMenuState.new()
+    assert(!sub.is_open() && sub.header_label().is_empty())
+    sub.open_tab(1u8)
+    sub.engram_level = 25i32
+    sub.entry_count = 3i32
+    assert(sub.is_open() && sub.header_label().contains("ENGRAMS") && sub.header_label().contains("25"))
+    sub.select_prev()
+    assert(sub.selected_idx == 2i32)
+    sub.select_next()
+    assert(sub.selected_idx == 0i32)
+    sub.cycle_tab()
+    assert(sub.active_tab == 2u8 && sub.header_label().contains("TRIBE"))
+    sub.cycle_tab()
+    sub.mission_dist_m = 42.4f32
+    assert(sub.active_tab == 3u8 && sub.header_label().contains("MISSIONS") && sub.header_label().contains("42m"))
+    sub.cycle_tab()
+    assert(sub.active_tab == 4u8 && sub.header_label().contains("SESSIONS"))
+    sub.cycle_tab()
+    assert(!sub.is_open())
+}

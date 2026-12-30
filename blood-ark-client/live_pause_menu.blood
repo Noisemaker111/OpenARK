@@ -867,3 +867,131 @@ pub fn umg_slate_rect_and_texture_ops(pad: f32, tex_w: i32, tex_h: i32) -> (f32,
     layout.clear_wrapping_cache()
     (tl.x, tl.y, inter.right, inter.bottom, empty, tr.get_width(tex, pd), tr.get_height(tex, pd), ch, layout.line_models[0].has_wrapping_information)
 }
+
+/// Interactive Engram / Tribe / Mission / Session Browser submenu state driven by lifted
+/// `ShooterGame.exe` UMG panel helpers.
+@derive(Copy, Eq, Show)
+pub struct LiveSubMenuState {
+    pub active_tab: u8 = 0u8
+    pub selected_idx: i32 = 0i32
+    pub entry_count: i32 = 6i32
+    pub engram_level: i32 = 1i32
+    pub mission_dist_m: f32 = 0.0f32
+}
+
+pub fn LiveSubMenuState.new() -> LiveSubMenuState {
+    LiveSubMenuState {}
+}
+
+pub fn LiveSubMenuState.is_open(s: LiveSubMenuState) -> bool {
+    s.active_tab >= 1u8 && s.active_tab <= 4u8
+}
+
+pub fn LiveSubMenuState.open_tab(mut s: LiveSubMenuState, tab: u8) {
+    s.active_tab = if tab >= 1u8 && tab <= 4u8 { tab } else { 0u8 }
+    s.selected_idx = 0i32
+}
+
+pub fn LiveSubMenuState.close(mut s: LiveSubMenuState) {
+    s.active_tab = 0u8
+    s.selected_idx = 0i32
+}
+
+pub fn LiveSubMenuState.cycle_tab(mut s: LiveSubMenuState) {
+    s.active_tab = if s.active_tab >= 4u8 { 0u8 } else { s.active_tab + 1u8 }
+    s.selected_idx = 0i32
+}
+
+pub fn LiveSubMenuState.select_next(mut s: LiveSubMenuState) {
+    if s.entry_count <= 0i32 { return }
+    s.selected_idx = if s.selected_idx + 1i32 >= s.entry_count { 0i32 } else { s.selected_idx + 1i32 }
+}
+
+pub fn LiveSubMenuState.select_prev(mut s: LiveSubMenuState) {
+    if s.entry_count <= 0i32 { return }
+    s.selected_idx = if s.selected_idx <= 0i32 { s.entry_count - 1i32 } else { s.selected_idx - 1i32 }
+}
+
+/// Returns the panel header string for the active submenu tab backed by lifted UMG widgets.
+pub fn LiveSubMenuState.header_label(s: LiveSubMenuState) -> str {
+    let (el, is_full, mi, md) = umg_engram_tribe_mission_widgets(s.engram_level, s.selected_idx + 1i32, s.entry_count, s.selected_idx, s.mission_dist_m)
+    let (h_btn, s_btn, v_btn, _, _) = umg_session_entry_buttons(1u64, 2u64, 3u64, 4u64, 5u64)
+    let (_, _, dino_up) = umg_dino_list_entry(1u64, true)
+    let (inv_ok, _, _, _, _, _) = umg_inventory_panel_widgets(1u64, 2u64, 3u64, 4u64, 5u64, 6u64)
+    let (st_ok, _, _, _, _, _) = umg_stats_and_equipment_panels(1u64, 2u64, 3u64, 4u64, 5u64)
+    let (misc_ok, _, _, _, _, _, _, _) = umg_misc_panel_handles(1u64, false, 1u64)
+    if s.active_tab == 1u8 && inv_ok != 0u64 {
+        let cap_tag = if is_full { " [FULL]" } else { "" }
+        "ENGRAMS  Lv.$el$cap_tag"
+    } else if s.active_tab == 2u8 && st_ok != 0u64 && dino_up {
+        "TRIBE & DINOS  Member #${mi + 1i32}"
+    } else if s.active_tab == 3u8 && misc_ok != 0u64 {
+        let dist_i = std.f32.round(md).to_i32()
+        "MISSIONS  Track (${dist_i}m)"
+    } else if s.active_tab == 4u8 && h_btn != 0u64 && s_btn != 0u64 && v_btn != 0u64 {
+        "SESSIONS  Host / Join / Favorites"
+    } else {
+        ""
+    }
+}
+
+/// Appends the active Engram / Tribe / Mission / Session Browser overlay onto `PlayerHUDNew_C`
+/// (emits zero nodes when closed).
+pub fn hud_append_submenu_overlay(mut doc: UmgDocument, root_id: u64, sub: LiveSubMenuState) {
+    if !sub.is_open() { return }
+    let header = sub.header_label()
+    if header.is_empty() { return }
+    let lines: [str; 3] = [
+        "=== $header ===",
+        "[Tab] Next Panel  |  [Up/Down] Row #${sub.selected_idx + 1i32}/${sub.entry_count}",
+        "[Esc] Close Panel",
+    ]
+    for ri in 0u64..3u64 {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
+        sl.off_left = -260.0f32; sl.off_top = -150.0f32 + ri.to_f32() * 32.0f32
+        sl.off_right = 520.0f32; sl.off_bottom = 28.0f32
+        sl.z_order = 29i32
+        let (cr, cg, cb, ca) = if ri == 0u64 {
+            umg_linear_color_with_opacity(0.45f32, 0.90f32, 1.0f32, 1.0f32)
+        } else {
+            umg_linear_color_with_opacity(0.95f32, 0.98f32, 1.0f32, 0.95f32)
+        }
+        let (sa, sx, sy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.95f32, 1.0f32, 1.0f32)
+        let fnt = UmgFontInfo.default_ark(); fnt.size = if ri == 0u64 { 20i32 } else { 16i32 }
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudSubMenuRow_$ri", scope_path: "hud/submenu_row_$ri",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: UmgColor.rgba(cr, cg, cb, ca), has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
+            text: lines[ri].clone(), hint_text: "", font: move fnt,
+            justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: sx, shadow_off_y: sy, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, sa),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: true, text_unclipped: true,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+}
