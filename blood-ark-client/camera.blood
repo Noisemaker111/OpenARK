@@ -1820,6 +1820,36 @@ pub fn material_resource_id(a: u32, b: u32, c: u32, d: u32) -> (u32, u32, u32, u
     (g.a, g.b, g.c, g.d)
 }
 
+/// Configures preview scene flags and directional light intensity via lifted `ShooterGame.exe` `FPreviewScene`.
+/// @derived ShooterGame.exe FPreviewScene::SetLightBrightness
+@budget(max_heap_allocs: 0)
+pub fn preview_scene_config(audio: bool, fx: bool, phys: bool, brightness: f32) -> (bool, bool, bool, f32) {
+    let cv = blood_ark_functions.FPreviewScene_ConstructionValues {}
+    let _ = cv.allow_audio_playback(audio)
+    let _ = cv.should_create_fx_system(fx)
+    let _ = cv.should_simulate_physics(phys)
+    let dl = blood_ark_functions.UDirectionalLightComponent {}
+    blood_ark_functions.FPreviewScene {}.set_light_brightness(brightness, mut dl)
+    (cv.b_allow_audio_playback, cv.b_should_create_fx_system, cv.b_should_simulate_physics, dl.intensity)
+}
+
+/// Sets both view and constrained view rectangles via lifted `ShooterGame.exe` `FSceneViewProjectionData::SetViewRectangle`.
+/// @derived ShooterGame.exe FSceneViewProjectionData::SetViewRectangle
+@budget(max_heap_allocs: 0)
+pub fn view_proj_set_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
+    let pd = blood_ark_functions.FSceneViewProjectionData {}
+    pd.set_view_rectangle(blood_ark_functions.FIntRect { min_x, min_y, max_x, max_y })
+    (pd.constrained_view_rect_min_x, pd.constrained_view_rect_min_y, pd.constrained_view_rect_max_x, pd.constrained_view_rect_max_y)
+}
+
+/// Computes static index buffer element count via lifted `ShooterGame.exe` `FRawStaticIndexBuffer::GetArrayView`.
+/// @derived ShooterGame.exe FRawStaticIndexBuffer::GetArrayView
+@budget(max_heap_allocs: 0)
+pub fn raw_index_buffer_view_count(byte_count: i32, is_32bit: bool) -> (i32, bool) {
+    let v = blood_ark_functions.FRawStaticIndexBuffer { index_storage_array_num: byte_count, b32_bit: is_32bit }.get_array_view()
+    (v.num_indices, v.b32_bit)
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

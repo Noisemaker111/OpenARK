@@ -318,4 +318,13 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f32.abs(mt_di - 0.8f32) < 1.0e-4f32 && mt_lm == 3u32 && std.f32.abs(mt_ss - 1.2f32) < 1.0e-4f32 && std.f32.abs(mt_r - 0.1f32) < 1.0e-4f32 && std.f32.abs(mt_g - 0.2f32) < 1.0e-4f32 && std.f32.abs(mt_b - 0.3f32) < 1.0e-4f32 && std.f32.abs(mt_a - 0.4f32) < 1.0e-4f32)
     let (gia, gib, gic, gid) = material_resource_id(1u32, 2u32, 3u32, 4u32)
     assert(gia == 1u32 && gib == 2u32 && gic == 3u32 && gid == 4u32)
+    let (pa, pfx, pph, pbr) = preview_scene_config(true, false, true, 3.25f32)
+    assert(pa && !pfx && pph && std.f32.abs(pbr - 3.25f32) < 1.0e-4f32)
+    let (vx0, vy0, vx1, vy1) = view_proj_set_rect(10i32, 20i32, 1290i32, 740i32)
+    assert(vx0 == 10i32 && vy0 == 20i32 && vx1 == 1290i32 && vy1 == 740i32)
+    let (in32, b32) = raw_index_buffer_view_count(24i32, true)
+    assert(in32 == 6i32 && b32)
+    let (wb, wp, wo, wa, wan) = umg_widget_refs(1u64, 2u64, 5i32, 3u64, 4u64)
+    assert(wb == 1u64 && wp == 2u64 && wo == 5i32 && wa == 3u64 && wan == 4u64)
+    assert(std.f32.abs(umg_controller_analog(0.625f32) - 0.625f32) < 1.0e-4f32)
 }

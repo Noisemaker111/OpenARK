@@ -576,3 +576,23 @@ pub fn umg_reply_release_mouse(handled: bool) -> (bool, bool) {
     let _ = r.release_mouse_capture()
     (r.is_event_handled(), r.b_release_mouse_capture)
 }
+
+/// Queries widget references and option count via lifted `ShooterGame.exe` UMG/context-menu getters.
+/// @derived ShooterGame.exe UButton::GetButtonRef
+@budget(max_heap_allocs: 0)
+pub fn umg_widget_refs(btn: u64, preview: u64, opts: i32, active_item: u64, anchor: u64) -> (u64, u64, i32, u64, u64) {
+    (
+        blood_ark_functions.UButton { my_button_object: btn }.get_button_ref(),
+        blood_ark_functions.UCharacterViewPanelWidget { preview_widget: preview }.get_preview_widget(),
+        blood_ark_functions.UComboBoxString { options_count: opts }.get_options_count(),
+        blood_ark_functions.UContextMenu { active_item }.get_active_item(),
+        blood_ark_functions.UContextMenuItem { submenu_anchor: anchor }.get_submenu_anchor(),
+    )
+}
+
+/// Reads analog controller axis value via lifted `ShooterGame.exe` `FControllerEvent::GetAnalogValue`.
+/// @derived ShooterGame.exe FControllerEvent::GetAnalogValue
+@budget(max_heap_allocs: 0)
+pub fn umg_controller_analog(val: f32) -> f32 {
+    blood_ark_functions.FControllerEvent { analog_value: val }.get_analog_value()
+}

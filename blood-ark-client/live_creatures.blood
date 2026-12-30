@@ -775,6 +775,9 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert std.f32.abs(ship_speed_for_gear(0u8, -50.0f32, 100.0f32, 200.0f32, 400.0f32) + 50.0f32) < 1.0e-3f32
     assert std.f32.abs(ship_speed_for_gear(1u8, -50.0f32, 100.0f32, 200.0f32, 400.0f32)) < 1.0e-3f32
     assert std.f32.abs(ship_speed_for_gear(4u8, -50.0f32, 100.0f32, 200.0f32, 400.0f32) - 400.0f32) < 1.0e-3f32
+    let (mb, cc, tgt, poi, mis) = world_actor_handles(1u64, 2u64, 3u64, 5u64)
+    assert mb == 1u64 && cc == 2u64 && tgt == 3u64 && poi > 0u64 && mis == 5u64
+    assert std.f32.abs(elevator_current_lifted_weight(350.0f32) - 350.0f32) < 1.0e-3f32
 }
 
 /// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
@@ -881,4 +884,24 @@ pub fn ship_speed_for_gear(gear: u8, rev: f32, slow: f32, half: f32, full: f32) 
         ship_movement_speed_half: half,
         ship_movement_speed_full: full,
     }.get_current_speed_for_gear()
+}
+
+/// Queries character movement base, pawn controller, AI target, POI data, and active mission handles via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe APrimalDinoAIController::GetTarget
+@budget(max_heap_allocs: 0)
+pub fn world_actor_handles(mv_base: u64, ctrl: u64, target: u64, mission: u64) -> (u64, u64, u64, u64, u64) {
+    (
+        blood_ark_functions.ACharacter { based_movement_movement_base: mv_base }.get_movement_base(),
+        blood_ark_functions.APawn { controller: ctrl }.get_character_controller(),
+        blood_ark_functions.APrimalDinoAIController { target }.get_target(),
+        blood_ark_functions.APointOfInterestActor {}.get_my_point_of_interest_data(),
+        blood_ark_functions.APrimalBuff_MissionData { active_mission: mission }.get_active_mission(),
+    )
+}
+
+/// Reads current lifted weight on an elevator platform via lifted `ShooterGame.exe` `APrimalStructureElevatorPlatform::GetCurrentLiftedWeight`.
+/// @derived ShooterGame.exe APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
+@budget(max_heap_allocs: 0)
+pub fn elevator_current_lifted_weight(weight: f32) -> f32 {
+    blood_ark_functions.APrimalStructureElevatorPlatform { current_lifted_weight: weight }.get_current_lifted_weight()
 }
