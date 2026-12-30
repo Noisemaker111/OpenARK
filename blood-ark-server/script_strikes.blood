@@ -89,7 +89,7 @@ priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, dama
     let object = srv.creature_scripts.bodies[at].object
     let causer: Option<blood_ark_bpvm.ObjectId> = if attacker >= 0i32 && attacker.to_u64() < srv.gameplay.is_dead.len() { let k = srv.script_body(mut rt, attacker.to_u64()); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
     let from = blast ?? (if causer.is_some() { Vec3.new(srv.actors.px[attacker.to_u64()], srv.actors.py[attacker.to_u64()], srv.actors.pz[attacker.to_u64()]) } else { Vec3.zero() })
-    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some(), after }
+    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some(), after, scalers_applied: true }
     let left = rt.host.buffs_meet_blow(object, if after == 0.0f32 { 0.0f32 } else { damage / after }, blow)
     rt.host.buffs_see_blow(object, left, blow)
     rt.host.actor_hears_blow(object, left, blow)

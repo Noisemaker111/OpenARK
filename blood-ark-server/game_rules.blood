@@ -201,7 +201,7 @@ fn rule_line_in(mut rules: Vec<GameRule>, key: str, value: str, section: Option<
     for i in 0..rules.len() {
         if ascii_lower_str(rules[i].key) != key { continue }
         if !rules[i].section.is_empty() {
-            if section is .Some(s) && s != rules[i].section { return false }
+            if section is .Some(s) && !s.is_empty() && s != rules[i].section { return false }
             if rules[i].kind is .Names {
                 if !seen.contains(key) {
                     rules[i].names.clear()

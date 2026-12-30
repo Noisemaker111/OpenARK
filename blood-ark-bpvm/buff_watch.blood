@@ -20,6 +20,8 @@ pub struct Blow {
     pub event: Option<Value> = .None
     /// Explicit EventInstigator controller when TakeDamage/ApplyDamage supplied one.
     pub instigator: Option<ObjectId> = .None
+    /// True when the caller already folded `UShooterDamageType::TargetClassDamageScalers` into `after`.
+    pub scalers_applied: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UGameplayStatics::ApplyDamage FDamageEvent
@@ -87,11 +89,13 @@ pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, 
         let own = host.default_object(blow.kind)
         if host.raise_if(own, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(host), .Object(blow.causer)]) is .Some(v) { left = v.as_f32() }
         // @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) TargetClassDamageScalers
-        if host.held(own, "TargetClassDamageScalers") is .Array(scalers) {
-            for i in 0..scalers.len() {
-                let cls = class_arg_name(scalers[i].get_struct_field("TargetClass"))
-                if !cls.is_empty() && host.is_a(victim, cls) {
-                    left = left * scalers[i].get_struct_field("DamageScale").as_f32()
+        if !blow.scalers_applied {
+            if host.held(own, "TargetClassDamageScalers") is .Array(scalers) {
+                for i in 0..scalers.len() {
+                    let cls = class_arg_name(scalers[i].get_struct_field("TargetClass"))
+                    if !cls.is_empty() && host.is_a(victim, cls) {
+                        left = left * scalers[i].get_struct_field("DamageScale").as_f32()
+                    }
                 }
             }
         }

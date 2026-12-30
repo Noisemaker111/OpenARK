@@ -876,6 +876,10 @@ pub fn ArkNativeHost.resolve_function(
         }
         return .Some(.Native { class_hint: move eff_cls, func_name: func_name.clone() })
     }
+    // An event of ARK's own that no Blueprint here has: calling it does nothing.
+    if host.thunks_enabled && unanswered_event(ascii_lower(func_name)).is_some() {
+        return .Some(.Native { class_hint: match class_hint { .Some(c) => .Some(c.clone()), .None => .None }, func_name: func_name.clone() })
+    }
     .None
 }
 
@@ -1935,6 +1939,13 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     if eq_ignore_ascii_case(short, "PrimalGameData") {
         return .Some(host.singleton_game_data)
     }
+    let low_short = ascii_lower(short)
+    if host.memory.classes.contains(low_short) || native_super_class(canonical_class_key(short)).is_some() {
+        let id = host.memory.spawn_object(short, short)
+        host.memory.named_objects.insert(ascii_lower(path), id)
+        if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
+        return .Some(id)
+    }
     .None
 }
 
@@ -1948,7 +1959,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
 
 /// Returns true if `func_name` is implemented by either core Kismet builtins OR `ark-bp-thunks`.
 pub fn is_supported_thunk(class_hint: Option<str>, func_name: str) -> bool {
-    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name)
+    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name) || unanswered_event(ascii_lower(func_name)).is_some()
 }
 
 /// Dispatches a native thunk through `ArkNativeHost`:
@@ -2004,6 +2015,9 @@ priv fn ArkNativeHost.dispatch_native_in(
     }
     if dispatch_canonical_native(mut host, target, class_hint, func_name, lower, mut args) is .Some(res) {
         return (res, family)
+    }
+    if unanswered_event(lower) is .Some(nothing) {
+        return (.Some(nothing), family)
     }
 
     let eff_hint: Option<str> = match class_hint {

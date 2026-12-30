@@ -792,16 +792,6 @@ pub fn generate_canonical_tables(
     db.push_str("    }\n")
     db.push_str("}\n\n")
 
-    db.push_str("priv fn is_pre_plain_route(route: u8) -> bool {\n")
-    db.push_str("    route == ROUTE_THUNK_FN\n")
-    for r in 0u64..routes.len() {
-        let rc = routes[r].route_const
-        if rc == "ROUTE_GEAR" || rc == "ROUTE_GROWTH" || rc == "ROUTE_DECISION" || rc == "ROUTE_ROUND" || rc == "ROUTE_STAT" || rc == "ROUTE_PLAYER" {
-            db.push_str("        || route == ${rc}\n")
-        }
-    }
-    db.push_str("}\n\n")
-
     db.push_str("/// Canonical O(log N) native dispatch entry point.\n")
     db.push_str("pub fn dispatch_canonical_native(\n")
     db.push_str("    mut host: ArkNativeHost,\n")
@@ -816,12 +806,6 @@ pub fn generate_canonical_tables(
     db.push_str("        return .Some(.Some(.Bool(ok)))\n")
     db.push_str("    }\n")
     db.push_str("    let (lo, hi) = lookup_native_range(lower)\n")
-    db.push_str("    let pre_plain = lo < hi && is_pre_plain_route(NATIVE_ROUTE[lo])\n")
-    db.push_str("    if !pre_plain && is_plain_native(lower) {\n")
-    db.push_str("        if target is .Some(whose) {\n")
-    db.push_str("            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }\n")
-    db.push_str("        }\n")
-    db.push_str("    }\n")
     db.push_str("    if lo < hi {\n")
     db.push_str("        // 1. Owner-specific matches first via unified native_hierarchy.blood.\n")
     db.push_str("        for i in lo..hi {\n")
@@ -847,7 +831,7 @@ pub fn generate_canonical_tables(
     db.push_str("            }\n")
     db.push_str("        }\n")
     db.push_str("    }\n")
-    db.push_str("    if pre_plain && is_plain_native(lower) {\n")
+    db.push_str("    if is_plain_native(lower) {\n")
     db.push_str("        if target is .Some(whose) {\n")
     db.push_str("            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }\n")
     db.push_str("        }\n")

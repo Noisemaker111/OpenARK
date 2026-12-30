@@ -212,16 +212,6 @@ priv fn dispatch_route_entry(
     }
 }
 
-priv fn is_pre_plain_route(route: u8) -> bool {
-    route == ROUTE_THUNK_FN
-        || route == ROUTE_DECISION
-        || route == ROUTE_GEAR
-        || route == ROUTE_GROWTH
-        || route == ROUTE_PLAYER
-        || route == ROUTE_ROUND
-        || route == ROUTE_STAT
-}
-
 /// Canonical O(log N) native dispatch entry point.
 pub fn dispatch_canonical_native(
     mut host: ArkNativeHost,
@@ -236,12 +226,6 @@ pub fn dispatch_canonical_native(
         return .Some(.Some(.Bool(ok)))
     }
     let (lo, hi) = lookup_native_range(lower)
-    let pre_plain = lo < hi && is_pre_plain_route(NATIVE_ROUTE[lo])
-    if !pre_plain && is_plain_native(lower) {
-        if target is .Some(whose) {
-            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }
-        }
-    }
     if lo < hi {
         // 1. Owner-specific matches first via unified native_hierarchy.blood.
         for i in lo..hi {
@@ -267,7 +251,7 @@ pub fn dispatch_canonical_native(
             }
         }
     }
-    if pre_plain && is_plain_native(lower) {
+    if is_plain_native(lower) {
         if target is .Some(whose) {
             if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }
         }
