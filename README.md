@@ -2,7 +2,7 @@
 
 # OpenARK client: 5528 of 14172 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`ac7384d27`](https://github.com/Noisemaker111/OpenARK/commit/ac7384d274976bc8620dc30490d34c0fe01d9555), 2026-12-30 01:06 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`ac7384d27`](https://github.com/Noisemaker111/OpenARK/commit/ac7384d274976bc8620dc30490d34c0fe01d9555), 2026-12-30 01:11 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -37,5 +37,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UAnimNotifyState::NotifyBegin, truth-pack/score.ts: functions.UAnimNotifyState::NotifyEnd, truth-pack/score.ts: functions.UAnimNotifyState::NotifyTick, truth-pack/score.ts: functions.UAnimNotify::Notify, truth-pack/score.ts: functions.AActor::BPConsumeUsePinCode, truth-pack/score.ts: functions.AActor::BPOverrideUILocation, since a merge nobody can name
 - truth-pack/score.ts: functions.USceneComponent::GetAttachmentRootActor, truth-pack/score.ts: functions.FStreamableManager::Unload, truth-pack/score.ts: functions.FStreamableManager::ResolveRedirects, truth-pack/score.ts: functions.UUserWidget::OnKeyboardFocusReceived, truth-pack/score.ts: functions.APrimalDinoCharacter::UpdateBabyCuddling, truth-pack/score.ts: functions.UHorizontalBoxSlot::SynchronizeProperties, truth-pack/score.ts: functions.SWidget::OnCursorQuery, since a merge that is being looked for
 - truth-pack/score.ts: functions.FModuleManager::Get, truth-pack/score.ts: functions.UPrimalUI::RemoveFromViewport, truth-pack/score.ts: functions.APrimalStructureItemContainer::PlacedStructure, truth-pack/score.ts: functions.APawn::Tick, truth-pack/score.ts: functions.FConfigCacheIni::GetString, truth-pack/score.ts: functions.UPrimalUI::CloseScene, truth-pack/score.ts: functions.APrimalStructureExplosive::ApplyPlacementPreview, truth-pack/score.ts: functions.APrimalStructureSeating::GetMultiUseEntries, truth-pack/score.ts: functions.UWidget::BuildDesignTimeWidget, truth-pack/score.ts: functions.FSlotBase::AttachWidget and 6307 more, since a merge nobody can name
-- a build that plays, since a merge that is being looked for
 - a build that plays, since a merge that is being looked for
