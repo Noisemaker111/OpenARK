@@ -938,17 +938,19 @@ pub fn ExprArena.ite(mut ea: ExprArena, c: u32, a_in: u32, b_in: u32) -> u32 {
     let b_ptr = match ea.nodes[b.to_u64()].op { .Ptr { .. } => true, _ => false }
     if (a_cat || b_cat) && !a_ptr && !b_ptr {
         let cuts = ExprArena.merge_cuts(ea.edges(a), ea.edges(b))
-        let pieces = Vec.with_capacity<u32>(cuts.len())
-        let i = 0u64
-        while i + 1u64 < cuts.len() {
-            let lo = cuts[i]
-            let hi = cuts[i + 1u64]
-            let exa = ea.ext(a, lo, hi - lo)
-            let exb = ea.ext(b, lo, hi - lo)
-            pieces.push(ea.ite(c, exa, exb))
-            i += 1u64
+        if cuts.len() > 2u64 {
+            let pieces = Vec.with_capacity<u32>(cuts.len())
+            let i = 0u64
+            while i + 1u64 < cuts.len() {
+                let lo = cuts[i]
+                let hi = cuts[i + 1u64]
+                let exa = ea.ext(a, lo, hi - lo)
+                let exb = ea.ext(b, lo, hi - lo)
+                pieces.push(ea.ite(c, exa, exb))
+                i += 1u64
+            }
+            return ea.cat(pieces)
         }
-        return ea.cat(pieces)
     }
     ea.raw_node(aw, ExprOp.Ite { cond: c, t: a, f: b })
 }

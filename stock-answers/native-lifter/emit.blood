@@ -206,8 +206,9 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
         if rec.cond == NODE_ONE {
             stmts.push("    if heard.on { ${call_line} }\n")
         } else {
-            w.size = 0u64
+            let saved_sz = w.size
             let c_opt: Option<str> = try { .Some(w.b(arena, rec.cond)?) } catch { _ => .None }
+            if w.size - saved_sz > 8192u64 { w.size = saved_sz + 8192u64 }
             match c_opt {
                 .Some(cs) => {
                     if cs.len() <= 2048u64 {

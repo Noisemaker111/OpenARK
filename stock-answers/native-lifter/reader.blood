@@ -176,7 +176,16 @@ fn SymReader.resolve_ptr(mut r: SymReader, addr: u32) -> Option<(u32, i64)> {
             }
             .Some((deref_sym, 0i64))
         }
-        .Registered { sym, .. } => .Some((sym, 0i64))
+        .Registered { kind, sym } => {
+            if !r.base_kinds.contains(sym) {
+                if kind == REG_CLASS {
+                    r.base_kinds.insert(sym, "UClass")
+                } else if kind == REG_FUNCTION {
+                    r.base_kinds.insert(sym, "UFunction")
+                }
+            }
+            .Some((sym, 0i64))
+        }
         .Unk { kind: UNK_UNWRITTEN, place, lo, .. } => {
             // Stack arguments (5th+ Windows x64 args at [rsp+0x28], [rsp+0x30], ...)
             let ssym = r.arena.intern_sym("sarg_${place}_${lo}")
@@ -336,7 +345,31 @@ fn SymReader.load_typed(
 
 fn is_ptr_holder(arena: ExprArena, nid: u32) -> bool {
     match arena.nodes[nid.to_u64()].op.clone() {
-        .Ptr { .. } | .Named { .. } | .Var { .. } | .Leaf { .. } | .Elem { .. } | .Registered { .. } | .Cat { .. } | .Ext { .. } => true
+        .Ptr { .. } | .Named { .. } | .Var { .. } | .Leaf { .. } | .Elem { .. } | .Registered { .. } => true
+        .Ext { .. } => arena.width(nid) == 64u32
+        .Cat { parts } => {
+            // A zero-extended small integer (top >= 32 bits are constant 0) is an index, not a 64-bit pointer.
+            if !parts.is_empty() {
+                let top = parts[parts.len() - 1u64]
+                if arena.is_const_val(top, 0u64) && arena.width(top) >= 32u32 {
+                    return false
+                }
+                // A left-shifted index `x << k` (`Cat(Const(0, k), Ext(x, lo: 0, ...))`) is a scaled index, not a pointer.
+                if parts.len() >= 2u64 && arena.is_const_val(parts[0u64], 0u64) {
+                    let sh = arena.width(parts[0u64])
+                    if sh >= 1u32 && sh <= 6u32 {
+                        let is_aligned_ptr = match arena.nodes[parts[1u64].to_u64()].op {
+                            .Ext { lo, .. } => lo > 0u32
+                            _ => false
+                        }
+                        if !is_aligned_ptr {
+                            return false
+                        }
+                    }
+                }
+            }
+            true
+        }
         .Unk { kind: UNK_UNWRITTEN, .. } => true
         _ => false
     }
@@ -444,7 +477,8 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if r.resolve_ptr(addr) is .Some(pair) {
         let (base_sym, off) = pair
         if r.has_places {
-            let eff_cls_opt = r.base_kinds.lookup(base_sym)
+            let base_cls_opt = r.base_kinds.lookup(base_sym)
+            let eff_cls_opt = base_cls_opt.clone()
             // Narrow pointer class using proven `Isa(obj, Derived)` facts (handles UE4 `Cast<Derived>(Base)`)
             let fvs = s.facts.items_view()
             let fi = 0u64
@@ -459,9 +493,16 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                 }
                 fi += 1u64
             }
-            if eff_cls_opt is .Some(cls) {
-                if r.load_typed(pe, syms, mut pl, base_sym, cls, off, nbytes, s) is .Some(tv) {
+            if eff_cls_opt is .Some(eff_cls) {
+                if r.load_typed(pe, syms, mut pl, base_sym, eff_cls.clone(), off, nbytes, s) is .Some(tv) {
                     return tv
+                }
+                if base_cls_opt is .Some(base_cls) {
+                    if eff_cls != base_cls {
+                        if r.load_typed(pe, syms, mut pl, base_sym, base_cls, off, nbytes, s) is .Some(tv2) {
+                            return tv2
+                        }
+                    }
                 }
             }
         }
@@ -698,8 +739,30 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if holder_count == 0u32 && rest_terms.len() == 1u64 && pe.image_size > 0u64 {
         let off_u = lin.offset.to_u64()
         let stride = rest_ks[0u64]
+        let t_idx = rest_terms[0u64]
+        // Unwrap power-of-two shift encoded as `Cat(Const(0, k), inner, [Const(0, ...)])`
+        if stride == 1i64 {
+            if r.arena.nodes[t_idx.to_u64()].op.clone() is .Cat { parts } {
+                if parts.len() >= 2u64 && r.arena.is_const_val(parts[0u64], 0u64) {
+                    let sh = r.arena.width(parts[0u64])
+                    if sh >= 1u32 && sh <= 6u32 {
+                        stride = 1i64 << sh.to_i64()
+                        if parts.len() == 2u64 {
+                            t_idx = parts[1u64]
+                        } else if parts.len() == 3u64 && r.arena.is_const_val(parts[2u64], 0u64) {
+                            t_idx = parts[1u64]
+                        } else {
+                            let rest_p = Vec.with_capacity<u32>(parts.len() - 1u64)
+                            let pi = 1u64
+                            while pi < parts.len() { rest_p.push(parts[pi]); pi += 1u64 }
+                            t_idx = r.arena.cat(rest_p)
+                        }
+                    }
+                }
+            }
+        }
         if stride > 0i64 && off_u >= pe.image_base && off_u < pe.image_base + pe.image_size {
-            return r.arena.table(nbytes * 8u32, off_u, stride.to_u32(), 256u32, rest_terms[0u64])
+            return r.arena.table(nbytes * 8u32, off_u, stride.to_u32(), 256u32, t_idx)
         }
     }
     let op_tag = match r.arena.nodes[addr.to_u64()].op {
@@ -791,24 +854,57 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
     // Allow indexed array element writes into symbolic memory keyed by `arr_<h>`
     let lin = r.arena.linear(addr)
     let tkeys = lin.terms.keys_view()
-    let holder_opt: Option<u32> = .None
-    let holder_count = 0u32
+    let holders = Vec.new<u32>()
+    let rest_terms = Vec.new<u32>()
+    let rest_ks = Vec.new<i64>()
     let ti = 0u64
     while ti < tkeys.len() {
         let tn = tkeys[ti]
         let tk = lin.terms.lookup(tn) ?? 0i64
         ti += 1u64
         if tk == 1i64 && is_ptr_holder(r.arena, tn) {
-            holder_opt = .Some(tn)
-            holder_count += 1u32
+            holders.push(tn)
+        } else {
+            rest_terms.push(tn)
+            rest_ks.push(tk)
         }
     }
-    if holder_count == 1u32 {
-        if holder_opt is .Some(h) {
-            let arr_sym = r.arena.intern_sym("arr_${h}")
-            s.store_bytes(mut r.arena, r.allocs, arr_sym, lin.offset, val)?
-            return
+    if holders.len() == 2u64 {
+        let h0 = holders[0u64]
+        let h1 = holders[1u64]
+        let s0 = match r.arena.nodes[h0.to_u64()].op { .Ptr { .. } | .Leaf { .. } | .Elem { .. } => true, _ => false }
+        let s1 = match r.arena.nodes[h1.to_u64()].op { .Ptr { .. } | .Leaf { .. } | .Elem { .. } => true, _ => false }
+        if s0 && !s1 {
+            holders = Vec.new<u32>()
+            holders.push(h0)
+        } else if s1 && !s0 {
+            holders = Vec.new<u32>()
+            holders.push(h1)
         }
+    }
+    if holders.is_empty() && rest_terms.len() >= 2u64 {
+        let unit_idx: i64 = -1i64
+        let unit_cnt = 0u32
+        let scaled_cnt = 0u32
+        let ui = 0u64
+        while ui < rest_ks.len() {
+            if rest_ks[ui] == 1i64 {
+                unit_idx = ui.to_i64()
+                unit_cnt += 1u32
+            } else if rest_ks[ui] > 1i64 || rest_ks[ui] < -1i64 {
+                scaled_cnt += 1u32
+            }
+            ui += 1u64
+        }
+        if unit_cnt == 1u32 && scaled_cnt >= 1u32 && unit_idx >= 0i64 {
+            holders.push(rest_terms[unit_idx.to_u64()])
+        }
+    }
+    if holders.len() == 1u64 {
+        let h = holders[0u64]
+        let arr_sym = r.arena.intern_sym("arr_${h}")
+        s.store_bytes(mut r.arena, r.allocs, arr_sym, lin.offset, val)?
+        return
     }
     fail .NotPlain { reason: "writes computed pointer" }
 }
@@ -1838,9 +1934,65 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "_vsnwprintf" || cname == "_vsnprintf" || cname == "DecodePointer"
         || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId"
         || cname == "atexit" || cname == "_onexit" || cname == "IsDebuggerPresent"
-        || cname == "OutputDebugStringW" || cname == "OutputDebugStringA" {
+        || cname == "OutputDebugStringW" || cname == "OutputDebugStringA"
+        || cname == "rand" || cname == "GetModuleFileNameW" || cname == "GetModuleFileNameA"
+        || cname == "_wcsnicmp" || cname == "_strnicmp" || cname == "wcsncmp" || cname == "strncmp"
+        || cname == "_wcsicmp" || cname == "_stricmp" || cname == "wcscmp" || cname == "strcmp" {
+        if cname == "rand" || cname == "GetModuleFileNameW" || cname == "GetModuleFileNameA" {
+            let args = Vec.new<u32>()
+            s.calls.push(CallRecord.simple(">${cname}", args))
+        }
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "GetSystemTime" || cname == "GetLocalTime" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, dst, z64, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let dst8 = r.arena.add(dst, c8)
+            r.store_mem(mut pl, dst8, z64, mut s)?
+        } catch { _ => {} }
+        let args = Vec.new<u32>()
+        args.push(dst)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        return true
+    }
+    if cname == "QueryPerformanceFrequency" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let freq = r.arena.const_u64(10000000u64, 64u32)
+        let _ = try { r.store_mem(mut pl, dst, freq, mut s)? } catch { _ => {} }
+        let o = r.arena.const_u64(1u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "iswspace" || cname == "isspace" {
+        let ch = r.arena.ext(s.get_reg(mut r.arena, REG_RCX), 0u32, 32u32)
+        let c32 = r.arena.const_u64(32u64, 32u32)
+        let c9 = r.arena.const_u64(9u64, 32u32)
+        let c14 = r.arena.const_u64(14u64, 32u32)
+        let is_sp = r.arena.same(ch, c32)
+        let lt9 = r.arena.less(BOP_ULT, ch, c9)
+        let ge9 = r.arena.no(lt9)
+        let lt14 = r.arena.less(BOP_ULT, ch, c14)
+        let in_ws = r.arena.both(ge9, lt14)
+        let res_b = r.arena.either(is_sp, in_ws)
+        let res64 = r.arena.zext(res_b, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, res64)
+        return true
+    }
+    if cname == "iswdigit" || cname == "isdigit" {
+        let ch = r.arena.ext(s.get_reg(mut r.arena, REG_RCX), 0u32, 32u32)
+        let c48 = r.arena.const_u64(48u64, 32u32)
+        let c58 = r.arena.const_u64(58u64, 32u32)
+        let lt48 = r.arena.less(BOP_ULT, ch, c48)
+        let ge48 = r.arena.no(lt48)
+        let lt58 = r.arena.less(BOP_ULT, ch, c58)
+        let res_b = r.arena.both(ge48, lt58)
+        let res64 = r.arena.zext(res_b, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, res64)
         return true
     }
     if cname == "EncodePointer" {
@@ -1864,9 +2016,28 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
 
     // 1. Allocator & UE4 ProcessEvent intrinsics
-    if cname == "FMemory::Malloc" { r.handle_allocator("Malloc", cname, mut s)?; return true }
+    if cname == "FMemory::Malloc" || cname == "operator new" || cname == "operator new[]" {
+        r.handle_allocator("Malloc", cname, mut s)?
+        return true
+    }
     if cname == "FMemory::Realloc" { r.handle_allocator("Realloc", cname, mut s)?; return true }
-    if cname == "FMemory::Free" { r.handle_allocator("Free", cname, mut s)?; return true }
+    if cname == "FMemory::Free" || cname == "operator delete" || cname == "operator delete[]" {
+        r.handle_allocator("Free", cname, mut s)?
+        return true
+    }
+    if cname.ends_with("::ForAnyElementType::ResizeAllocation") {
+        let alloc_this = s.get_reg(mut r.arena, REG_RCX)
+        let num_el = r.arena.zext(r.arena.ext(s.get_reg(mut r.arena, REG_R8), 0u32, 32u32), 64u32)
+        let elem_sz = s.get_reg(mut r.arena, REG_R9)
+        let new_bytes = r.arena.mul(num_el, elem_sz)
+        let old_ptr = r.fetch_mem(pe, syms, mut pl, alloc_this, 8u32, s) catch { _ => r.arena.const_u64(0u64, 64u32) }
+        s.set_reg(mut r.arena, REG_RCX, old_ptr)
+        s.set_reg(mut r.arena, REG_RDX, new_bytes)
+        r.handle_allocator("Realloc", cname, mut s)?
+        let new_ptr = s.get_reg(mut r.arena, REG_RAX)
+        r.store_mem(mut pl, alloc_this, new_ptr, mut s)?
+        return true
+    }
     if cname.ends_with("::ProcessEvent") {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
@@ -2353,8 +2524,14 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                             }
                         }
                         if sw_ok && sw_tbl >= pe.image_base && sw_tbl < pe.image_base + pe.image_size {
-                            if pe.read_rva(cfg.start - pe.image_base, cfg.end - cfg.start) is .Some(fn_code) {
-                                // Scan valid contiguous jump-table entries lying inside `[cfg.start, cfg.end)`
+                            let fn_end = cfg.end
+                            if syms.lookup_rva(cfg.start - pe.image_base) is .Some(se) {
+                                if se.size > 0u64 && cfg.start + se.size > fn_end {
+                                    fn_end = cfg.start + se.size
+                                }
+                            }
+                            if pe.read_rva(cfg.start - pe.image_base, fn_end - cfg.start) is .Some(fn_code) {
+                                // Scan valid contiguous jump-table entries lying inside `[cfg.start, fn_end)`
                                 let cases = Vec.new<u64>()
                                 let k = 0u64
                                 while k < 64u64 {
@@ -2365,7 +2542,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                                         | (eb[2u64].to_u64() << 16u64)
                                         | (eb[3u64].to_u64() << 24u64)
                                     let tgt = sw_base.wrapping_add(rel)
-                                    if tgt <= cfg.start || tgt >= cfg.end { break }
+                                    if tgt <= cfg.start || tgt >= fn_end { break }
                                     cases.push(tgt)
                                     k += 1u64
                                 }
