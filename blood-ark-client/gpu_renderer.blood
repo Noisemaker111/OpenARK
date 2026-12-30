@@ -544,7 +544,12 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
         let cb1_use = if ms.slot_kind == SLOT_KIND_PREVIEW && r.world_h[18u64] != 0u64 { r.world_h[18u64] } else { r.world_h[17u64] }
         let c3 = Vec.filled(20u64, 0.0f32)
         if ms.emissive_boost > 0.001f32 {
-            c3[0u64] = ms.emissive_r * ms.emissive_boost; c3[1u64] = ms.emissive_g * ms.emissive_boost; c3[2u64] = ms.emissive_b * ms.emissive_boost
+            let er = ms.emissive_r * ms.emissive_boost
+            let eg = ms.emissive_g * ms.emissive_boost
+            let eb = ms.emissive_b * ms.emissive_boost
+            if !linear_color_is_almost_black(er, eg, eb) {
+                c3[0u64] = er; c3[1u64] = eg; c3[2u64] = eb
+            }
         }
         c3[4u64] = 1.0f32; c3[5u64] = 1.0f32; c3[10u64] = spec; c3[11u64] = spec
         c3[12u64] = 1.0f32; c3[13u64] = rough; c3[14u64] = rough; c3[16u64] = 1.0f32; c3[17u64] = 1.0f32

@@ -360,10 +360,12 @@ pub fn SurvivorController.step(
             let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
             let min_x = terrain.grid_min_x_m + 1.0f32
             let min_z = terrain.grid_min_z_m + 1.0f32
-            if s.x < min_x { s.x = min_x }
-            if s.x > max_x { s.x = max_x }
-            if s.z < min_z { s.z = min_z }
-            if s.z > max_z { s.z = max_z }
+            if !world_is_allowed_in_level_bounds(s.x, s.z, true, min_x, min_z, max_x, max_z) {
+                if s.x < min_x { s.x = min_x }
+                if s.x > max_x { s.x = max_x }
+                if s.z < min_z { s.z = min_z }
+                if s.z > max_z { s.z = max_z }
+            }
         }
         let seabed = sample_support_y(terrain, colliders, s.x, s.z, s.y, s.step_height, s.radius)
         s.y += s.vy * dt
@@ -456,10 +458,12 @@ pub fn SurvivorController.step(
             let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
             let min_x = terrain.grid_min_x_m + 1.0f32
             let min_z = terrain.grid_min_z_m + 1.0f32
-            if s.x < min_x { s.x = min_x }
-            if s.x > max_x { s.x = max_x }
-            if s.z < min_z { s.z = min_z }
-            if s.z > max_z { s.z = max_z }
+            if !world_is_allowed_in_level_bounds(s.x, s.z, true, min_x, min_z, max_x, max_z) {
+                if s.x < min_x { s.x = min_x }
+                if s.x > max_x { s.x = max_x }
+                if s.z < min_z { s.z = min_z }
+                if s.z > max_z { s.z = max_z }
+            }
         }
 
         // Jump impulse (Space = WIN_KEY_UP)
