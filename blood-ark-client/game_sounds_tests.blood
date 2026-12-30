@@ -72,3 +72,16 @@ test "FootstepSfxState fires crouch/walk/sprint cadence and heavy landing impact
     let (t_swim, _) = fs.step(1.0f32, 5.0f32, false, true, false, false, 0.0f32)
     assert(!t_swim)
 }
+
+test "WeaponSfxTracker emits equip, fire, water splash, and hit-confirm transitions" {
+    let tr = WeaponSfxTracker.new()
+    assert(tr.poll_event(0u32, 0u64, false, false) == 1u8)
+    assert(weapon_sfx_property_name(1u8, false) == "EquipSound")
+    assert(tr.poll_event(0u32, 0u64, false, false) == 0u8)
+    assert(tr.poll_event(0u32, 1u64, false, false) == 2u8)
+    assert(weapon_sfx_property_name(2u8, true) == "FireProjectileSound")
+    assert(weapon_sfx_property_name(2u8, false) == "FireSound")
+    assert(tr.poll_event(0u32, 1u64, true, false) == 3u8)
+    assert(tr.poll_event(0u32, 1u64, true, true) == 4u8)
+    assert(tr.events_triggered == 4u64)
+}

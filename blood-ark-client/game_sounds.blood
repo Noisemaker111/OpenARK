@@ -201,3 +201,51 @@ pub fn FootstepSfxState.step(
     }
     (false, 0.0f32)
 }
+
+/// Live weapon/splash/hit-confirm SFX event detector (zero heap allocations).
+@derive(Copy, Eq, Show)
+pub struct WeaponSfxTracker {
+    pub last_weapon_slot: u32 = 99u32
+    pub prev_fire_rpcs: u64 = 0u64
+    pub prev_swimming: bool = false
+    pub events_triggered: u64 = 0u64
+}
+
+pub fn WeaponSfxTracker.new() -> WeaponSfxTracker {
+    WeaponSfxTracker {}
+}
+
+/// Detects the next gameplay SFX event (`0`=none, `1`=equip, `2`=fire, `3`=water splash, `4`=hit-confirm).
+@budget(max_heap_allocs: 0)
+pub fn WeaponSfxTracker.poll_event(
+    mut t: WeaponSfxTracker,
+    active_slot: u32,
+    fire_rpcs: u64,
+    swimming: bool,
+    hit_confirm: bool,
+) -> u8 {
+    let ev = if hit_confirm {
+        4u8
+    } else if fire_rpcs > t.prev_fire_rpcs {
+        2u8
+    } else if swimming != t.prev_swimming {
+        3u8
+    } else if active_slot != t.last_weapon_slot {
+        1u8
+    } else {
+        0u8
+    }
+    t.prev_fire_rpcs = fire_rpcs
+    t.prev_swimming = swimming
+    t.last_weapon_slot = active_slot
+    if ev != 0u8 { t.events_triggered += 1u64 }
+    ev
+}
+
+/// Returns the real UE4 Blueprint sound property name for an equip/fire event (empty for non-weapon events).
+@budget(max_heap_allocs: 0)
+pub fn weapon_sfx_property_name(ev: u8, is_projectile: bool) -> str {
+    if ev == 1u8 { "EquipSound" }
+    else if ev == 2u8 { if is_projectile { "FireProjectileSound" } else { "FireSound" } }
+    else { "" }
+}
