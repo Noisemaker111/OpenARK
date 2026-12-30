@@ -378,7 +378,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.log_net("[net-rpc] pi=$pi Char::ServerClearSwitchingWeapon")
                             } else if rpc.function_name == "ServerSetViewingInventory" {
                                 srv.handle_set_viewing_inventory(pi, rpc)
-                            } else if !native_ran {
+                            } else if !native_ran && !srv.dispatch_generated_client_rpc(srv.peers[pi].char_guid, rpc.clone()) {
                                 srv.not_1to1("rpc-unported:ShooterCharacter::${rpc.function_name}", "received and ignored")
                             }
                         }
@@ -431,7 +431,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 srv.log_net("[net-rpc] pi=$pi Weap::${rpc.function_name}")
                                 if srv.handle_ranged_weapon_rpc(pi, rpc) { continue }
-                                if !weap_native_ran && rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire" && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
+                                if !weap_native_ran && !srv.dispatch_generated_client_rpc(wg, rpc.clone()) && rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire" && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
                                     srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
                                 }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {

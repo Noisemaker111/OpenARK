@@ -269,8 +269,8 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
         let index = if !rpc.args.is_empty() && rpc.args[0] is .Int32 { v } { v } else { 0i32 }
         if index == 0i32 || index == 1i32 {
             srv.mounted_attack(pi, ai, index.to_u8())
-        } else {
-            srv.not_1to1("rpc-unported:PrimalDinoCharacter::ServerRequestAttack:$index", "only the first two attacks are ridden")
+        } else if index >= 2i32 && index <= 255i32 {
+            srv.mounted_extra_attack(ai, di, index)
         }
     } else if rpc.function_name == "ServerRequestToggleFlight" {
         srv.toggle_flight(pi, ai)
@@ -280,9 +280,20 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
         srv.finish_landing(ai, di)
     } else if rpc.function_name == "ServerInterruptLanding" {
         srv.interrupt_landing(pi, di)
-    } else if !srv.handle_water_jump(ai, di, rpc.function_name) {
+    } else if !srv.handle_water_jump(ai, di, rpc.function_name) && !srv.dispatch_generated_client_rpc(dino_guid, rpc.clone()) {
         srv.not_1to1("rpc-unported:PrimalDinoCharacter::${rpc.function_name}", "received and ignored")
     }
+}
+
+/// Dispatches tertiary and higher mounted attack indices (`>= 2`) through creature Blueprint
+/// agreement, event notification, and swing replication.
+fn ArkServer.mounted_extra_attack(mut srv: ArkServer, ai: u64, di: u64, index: i32) {
+    if !srv.creature_agrees(ai, di, .Attacks { which: index }) { return }
+    srv.total_mount_attacks += 1u64
+    let ride = ride_of(srv.gameplay, di)
+    srv.gameplay.swing[di] = attack_swing(index.to_u8(), ride.secondary_anims, srv.total_mount_attacks.to_u32())
+    srv.class_picks_swing(di)
+    srv.tell_creature_attacks(di, index)
 }
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerRequestAttack 217, ServerRequestToggleFlight 219, landing 170, 172, 215, 216

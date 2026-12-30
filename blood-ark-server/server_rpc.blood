@@ -456,6 +456,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     srv.total_post_join_rpcs += 1u64
     let is_ack_poss = rpc.function_name == "ServerAcknowledgePossession"
     if !is_post_join_pc_rpc(rpc.function_name) {
+        if srv.dispatch_generated_client_rpc(srv.peers[pi].pc_guid, rpc.clone()) { return }
         srv.not_1to1("rpc-unported:PlayerController::${rpc.function_name}", "received and ignored")
     }
     let action = dispatch_post_join_pc_rpc(mut srv.peers[pi].post_join, rpc)

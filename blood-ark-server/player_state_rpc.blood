@@ -41,6 +41,9 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         srv.tribe_manager_rpc(pi, rpc)
+    } else if srv.dispatch_generated_client_rpc(srv.peers[pi].ps_guid, rpc.clone()) {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
     } else {
         srv.not_1to1("rpc-unported:PlayerState::${rpc.function_name}", "received and ignored")
     }
