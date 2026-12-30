@@ -50,7 +50,7 @@ priv fn hex_digits_u64(bits: u64, count: u64) -> str {
     out
 }
 
-priv fn frame_f32(v: f32) -> str { "f${hex_digits_u64(std.f32.to_bits(v).to_u64(), 8u64)}" }
+pub fn frame_f32(v: f32) -> str { "f${hex_digits_u64(std.f32.to_bits(v).to_u64(), 8u64)}" }
 priv fn frame_f64(v: f64) -> str { "d${hex_digits_u64(std.f64.to_bits(v), 16u64)}" }
 
 /// Serialize a decoded property in the shape ARK registered for this RPC.
@@ -628,8 +628,10 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APlayerController::",
         "APrimalBuff::",
         "APrimalBuff_Companion::",
+        "APrimalBuff_Grappled::",
         "APrimalBuff_MissionData::",
         "APrimalCharacter::",
+        "APrimalDinoAIController::",
         "APrimalDinoCharacter::",
         "APrimalProjectileNetGun::",
         "APrimalShip::",
@@ -678,6 +680,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UPawnAction_BlueprintBase::",
         "UPrimalCharacterStatusComponent::",
         "UPrimalInventoryComponent::",
+        "UPrimalItem::",
         "UPrimalShipAbilityComponent::",
         "UPrimalWorldBuffCustomImplement::",
         "URCONServer::",

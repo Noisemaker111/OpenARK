@@ -47,3 +47,23 @@ pub fn ActorInventory.catalog_engrams(inv: ActorInventory) -> Vec<u16> {
     for i in 0..inv.unlocked_engrams.len() { if inv.unlocked_engrams[i] <= MAX_ITEM_KIND { out.push(inv.unlocked_engrams[i]) } }
     out
 }
+
+/// Evaluates whether an item uses durability via the generated `UPrimalItem::UsesDurability`.
+pub fn native_item_uses_durability(use_durability: bool, is_egg: bool, spawns_dino: bool) -> Option<bool> {
+    let cls = if spawns_dino { "@class APrimalDinoCharacter;" } else { "@;" }
+    let frame = "member|.bUseItemDurability=${if use_durability { "T" } else { "F" }}|.bIsEgg=${if is_egg { "T" } else { "F" }}|.EggDinoClassToSpawn.Class=$cls"
+    match answer_server_native_frame("UPrimalItem::UsesDurability", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates whether an item is broken via the generated `UPrimalItem::IsBroken`.
+pub fn native_item_is_broken(use_durability: bool, is_egg: bool, spawns_dino: bool, prevent_broken: bool, durability: f32) -> Option<bool> {
+    let cls = if spawns_dino { "@class APrimalDinoCharacter;" } else { "@;" }
+    let frame = "member|.bUseItemDurability=${if use_durability { "T" } else { "F" }}|.bIsEgg=${if is_egg { "T" } else { "F" }}|.bPreventNativeItemBroken=${if prevent_broken { "T" } else { "F" }}|.ItemDurability=${frame_f32(durability)}|.EggDinoClassToSpawn.Class=$cls"
+    match answer_server_native_frame("UPrimalItem::IsBroken", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}

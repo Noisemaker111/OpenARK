@@ -427,3 +427,29 @@ test "ballista ammo query, seating occupancy, and crop plot override use wired g
     assert srv.turrets.taken_seats(10u32, STRUCT_CAMPFIRE) == 2i32
     assert !srv.turrets.has_available_seat(10u32, STRUCT_CAMPFIRE)
 }
+
+test "item, egg, AI controller, and grappled buff generated queries dispatch on wired paths" {
+    assert is_server_wired_native("APrimalBuff_Grappled::GetNumReservedTethers")
+    assert is_server_wired_native("APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation")
+    assert is_server_wired_native("UPrimalItem::UsesDurability")
+    assert is_server_wired_native("UPrimalItem::IsBroken")
+    assert is_server_wired_native("UPrimalItem::GetEggHatchTimeRemaining")
+
+    assert native_item_uses_durability(true, false, false) == .Some(true)
+    assert native_item_uses_durability(false, false, false) == .Some(false)
+    assert native_item_uses_durability(false, true, true) == .Some(true)
+
+    assert native_item_is_broken(true, false, false, false, 0.0f32) == .Some(true)
+    assert native_item_is_broken(true, false, false, true, 0.0f32) == .Some(false)
+    assert native_item_is_broken(true, false, false, false, 15.0f32) == .Some(false)
+
+    let hatch = native_egg_hatch_time_remaining(100.0f32, 2.0f32, 1.0f32, 2.0f32, 1.0f32) ?? ""
+    assert hatch.starts_with(frame_f32(25.0f32))
+
+    let aggro_range = native_dino_aggro_notify_range(1200.0f32) ?? ""
+    assert aggro_range.starts_with(frame_f32(1200.0f32))
+
+    let (h_off, r_off) = native_dino_acceptance_offsets(100.0f32, 50.0f32, 75.0f32)
+    assert (h_off ?? "").starts_with(frame_f32(150.0f32))
+    assert (r_off ?? "").starts_with(frame_f32(175.0f32))
+}

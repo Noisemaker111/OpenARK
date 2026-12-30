@@ -525,3 +525,9 @@ pub fn ArkServer.step_breeding(mut srv: ArkServer, dt: f32) needs { std.sys.Fs }
     srv.step_growth(dt)
     srv.step_care_walks()
 }
+
+/// Evaluates remaining egg hatch time via the generated `UPrimalItem::GetEggHatchTimeRemaining`.
+pub fn native_egg_hatch_time_remaining(durability: f32, lose_per_sec: f32, extra_mult: f32, world_hatch_mult: f32, temp_mult: f32) -> Option<str> {
+    let frame = "member|@world;|${frame_f32(temp_mult)}|.ItemDurability=${frame_f32(durability)}|.EggLoseDurabilityPerSecond=${frame_f32(lose_per_sec)}|.ExtraEggLoseDurabilityPerSecondMultiplier=${frame_f32(extra_mult)}|.world.GameState=@gamestate;|.world.GameState.EggHatchSpeedMultiplier=${frame_f32(world_hatch_mult)}"
+    answer_server_native_frame("UPrimalItem::GetEggHatchTimeRemaining", frame)
+}
