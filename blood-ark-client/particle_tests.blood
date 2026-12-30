@@ -485,4 +485,26 @@ test "Beam2 RenderDirectLine emits 7 debug line segments per active beam" {
     assert(d.batches[0u64].kind == ParticleBatchKind.Trails)
     assert(d.batches[1u64].kind == ParticleBatchKind.Crosses)
     assert(d.batches[1u64].corners.len() == 70u64)
+
+    let trail_words = d.batches[0u64].words()
+    assert(trail_words.len() == 1u64)
+    assert(trail_words[0u64][9u64] == (d.batches[0u64].count - 1u64).to_u32())
+    assert(trail_words[0u64][10u64] == d.batches[0u64].corners.len().to_u32() * 4u32)
+}
+
+test "Beam2 negative Sheets count clamps to 1 sheet" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(100.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let e = made_up_effect()
+    // Sheets = td.num[3] = -2.0
+    let td = made_up_module(ParticleModuleKind.TypeDataBeam2, [1.0f32, 1.0f32, 0.0f32, -2.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32], [made_up_value([100.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])])
+    e.modules.push(td)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    let id = [[1.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 1.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 1.0f32, 0.0f32], [0.0f32, 0.0f32, -300.0f32, 1.0f32]]
+    let view = ParticleView { eye: particle_vec(0.0f32, 0.0f32, 300.0f32), look: id, both: id }
+    let d = w.draw(e, view)
+    assert(d.batches.len() == 1u64)
+    assert(d.batches[0u64].kind == ParticleBatchKind.Trails)
+    assert(d.batches[0u64].count > 0u64)
 }

@@ -70,3 +70,18 @@ test "cpu_particle f16 overflow clamps to max finite half" {
     assert(cpu_gpu_quant_f16(100000.0f32) == 65504.0f32)
     assert(cpu_gpu_quant_f16(-100000.0f32) == -65504.0f32)
 }
+
+test "effect_on_cpu returns empty only when asset is absent and propagates real IoError" {
+    provide { std.sys.Host } {
+        let kinds = ParticleKinds.read()
+        let got: Vec<f32> = try {
+            effect_on_cpu(kinds, "/Game/DoesNotExist/P_Missing", Vec.filled(18u64, 0.0f32), "/nonexistent-openark-home")?
+        } catch {
+            std.sys.IoError { .. } => {
+                assert(false)
+                Vec.new<f32>()
+            }
+        }
+        assert(got.len() == 0u64)
+    }
+}

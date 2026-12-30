@@ -176,7 +176,7 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, mut stage: P
     let .Some(td_idx) = lod.type_data else { return .None }
     let td = e.modules[td_idx]
     let sheets = td.num[3u64].to_i32()
-    if sheets == 0i32 { sheets = 1i32 }
+    if sheets < 1i32 { sheets = 1i32 }
     let interp_pts = td.num[6u64].to_i32()
     let up_step = td.num[8u64].to_i32()
     let taper_method = td.num[9u64].to_u8()
@@ -199,8 +199,10 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, mut stage: P
             if i < active - 1i32 { tri_count_est += 4i32 }
         }
         if idx_count == 0i32 { idx_count = 2i32 }
-        idx_count += (tris + 4i32) * sheets - 4i32
-        if i < active - 1i32 { idx_count += 4i32 }
+        if tris >= 0i32 {
+            idx_count += (tris + 4i32) * sheets - 4i32
+            if i < active - 1i32 { idx_count += 4i32 }
+        }
     }
     if vert_count <= 0i32 && idx_count <= 0i32 { return .None }
     if vert_count <= 0i32 || idx_count <= 0i32 { return .None }

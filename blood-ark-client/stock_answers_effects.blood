@@ -8,17 +8,24 @@ const EFFECT_FILES: str = ".cache/openark/effects"
 const EFFECT_SCORED: str = ".cache/openark-client-score/ark"
 
 /// One of the game's own effect files, from wherever this machine has it.
-priv fn effect_file(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+priv fn effect_file_path(file: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let home = std.sys.Env.var("HOME") ?? ""
     let own = "$home/$EFFECT_FILES$file.uasset"
-    if !std.sys.Fs.exists(own)? && std.sys.Fs.exists("$home/$EFFECT_SCORED")? {
+    if std.sys.Fs.exists(own)? { return .Some(own) }
+    if std.sys.Fs.exists("$home/$EFFECT_SCORED")? {
         let lists = std.sys.Fs.list("$home/$EFFECT_SCORED")?
         for i in 0..lists.len() {
             let scored = "$home/$EFFECT_SCORED/${lists[i].name}$file.uasset"
-            if std.sys.Fs.exists(scored)? { return std.sys.Fs.read(scored)? }
+            if std.sys.Fs.exists(scored)? { return .Some(scored) }
         }
     }
-    std.sys.Fs.read(own)?
+    .None
+}
+
+priv fn effect_file(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if effect_file_path(file)? is .Some(found) { return std.sys.Fs.read(found)? }
+    let home = std.sys.Env.var("HOME") ?? ""
+    std.sys.Fs.read("$home/$EFFECT_FILES$file.uasset")?
 }
 
 /// The ticks after which ARK's numbers were taken down.
@@ -145,6 +152,12 @@ priv fn ParticleView.toward(eye: ParticleVec, toward: ParticleVec) -> ParticleVi
     v
 }
 
+priv fn checked_u32_byte_len(len: u64) -> u32 {
+    // Reject byte lengths that would truncate or overflow u32.
+    assert(len <= 0x3fffffffu64)
+    len.to_u32() * 4u32
+}
+
 /// A batch, number for number as the card would be handed it.
 fn ParticleBatch.words(b: ParticleBatch) -> Vec<Vec<u32>> {
     if b.kind == ParticleBatchKind.Points || b.kind == ParticleBatchKind.Crosses {
@@ -160,9 +173,11 @@ fn ParticleBatch.words(b: ParticleBatch) -> Vec<Vec<u32>> {
         return marks
     }
     if b.kind == ParticleBatchKind.Trails {
+        // Trails batches must have at least one vertex before computing (count - 1).
+        assert(b.count > 0u64)
         let out: Vec<u32> = [1u32, 0u32, 0u32, 0u32, 0u32, 0u32, b.primitives, 1u32, 0u32, (b.count - 1u64).to_u32()]
         if b.corners.len() > 0u64 {
-            out.push(b.corners.len().to_u32() * 4u32)
+            out.push(checked_u32_byte_len(b.corners.len()))
             for x in b.corners { out.push(std.f32.to_bits(x)) }
         }
         if b.offset > 0u32 {
@@ -170,12 +185,13 @@ fn ParticleBatch.words(b: ParticleBatch) -> Vec<Vec<u32>> {
             for x in b.spots { out.push(x) }
         }
         if b.dynamics.len() > 0u64 {
-            out.push(b.dynamics.len().to_u32() * 4u32)
+            out.push(checked_u32_byte_len(b.dynamics.len()))
             for x in b.dynamics { out.push(std.f32.to_bits(x)) }
         }
         for x in b.told { out.push(std.f32.to_bits(x)) }
         return [move out]
     }
+    assert(b.kind != ParticleBatchKind.Sprites || b.count > 0u64)
     let count = b.count.to_u32()
     let (triangles, last) = match b.kind {
         .Sprites => (2u32, count * 4u32 - 1u32)
@@ -185,12 +201,12 @@ fn ParticleBatch.words(b: ParticleBatch) -> Vec<Vec<u32>> {
     let out: Vec<u32> = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, triangles, count, 0u32, last]
     for list in [b.corners.view_of(), b.dynamics.view_of()] {
         if list.len() == 0u64 { continue }
-        out.push(list.len().to_u32() * 4u32)
+        out.push(checked_u32_byte_len(list.len()))
         for x in list { out.push(std.f32.to_bits(x)) }
     }
     for x in b.told { out.push(std.f32.to_bits(x)) }
     if b.kind == ParticleBatchKind.Card {
-        for x in [if b.sorted { 1u32 } else { 0u32 }, b.offset, b.spots.len().to_u32() * 4u32] { out.push(x) }
+        for x in [if b.sorted { 1u32 } else { 0u32 }, b.offset, checked_u32_byte_len(b.spots.len())] { out.push(x) }
         for x in b.spots { out.push(x) }
     }
     [move out]
@@ -343,14 +359,19 @@ fn ParticleMemory.gist(m: ParticleMemory, tiles: [u32]) -> [f32; 8] needs { Wgpu
 }
 
 /// Headless CPU simulation fallback for `FFXSystem::SimulateGPUParticles` when no GPU/shader cache is present.
-/// Returns `[]` when the effect or vector-field asset is not fetched on this machine (e.g. `truth-pack/score.ts`).
-fn effect_on_cpu(k: ParticleKinds, path: str, n: Vec<f32>, home: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } {
-    let .Some(p) = (try { EffectPlay.start(k, path, n, false)? } catch { std.sys.IoError { .. } => { return [] } }) else { return [] }
+/// Returns `[]` only when the effect or vector-field asset file does not exist on this machine (e.g. `truth-pack/score.ts`);
+/// real I/O errors propagate.
+fn effect_on_cpu(k: ParticleKinds, path: str, n: Vec<f32>, home: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let file = path.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")
+    if effect_file_path(file)?.is_none() { return [] }
+    let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let fields = Vec.new<Option<ParticleForces>>()
     for i in 0u64..p.show.flows.len() {
         let name = if p.e.emitters[i].card is .Some(c) { c.field.asset.clone() } else { "" }
         if name == "" { fields.push(.None); continue }
-        let bytes = try { std.sys.Fs.read("$home/.cache/openark/effect-fields${name.replace("/Game/", "/ShooterGame/Content/")}.uasset")? } catch { std.sys.IoError { .. } => { return [] } }
+        let field_path = "$home/.cache/openark/effect-fields${name.replace("/Game/", "/ShooterGame/Content/")}.uasset"
+        if !std.sys.Fs.exists(field_path)? { return [] }
+        let bytes = std.sys.Fs.read(field_path)?
         let field = try { ParticleForces.read(k, bytes)? } catch { Ue4Error { .. } => { return [] } }
         fields.push(.Some(move field))
     }
@@ -382,7 +403,7 @@ fn effect_on_card(k: ParticleKinds, mut card: EffectCard, path: str, n: Vec<f32>
     let home = std.sys.Env.var("HOME") ?? ""
     card.start(home)?
     if card.kept.lookup(path) is .Some(said) { return said.split(" ").map { x => answer_number(x) } }
-    if card.memory.is_none() { return effect_on_cpu(k, path, n, home) }
+    if card.memory.is_none() { return effect_on_cpu(k, path, n, home)? }
     let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let fields = Vec.new<Option<ParticleForces>>()
     for i in 0u64..p.show.flows.len() {
