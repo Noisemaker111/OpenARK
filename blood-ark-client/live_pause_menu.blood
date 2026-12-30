@@ -279,6 +279,10 @@ pub fn handle_pause_and_craft_progress(
             }
         }
     }
+    if banner.is_empty() {
+        let warn = StatusWarningFlags.evaluate(umg_hud.hud_state.stats, 0.0f32).format_badge()
+        if !warn.is_empty() { banner = "[! $warn !]" }
+    }
     if live_sess_opt is .Some(ls) {
         umg_hud.hud_state.show_session(ls)
     } else {
@@ -300,7 +304,11 @@ pub fn handle_pause_and_craft_progress(
             (0i32, 0i32, 0i32, 0i32)
         }
         let srv_s = if srv_fps > 0i32 { "  |  Srv: ${srv_fps} FPS" } else { "" }
-        diag_txt = "FPS: $fps$srv_s  |  Ping: ${ping_ms} ms  |  Actors: $actors_n  |  Structs: $structs_n  |  RAM: ${ram_mb} MB"
+        let (lat, lon) = compute_island_gps_lat_lon(surv.x * 100.0f32, surv.z * 100.0f32)
+        let lat_i = std.f32.round(lat).to_i32()
+        let lon_i = std.f32.round(lon).to_i32()
+        let climate = format_climate_status_badge(22.0f32, surv.swimming)
+        diag_txt = "FPS: $fps$srv_s  |  Ping: ${ping_ms} ms  |  GPS: $lat_i,$lon_i  |  $climate  |  Actors: $actors_n  |  Structs: $structs_n  |  RAM: ${ram_mb} MB"
     }
     if umg_hud.hud_state.pause_open != pause.open
         || umg_hud.hud_state.pause_sens != pause.mouse_sens
