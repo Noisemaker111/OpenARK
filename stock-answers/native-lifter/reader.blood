@@ -67,7 +67,7 @@ pub fn SymReader.new() -> SymReader {
         gengine_rva: 0u64
         gworld_rva: 0u64
         insns_executed: 0u64
-        max_insns: 96000u64
+        max_insns: 150000u64
     }
 }
 
@@ -398,8 +398,8 @@ fn is_ptr_holder(arena: ExprArena, nid: u32) -> bool {
 fn SymReader.split_ite_addr(mut r: SymReader, addr: u32) -> Option<(u32, u32, u32, bool, bool)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Ite { cond, t, f } => {
-            let tn = r.arena.is_const_any(t) && r.arena.const_val(t) < 0x1000u64
-            let fn_ = r.arena.is_const_any(f) && r.arena.const_val(f) < 0x1000u64
+            let tn = r.arena.is_const_any(t) && r.arena.const_val(t) < 0x10000u64
+            let fn_ = r.arena.is_const_any(f) && r.arena.const_val(f) < 0x10000u64
             .Some((cond, t, f, tn, fn_))
         }
         .Cat { parts } => {
@@ -529,7 +529,7 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Const { lo, .. } => {
-            if lo < 0x1000u64 {
+            if lo < 0x10000u64 {
                 fail .NullRead { addr: lo }
             }
             if pe.image_size > 0u64 && lo >= pe.image_base && lo < pe.image_base + pe.image_size {
@@ -837,6 +837,61 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             }
         }
     }
+    if holder_count == 0u32 && r.ite_depth < 16u32 && rest_terms.len() >= 2u64 {
+        let ite_idx: i64 = -1i64
+        let ii = 0u64
+        while ii < rest_terms.len() {
+            if rest_ks[ii] == 1i64 {
+                if r.arena.nodes[rest_terms[ii].to_u64()].op is .Ite { .. } {
+                    ite_idx = ii.to_i64()
+                    break
+                }
+            }
+            ii += 1u64
+        }
+        if ite_idx >= 0i64 {
+            let it_n = rest_terms[ite_idx.to_u64()]
+            if r.arena.nodes[it_n.to_u64()].op.clone() is .Ite { cond, t, f } {
+                let rem = r.arena.const_i64(lin.offset, 64u32)
+                let rj = 0u64
+                while rj < rest_terms.len() {
+                    if rj.to_i64() != ite_idx {
+                        let term = if rest_ks[rj] == 1i64 {
+                            rest_terms[rj]
+                        } else {
+                            let kc = r.arena.const_i64(rest_ks[rj], 64u32)
+                            r.arena.mul(rest_terms[rj], kc)
+                        }
+                        rem = r.arena.add(rem, term)
+                    }
+                    rj += 1u64
+                }
+                let t_a = r.arena.add(t, rem)
+                let f_a = r.arena.add(f, rem)
+                r.ite_depth += 1u32
+                let st = s.clone()
+                st.facts = r.arena.add_fact(st.facts.clone(), cond)
+                let sf = s.clone()
+                let ncond = r.arena.no(cond)
+                sf.facts = r.arena.add_fact(sf.facts.clone(), ncond)
+                let vt_ok = true
+                let vt = r.fetch_mem(pe, syms, mut pl, t_a, nbytes, st) catch {
+                    LiftError.NullRead { .. } => { vt_ok = false; 0u32 }
+                    e => { r.ite_depth -= 1u32; fail e }
+                }
+                let vf_ok = true
+                let vf = r.fetch_mem(pe, syms, mut pl, f_a, nbytes, sf) catch {
+                    LiftError.NullRead { .. } => { vf_ok = false; 0u32 }
+                    e => { r.ite_depth -= 1u32; fail e }
+                }
+                r.ite_depth -= 1u32
+                if vt_ok && vf_ok { return r.arena.ite(cond, vt, vf) }
+                if vt_ok { return vt }
+                if vf_ok { return vf }
+                fail .NullRead { addr: lin.offset.to_u64() }
+            }
+        }
+    }
     let op_tag = match r.arena.nodes[addr.to_u64()].op {
         .Const { .. } => "const"
         .Unk { .. } => "unk"
@@ -895,7 +950,7 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
     }
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Const { lo, .. } => {
-            if lo < 0x1000u64 {
+            if lo < 0x10000u64 {
                 fail .NullRead { addr: lo }
             }
             if lo >= ARK_BASE && lo < ARK_TRAPS {
@@ -1024,8 +1079,11 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
 /// Executes one decoded x86-64 instruction on `s` (mirrors `Reader.step` + `Reader.vector`).
 pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, insn: X86Insn, mut s: SymState) -> () fails { LiftError } {
     r.insns_executed += 1u64
-    if r.insns_executed > r.max_insns || r.arena.nodes.len() > 131072u64 {
+    if r.insns_executed > r.max_insns {
         fail .NotPlain { reason: "instruction budget exceeded" }
+    }
+    if r.arena.nodes.len() > 262144u64 {
+        fail .NotPlain { reason: "arena node budget exceeded" }
     }
     let name = insn.mnem.clone()
     let op0 = insn.op0
@@ -2281,12 +2339,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "AShooterGameMode::FlushPrimalStats" || cname == "RaycastSingle"
+        || cname == "RaycastMulti" || cname == "RaycastTest"
         || cname.starts_with("GeomOverlapMulti_PhysX")
         || cname.starts_with("GeomSweepSingle_PhysX")
         || cname.starts_with("GeomSweepMulti_PhysX")
         || cname == "GeomSweepSingle"
         || cname == "GeomSweepMulti"
         || cname == "GeomOverlapMulti"
+        || cname == "GeomOverlapSingle"
         || cname == "AActor::ForceNetUpdate"
         || cname == "AActor::FlushNetDormancy"
         || cname == "AActor::SetNetDormancy"
@@ -2326,6 +2386,10 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UWidgetSwitcher::GetActiveWidgetIndex"
         || cname == "UShooterGameViewportClient::HideLoadingScreen"
         || cname == "UShooterGameViewportClient::RefreshTopUI"
+        || cname == "UShooterGameViewportClient::GetTopUI"
+        || cname == "FInputModeUIOnly::SetWidgetToFocus"
+        || cname == "FInputModeGameAndUI::SetWidgetToFocus"
+        || cname == "UPrimalUI::SetInputMode"
         || cname == "UNetConnection::FlushDormancyForObject"
         || cname == "FTickTaskManager::FTickTaskManager"
         || cname == "UPlayerInput::IsPressed"
@@ -2883,7 +2947,7 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
 
     // 3. Recursive inter-procedural inlining for intra-binary callees
     let is_recursive = r.active_calls.contains(rva)
-    if !is_recursive && (r.call_depth >= 20u32 || entry.size == 0u64 || entry.size > 16384u64) {
+    if !is_recursive && (r.call_depth >= 20u32 || entry.size == 0u64 || entry.size > 32768u64) {
         fail .NotPlain { reason: "calls ${cname}" }
     }
     // Record side-effecting call trace (matching Python `Reader` / `native-actions.tsv`)
@@ -2991,8 +3055,11 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
     while steps < 2048u32 {
         steps += 1u32
         r.insns_executed += 1u64
-        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 131072u64 {
+        if r.insns_executed > r.max_insns {
             fail .NotPlain { reason: "instruction budget exceeded" }
+        }
+        if r.arena.nodes.len() > 262144u64 {
+            fail .NotPlain { reason: "arena node budget exceeded" }
         }
         while !deferred.is_empty() && deferred[deferred.len() - 1u64].0 == at {
             let (_, dcond, dstate) = deferred.pop() catch { _ => break }
