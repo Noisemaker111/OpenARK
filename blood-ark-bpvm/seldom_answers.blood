@@ -633,7 +633,11 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "candragcharacter" => {
             if host.raise_if(id, "bUseBPCanDragCharacter", "BPCanDragCharacter", [first.clone()]) is .Some(v) { if !v.as_bool() { return .Some(.Some(.Bool(false))) } }
             let shut = !host.held_flag(id, "bCanDrag") || host.held_flag(id, "bIsImmobilized") || host.held_flag(id, "bIsCarried") || host.held_flag(id, "bIsMounted")
-            if shut || host.held(id, "MyCharacterStatusComponent").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+            if shut || host.held(id, "MyCharacterStatusComponent").as_object().is_none() { return .Some(.Some(.Bool(false))) }
+            let .Some(other) = who else { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(other, "bIsCarried") || host.held_flag(other, "bIsMounted") { return .Some(.Some(.Bool(false))) }
+            let can_be = match host.own(other, "bCanBeDragged") { .Some(v) => v.as_bool(), .None => true }
+            .Some(.Bool(can_be))
         }
         // @derived ShooterGameServer.pdb APrimalStructure::CanBeStoredByExosuit_Implementation bCanBeStoredByExosuit, APrimalStructure::CanAttachToExosuit_Implementation bCanAttachToExosuit
         "canbestoredbyexosuit" => if host.held_flag(id, "bCanBeStoredByExosuit") { return .None } else { .Some(.Bool(false)) }

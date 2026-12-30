@@ -256,4 +256,103 @@ test "Deactivate and newly wired plain natives dispatch cleanly" {
     let _ = host.call_native(.Some(lib), .None, "SetTickGroupBP", mut e7)?
     let e8: Vec<Value> = []
     let _ = host.call_native(.Some(lib), .None, "UpdateNextAllowedMatingTime", mut e8)?
+
+    // ShowPinEntryUI and SetAnchorsInViewport dispatch as server-side void no-ops
+    let e9: Vec<Value> = []
+    let _ = host.call_native(.Some(sw), .None, "ShowPinEntryUI", mut e9)?
+    let w = host.memory.spawn_object("Widget0", "UserWidget")
+    let e10: Vec<Value> = []
+    let _ = host.call_native(.Some(w), .None, "SetAnchorsInViewport", mut e10)?
+}
+
+test "EX_ObjectConst resolves Engine assets and CanDragCharacter/AllowToggleActivation handle edge cases" {
+    let host = ArkNativeHost.new()
+    // 1. EX_ObjectConst resolves /Engine/... material import cleanly
+    let mat_sym = SymbolRef {
+        package_index: -7i32,
+        name: "M_UnlitText_01",
+        owner: .Some("/Engine/ArtTools/RenderToTexture/Materials/M_UnlitText_01"),
+        class_name: "Material",
+        full_path: "/Engine/ArtTools/RenderToTexture/Materials/M_UnlitText_01.M_UnlitText_01",
+        is_class: false,
+    }
+    let fn_def = CompiledFunction {
+        name: "TestEngineAssetConst",
+        owner_class: "EngineAssetActor",
+        function_flags: 0u32,
+        params: [],
+        locals: [],
+        memory_size: 2u32,
+        slot_names: [],
+        slot_defaults: [],
+        nodes: [
+            ExprNode {
+                token: OP_RETURN,
+                mem_offset: 0u32,
+                child0: 1i32,
+                child1: -1i32,
+                child2: -1i32,
+                list_start: 0u32,
+                list_len: 0u32,
+                args_start: 0u32,
+                args_len: 0u32,
+                fast_i32: -1i32,
+                fast_u32: 0u32,
+                fast_u64: 0u64,
+                fast_u16: 0u16,
+                fast_u8: 0u8,
+            },
+            ExprNode {
+                token: OP_OBJECT_CONST,
+                mem_offset: 1u32,
+                child0: -1i32,
+                child1: -1i32,
+                child2: -1i32,
+                list_start: 0u32,
+                list_len: 0u32,
+                args_start: 0u32,
+                args_len: 1u32,
+                fast_i32: -1i32,
+                fast_u32: 0u32,
+                fast_u64: 0u64,
+                fast_u16: 0u16,
+                fast_u8: 0u8,
+            },
+        ],
+        child_ids: [],
+        extra_args: [.Sym(move mat_sym)],
+        stmts: [0u32],
+        offset_to_stmt: Map.new(),
+    }
+    host.memory.register_class(ClassDef.new("EngineAssetActor", .Some("Actor")))
+    let _ = host.memory.add_blueprint_function("EngineAssetActor", move fn_def)
+    let actor = host.spawn_actor_at("EngineAssetActor", Vec3.zero(), .None)
+    let vm = Vm.new()
+    let empty: Vec<Value> = []
+    let res = vm.call_by_name_native(mut host, actor, "TestEngineAssetConst", mut empty) catch { _ => fail_val_call() }
+    let .Object(.Some(mat_id)) = res.return_value else { assert false; return }
+    assert host.memory.get_object_name(mat_id) == .Some("M_UnlitText_01")
+
+    // 2. CanDragCharacter returns Bool instead of FunctionNotFound when bCanDrag is true
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let status = host.memory.spawn_object("DinoStatus0", "PrimalCharacterStatusComponent")
+    host.keep(dino, "bCanDrag", .Bool(true))
+    host.keep(dino, "MyCharacterStatusComponent", .Object(.Some(status)))
+    let a_null: Vec<Value> = [.Object(.None)]
+    let r_null = host.call_native(.Some(dino), .None, "CanDragCharacter", mut a_null)?
+    assert r_null == .Some(.Bool(false))
+    let prey = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(prey, "bCanBeDragged", .Bool(true))
+    let a_prey: Vec<Value> = [.Object(.Some(prey))]
+    let r_prey = host.call_native(.Some(dino), .None, "CanDragCharacter", mut a_prey)?
+    assert r_prey == .Some(.Bool(true))
+
+    // 3. AllowToggleActivation short-circuits bIsLocked before BPCanBeActivatedByPlayer
+    let gen = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    host.keep(gen, "bIsLocked", .Bool(true))
+    host.keep(gen, "bUseBPCanBeActivatedByPlayer", .Bool(true))
+    let a_pc: Vec<Value> = [.Object(.Some(pc))]
+    let r_allow = host.call_native(.Some(gen), .None, "AllowToggleActivation", mut a_pc)?
+    assert r_allow == .Some(.Bool(false))
 }

@@ -984,13 +984,13 @@ pub fn route_world_ops(
         "allowtoggleactivation" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             if host.lists_nobody && arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsLocked") || host.held_flag(id, "bPreventToggleActivation") {
+                return .Some(.Some(.Bool(false)))
+            }
             if host.held_flag(id, "bUseBPCanBeActivatedByPlayer") {
                 if host.raise(id, "BPCanBeActivatedByPlayer", [arg_at(args, 0)]) is .Some(.Bool(ok)) {
                     if !ok { return .Some(.Some(.Bool(false))) }
                 }
-            }
-            if host.held_flag(id, "bIsLocked") || host.held_flag(id, "bPreventToggleActivation") {
-                return .Some(.Some(.Bool(false)))
             }
             let needs_power = host.held_flag(id, "bRequiresPowerToActivate")
             let powered = host.held_flag(id, "bIsPowered") || host.held_flag(id, "bHasFuel")
