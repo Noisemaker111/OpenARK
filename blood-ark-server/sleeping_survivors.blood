@@ -367,7 +367,10 @@ pub fn ArkServer.replicate_sleepers(mut srv: ArkServer, pi: u64) {
         }
         let gone = srv.peers[pi].view.sleepers.remove(k) catch { std.NotFound { .. } => return }
         srv.close_sleeper_channel(pi, mut gone.ch)
-        if gone.weapon_ch is .Some(weapon) { srv.close_sleeper_channel(pi, mut weapon) }
+        if gone.weapon_ch is .Some(weapon) {
+            let w = weapon
+            srv.close_sleeper_channel(pi, mut w)
+        }
     }
 }
 

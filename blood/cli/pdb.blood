@@ -621,7 +621,8 @@ priv fn parse_reflect_classes(raw: str) -> (Option<u64>, Vec<ReflectClass>) {
         let sup = c.opt_str("super_name") catch { std.json.Bad { .. } => .None }
         let sz = (c.opt_u64("size") catch { std.json.Bad { .. } => .None }) ?? 0u64
         let props: Vec<ReflectProp> = []
-        if (c.opt_field("properties") catch { std.json.Bad { .. } => .None }) is .Some(pc) {
+        if (c.opt_field("properties") catch { std.json.Bad { .. } => .None }) is .Some(pc_ref) {
+            let pc = pc_ref
             while true {
                 let pe_opt = pc.next_elem() catch { std.json.Bad { .. } => break }
                 let .Some(p) = pe_opt else { break }

@@ -363,7 +363,8 @@ pub fn check_have_map(root: str, all_files: Vec<str>, sets: CommandSets) -> Vec<
     }
 
     let overlaps_opt = root_c.opt_field("overlaps") catch { std.json.Bad { .. } => .None }
-    if overlaps_opt is .Some(ov_c) {
+    if overlaps_opt is .Some(ov_ref) {
+        let ov_c = ov_ref
         while true {
             let elem_opt = ov_c.next_elem() catch { std.json.Bad { .. } => break }
             let .Some(o) = elem_opt else { break }

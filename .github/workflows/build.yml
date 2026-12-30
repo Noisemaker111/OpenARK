@@ -120,8 +120,8 @@ jobs:
           for f in "${files[@]}"; do cp "ark-render/target/release/$f" out/; done
           if [ "$PANEL" = true ]; then
             command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+            sh "$RUNNER_TEMP/blood.sh" --version 0.0.21
             export PATH="$HOME/.blood/bin:$PATH"
             (cd blood && blood pkg fetch && blood build openark_panel.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/openark-panel")
             blood pkg fetch && blood build blood_ark_restore.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/ark-restore"

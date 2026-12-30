@@ -478,7 +478,8 @@ priv fn cmd_mod_add_clock(rest: Vec<str>, wants_json: bool) -> u8 needs { std.sy
         let worst_fm_lbl: str = ""
         let unusable: Vec<str> = []
         let lines: Vec<str> = []
-        if arr_opt is .Some(arr) {
+        if arr_opt is .Some(arr_ref) {
+            let arr = arr_ref
             while true {
                 let elem_opt = arr.next_elem() catch { std.json.Bad { .. } => break }
                 let .Some(e) = elem_opt else { break }
