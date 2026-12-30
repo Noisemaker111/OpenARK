@@ -125,6 +125,7 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
         sl.off_right = 32.0f32; sl.off_bottom = 32.0f32
         sl.z_order = 26i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = 24i32
+        let (hr, hg, hb, ha) = umg_widget_style_tint(1.0f32, 1.0f32, 1.0f32, 1.0f32)
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudHitmarker", scope_path: "hud/hitmarker",
             class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
@@ -132,7 +133,7 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
             render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
             brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
             brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
-            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            color_and_opacity: UmgColor.rgba(hr, hg, hb, ha), has_color_and_opacity: true,
             child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
             pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
             is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,

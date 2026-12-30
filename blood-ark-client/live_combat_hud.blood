@@ -263,7 +263,8 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
         ov.set_default_color(0.95f32, 0.98f32, 0.82f32, 0.96f32)
     }
     ov.set_scale(1.0f32)
-    let col = UmgColor.rgba(ov.raw.default_text_color_r, ov.raw.default_text_color_g, ov.raw.default_text_color_b, ov.raw.default_text_color_a)
+    let (tr, tg, tb, ta) = umg_widget_style_tint(ov.raw.default_text_color_r, ov.raw.default_text_color_g, ov.raw.default_text_color_b, ov.raw.default_text_color_a)
+    let col = UmgColor.rgba(tr, tg, tb, ta)
     let nid = doc.nodes.len()
     let sl = UmgSlotData.default_canvas()
     if t.has_screen_pos {
@@ -609,6 +610,25 @@ test "HudRadialState delegates to lifted AShooterHUD radial selector state machi
     let (cr, cg, cb, ca) = hud_canvas_draw_color(10u8, 20u8, 30u8, 200u8)
     assert cr == 10u8 && cg == 20u8 && cb == 30u8 && ca == 200u8
     assert hud_has_active_mission(9u64, 1u8) && !hud_has_active_mission(9u64, 0u8) && !hud_has_active_mission(0u64, 1u8)
+    assert !hud_try_create_chat_widget(0u64)
+    let (pc, pawn) = hud_owning_handles(11u64, 22u64)
+    assert pc == 11u64 && pawn == 22u64
+}
+
+/// Checks whether the chat widget can be created via lifted `ShooterGame.exe` `AShooterHUD::TryCreateChatWidget`.
+/// @derived ShooterGame.exe AShooterHUD::TryCreateChatWidget
+@budget(max_heap_allocs: 0)
+pub fn hud_try_create_chat_widget(existing_chat_ui: u64) -> bool {
+    blood_ark_functions.AShooterHUD { chat_box_ui: existing_chat_ui }.try_create_chat_widget()
+}
+
+/// Reads owning player controller and pawn via lifted `ShooterGame.exe` `AHUD::GetOwningPlayerController` / `GetOwningPawn`.
+/// @derived ShooterGame.exe AHUD::GetOwningPlayerController
+@budget(max_heap_allocs: 0)
+pub fn hud_owning_handles(player_owner: u64, pawn: u64) -> (u64, u64) {
+    let h = blood_ark_functions.AHUD { player_owner }
+    let pc = blood_ark_functions.APlayerController { pawn }
+    (h.get_owning_player_controller(), h.get_owning_pawn(pc))
 }
 
 /// Configures canvas allowed modes and render target rect via lifted `ShooterGame.exe` `FCanvas` methods.
