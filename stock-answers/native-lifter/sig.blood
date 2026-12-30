@@ -5,6 +5,7 @@ pub struct FnSig {
     pub is_member: bool
     pub ret_kind: str        // "void", "bool", "i8".."i64", "u8".."u64", "f32", "f64", "u64" (ptr/ref), or struct name
     pub ret_is_ptr: bool
+    pub ret_class: str
     pub param_kinds: Vec<str>
     pub param_is_ptr: Vec<bool>
     pub param_classes: Vec<str>
@@ -15,6 +16,7 @@ pub fn FnSig.unknown(is_member: bool) -> FnSig {
         is_member: is_member
         ret_kind: "u64"
         ret_is_ptr: false
+        ret_class: ""
         param_kinds: Vec.new<str>()
         param_is_ptr: Vec.new<bool>()
         param_classes: Vec.new<str>()
@@ -235,17 +237,16 @@ pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
     // Calling convention (A = __cdecl, E = __thiscall, I = __fastcall, etc.)
     let _cc = c.next()
     // Constructors/destructors encode `@` as empty return type
-    let (ret_kind, ret_is_ptr) = if c.peek() == 64u8 {
+    let (ret_kind, ret_is_ptr, ret_class) = if c.peek() == 64u8 {
         let _ = c.next()
-        ("void", false)
+        ("void", false, "")
     } else {
         // Optional return-type storage class '?' followed by CV
         if c.peek() == 63u8 {
             let _ = c.next()
             let _ = c.next()
         }
-        let (rk, rip, _) = c.read_type()
-        (rk, rip)
+        c.read_type()
     }
     let param_kinds = Vec.new<str>()
     let param_is_ptr = Vec.new<bool>()
@@ -274,6 +275,7 @@ pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
         is_member: is_member
         ret_kind: ret_kind
         ret_is_ptr: ret_is_ptr
+        ret_class: ret_class
         param_kinds: param_kinds
         param_is_ptr: param_is_ptr
         param_classes: param_classes

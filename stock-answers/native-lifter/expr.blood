@@ -2019,22 +2019,33 @@ fn ExprArena.compute_linear(mut ea: ExprArena, n: u32) -> LinearForm {
         }
         .Cat { parts } => {
             if nw > 32u32 && parts.len() >= 2u64 && ea.is_const_val(parts[0u64], 0u64) {
-                let k = ea.width(parts[0u64])
-                let rest = Vec.new<u32>()
-                let i = 1u64
-                while i < parts.len() { rest.push(parts[i]); i += 1u64 }
-                let tail = ea.cat(rest)
-                let la = ea.linear(tail)
-                let out = Map.new<u32, i64>()
-                let ks = la.terms.keys_view()
-                let j = 0u64
-                while j < ks.len() {
-                    let p = ks[j]
-                    let v = la.terms.lookup(p) ?? 0i64
-                    out.insert(p, v << k.to_i64())
-                    j += 1u64
+                let is_aligned_mask = match ea.nodes[parts[1u64].to_u64()].op {
+                    .Ext { lo, .. } => lo > 0u32
+                    .Ite { t, f, .. } => {
+                        let ta = match ea.nodes[t.to_u64()].op { .Ext { lo, .. } => lo > 0u32, _ => false }
+                        let fa = match ea.nodes[f.to_u64()].op { .Ext { lo, .. } => lo > 0u32, _ => false }
+                        ta || fa
+                    }
+                    _ => false
                 }
-                return LinearForm { terms: out, offset: la.offset << k.to_i64() }
+                if !is_aligned_mask {
+                    let k = ea.width(parts[0u64])
+                    let rest = Vec.new<u32>()
+                    let i = 1u64
+                    while i < parts.len() { rest.push(parts[i]); i += 1u64 }
+                    let tail = ea.cat(rest)
+                    let la = ea.linear(tail)
+                    let out = Map.new<u32, i64>()
+                    let ks = la.terms.keys_view()
+                    let j = 0u64
+                    while j < ks.len() {
+                        let p = ks[j]
+                        let v = la.terms.lookup(p) ?? 0i64
+                        out.insert(p, v << k.to_i64())
+                        j += 1u64
+                    }
+                    return LinearForm { terms: out, offset: la.offset << k.to_i64() }
+                }
             }
             let m = Map.new<u32, i64>()
             let key = if nw < 64u32 { ea.zext(n, 64u32) } else { n }

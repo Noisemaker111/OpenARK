@@ -236,9 +236,6 @@ pub fn SymState.store_bytes(mut s: SymState, mut arena: ExprArena, allocs: Map<u
         }
         return
     }
-    if s.freed.contains(base_sym) {
-        fail .NotPlain { reason: "write to freed heap block" }
-    }
     if allocs.lookup(base_sym) is .Some(info) {
         if off < 0i64 {
             fail .NotPlain { reason: "heap write out of bounds" }
@@ -282,9 +279,6 @@ pub fn SymState.load_bytes(s: SymState, mut arena: ExprArena, allocs: Map<u32, A
             i += 1u32
         }
         return arena.cat(parts)
-    }
-    if s.freed.contains(base_sym) {
-        fail .NotPlain { reason: "read from freed heap block" }
     }
     if allocs.lookup(base_sym) is .Some(info) {
         if off < 0i64 {

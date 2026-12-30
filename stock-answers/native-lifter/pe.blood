@@ -14,6 +14,7 @@ pub struct PeImage {
     pub image_size: u64
     pub sections: Vec<PeSection>
     pub imports: Map<u64, str>
+    pub pdata: Map<u64, u64>
     pub raw: Vec<u8>
 }
 
@@ -23,6 +24,7 @@ pub fn PeImage.empty() -> PeImage {
         image_size: 0u64
         sections: Vec.new<PeSection>()
         imports: Map.new<u64, str>()
+        pdata: Map.new<u64, u64>()
         raw: Vec.new<u8>()
     }
 }
@@ -92,6 +94,7 @@ pub fn PeImage.parse(move raw: Vec<u8>) -> PeImage fails { PeError } {
         image_size: image_size
         sections: sections
         imports: Map.new<u64, str>()
+        pdata: Map.new<u64, u64>()
         raw: raw
     }
     // Parse PE64 Import Directory (Data Directory #1 at opt + 120) -> map IAT slot RVA to symbol name.
@@ -134,6 +137,25 @@ pub fn PeImage.parse(move raw: Vec<u8>) -> PeImage fails { PeError } {
                         }
                     }
                     d += 20u64
+                }
+            }
+        }
+    }
+    // Parse PE64 Exception Directory (.pdata, Data Directory #3 at opt + 136) -> map BeginRVA to function size.
+    if opt_size >= 144u64 && opt + 144u64 <= pe_img.raw.len() {
+        let bv = pe_img.raw.view_of()
+        let pd_rva = pe_u32(bv, opt + 136u64)
+        let pd_size = pe_u32(bv, opt + 140u64)
+        if pd_rva > 0u64 && pd_size >= 12u64 {
+            if pe_img.rva_to_offset(pd_rva) is .Some(pd_start) {
+                let off = 0u64
+                while off + 12u64 <= pd_size && pd_start + off + 12u64 <= bv.len() {
+                    let begin_rva = pe_u32(bv, pd_start + off)
+                    let end_rva = pe_u32(bv, pd_start + off + 4u64)
+                    if begin_rva > 0u64 && end_rva > begin_rva {
+                        pe_img.pdata.insert(begin_rva, end_rva - begin_rva)
+                    }
+                    off += 12u64
                 }
             }
         }
