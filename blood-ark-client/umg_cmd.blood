@@ -645,8 +645,18 @@ priv fn handle_island_ui_input(
                             let sent = sess.send_drop_item_rpc(0u32, it.item_id1, it.item_id2)
                             write_line("ui_action: drop_item_o slot=$slot_idx name='${it.name}' rpc_sent=$sent")
                         } else {
-                            let sent = sess.send_use_item_rpc(it.item_id1, it.item_id2)
-                            write_line("ui_action: consume_item_e slot=$slot_idx name='${it.name}' rpc_sent=$sent")
+                            let structure: Option<ReplicatedInventoryItem> = for ri in 0..sess.rpc_events.inventory_items.len() {
+                                let rit = sess.rpc_events.inventory_items[ri].clone()
+                                if rit.item_id1 == it.item_id1 && rit.item_id2 == it.item_id2 { break .Some(rit) }
+                            } else { .None }
+                            if sess.rpc_events.remote_inventory_guid == 0u32 && build.hold(structure) {
+                                inv_ui_on = false
+                                let _ = ArkWin32Host.set_cursor_mode(0i32)
+                                write_line("ui_action: place_item_e slot=$slot_idx name='${it.name}'")
+                            } else {
+                                let sent = sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                                write_line("ui_action: consume_item_e slot=$slot_idx name='${it.name}' rpc_sent=$sent")
+                            }
                         }
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
