@@ -500,3 +500,18 @@ test "CraftQueueState enqueues, ticks completions, formats HUD banner, and cance
     assert(q.step(3.2f32) == 2u32 && q.queued == 1u32 && q.completed == 2u32)
     assert(q.cancel_one() && q.queued == 0u32 && q.banner_text().is_empty())
 }
+
+test "compute_sky_sun_scale handles day, night, underwater attenuation, and non-finite inputs" {
+    let day = compute_sky_sun_scale(5.0f32, 1.0f32, 2.0f32, 0.0f32)
+    assert(std.f32.abs(day - 7.56f32) < 1.0e-3f32)
+    let night = compute_sky_sun_scale(0.2f32, 1.0f32, 2.0f32, 0.0f32)
+    assert(std.f32.abs(night - 0.02f32) < 1.0e-4f32)
+    let underwater = compute_sky_sun_scale(5.0f32, 1.0f32, 2.0f32, 1.0f32)
+    assert(underwater == 0.0f32)
+    let half_uw = compute_sky_sun_scale(5.0f32, 1.0f32, 2.0f32, 0.5f32)
+    assert(std.f32.abs(half_uw - 3.78f32) < 1.0e-3f32)
+    let nan_ae = compute_sky_sun_scale(5.0f32, 1.0f32, 0.0f32 / 0.0f32, 0.0f32)
+    assert(std.f32.is_finite(nan_ae) && std.f32.abs(nan_ae - 3.78f32) < 1.0e-3f32)
+    let nan_uw = compute_sky_sun_scale(5.0f32, 1.0f32, 1.0f32, 0.0f32 / 0.0f32)
+    assert(std.f32.is_finite(nan_uw) && std.f32.abs(nan_uw - 3.78f32) < 1.0e-3f32)
+}

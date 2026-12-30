@@ -357,6 +357,16 @@ pub fn gpu_sky_set_clouds_meta(
     gpu_sky_rebuild_ps_bg(mut st)
 }
 
+/// Computes the sky dome sun radiance scale factor, guarding non-finite inputs and clamping underwater blend to [0, 1].
+pub fn compute_sky_sun_scale(sun_max: f32, pp_dir_mult: f32, pp_ae_max: f32, uw: f32) -> f32 {
+    let sm = if std.f32.is_finite(sun_max) && sun_max > 0.0f32 { sun_max } else { 0.0f32 }
+    let dm = if std.f32.is_finite(pp_dir_mult) && pp_dir_mult > 0.0f32 { pp_dir_mult } else { 0.0f32 }
+    let hdr_ae = if std.f32.is_finite(pp_ae_max) && pp_ae_max > 0.5f32 { pp_ae_max } else { 1.0f32 }
+    let uw_c = if !std.f32.is_finite(uw) || uw < 0.0f32 { 0.0f32 } else if uw > 1.0f32 { 1.0f32 } else { uw }
+    let air_f = 1.0f32 - uw_c
+    (if sm > 0.5f32 { dm * 3.78f32 } else { sm * dm * 0.05f32 }) * hdr_ae * air_f
+}
+
 /// Updates `M_Sky_Panning_Clouds2` VS + PS constant buffers from the frame uniform buffer in pure Blood.
 /// @derived Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset
 pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
@@ -381,12 +391,12 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     }
     let uw = if uniforms.len() >= 296u64 {
         let u = sky_f32_le(uniforms, 292u64)
-        if u < 0.0f32 { 0.0f32 } else if u > 1.0f32 { 1.0f32 } else { u }
+        if !std.f32.is_finite(u) || u < 0.0f32 { 0.0f32 } else if u > 1.0f32 { 1.0f32 } else { u }
     } else { 0.0f32 }
-    let hdr_ae = if pp_ae_max > 0.5f32 { pp_ae_max } else { 1.0f32 }
+    let hdr_ae = if std.f32.is_finite(pp_ae_max) && pp_ae_max > 0.5f32 { pp_ae_max } else { 1.0f32 }
     let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
     let air_f = (1.0f32 - uw)
-    let sun_scale = (if sun_max > 0.5f32 { pp_dir_mult * 3.78f32 } else { sun_max * pp_dir_mult * 0.05f32 }) * hdr_ae * air_f
+    let sun_scale = compute_sky_sun_scale(sun_max, pp_dir_mult, pp_ae_max, uw)
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
     let cloud_day = if sun_max > 0.5f32 { 1.0f32 } else { 0.03f32 }
     let c_boost = (238.0f32 + tsb * 44.0f32) * (hdr_ae * 1.02f32) * day_f * air_f * cloud_day
