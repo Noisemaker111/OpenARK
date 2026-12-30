@@ -271,7 +271,7 @@ class Ask:
                     self.budget = 500000
                 if self.a.default_at is None:
                     # Sky and cloud constructors calculate atmospheric tables before use.
-                    self.budget = 12000000
+                    self.budget = 20000000
                 first = len(self.a.objects)
                 obj = self.make(t)
                 if self.components is not None and self.a.layouts.known(t):

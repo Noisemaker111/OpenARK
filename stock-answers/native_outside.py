@@ -374,6 +374,35 @@ class Outside:
         value = self.transfers.setdefault((name, tuple(seen)), result)
         return value * 65535 if self.check_comparison else value
 
+    def ascii_strlen(self, frame, name):
+        """Deterministic bounded ASCII string length (`strlen`)."""
+        a = self.ark
+        p0 = a.arg(0)
+        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', p0)})")
+        if not p0:
+            raise Unanswered("null ASCII CRT input")
+        stack = STACK <= p0 < STACK + STACK_SIZE
+        obj = None if stack else next(((p, n) for p, n, *_ in reversed(a.objects) if p <= p0 < p+n), None)
+        seen = []
+        for i in range(32768):
+            at = p0 + i
+            if stack:
+                if at >= STACK + STACK_SIZE:
+                    raise Unanswered("ASCII CRT input past stack")
+            elif obj:
+                if at >= obj[0] + obj[1]:
+                    raise Unanswered("ASCII CRT input past object")
+                if a.filled and not a.filled[at - HEAP]:
+                    raise Unanswered("uninitialized ASCII CRT input")
+                frame.reads.add((at, 1))
+            elif not frame.p.constant_span(at, 1):
+                raise Unanswered("ASCII CRT input outside constant storage")
+            unit = a.read(at, 1)[0]
+            seen.append(unit)
+            if not unit:
+                return self.transfers.setdefault((name, tuple(seen)), i)
+        raise Unanswered("unterminated ASCII CRT input")
+
     def wide_print(self, frame, name, handler):
         """Use the shared CRT service only for its supported, non-truncating cases.
         Store replies by format and promoted values. No format text leaves this table."""
@@ -456,6 +485,20 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
+                    if name not in self.rows and name in (
+                        "MSVCP120!?_Orphan_all@_Container_base0@std@@QEAAXXZ",
+                        "MSVCP120!?_Orphan_all@_Container_base12@std@@QEAAXXZ",
+                        "MSVCP120!??1_Container_base12@std@@QEAAXXZ",
+                    ):
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', a.arg(0))})")
+                        return None
+                    if old and name not in self.rows and name == "MSVCR120!_errno":
+                        frame.trace.heard.append(f">{quoted(name)}()")
+                        ptr = old(a)
+                        a.write(ptr, bytes(4))
+                        return ptr
+                    if name not in self.rows and name == "MSVCR120!strlen":
+                        return self.ascii_strlen(frame, name)
                     if name not in self.rows and name in ("MSVCR120!strcmp", "MSVCR120!_stricmp"):
                         return self.ascii_compare(frame, name)
                     if name not in self.rows and name in ("MSVCR120!wcsncpy", "MSVCR120!wcslen", "MSVCR120!wcsstr",
