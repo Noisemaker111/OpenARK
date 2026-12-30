@@ -311,7 +311,10 @@ class Ask:
         """One independent backing store per reference, even for two of the same type."""
         a = self.a
         if kind in a.class_flags or kind in a.class_pointers:
-            return construct(a, kind, before=(lambda obj: self.level.place(a, kind, obj)) if self.level else None)
+            obj = construct(a, kind, before=(lambda obj: self.level.place(a, kind, obj)) if self.level else None)
+            if self.level and hasattr(self.level, "after_place"):
+                self.level.after_place(a, kind, obj)
+            return obj
         # The program compiled this singleton's constructor to write GUObjectArray directly,
         # regardless of RCX. The registry already installed and populated its only real instance.
         if self.registry and kind == "FUObjectArray":
@@ -1114,7 +1117,7 @@ class Ask:
         a = self.a
         self.rpc = server_family in ("client call", "server call")
         self.tick = server_family == "timed" and name.rsplit("::", 1)[-1] in ("Tick", "TickActor", "ReceiveTick", "TickComponent")
-        self.budget = 30000
+        self.budget = 500000
         r, size, sig = self.p.body(name, variant)
         self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not a.layouts.known(self.kind):

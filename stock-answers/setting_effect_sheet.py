@@ -160,8 +160,8 @@ def fixed_arguments(frames, count):
         if len(given) == 1:
             continue
         identity = f"@arg{i};"
-        descriptions = given - {identity}
-        if len(descriptions) != 1 or not (obj := descriptions.pop()).startswith("(@"):
+        descriptions = {s for s in given if s != identity and not re.fullmatch(r"\(@?[\w:]+(?: |%20)\)", s)}
+        if len(descriptions) != 1 or not (obj := descriptions.pop()).startswith("("):
             raise image.Unanswered("argument fields differ across branches")
         for row in rows:
             row[i+1] = obj
@@ -203,8 +203,12 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         return str(int(not value)), frames, effects
 
     def branch(samples, emitted, backed, scalar):
-        # Only a control read in this execution can change the branch it took.
-        seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in samples[1][0].split("|") if p.startswith(".")}
+        # Only a control read in the cooked or changed execution can change the branch it took.
+        seen = {}
+        for frame in (samples[2][0], samples[1][0]):
+            for p in frame.split("|"):
+                if p.startswith("."):
+                    seen[p[1:].partition("=")[0]] = p.partition("=")[2]
         # Runtime controls are already in the frame. An additional class input
         # must be explicit and held fixed for the cooked and changed executions.
         opened = []

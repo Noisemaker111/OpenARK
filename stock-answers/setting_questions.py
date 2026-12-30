@@ -148,8 +148,6 @@ def receiver(ask, objects, kind):
         ask.budget = 500000
         try:
             obj = ask.make(kind)
-            if ask.level and hasattr(ask.level, "after_place"):
-                ask.level.after_place(a, kind, obj)
             objects[kind] = obj, a.keep(mark[0])
         except FAULTS:
             a.release(mark)

@@ -147,6 +147,10 @@ class Level:
             for field, value in (("CachedOwner", self.pawn), ("bHasCachedOwner", 1), ("World", world)):
                 a.set(self.inventory, "UPrimalInventoryComponent", field, value)
             self.objects[self.inventory] = "inventory", "UPrimalInventoryComponent"
+            self.controller = construct(a, "APrimalDinoAIController", before=place)
+            self.objects[self.controller] = "controller", "APrimalDinoAIController"
+            self.overlay_hud = construct(a, "UUI_HudOverlay")
+            self.objects[self.overlay_hud] = "overlay_hud", "UUI_HudOverlay"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
@@ -165,6 +169,12 @@ class Level:
         """Post-constructor world wiring for fields overwritten or created by C++ constructors."""
         if hasattr(self, "inventory") and (kind == "UPrimalItem" or (0, "UPrimalItem") in a.layouts.of(kind)[2]):
             a.set(at, kind, "OwnerInventory", weak(a, self.inventory))
+        if hasattr(self, "controller") and (kind == "APawn" or (0, "APawn") in a.layouts.of(kind)[2]):
+            if a.get(at, kind, "Controller") == 0:
+                a.set(at, kind, "Controller", self.controller)
+        if hasattr(self, "overlay_hud") and (kind == "AShooterHUD" or (0, "AShooterHUD") in a.layouts.of(kind)[2]):
+            if a.get(at, kind, "MyOverlayHUD") == 0:
+                a.set(at, kind, "MyOverlayHUD", self.overlay_hud)
         if kind == "ACharacter" or (0, "ACharacter") in a.layouts.of(kind)[2]:
             mesh = a.get(at, kind, "Mesh")
             if mesh:
