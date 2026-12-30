@@ -4,88 +4,14 @@
 /// 1:1 port of `games/evolved/ark-bp-thunks/src/actor.rs` (264 thunks).
 namespace blood_ark_bpvm
 
-pub fn has_actor_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // Actor transforms, lifecycle, authority, replication, ownership, tags
-        "k2_getactorlocation" | "getactorlocation" | "k2_setactorlocation" | "setactorlocation"
-        | "k2_getactorrotation" | "getactorrotation" | "setactorrotation" | "k2_setactorrotation"
-        | "k2_setactorlocationandrotation" | "gettransform" | "getactortransform"
-        | "k2_setactortransform" | "setactortransform" | "setactorrelativelocation"
-        | "k2_setactorrelativelocation" | "k2_attachrootcomponentto" | "addmovementinput"
-        | "setcomponenttickenabled" | "bpgetmultiuseentries" | "isragdolled" | "addimpulse"
-        | "k2_moveupdatedcomponent" | "setcollisionresponseset" | "setcustomdepthstencilvalue"
-        | "setrendercustomdepth" | "getsocketbonename" | "setcapsulesize"
-        | "getactorscale3d" | "setactorscale3d"
-        | "getactorforwardvector" | "getactorrightvector" | "getactorupvector"
-        | "k2_teleportto" | "k2_getworld" | "k2_getrootcomponent" | "k2_destroyactor"
-        | "destroyactor" | "hasauthority" | "flushnetdormancy" | "forcenetupdate"
-        | "multicastproperty" | "getowner" | "setowner" | "getinstigator"
-        | "getinstigatorcontroller" | "getdistanceto" | "gethorizontaldistanceto"
-        | "getactorbounds" | "getactorviewdirection" | "actorhastag" | "bpisa"
-        | "isprimalcharacter" | "isprimaldino" | "bptrymultiuse" | "getcharactercontroller"
-        | "unstasis" | "getcomponentsbyclass" | "getcomponentbyclass"
-        | "getcomponentbycustomtag" | "addcomponent" | "setactorhiddeningame"
-        | "setactorenablecollision" | "setactortickenabled" | "setlifespan" | "getvelocity"
-        | "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
-        | "enableinput" | "disableinput"
-        // Pawn / Controller / Character
-        | "getcontroller" | "k2_getpawn" | "casttoplayercontroller" | "islocalcontroller"
-        | "islocalplayercontroller" | "islocallycontrolled" | "getviewportsize"
-        | "getcamerarotation" | "getlastmovementinputvector" | "getcontrolrotation"
-        | "setcontrolrotation" | "getbaseaimrotation" | "setmovementtether"
-        | "getplayerviewpoint" | "gethud" | "getplayerowner"
-        | "deprojectscreenpositiontoworld" | "getmouseposition" | "isinputkeydown"
-        | "clientplaycamerashake" | "drawtexture" | "getsocketlocation" | "getsocketrotation"
-        | "getsockettransform" | "clientsendnetexeccommandtoserver"
-        | "getmovementcomponent" | "getmovementbase" | "setmovementmode" | "getphysicsvolume"
-        | "launchcharacter"
-        // SceneComponent & ActorComponent
-        | "k2_getcomponentlocation" | "getworldlocation" | "k2_getcomponentrotation"
-        | "getworldrotation" | "k2_getcomponenttoworld" | "getcomponenttoworld"
-        | "getcomponentvelocity" | "setworldlocation" | "k2_setworldlocation"
-        | "setworldrotation" | "k2_setworldrotation" | "setworldtransform"
-        | "k2_setworldtransform" | "setworldscale3d" | "k2_setworldscale3d"
-        | "setrelativelocation" | "k2_setrelativelocation" | "setrelativerotation"
-        | "k2_setrelativerotation" | "setrelativescale3d" | "k2_setrelativescale3d"
-        | "setrelativetransform" | "getrelativetransform" | "reregistercomponent"
-        | "getoverlappingactors" | "getscaledcapsulehalfheight" | "getscaledcapsuleradius"
-        | "setsphereradius" | "setattenuationradius"
-        | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
-        | "k2_attachto" | "attachtocomponent"
-        | "detachfromparent" | "getattachparent" | "getchildrencomponents"
-        | "k2_destroycomponent" | "isactive" | "setactive" | "activate" | "deactivate"
-        | "setvisibility" | "sethiddeningame" | "isvisible" | "setcollisionenabled"
-        | "setcollisionresponsetochannel" | "setsimulatephysics"
-        // Mesh / Material / Particle / Audio / Light / Timeline / Anim / Matinee / Canvas
-        | "setmaterial" | "getmaterial" | "getbasematerial" | "createdynamicmaterialinstance"
-        | "setscalarparametervalue" | "getscalarparametervalue" | "k2_getscalarparametervalue"
-        | "setvectorparametervalue" | "getvectorparametervalue" | "k2_getvectorparametervalue"
-        | "settextureparametervalue" | "setstaticmesh" | "setskeletalmesh"
-        | "setmasterposecomponent" | "setaniminstanceclass" | "getaniminstance"
-        | "getowningactor" | "getowningcomponent" | "getcurvevalue"
-        | "getanimassetplayertimefromend"
-        | "settemplate" | "setvectorparameter" | "setfloatparameter"
-        | "setcolorparameter" | "play" | "stop" | "isplaying" | "fadein" | "fadeout"
-        | "setvolumemultiplier" | "setpitchmultiplier" | "setsound" | "setlightcolor"
-        | "setintensity" | "playfromstart" | "reverse" | "reversefromend" | "setplayrate"
-        | "setnewtime" | "setposition" | "bpdrawtextcentered" | "setdrawcolor"
-        // Headless UMG widget thunks
-        | "getowningplayer" | "construct" | "settext" | "gettext" | "setcolorandopacity"
-        | "setbrushfromtexture" | "setbrushcolor" | "setischecked" | "setcheckedstate"
-        | "ischecked" | "setvalue" | "getvalue" | "setisenabled" | "getchildat" | "ongraphicspresetvaluechanged"
-        | "getchildrencount" | "addchild" | "clearchildren" | "removefromparent"
-        | "removefromviewport" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport" | "getowningplayerpawn" | "getpawn" | "getviewportscale" | "ishudvisible" | "drawtext" | "setmorphtarget" | "playanimation"
-        | "setpercent" | "setselectedoption" | "setselectedindex" | "getselectedindex"
-        | "getoptionatindex" | "addoption" | "setscrolloffset" | "create" | "slotascanvasslot"
-        | "setoffsets" | "setposition_canvas" | "setsize" | "getsize" | "setanchors"
-        | "getposition" | "setzorder" | "setalignment" | "handled" | "unhandled"
-        | "getdynamicmaterial" | "setkeyboardfocus" | "setbrushfrommaterial"
-        | "setverticalalignment" | "sethorizontalalignment" | "setstring" | "getparent"
-        | "getvisibility" | "setinputmode_gameonly" | "setinputmode_uionly"
-        | "setinputmode_gameandui" | "makebrushfromtexture" | "getactivewidgetindex"
-        | "setactivewidgetindex" | "setsliderbarcolor" => true
-        _ => false
-    }
+/// @thunk UActorComponent::Deactivate
+pub fn thunk_component_deactivate(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    mut _args: Vec<Value>,
+) -> Option<Option<Value>> {
+    if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsActive", .Bool(false)) }
+    .Some(.None)
 }
 
 priv fn host_get_prop_opt(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
@@ -134,7 +60,8 @@ priv fn material_param_value(host: ArkNativeHost, target: Option<ObjectId>, args
     .None
 }
 
-pub fn call_actor_thunk(
+/// @route ROUTE_ACTOR
+pub fn route_actor(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -159,7 +86,7 @@ pub fn call_actor_thunk(
             let rot = match target { .Some(id) => if host.stands(id) { host.get_actor_rotation(id) } else { Rotator.zero() }, .None => Rotator.zero() }
             .Some(.Rotator(rot))
         }
-        "setactorrotation" | "k2_setactorrotation" | "setworldrotation" | "k2_setworldrotation" => {
+        "setactorrotation" | "setworldrotation" | "k2_setworldrotation" => {
             let rot = arg_at(args, 0).as_rotator()
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             if !host.stands(id) { return .Some(.Some(.Bool(false))) }
@@ -295,10 +222,6 @@ pub fn call_actor_thunk(
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "bRenderCustomDepth", .Bool(arg_at(args, 0).as_bool())) }
             .None
         }
-        "getsocketbonename" => {
-            let name = arg_at(args, 0).as_str_value()
-            .Some(.Name(if name.is_empty() { "None" } else { name }))
-        }
         "setcapsulesize" => {
             if target is .Some(id) {
                 host_set_prop_quiet(mut host, id, "CapsuleRadius", .Float(arg_at(args, 0).as_f32()))
@@ -353,7 +276,7 @@ pub fn call_actor_thunk(
             }
             .Some(.Object(root))
         }
-        "k2_destroyactor" | "destroyactor" => {
+        "destroyactor" => {
             if target is .Some(id) { host.leave_world(id) }
             .None
         }
@@ -828,12 +751,7 @@ pub fn call_actor_thunk(
             .None
         }
         "getsocketlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
-        "getsocketrotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
         "getsockettransform" => .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
-        "clientsendnetexeccommandtoserver" => {
-            host.replication_events.push("net_exec:${arg_at(args, 0).as_str_value()}")
-            .None
-        }
         "getmovementcomponent" => .Some(.Object(target))
         "launchcharacter" => {
             let vel = arg_at(args, 0).as_vector()
@@ -910,10 +828,6 @@ pub fn call_actor_thunk(
         }
         "activate" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsActive", .Bool(true)) }
-            .None
-        }
-        "deactivate" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsActive", .Bool(false)) }
             .None
         }
         "setvisibility" => {

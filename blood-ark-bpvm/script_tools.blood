@@ -6,24 +6,6 @@ namespace blood_ark_bpvm
 /// @derived ShooterGameServer.pdb FProjectileArc::GetGravityZ (0x012746b0)
 priv const ARC_GRAVITY: f32 = -980.0f32
 
-fn has_script_tool(lower_name: str) -> bool {
-    match lower_name {
-        "setboolarrayelemtrue" | "setboolarrayelemfalse" | "objectischildof" | "iscooldowncomplete" | "usecooldown" | "isdistancegreaterthan"
-        | "clamprotaxis" | "getclassfname" | "arevector2dsequal" | "convertinttostringwithcommas" | "getarrayindicessorted_int" | "getarrayindicessorted_float" | "getarrayindicessorted_double" | "removerollfromrotator"
-        | "leadtargetposition" | "projectvectorontoinsideofsphere" | "projectlocationtoedgeofsphere" | "simplecurveinterpclampedvector" | "simplecurveinterpclampedlinearcolor"
-        | "evalprojectilearc" | "getprojectilearcpeaktime" | "capsulesweepprojectilearc" | "sortactorsbydistancereturnnearest" | "getallplayerstarts" | "findnearbycharactersofclass"
-        | "addactortocustomactorlist" | "removeactorfromcustomactorlist" | "constructobjectbp" | "iscryopodnerfenabled" | "killtargetcharacterorstructure"
-        | "vtracespherebp_ignoreactorsarray" | "capsuletracesingleforobjects" | "capsuletracesingle_new" | "capsuletracemultiforobjects" | "capsuletracemulti_new" | "capsulesweepfast" | "capsuleoverlapactors_new" | "componentoverlapactors_new"
-        | "getmaxelement" | "vsizesquared2d" | "projectonto" | "wrapangle" | "randomintegerinrangefromstream" | "randomunitvectorfromstream" | "pointonsphere" | "arevectorsnearlyequal" | "changesaturation" | "setrandomstreamseed" | "makeplanewithpoints" | "getplanenormal" | "getvolumeofcapsule" | "viewdirectionangleoffset" | "rinterpto_peraxis" | "rinterpto_constant_peraxis"
-        | "randompointinboundingbox" | "vinterpto_constant_snapwithindist" | "bppointplaneproject"
-        | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
-        | "componenthastag" | "k2_getcomponentscale" | "addworldoffset" | "addrelativelocation" | "addrelativerotation" | "addlocalrotation" | "setworldlocationandrotation" | "togglevisibility"
-        | "setcapsuleradius" | "setcapsulehalfheight" | "getscaledboxextent" | "unregistercomponentbp" | "reregisterallcomponents"
-        | "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "getobjectfname" | "getstaticmeshbounds" | "getlastmapplayed" | "multicastdrawdebugarrow" | "multicastdrawdebugstring" | "getfirstplayercontroller" | "enablebptimernondedicated" | "isjumpinputpressed" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
-        _ => false
-    }
-}
-
 /// An angle brought into (-180, 180].
 /// @derived ShooterGameServer.pdb FRotator::NormalizeAxis
 priv fn turned(angle: f32) -> f32 {
@@ -215,14 +197,15 @@ priv fn bits_of(n: i32) -> u32 { (n.to_i64() & 0xffff_ffffi64).to_u32() }
 priv fn int_of(n: u32) -> i32 { if n > 0x7fff_ffffu32 { (n.to_i64() - 0x1_0000_0000i64).to_i32() } else { n.to_i32() } }
 
 /// @derived ShooterGameServer.pdb UVictoryCore::exec*, UKismetMathLibrary::exec*, AActor::exec*, USceneComponent::exec*
-fn call_script_tool(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_script_tool(lower_name) { return .None }
+/// @route ROUTE_SCRIPT_TOOL
+fn route_script_tool(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if host.free_tool(lower_name, mut args) is .Some(given) { return .Some(given) }
     let .Some(id) = target else { return .Some(.None) }
     .Some(host.part_tool(id, lower_name, mut args))
 }
 
 /// The helpers that belong to no object.
+/// @route_sub ROUTE_SCRIPT_TOOL
 priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     .Some(match lower_name {
@@ -701,6 +684,7 @@ fn ArkNativeHost.mode_value(host: ArkNativeHost, setting: str, prop: str) -> f32
 }
 
 /// The helpers of an actor or one of its parts.
+/// @route_sub ROUTE_SCRIPT_TOOL
 priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_name: str, mut args: Vec<Value>) -> Option<Value> {
     let first = arg_at(args, 0)
     match lower_name {

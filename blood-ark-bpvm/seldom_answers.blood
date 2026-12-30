@@ -2,38 +2,6 @@
 /// stays unanswered where that goes on into something not written yet.
 namespace blood_ark_bpvm
 
-fn has_seldom_answer(lower: str) -> bool {
-    match lower {
-        "getdistancetocollision" | "getcurrentstateelapsedtime" | "multimissionspawncosmetic" | "isinvincible" | "clearridingdinoaspassenger" | "canjump"
-        | "serversendsimpleexeccommandtoeveryone" | "serversendexeccommandtoeveryone" | "serversenditemexeccommandtoeveryone" | "serversenditemexeccommandtoplayer"
-        | "serverrequesttoggleweapon" | "giveitemtocharacter" | "gettemperatureatlocation" | "getwindatlocation" | "staticgetrandomwanderdestination"
-        | "sortmissionworldindicatorarraybydistance" | "shouldorbitpointofinterest" | "setstructurecolorvalue" | "setgrapplestate" | "setcharacterstatustameable"
-        | "setallowedpaintingcolorregion" | "resetgroundspeed" | "resetrotationuseacceleration" | "resetbraincomponent" | "stopbraincomponent" | "removeplantedcrop"
-        | "netaddfloatingdamagetext" | "visuallog_linesegment" | "drawdebugcapsulewithextents" | "drawdebugcoordinatesystem"
-        | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugpoint" | "matcheswildcard" | "ismissiontypeactive"
-        | "getplayerusableitems" | "getowningpawn" | "getnumbones" | "getbonename" | "getdinostaticclass" | "getdinosetupcapsulesize"
-        | "getbiomemissiontag" | "bpisallowedtobuildex" | "vinterpto_snappastdist" | "toggleactive" | "shouldreplicateownerinputs" | "setpreventequipallweapons"
-        | "setmultiuseentrypriority" | "setclimbingtarget" | "serverrequestequipmissionitem" | "serverinterruptlanding" | "sp_getemptyinventoryslotcount"
-        | "resetownerclientpositionerrortolerance" | "resetlifespan" | "randomboolfromstream" | "playercommand" | "orderedtoland" | "onfoundpoi"
-        | "normalizerotator" | "isusingmultiuseradialselector" | "isusingclimbingpick" | "isplayingmontage" | "isplayingcompanionreaction" | "isofficialserver"
-        | "isinsidewaterpressureinsulatingstructures" | "isinvacuumsealedspace" | "isintekshield" | "isgrappletethervalid" | "isactivationanimplaying"
-        | "initializeability" | "hasunlockedallexplorernotes" | "hasbuffpreventingflight" | "getworldindicatorsformission" | "getviewportclient"
-        | "getstateofplayedanimationattack" | "getriftspawningvolumes" | "getpendingmovementinputvector" | "getpaintingtexture" | "getnearbycharacters"
-        | "getmultiuseradialselection" | "getmissionactoroftypes" | "getlaunchoptionfloat" | "getharvestingcomponentfromhitbodyindex" | "getforcetickpose"
-        | "getfocusactor" | "getcurrentgrapplestate" | "getcurshipfuelinfo" | "getblendablefrommic" | "getbitmaskforbuffs" | "getbpdinoancestorsfromnonbp"
-        | "getallexplorernotesinworld" | "findworldactors" | "fedwakingtamedino" | "divide_doublefloat" | "displaygrapplesystemhudnotification"
-        | "clienthudnotificationtypeparams" | "clearseats" | "cleardinoainavigationtargetactor" | "cancelmassteleport" | "cansyncgrappletetherlengths"
-        | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
-        | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
-        | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "onfoundpoi" | "drawfocusedactortooltip" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
-        | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
-        | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getmaxtetherlength" | "gettetherbreaklimit_ownerpastcurrentlengthdelta" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing"
-        | "startfire" | "adjustmovementvectorifagainstsurface" | "updatetethersbystate" | "breakgrapple" | "bp_performmovement" | "setmouseposition" | "sendaimessage" | "sp_saferemovefrominventory" | "sp_getinventorycapacityforitem" => true
-        _ => false
-    }
-}
-
 /// Whether a text is what a pattern asks for: `*` stands for anything, `?` for one letter.
 /// @derived ShooterGameServer.pdb FString::MatchesWildcard
 fn fits_pattern(text: str, pattern: str, same_case: bool) -> bool {
@@ -67,6 +35,7 @@ priv fn names_no_creature(setup: Value) -> bool {
 /// What a wind or warmth is where no biome changes it.
 priv fn ArkNativeHost.plain_weather(mut host: ArkNativeHost, day: ObjectId, what: str) -> f32 { host.held(day, what).as_f32() }
 
+/// @route ROUTE_SELDOM
 fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let who = first.as_object()

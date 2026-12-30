@@ -1,19 +1,17 @@
 /// What traps, bots, vehicles, swarms and parts that only keep time answer a script, each as ARK's own function does it.
 namespace blood_ark_bpvm
 
-fn has_gadget_answer(lower: str) -> bool {
-    match lower {
-        "isconsoleserverbuild" | "istrapprepared" | "setsteeringinput" | "getnumberofboidsinflight" | "getmaxattackrange" | "getminattackrange"
-        | "setcomponenttickgroup" | "settickgroup" => true
-        _ => false
-    }
+/// @derived ShooterGame.pdb UVictoryCore::IsConsoleServerBuild GIsConsoleServer
+/// @thunk UVictoryCore::IsConsoleServerBuild
+pub fn thunk_is_console_server_build(mut _host: ArkNativeHost, _target: Option<ObjectId>, _args: Vec<Value>) -> Option<Option<Value>> {
+    .Some(.Some(.Bool(false)))
 }
 
-/// @derived ShooterGame.pdb UVictoryCore::IsConsoleServerBuild GIsConsoleServer, APrimalStructureBearTrap::IsTrapPrepared bIsPreviewStructure
+/// @derived ShooterGame.pdb APrimalStructureBearTrap::IsTrapPrepared bIsPreviewStructure
 /// @derived ShooterGame.pdb UWheeledVehicleMovementComponent::SetSteeringInput, AShooterProjectile_Swarm::GetNumberOfBoidsInFlight FBoid bIsAlive
 /// @derived ShooterGame.pdb UTickingHelperComponent::SetComponentTickGroup, UActorComponent::SetTickGroup
-fn call_gadget_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
-    if lower == "isconsoleserverbuild" { return .Some(.Some(.Bool(false))) }
+/// @route ROUTE_GADGET
+fn route_gadget(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let id = target ?? return .None
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {

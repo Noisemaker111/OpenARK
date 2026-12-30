@@ -4,96 +4,74 @@
 namespace blood_ark_bpvm
 
 /// @derived ShooterGameServer.pdb UWidget, AHUD and UPrimalUI subclasses' StaticRegisterNatives, UObject::execContext on no object
-fn only_on_a_screen(lower: str) -> bool {
-    match lower {
-        "activemodselected" | "addchildtogrid" | "addchildtohorizontalbox" | "addchildtooverlay" | "addchildtouniformgrid" | "addchildverticalbox"
-        | "adddebugtext" | "addhitbox" | "beginexpiring" | "bpaddhudrichtextoverlay" | "bpaddhudrichtextoverlayatindex" | "bpgethudrichtextoverlays"
-        | "bpprocesssplitscreenandaddtoviewport" | "bpremoveallhudrichtextoverlays" | "bpremovehudrichtextoverlayatindex"
-        | "bpremovehudrichtextoverlaysbyinstigator" | "bpsethudrichtextoverlaydefaulttextcolor" | "bpsethudrichtextoverlaydisplaytext"
-        | "bpsethudrichtextoverlayhorizontalscreenanchor" | "bpsethudrichtextoverlayinstigator" | "bpsethudrichtextoverlayposition"
-        | "bpsethudrichtextoverlayscale" | "bpsethudrichtextoverlayuseautowrap" | "bpsethudrichtextoverlayverticalscreenanchor" | "bpsimulatehit"
-        | "bpupdateallhudrichtextoverlays" | "bpupdatehudrichtextoverlay" | "bpupdatehudrichtextoverlayatindex"
-        | "bpupdatehudrichtextoverlaysbyinstigator" | "canactorviewpointofinterest" | "cancelcustomwheelradialselector"
-        | "characterslotbuttonselected" | "clearerror" | "clearheightoverride" | "clearmaxdesiredheight" | "clearmaxdesiredwidth"
-        | "clearmaxslidervalue" | "clearmaxvalue" | "clearmindesiredheight" | "clearmindesiredwidth" | "clearminslidervalue" | "clearminvalue"
-        | "clearselection" | "clearwidthoverride" | "clickedbutton" | "clickedentry" | "clickedsecondarybutton" | "closemenu" | "closescene"
-        | "closewithanimation" | "collapse" | "deproject" | "destroypointofinterestwidget" | "dinocharselected" | "dinoclassselected"
-        | "dinoordergroupselected" | "drawcrosshaironscreen" | "drawmaterial" | "drawrect" | "drawtexturesimple" | "dyeitemdoubleclicked"
-        | "endmultiuseradialselector" | "engramdoubleclicked" | "engramselected" | "filteravailabletradeitems" | "findoptionindex" | "forcehudhidden"
-        | "forcelayoutprepass" | "forcesetsubtitlesmanualtime" | "formatrichtextwithcolor" | "formatrichtextwithkeybindings"
-        | "formattextureasrichtext" | "getactiveitem" | "getactivemissionwidget" | "getactorsinselectionrectangle" | "getanchors" | "getcaption"
-        | "getchatboxwidget" | "getcheckedstate" | "getchildindex" | "getcontentslot" | "getcurrentcrosshairscreenlocation"
-        | "getcurrentlyselectedtradeitemwidgetindex" | "getdatalistbutton" | "getdesiredsize" | "gethudelementrootwidget" | "geticonforkey"
-        | "getignoreclicksoutside" | "getisenabled" | "getisthisandparentsenabled" | "getistogglebutton" | "getisvisible" | "getjustification"
-        | "getmaxslidervalue" | "getmaxvalue" | "getminslidervalue" | "getminvalue" | "getmultiuseradialselection" | "getnumwidgets"
-        | "getowninglocalplayer" | "getowningpawn" | "getpawn" | "getpingdata" | "getpingworldlocation" | "getpointofinterestaddedsound"
-        | "getpointofinterestcosmeticactortransform" | "getpointofinteresttransform" | "getpointofinterestworldlocation"
-        | "getpointofinterestworldrotation" | "getscrollcontentsize" | "getscrollmax" | "getscrolloffset" | "getselectedoption" | "getsubmenuenabled"
-        | "getsubtitleswidget" | "gettextsize" | "gettoggledstate" | "getviewportworld" | "getviewrotation" | "getvisiblity"
-        | "getwidgetindexofassociateditemindex" | "handleactionalphabetical" | "handleactioncraftall" | "handleactioncraftamount"
-        | "handleactioncraftone" | "handleactioncustom" | "handleactiondeletefolder" | "handleactiondiscard" | "handleactionequip"
-        | "handleactionequipallinfolder" | "handleactionfavorite" | "handleactionremoveaccessory" | "handleactionremoveammo"
-        | "handleactionremoveclass" | "handleactionremovedino" | "handleactionremoveskin" | "handleactionrenamefolder" | "handleactionrepair"
-        | "handleactionsetgroup" | "handleactionsplitall" | "handleactionsplitamount" | "handleactionsplithalf" | "handleactionsplitone"
-        | "handleactionspoiltimer" | "handleactiontransfer" | "handleactionunequip" | "handleactionunsort" | "handleactionuse" | "handleactionweight"
-        | "handlechattextchanged" | "handlechattextcommitted" | "handlecraftamountvaluecommit" | "handledlcinstalledevent"
-        | "handlefilterstringtextchanged" | "handlefilterstringtextcommitted" | "handleonbuttondecreaseclicked" | "handleonbuttonincreaseclicked"
-        | "handleoncontextmenuisopenchanged" | "handleongetsubmenucraftamountcontent" | "handleongetsubmenucraftcontent"
-        | "handleongetsubmenucustomcontent" | "handleongetsubmenuremovecontent" | "handleongetsubmenusplitamountcontent"
-        | "handleongetsubmenusplitstackcontent" | "handleontextchanged" | "handleontextcommited" | "handlesplitamountvaluecommit" | "hasanychildren"
-        | "hasfocuseddescendants" | "haskeyboardfocus" | "hasmousecapture" | "hasvalidpingdata" | "hasvalidpointofinterestdata" | "haveactivemission"
-        | "hidechatbox" | "hidedossier" | "hideitem" | "hidemissionalert" | "hidesubtitles" | "hidetopmissionalert" | "httpgetstring" | "initialize"
-        | "initializemedefaults" | "initializepingwidget" | "initializepointofinterestwidget" | "insertchildat" | "ischatboxvisible"
-        | "iscurrenticonequaltogivenicon" | "ishovered" | "ishudelementvisible" | "isiconvisible" | "ismissionalertvisible" | "isopen" | "ispingvalid"
-        | "ispointofinterestinitialized" | "ispressed" | "isusinganyplayeractionradialselector" | "isusingcustomwheelradialselector"
-        | "isusinginventoryradialselector" | "isusingmultiuseradialselector" | "isusingradialselector" | "localdinoslotbuttonselected"
-        | "markerbuttonselected" | "mimickclicked" | "modselected" | "multiselectspawnpointbuttonselected" | "myinventoryitemdoubleclicked"
-        | "notifyoutofammo" | "onactivemenuitemchanged" | "onadminpasswordtextchanged" | "onadminpasswordtextcommitted" | "onautofavoritechecked"
-        | "onbedfilterchanged" | "onblueslidervaluechanged" | "onbuttonclicked" | "oncheckboxchanged" | "oncheckboxchecked"
-        | "oncolorslidervaluechanged" | "oncontrolleranalogvaluechanged" | "oncontrollerbuttonpressed" | "oncontrollerbuttonreleased"
-        | "ondeletemapsavedatabuttonclicked" | "ondeletemapserverdatabuttonclicked" | "ondragcancelled" | "ondragdetected" | "ondragenter"
-        | "ondraggedclickedeventobject" | "ondragleave" | "ondragover" | "ondrop" | "onengramfilterchanged" | "onengramsfilterchanged"
-        | "onfacialhairstylebuttonclicked" | "ongamemodecomboboxselectionchanged" | "ongamepadpresssorticon" | "ongetcontextmenucontent"
-        | "ongetsortcontextmenucontent" | "ongraphicspresetvaluechanged" | "ongraphicsqualitycomboboxchanged" | "ongreenslidervaluechanged"
-        | "ongrouprankselected" | "onheadhairstylebuttonclicked" | "onheightchanged" | "onitemdescriptionchanged" | "onitemnamechanged"
-        | "onkeyboardfocuslost" | "onkeyboardfocusreceived" | "onkeychar" | "onkeydown" | "onkeyup" | "onmapcomboboxselectionchanged"
-        | "onmissionfilterchanged" | "onmotiondetected" | "onmousebuttondoubleclick" | "onmousebuttondown" | "onmousebuttonup" | "onmouseenter"
-        | "onmouseleave" | "onmousemove" | "onmousewheel" | "onmovieplaybackfinished" | "onmovieplaybackfinished_download"
-        | "onmovieplaybackfinished_spawnatpoint" | "onmovieplaybackfinished_spdownload" | "onnotenamefilterchanged" | "onnumericvaluecommitted"
-        | "onpaint" | "onpinghovered" | "onpingresponsereceived" | "onpingunhovered" | "onpingwidgetcreated" | "onplayernamefilterchanged"
-        | "onpresetselectionchanged" | "onpreviewkeydown" | "onpreviewmousebuttondown" | "onredslidervaluechanged"
-        | "onresolutionscomboboxselectionchanged" | "onsavetofileeditablecommitted" | "onsearchtextchanged"
-        | "onserversfiltercomboboxselectionchanged" | "onsessionnametextchanged" | "onsessionpasswordtextchanged" | "onslidervaluechanged"
-        | "onsortcomboboxselectionchanged" | "onsubtitlescheckboxchanged" | "ontextchanged" | "ontextchangedmanualwhitelised"
-        | "ontextchangedmanulaban" | "ontextcommitted" | "ontextcommittedmanualban" | "ontextcommittedmessageoftheday" | "ontextcommittedwhitelisted"
-        | "ontouchended" | "ontouchgesture" | "ontouchmoved" | "ontouchstarted" | "ontribenamefilterchanged"
-        | "onviewdistancecomboboxselectionchanged" | "onwidthchanged" | "optionsgraphtick" | "playanimationbystring" | "playerentrybuttonselected"
-        | "populateavailabletradeitems" | "populatecraftmenu" | "populatefoldermenu" | "populaterootmenu" | "populatesubmenucraftamount"
-        | "populatesubmenucustom" | "populatesubmenuremove" | "populatesubmenusplitamount" | "populatesubmenusplitstack" | "project"
-        | "rankgroupbuttonselected" | "recenterhub" | "refreshitemlists" | "refreshoptions" | "refreshpreviewwidget" | "refreshslotbuttons"
-        | "removealldebugstrings" | "removechild" | "removedebugtext" | "removeoption" | "removepingwidget"
-        | "replacekeyboardcontrolstextwithxboxcontroliconpaths" | "requestlistrefresh" | "respawnslotbuttonselected" | "savedpresetlistbuttonselected"
-        | "searchtextchanged" | "setactiveitem" | "setactivewidget" | "setalignmentinviewport" | "setallowshowchatbox" | "setanchorsinviewport"
-        | "setanimatehorizontally" | "setanimateopacity" | "setanimatevertically" | "setautosize" | "setbarcolors" | "setbrushfromasset"
-        | "setcaption" | "setcolumn" | "setcolumnspan" | "setcontentcolorandopacity" | "setcustomtag" | "setdesiredsizeinviewport" | "setdisplaytext"
-        | "seterror" | "setfillcolor" | "setheightoverride" | "sethinttext" | "sethudelementanchor" | "sethudelementbackgroundimagecolor"
-        | "sethudelementiconcolor" | "sethudelementiconpadding" | "sethudelementiconrotation" | "sethudelementiconscale" | "sethudelementlabel"
-        | "sethudelementlabelnumeric" | "sethudelementlocation" | "sethudelementprogressbarpadding" | "sethudelementprogressbarscale"
-        | "sethudelementscale" | "sethudelementsize" | "sethudelementtextalignment_label" | "sethudelementtextalignment_title"
-        | "sethudelementtextcolor" | "sethudelementtextpadding" | "sethudelementtextscale" | "sethudelementvisibility" | "seticonmaterialparams"
-        | "setignoreclicksoutside" | "setinputmode" | "setinventoryvisibility" | "setismarquee" | "setisopen" | "setispassword" | "setisreadonly"
-        | "setistogglebutton" | "setitemheight" | "setitemwidth" | "setjustification" | "setleaderboardwidgetvisible" | "setmaxdesiredheight"
-        | "setmaxdesiredwidth" | "setmaximum" | "setmaxslidervalue" | "setmaxvalue" | "setmindesiredheight" | "setmindesiredwidth" | "setminimum"
-        | "setminslidervalue" | "setminvalue" | "setnumberofpieces" | "setopacity" | "setpercentinterpolationkey" | "setperiod"
-        | "setpositioninviewport" | "setracepanelvisibility" | "setracepositiontext" | "setrenderscale" | "setrendershear" | "setrendertransform"
-        | "setrendertransformpivot" | "setrendertranslation" | "setrow" | "setrowcontents" | "setrows" | "setrowspan" | "setshadowoffset"
-        | "setshortcutkey" | "setsliderhandlecolor" | "setsubmenuenabled" | "setsubtitlefromsoundcue" | "setsubtitlefromsoundwave"
-        | "setsubtitlefromstring" | "setsubtitlefromstringwithdurationandicon" | "setsubtitlefromtext" | "settextrecolor" | "settoggledstate"
-        | "settooltiptext" | "setviewlocation" | "setviewrotation" | "setwidgetstylecolors" | "setwidthoverride" | "setzorderinviewport"
-        | "showchatbox" | "showdebugtogglesubcategory" | "showengramsmenu" | "showinventory" | "showmissionalert" | "showmissionlist"
-        | "showmultiuseuifor" | "showoverlaytooltip" | "showpinentryui" | "slotbuttonselected" | "spawn" | "stopanimation" | "stopanimationbystring"
-        | "syncdata" | "totalconversionselected" | "tradableitemselected" | "tribeallianceentrybuttonselected" | "tribealliancememberbuttonselected"
-        | "tribewarentrybuttonselected" | "updatewidgetpingdata" | "updatewidgetpointofinterestdata" | "uploadeddinoslotbuttonselected" => true
-        _ => false
-    }
-}
+/// @route ROUTE_SCREEN
+pub const SCREEN_NATIVE_NAMES: [str; 403] = [
+    "activemodselected", "addchildtogrid", "addchildtohorizontalbox", "addchildtooverlay", "addchildtouniformgrid", "addchildverticalbox",
+    "adddebugtext", "addhitbox", "beginexpiring", "bpremoveallhudrichtextoverlays", "bpremovehudrichtextoverlayatindex", "bpsethudrichtextoverlaydefaulttextcolor",
+    "bpsethudrichtextoverlayhorizontalscreenanchor", "bpsethudrichtextoverlayposition", "bpsethudrichtextoverlayscale", "bpsethudrichtextoverlayuseautowrap", "bpsethudrichtextoverlayverticalscreenanchor", "bpupdateallhudrichtextoverlays",
+    "bpupdatehudrichtextoverlay", "bpupdatehudrichtextoverlayatindex", "bpupdatehudrichtextoverlaysbyinstigator", "canactorviewpointofinterest", "cancelcustomwheelradialselector", "characterslotbuttonselected",
+    "clearerror", "clearheightoverride", "clearmaxdesiredheight", "clearmaxdesiredwidth", "clearmaxslidervalue", "clearmaxvalue",
+    "clearmindesiredheight", "clearmindesiredwidth", "clearminslidervalue", "clearminvalue", "clearselection", "clearwidthoverride",
+    "clickedbutton", "clickedentry", "clickedsecondarybutton", "closemenu", "closescene", "collapse",
+    "deproject", "destroypointofinterestwidget", "dinocharselected", "dinoclassselected", "dinoordergroupselected", "drawcrosshaironscreen",
+    "drawmaterial", "drawrect", "drawtexturesimple", "dyeitemdoubleclicked", "engramdoubleclicked", "engramselected",
+    "filteravailabletradeitems", "findoptionindex", "forcehudhidden", "forcelayoutprepass", "forcesetsubtitlesmanualtime", "formattextureasrichtext",
+    "getactiveitem", "getactivemissionwidget", "getactorsinselectionrectangle", "getanchors", "getcaption", "getchatboxwidget",
+    "getcheckedstate", "getchildindex", "getcontentslot", "getcurrentcrosshairscreenlocation", "getcurrentlyselectedtradeitemwidgetindex", "getdatalistbutton",
+    "getdesiredsize", "gethudelementrootwidget", "geticonforkey", "getignoreclicksoutside", "getisenabled", "getisthisandparentsenabled",
+    "getistogglebutton", "getisvisible", "getjustification", "getmaxslidervalue", "getmaxvalue", "getminslidervalue",
+    "getminvalue", "getnumwidgets", "getowninglocalplayer", "getpingdata", "getpingworldlocation", "getpointofinterestaddedsound",
+    "getpointofinterestcosmeticactortransform", "getpointofinteresttransform", "getpointofinterestworldrotation", "getscrollcontentsize", "getscrollmax", "getscrolloffset",
+    "getselectedoption", "getsubmenuenabled", "getsubtitleswidget", "gettextsize", "gettoggledstate", "getviewportworld",
+    "getviewrotation", "getvisiblity", "getwidgetindexofassociateditemindex", "handleactionalphabetical", "handleactioncraftall", "handleactioncraftamount",
+    "handleactioncraftone", "handleactioncustom", "handleactiondeletefolder", "handleactiondiscard", "handleactionequip", "handleactionequipallinfolder",
+    "handleactionfavorite", "handleactionremoveaccessory", "handleactionremoveammo", "handleactionremoveclass", "handleactionremovedino", "handleactionremoveskin",
+    "handleactionrenamefolder", "handleactionrepair", "handleactionsetgroup", "handleactionsplitall", "handleactionsplitamount", "handleactionsplithalf",
+    "handleactionsplitone", "handleactionspoiltimer", "handleactiontransfer", "handleactionunequip", "handleactionunsort", "handleactionuse",
+    "handleactionweight", "handlechattextchanged", "handlechattextcommitted", "handlecraftamountvaluecommit", "handledlcinstalledevent", "handlefilterstringtextchanged",
+    "handlefilterstringtextcommitted", "handleonbuttondecreaseclicked", "handleonbuttonincreaseclicked", "handleoncontextmenuisopenchanged", "handleongetsubmenucraftamountcontent", "handleongetsubmenucraftcontent",
+    "handleongetsubmenucustomcontent", "handleongetsubmenuremovecontent", "handleongetsubmenusplitamountcontent", "handleongetsubmenusplitstackcontent", "handleontextchanged", "handleontextcommited",
+    "handlesplitamountvaluecommit", "hasanychildren", "hasfocuseddescendants", "haskeyboardfocus", "hasmousecapture", "hasvalidpingdata",
+    "hasvalidpointofinterestdata", "haveactivemission", "hidechatbox", "hidedossier", "hidemissionalert", "hidetopmissionalert",
+    "httpgetstring", "initialize", "initializemedefaults", "initializepingwidget", "initializepointofinterestwidget", "insertchildat",
+    "ischatboxvisible", "iscurrenticonequaltogivenicon", "ishovered", "ishudelementvisible", "isiconvisible", "ismissionalertvisible",
+    "isopen", "ispingvalid", "ispointofinterestinitialized", "ispressed", "isusinganyplayeractionradialselector", "isusingcustomwheelradialselector",
+    "isusinginventoryradialselector", "isusingradialselector", "localdinoslotbuttonselected", "markerbuttonselected", "mimickclicked", "modselected",
+    "multiselectspawnpointbuttonselected", "myinventoryitemdoubleclicked", "onactivemenuitemchanged", "onadminpasswordtextchanged", "onadminpasswordtextcommitted", "onautofavoritechecked",
+    "onbedfilterchanged", "onblueslidervaluechanged", "onbuttonclicked", "oncheckboxchanged", "oncheckboxchecked", "oncolorslidervaluechanged",
+    "oncontrolleranalogvaluechanged", "oncontrollerbuttonpressed", "oncontrollerbuttonreleased", "ondeletemapsavedatabuttonclicked", "ondeletemapserverdatabuttonclicked", "ondragcancelled",
+    "ondragdetected", "ondragenter", "ondraggedclickedeventobject", "ondragleave", "ondragover", "ondrop",
+    "onengramfilterchanged", "onengramsfilterchanged", "onfacialhairstylebuttonclicked", "ongamemodecomboboxselectionchanged", "ongamepadpresssorticon", "ongetcontextmenucontent",
+    "ongetsortcontextmenucontent", "ongraphicsqualitycomboboxchanged", "ongreenslidervaluechanged", "ongrouprankselected", "onheadhairstylebuttonclicked", "onheightchanged",
+    "onitemdescriptionchanged", "onitemnamechanged", "onkeyboardfocuslost", "onkeyboardfocusreceived", "onkeychar", "onkeydown",
+    "onkeyup", "onmapcomboboxselectionchanged", "onmissionfilterchanged", "onmotiondetected", "onmousebuttondoubleclick", "onmousebuttondown",
+    "onmousebuttonup", "onmouseenter", "onmouseleave", "onmousemove", "onmousewheel", "onmovieplaybackfinished",
+    "onmovieplaybackfinished_download", "onmovieplaybackfinished_spawnatpoint", "onmovieplaybackfinished_spdownload", "onnotenamefilterchanged", "onnumericvaluecommitted", "onpaint",
+    "onpinghovered", "onpingresponsereceived", "onpingunhovered", "onpingwidgetcreated", "onplayernamefilterchanged", "onpresetselectionchanged",
+    "onpreviewkeydown", "onpreviewmousebuttondown", "onredslidervaluechanged", "onresolutionscomboboxselectionchanged", "onsavetofileeditablecommitted", "onsearchtextchanged",
+    "onserversfiltercomboboxselectionchanged", "onsessionnametextchanged", "onsessionpasswordtextchanged", "onslidervaluechanged", "onsortcomboboxselectionchanged", "onsubtitlescheckboxchanged",
+    "ontextchanged", "ontextchangedmanualwhitelised", "ontextchangedmanulaban", "ontextcommitted", "ontextcommittedmanualban", "ontextcommittedmessageoftheday",
+    "ontextcommittedwhitelisted", "ontouchended", "ontouchgesture", "ontouchmoved", "ontouchstarted", "ontribenamefilterchanged",
+    "onviewdistancecomboboxselectionchanged", "onwidthchanged", "optionsgraphtick", "playanimationbystring", "playerentrybuttonselected", "populateavailabletradeitems",
+    "populatecraftmenu", "populatefoldermenu", "populaterootmenu", "populatesubmenucraftamount", "populatesubmenucustom", "populatesubmenuremove",
+    "populatesubmenusplitamount", "populatesubmenusplitstack", "project", "rankgroupbuttonselected", "recenterhub", "refreshitemlists",
+    "refreshoptions", "refreshpreviewwidget", "refreshslotbuttons", "removealldebugstrings", "removechild", "removedebugtext",
+    "removeoption", "removepingwidget", "replacekeyboardcontrolstextwithxboxcontroliconpaths", "requestlistrefresh", "respawnslotbuttonselected", "savedpresetlistbuttonselected",
+    "searchtextchanged", "setactiveitem", "setactivewidget", "setalignmentinviewport", "setallowshowchatbox", "setanchorsinviewport",
+    "setanimatehorizontally", "setanimateopacity", "setanimatevertically", "setautosize", "setbarcolors", "setbrushfromasset",
+    "setcaption", "setcolumn", "setcolumnspan", "setcontentcolorandopacity", "setcustomtag", "setdisplaytext",
+    "seterror", "setfillcolor", "setheightoverride", "sethinttext", "seticonmaterialparams", "setignoreclicksoutside",
+    "setinputmode", "setinventoryvisibility", "setismarquee", "setisopen", "setispassword", "setisreadonly",
+    "setistogglebutton", "setitemheight", "setitemwidth", "setjustification", "setleaderboardwidgetvisible", "setmaxdesiredheight",
+    "setmaxdesiredwidth", "setmaximum", "setmaxslidervalue", "setmaxvalue", "setmindesiredheight", "setmindesiredwidth",
+    "setminimum", "setminslidervalue", "setminvalue", "setnumberofpieces", "setopacity", "setpercentinterpolationkey",
+    "setperiod", "setpositioninviewport", "setracepanelvisibility", "setracepositiontext", "setrenderscale", "setrendershear",
+    "setrendertransform", "setrendertransformpivot", "setrendertranslation", "setrow", "setrowcontents", "setrows",
+    "setrowspan", "setshadowoffset", "setshortcutkey", "setsliderhandlecolor", "setsubmenuenabled", "setsubtitlefromsoundcue",
+    "setsubtitlefromsoundwave", "setsubtitlefromstring", "setsubtitlefromstringwithdurationandicon", "setsubtitlefromtext", "settextrecolor", "settoggledstate",
+    "settooltiptext", "setviewlocation", "setviewrotation", "setwidgetstylecolors", "setwidthoverride", "setzorderinviewport",
+    "showchatbox", "showdebugtogglesubcategory", "showengramsmenu", "showinventory", "showmissionlist", "showoverlaytooltip",
+    "showpinentryui", "slotbuttonselected", "spawn", "stopanimationbystring", "syncdata", "totalconversionselected",
+    "tradableitemselected", "tribeallianceentrybuttonselected", "tribealliancememberbuttonselected", "tribewarentrybuttonselected", "updatewidgetpingdata", "updatewidgetpointofinterestdata",
+    "uploadeddinoslotbuttonselected",
+]

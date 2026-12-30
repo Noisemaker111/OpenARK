@@ -6,149 +6,6 @@
 /// CrystalIsles, Fjordur, LostIsland, Ragnarok, TheCenter, Valguero) and PrimalEarth above 99.5%.
 namespace blood_ark_bpvm
 
-/// @derived UPrimalCharacterStatusComponent / APrimalDinoCharacter / UVictoryCore Wave-4 registry
-pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // PrimalCharacterStatusComponent
-        "getstatusnamestring" | "getstatusvaluestring"
-        | "getstatusmaxvaluestring" | "getstatusvaluerecoveryrate" | "getdebugstring"
-        // PrimalDinoCharacter
-        | "getcolorforcolorizationregion" | "setcolorizationdata"
-        | "getdinoids" | "getdinoidsasstrings" | "getallattachedexplosives"
-        | "spawnfromdinodataex" | "startlanding" | "createclonefertilizedegg"
-        | "removepassenger" | "setlastattacktimeforattack"
-        | "bpdinoprepareforarkuploading"
-        | "getaifollowstoppingdistanceoffset" | "stopmovement"
-        | "getaifollowstoppingdistancemultiplier"
-        // PrimalItem
-        | "getitembytes" | "createfrombytes" | "hascustomitemdata"
-        | "getitemstatstring" | "serversenditemexeccommandtoplayer"
-        // ShooterGameMode / ShooterGameState / ShooterPlayerController / PrimalCharacter
-        | "printtoservergamelog" | "addtotribelog" | "basegetallshootercontrollers"
-        | "unlockemote" | "isemoteunlocked" | "isintribe" | "istribeid" | "baseistribeid" | "isoutside"
-        | "startweaponswitch" | "characteriscarriedaspassenger"
-        | "isprimalcharfriendly" | "iswalking" | "isflying" | "setsleeping"
-        | "getpincode" | "clientsenditemnetexeccommandtoserver"
-        | "isallowedtorefreshflexpipeconnections" | "resetflexpipeglobalcooldown"
-        // VictoryCore
-        | "bploadobject" | "spawnactorinworld" | "gettwoletterisolanguagename"
-        | "getdinocharacterbyid" | "reupdatecaptures" | "isgamepadconnected"
-        | "vtracesinglebp_ignoreactorsarray" | "inversetransform"
-        | "isplayineditor" | "bpprojectworldtoscreenpositionraw"
-        // KismetMathLibrary / KismetTextLibrary
-        | "getdirectionvector" | "getvectorarrayaverage" | "clampangle"
-        | "lineplaneintersection_originnormal"
-        // Actor / Component / Audio / Anim / Json / UMG / HUD
-        | "getallscenecomponents" | "setrelativelocationandrotation"
-        | "setabsolute" | "getlocalbounds" | "setlightfalloffexponent"
-        | "actorplaysound" | "netplaysoundoncharacter" | "setanimationmode"
-        | "getcurrentactivemontage" | "getstringarrayfield" | "formatrichtextwithcolor" | "togglehud"
-        | "setpadding" | "setshadowcolorandopacity" | "setrenderangle"
-        | "getselectedcustomwheelentry" | "showspawnui"
-        | "startcustomwheelradialselector" | "getbrush"
-        | "bpistemplate" | "bpremovehudrichtextoverlaysbyinstigator"
-        | "bpaddhudrichtextoverlay" | "bpaddhudrichtextoverlayatindex"
-        | "bpgethudrichtextoverlays" | "bpsethudrichtextoverlayinstigator"
-        | "bpsethudrichtextoverlaydisplaytext" | "forcehudhidden" | "bpsimulatehit"
-        | "closewithanimation" | "setdesiredsizeinviewport"
-        | "stopanimation" | "addcontrollerpitchinput"
-        | "giveplayerxp" | "calculatemissionexperienceforplayer"
-        | "formatrichtextwithkeybindings" | "starthonk" | "stophonk"
-        | "islogicpaused" | "serverforceupdatedaimedactors"
-        // Wave 53: Matinee, Sky, Inventory, Dino/AI/Combat, Structure/Ship, Flock, PlayerData, PGARK Modules
-        | "addactortogroup" | "saveprofile" | "animateinhlnasubtitleicon"
-        | "ejectitem" | "serverrequestitems" | "bpcheckclientpossession"
-        | "clearstructurelinks" | "updatecachedfuelinfo" | "refreshstructureplacement"
-        | "netresetclientreceivedstructuersplacedonfloors" | "release"
-        | "loadskytextureindexarray" | "recapturesky" | "stopmusic"
-        | "getplaybackposition" | "preventattackfortime" | "giveprimalitemweapon"
-        | "processordermoveto" | "processorderfollowtarget" | "settextmaterial"
-        | "transferallitemstoinventory" | "cachefirstfoundshipfuel"
-        | "server_setdefaultability" | "cacheabilitydata" | "spawnelementnodepostprocess"
-        | "setviewtargetwithblend" | "serververifystructureplacementitemdata"
-        | "asyncunloadassetfrompath" | "bpsetlevelvisibility" | "clientunlockachievement"
-        | "getgravityz" | "setdecalmaterial" | "getdetaileddescription"
-        | "copypaintingcomponentfrom" | "getdinodeathtime" | "montage_getposition"
-        | "semaphore_trygrab" | "savesettings" | "isusinganyradialselector"
-        | "netspawndinoemitter" | "samplefloatmapmodule" | "tofloatmap"
-        | "getmatineelength" | "isprimalcharacterorstructure" | "setchoosingrotation"
-        | "multiplymodule" | "oneminusmodule" | "forceupdate" | "bptickcomponent"
-        | "thresholdmodule" | "forcelevelstreamingtoblock" | "projectpointtonavigationex"
-        | "untamedino" | "bpremoteinventoryallowadditems" | "getexactping"
-        | "timesince_utc" | "tickplacingstructure" | "saveplayerdata"
-        | "setfogovertimeindices" | "addmodule" | "getspherecapturecomponent"
-        | "getboxcapturecomponent" | "addworldbuff" | "bpclientunlockexplorernote"
-        | "clearvalueasvector" | "spawnsaddleattachedstructure" | "flockcreate"
-        | "tickpersistentflockdata" | "zoomout" | "refreshridersocket"
-        | "transferitemtoinventory" | "setdestructiblemesh" | "addtoslot"
-        | "scalebiasmodule" | "populate" | "setastemporary" | "getoverlappedactors"
-        | "bpgetpackagename" | "addfallbackseed" | "getnumattackersfortarget"
-        | "getnumattackerswithpriorityfortarget" | "canuse" | "montage_setnextsection"
-        | "serverremoveitemskinonly" | "bpstaticcreatebabydino" | "refreshattachments"
-        | "getflockcentroid" | "getflockradius" | "isallowedtodemolish"
-        | "vtraceagainstactorexpensive" | "previewculledstructures"
-        | "setnetworkspatializationparent" | "isatpersonaltamelimit" | "montage_setposition"
-        | "platformisactive" | "updateladder" | "sp_getallconnectedstructuresoftypes" | "bpallowspawningrift"
-        | "setthrottleinput" | "sethandbrakeinput" | "getforwardspeed"
-        | "getridingdinoanimspeedratio" | "getadditivestandinganimnonadditive"
-        | "getalternatestandinganim" | "animuseaimoffset" | "getmoveanimrate"
-        | "getadditivestandinganim" | "iscurrentpassengerlimitcamerayaw"
-        | "missionai_findpathtotarget" | "setattackrotationrate" | "setattackgroundspeed"
-        | "endanimationstate" | "setappliedbuff" | "delete" | "circularmaskmodule"
-        | "copy" | "perlinmodule" | "constmodule" | "invertmodule" | "clampmodule"
-        | "isnullfield" | "activaterandomrift" | "setlightfunctionmaterial"
-        | "addactorlocaloffset" | "attachedtoothercharacterupdateworldlocation"
-        | "displayglobalmainmenunotification" | "loadthegamemedia"
-        // Wave 54: Final remaining missing native thunks across the entire ARK server list
-        | "pause" | "pointsonagrid" | "modifydinosetuptargetlevel"
-        | "getbestscoreformission" | "isplayereligibleformission" | "setattackcoordinator"
-        | "ispointinbox" | "setphysmaterialoverride" | "getmypointofinterestcompanionbehavior"
-        | "getmypointofinterestdata" | "setallbodiesphysicsblendweight" | "setbaselevel"
-        | "deferredspawnandfireprojectile_start" | "deferredspawnandfireprojectile_finish"
-        | "playslotanimation" | "ispawnacknowledged" | "serversearchfoliagebyresource"
-        | "getoverlappedharvestactors" | "getnonbpdinoancestorsfrombp"
-        | "setforcedisplaymissionareastructurenobuildzones" | "canremotelyfocusonremoteactorfortooltip"
-        | "serverrequestdinocharstats" | "allowedtobepurchased" | "setplaybackposition"
-        | "getmissiontagformission" | "makegrappletether" | "getcurrentdinoname"
-        | "drawdebugavoidancearea" | "clampstats" | "getbufftogiveownerwhenequipped"
-        | "getfallacceleration" | "getsaddleactorcomponents" | "istimesince_utc"
-        | "getinterpolatedrotation_nonflattened" | "getallcurrentgrapplers" | "setcraftingenabled"
-        | "getnearestfreespot" | "createbabydino" | "clientnotifytameddino"
-        | "bpgetaimeduseactor" | "blueprintsuggestprojectilevelocity" | "bprtransforminverse"
-        | "pickupstructureanddependinglinkedstructures" | "startrepair" | "serverremoveitemskin"
-        | "isbonehiddenbyname" | "getscreenframeperfscalar" | "getinputmousedelta"
-        | "removetickprerequisitecomponent" | "setitemstatinfo" | "dinomountonme"
-        | "montage_getcurrentsection" | "isgameworld" | "gethitbonenamefromdamageevent"
-        | "getweapontemplateharvestdamagetype" | "getfirstbonewithchildren"
-        | "formdynamicfuelreqstring" | "isfirstlocalplayerorlivinglocalplayer"
-        | "getuiscenefromclass" | "createitemfromnetinfo" | "bpremoteinventoryallowadditem"
-        | "allowequipitem" | "bprename" | "canteleport" | "sp_issuitablepulltarget"
-        | "sp_getaccessibleinventoriesinrange" | "pickupstructure" | "setaudiolisteneroverride"
-        | "setisreplicated" | "islowmemorymode" | "refreshphysicsvolume"
-        | "trytoforceuploadcharacter" | "applybodycolors" | "nativesimulatehair"
-        | "getgpscoords" | "getcableparticle" | "getfirelocationanddirection"
-        | "gettrajectorytarget" | "getattachendoverridecomponent" | "getprojectiletype"
-        | "addinstanceworldspace" | "setdirectionalinscatteringstartdistance"
-        | "setdirectionalinscatteringexponent" | "setdirectionalinscatteringcolor"
-        | "setbrightness" | "createnameddynamicmaterialinstance" | "incrementiklegmute"
-        | "decrementiklegmute" | "missionai_isatpathdestination" | "ispointinsideavoidancearea"
-        | "getwiegthedattack" | "isreversing" | "ontick" | "tickanimationstate"
-        | "onbegin" | "shouldattackofplayedanimationstopmovement" | "getcurrentaimoffsetsrotation"
-        | "isallowedtotransfer" | "onuncryo" | "setwaterpressureacclimation"
-        | "getbuffsforbitmask" | "updatenextallowedmatingtime" | "updatebabycuddling"
-        | "serverforceshot" | "getspawnedforcontroller" | "meetrepairingrequirements"
-        | "canrepair" | "notifyclientsdurabilitychange" | "getlevelxp" | "getlevelmax"
-        | "lerpmodule"
-        // Wave 58: Final 17 missing native thunks across the entire ARK server list
-        | "pixelate" | "mergeobjectmaps" | "slopemodule" | "resize"
-        | "pointsamplefloatmapmodule" | "createobjectmap" | "erosion" | "selectmodule"
-        | "turbulencemodule" | "linearcurvemodule" | "deletetemporarymaps" | "floodfill"
-        | "spread" | "convertfloatmaptobytemap" | "createwater"
-        | "getlocationonlandscape" | "setvariant" => true
-        _ => false
-    }
-}
-
 /// @derived UPrimalCharacterStatusComponent::GetStatusNameString (0x580330)
 priv fn ark_status_name(idx: i32) -> str {
     match idx {
@@ -169,7 +26,8 @@ priv fn ark_status_name(idx: i32) -> str {
 }
 
 /// @derived UPrimalCharacterStatusComponent / APrimalDinoCharacter / UVictoryCore Wave-4 dispatch
-pub fn call_ark_ext4_thunk(
+/// @route ROUTE_ARK_EXT4
+pub fn route_ark_ext4(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -182,6 +40,7 @@ pub fn call_ark_ext4_thunk(
 }
 
 /// @derived UPrimalCharacterStatusComponent / APrimalDinoCharacter / UPrimalItem Wave-4 dispatch
+/// @route_sub ROUTE_ARK_EXT4
 priv fn call_ark_ext4_dino_status_item(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
@@ -533,6 +392,7 @@ priv fn call_ark_ext4_dino_status_item(
 }
 
 /// @derived UVictoryCore / UKismetMathLibrary / USceneComponent / UWidget Wave-4 dispatch
+/// @route_sub ROUTE_ARK_EXT4
 priv fn call_ark_ext4_world_math_ui(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
@@ -1322,10 +1182,6 @@ priv fn call_ark_ext4_world_math_ui(
             let v = match target { .Some(id) => host.held_num(id, "LastPointSampleValue"), .None => 0.0f32 }
             .Some(.Float(v))
         }
-        "deletetemporarymaps" | "createwater" => {
-            if target is .Some(id) { host.keep(id, "LastTerrainOpTime", .Double(host.world_time)) }
-            .None
-        }
         "getlocationonlandscape" => {
             let pt = arg_at(args, 0).as_vector()
             .Some(.Vector(pt))
@@ -1334,29 +1190,8 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "CurrentVariantIndex", .Int(arg_at(args, 0).as_i32())) }
             .None
         }
-        // @derived ShooterGameServer.pdb server state updates for profile, sky, structures, ships, flocks, UI & audio
-        "saveprofile" | "savesettings" | "saveplayerdata" => {
-            if target is .Some(id) { host.keep(id, "LastSaveTime", .Double(host.world_time)) }
-            .None
-        }
-        "animateinhlnasubtitleicon" | "displayglobalmainmenunotification" | "loadthegamemedia" => {
-            if target is .Some(id) { host.keep(id, "LastUINotifyTime", .Double(host.world_time)) }
-            .None
-        }
-        "serverrequestitems" => {
-            if target is .Some(id) { host.keep(id, "LastItemRequestTime", .Double(host.world_time)) }
-            .None
-        }
         "clearstructurelinks" => {
             if target is .Some(id) { host.keep(id, "LinkedStructures", .Array([])) }
-            .None
-        }
-        "updatecachedfuelinfo" | "cachefirstfoundshipfuel" => {
-            if target is .Some(id) { host.keep(id, "LastFuelCacheTime", .Double(host.world_time)) }
-            .None
-        }
-        "refreshstructureplacement" | "tickplacingstructure" | "updateladder" | "previewculledstructures" => {
-            if target is .Some(id) { host.keep(id, "LastPlacementRefreshTime", .Double(host.world_time)) }
             .None
         }
         "netresetclientreceivedstructuersplacedonfloors" => {
@@ -1365,10 +1200,6 @@ priv fn call_ark_ext4_world_math_ui(
         }
         "release" => {
             if target is .Some(id) { host.keep(id, "bSemaphoreLocked", .Bool(false)) }
-            .None
-        }
-        "loadskytextureindexarray" | "recapturesky" | "setfogovertimeindices" => {
-            if target is .Some(id) { host.keep(id, "LastSkyUpdateTime", .Double(host.world_time)) }
             .None
         }
         "stopmusic" | "setaudiolisteneroverride" => {
@@ -1387,10 +1218,6 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "bAbilityDataCached", .Bool(true)) }
             .None
         }
-        "spawnelementnodepostprocess" | "setviewtargetwithblend" | "bpsetlevelvisibility" | "forcelevelstreamingtoblock" => {
-            if target is .Some(id) { host.keep(id, "LastWorldOpTime", .Double(host.world_time)) }
-            .None
-        }
         "asyncunloadassetfrompath" => {
             if target is .Some(id) { host.keep(id, "LastUnloadedAsset", arg_at(args, 0)) }
             .None
@@ -1403,16 +1230,8 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "PaintingSource", arg_at(args, 0)) }
             .None
         }
-        "netspawndinoemitter" => {
-            if target is .Some(id) { host.keep(id, "LastEmitterTime", .Double(host.world_time)) }
-            .None
-        }
         "setchoosingrotation" => {
             if target is .Some(id) { host.keep(id, "bChoosingRotation", .Bool(arg_at(args, 0).as_bool())) }
-            .None
-        }
-        "forceupdate" | "bptickcomponent" | "refreshphysicsvolume" | "nativesimulatehair" => {
-            if target is .Some(id) { host.keep(id, "LastComponentUpdateTime", .Double(host.world_time)) }
             .None
         }
         "addworldbuff" => {
@@ -1431,16 +1250,8 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "bIsZoomedIn", .Bool(false)) }
             .None
         }
-        "refreshridersocket" | "refreshattachments" | "attachedtoothercharacterupdateworldlocation" => {
-            if target is .Some(id) { host.keep(id, "LastAttachRefreshTime", .Double(host.world_time)) }
-            .None
-        }
         "addtoslot" => {
             if target is .Some(id) { host.keep(id, "LastSlottedItem", arg_at(args, 0)) }
-            .None
-        }
-        "populate" | "setastemporary" | "addfallbackseed" | "delete" | "activaterandomrift" => {
-            if target is .Some(id) { host.keep(id, "LastLifecycleOpTime", .Double(host.world_time)) }
             .None
         }
         "montage_setnextsection" => {
@@ -1449,10 +1260,6 @@ priv fn call_ark_ext4_world_math_ui(
         }
         "setnetworkspatializationparent" => {
             if target is .Some(id) { host.keep(id, "NetworkSpatializationParent", arg_at(args, 0)) }
-            .None
-        }
-        "endanimationstate" | "ontick" | "tickanimationstate" | "onbegin" => {
-            if target is .Some(id) { host.keep(id, "LastAnimStateTime", .Double(host.world_time)) }
             .None
         }
 
@@ -1708,12 +1515,6 @@ priv fn call_ark_ext4_world_math_ui(
             let s = match target { .Some(id) => host.held(id, "FuelReqString").as_str_value(), .None => "" }
             .Some(.Str(move s))
         }
-        "pointsonagrid" | "serversearchfoliagebyresource" | "getoverlappedharvestactors"
-        | "getnonbpdinoancestorsfrombp" | "getsaddleactorcomponents" | "getallcurrentgrapplers"
-        | "sp_getaccessibleinventoriesinrange" | "getbuffsforbitmask" => {
-            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "CachedResults") { .Array(a) => a, _ => [] }, .None => [] }
-            .Some(.Array(move out))
-        }
         "getnearestfreespot" | "gettrajectorytarget" => {
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
             .Some(.Vector(loc))
@@ -1833,17 +1634,12 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Byte(picked))
         }
-        "getmypointofinterestcompanionbehavior" | "addinstanceworldspace" => {
-            let v = match target { .Some(id) => host.held(id, "LastIndexValue").as_i32(), .None => 0i32 }
-            .Some(.Int(v))
-        }
         // @derived ShooterGameServer.pdb UMeshComponent::CreateNamedDynamicMaterialInstance
         "createnameddynamicmaterialinstance" => {
             let mid = host.memory.spawn_object("MaterialInstanceDynamic", "MaterialInstanceDynamic")
             if arg_at(args, 0).as_object() is .Some(parent) {
                 host.keep(mid, "Parent", .Object(.Some(parent)))
             }
-            if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(mid))) }
             .Some(.Object(.Some(mid)))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::DeferredSpawnAndFireProjectile_Start (0x12e6280): (Origin, ShootDir, ProjectileClass, Owner, OutTransform, bNoCollisionFail)
@@ -1861,16 +1657,7 @@ priv fn call_ark_ext4_world_math_ui(
                 let r = (host.try_native(proj, "Conv_VectorToRotator", [.Vector(dir)]) ?? .Rotator(Rotator.zero())).as_rotator()
                 args[tf_idx] = .Transform(Transform { rotation: rotator_to_quat(r), translation: loc, scale3d: Vec3.one() })
             }
-            if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(proj))) }
             .Some(.Object(.Some(proj)))
-        }
-        "deferredspawnandfireprojectile_finish"
-        | "getbufftogiveownerwhenequipped" | "bpgetaimeduseactor" | "getweapontemplateharvestdamagetype"
-        | "getuiscenefromclass" | "createitemfromnetinfo" | "getcableparticle"
-        | "getattachendoverridecomponent" | "getprojectiletype"
-        | "getspawnedforcontroller" => {
-            let obj: Option<ObjectId> = match target { .Some(id) => host.held(id, "LastSpawnedObject").as_object(), .None => .None }
-            .Some(.Object(obj))
         }
         "getfirelocationanddirection" => {
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
@@ -1940,20 +1727,6 @@ priv fn call_ark_ext4_world_math_ui(
                     host.keep(hud, "bShowHUD", .Bool(!host.held_flag(hud, "bShowHUD")))
                 }
             }
-            .None
-        }
-        "pause" | "setattackcoordinator" | "setphysmaterialoverride"
-        | "setallbodiesphysicsblendweight" | "setforcedisplaymissionareastructurenobuildzones"
-        | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
-        | "clientnotifytameddino" | "pickupstructureanddependinglinkedstructures"
-        | "startrepair" | "serverremoveitemskin" | "removetickprerequisitecomponent"
-        | "setitemstatinfo" | "pickupstructure"
-        | "trytoforceuploadcharacter" | "applybodycolors"
-        | "setdirectionalinscatteringstartdistance" | "setdirectionalinscatteringexponent"
-        | "setdirectionalinscatteringcolor" | "setbrightness" | "incrementiklegmute"
-        | "decrementiklegmute" | "onuncryo" | "updatenextallowedmatingtime"
-        | "updatebabycuddling" | "serverforceshot" | "notifyclientsdurabilitychange" => {
-            if target is .Some(id) { host.keep(id, "LastOpTime", .Double(host.world_time)) }
             .None
         }
 

@@ -18,14 +18,6 @@ priv fn handed_on(lower: str) -> Option<str> {
     }
 }
 
-fn has_modular_part(lower: str) -> bool {
-    match lower {
-        "bponmissionserversetup" | "setupmissionmodules" | "onthrottledservertick" | "bponmissiondeactivated" | "runmissionmodule" | "runsubmodulesatstart" | "runsubmodulesoncomplete" | "setouter"
-        | "onouterdestroyed" | "triggerhandlemissionmodulebegin" | "getmodulerequirementstitle" | "getmodulerequirementsmessage" | "generatephaserequirements" | "getperplayerworldindicators" | "spawnactorformissionmodule" => true
-        _ => handed_on(lower).is_some()
-    }
-}
-
 /// Asks a mission or a piece of one: its class's script, else what the game itself does for that. With what came back in the parameters.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent over a BlueprintNativeEvent
 fn ArkNativeHost.ask_mission(mut host: ArkNativeHost, of: ObjectId, event: str, move args: Vec<Value>) -> Option<Value> {
@@ -40,6 +32,7 @@ fn ArkNativeHost.ask_mission_whole(mut host: ArkNativeHost, of: ObjectId, event:
 }
 
 /// What the game itself does where a mission of pieces, or a piece, has no script for it, or its script asks for that.
+/// @route ROUTE_MODULAR
 fn ArkNativeHost.modular_part(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if host.is_a(id, "NewMissionModuleBase") { return host.piece_part(id, lower, args) }
     if !host.is_a(id, "MissionType_ModularMissionBase") { return .None }
@@ -146,6 +139,7 @@ priv fn ArkNativeHost.still_alive(host: ArkNativeHost, mission: ObjectId, list: 
     n
 }
 
+/// @route_sub ROUTE_MODULAR
 priv fn ArkNativeHost.piece_part(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let answer: Option<Value> = match lower {
         // @derived ShooterGameServer.pdb UNewMissionModuleBase::SetOuter_Implementation MyOuter

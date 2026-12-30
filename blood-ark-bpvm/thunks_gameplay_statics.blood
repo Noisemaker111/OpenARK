@@ -3,27 +3,25 @@
 /// 1:1 port of `games/evolved/ark-bp-thunks/src/gameplay_statics.rs` (48 thunks).
 namespace blood_ark_bpvm
 
-pub fn has_gameplay_statics_thunk(lower_name: str) -> bool {
-    match lower_name {
-        "breakhitresult" | "makehitresult"
-        | "getworlddeltaseconds" | "getrealtimeseconds" | "gettimeseconds"
-        | "getglobaltimedilation" | "setglobaltimedilation"
-        | "isgamepaused" | "setgamepaused"
-        | "getgamemode" | "getgamestate" | "getgameinstance"
-        | "getplayercontroller" | "getplayercharacter" | "getplayerpawn" | "getplayercameramanager"
-        | "beginspawningactorfromclass" | "begindeferredactorspawnfromclass"
-        | "finishspawningactor" | "spawnactor"
-        | "getallactorsofclass" | "getallactorswithtag" | "getallactorswithinterface"
-        | "applydamage" | "applypointdamage" | "applyradialdamage" | "applyradialdamageignoredamageactors" | "applyradialdamagewithfalloff"
-        | "spawnemitteratlocation" | "spawnemitterattached"
-        | "playsoundatlocation" | "playsoundattached" | "spawnsoundatlocation"
-        | "spawnsoundattached" | "playsound2d" | "spawndecalatlocation" | "spawndecalattached"
-        | "getcurrentlevelname" | "getsurfacetype" | "suggestprojectilevelocity"
-        | "projectworldtoscreen" | "deprojectscreentoworld" | "getaccuraterealtime"
-        | "getplatformname" | "doesgameexist" | "loadgamefromslot" | "savegametoslot"
-        | "createsavegameobject" | "doessavegameexist" => true
-        _ => false
+/// @derived ShooterGameServer.pdb UGameplayStatics::GetPlayerCharacter
+/// @thunk UGameplayStatics::GetPlayerCharacter
+pub fn thunk_gameplay_statics_get_player_character(
+    mut host: ArkNativeHost,
+    _target: Option<ObjectId>,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let raw_idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
+    let idx = if raw_idx < 0i32 { 0u64 } else { raw_idx.to_u64() }
+    let pcs = host.find_actors_by_class("PlayerController")
+    let from_pc: Option<ObjectId> = if idx < pcs.len() { host.get_controlled_pawn(pcs[idx]) } else { .None }
+    let pawn: Option<ObjectId> = match from_pc {
+        .Some(p) => .Some(p)
+        .None => {
+            let chars = host.find_actors_by_class("ShooterCharacter")
+            if idx < chars.len() { .Some(chars[idx]) } else { .None }
+        }
     }
+    .Some(.Some(.Object(pawn)))
 }
 
 /// Builds a UE 4.5 `FHitResult` struct `Value` from a `PhysicsHitResult`.
@@ -97,7 +95,8 @@ priv fn obj_in_vec(list: Vec<ObjectId>, id: ObjectId) -> bool {
     false
 }
 
-pub fn call_gameplay_statics_thunk(
+/// @route ROUTE_GAMEPLAY_STATICS
+pub fn route_gameplay_statics(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -201,7 +200,7 @@ pub fn call_gameplay_statics_thunk(
             let found: Option<ObjectId> = if idx < pcs.len() { .Some(pcs[idx]) } else { .None }
             .Some(.Object(found))
         }
-        "getplayercharacter" | "getplayerpawn" => {
+        "getplayerpawn" => {
             let raw_idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
             let idx = if raw_idx < 0i32 { 0u64 } else { raw_idx.to_u64() }
             let pcs = host.find_actors_by_class("PlayerController")

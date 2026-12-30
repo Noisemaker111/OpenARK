@@ -2,13 +2,6 @@
 /// them in a form of its own (`ArkNativeHost.statuses`), and answers from that.
 namespace blood_ark_bpvm
 
-fn has_stat_answer(lower: str) -> bool {
-    match lower {
-        "gethealth" | "getmaxhealth" | "gethealthpercentage" | "getbasestatusvalue" | "bpgetmaxstatusvalue" | "modifycurrentstatusvalue" => true
-        _ => false
-    }
-}
-
 /// One of the twelve numbers in a list of a part, or nothing when it has no such list.
 priv fn ArkNativeHost.stat_of(host: ArkNativeHost, part: ObjectId, list: str, stat: i32) -> Option<f32> {
     if stat < 0i32 || stat > 11i32 { return .None }
@@ -26,7 +19,8 @@ priv fn ArkNativeHost.in_status_state(host: ArkNativeHost, part: ObjectId, idx: 
     idx.to_u64() < states.len() && states[idx.to_u64()].as_i32() != 0i32
 }
 
-fn call_stat_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+/// @route ROUTE_STAT
+fn route_stat(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     if !host.lists_nobody { return .None }
     let .Some(id) = target else { return .None }
     let own = host.held(id, "MyCharacterStatusComponent").as_object()

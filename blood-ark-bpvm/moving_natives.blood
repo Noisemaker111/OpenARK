@@ -31,9 +31,9 @@ fn ArkNativeHost.speed_by_nature(mut host: ArkNativeHost, who: ObjectId) -> f32 
         let age = host.held_num(who, "BabyAge")
         speed = speed * ((1.0f32 - age) * host.held_num(who, "BabySpeedMultiplier") + age)
     }
-    let runs = call_primal_thunk(mut host, .Some(who), "isrunning", mut [])
+    let runs = route_primal(mut host, .Some(who), "isrunning", mut [])
     if runs is .Some(.Some(.Bool(true))) && host.held_flag(who, "bUsesRunningAnimation") && (mode == WALKS || !host.held_flag(who, "bOnlyHasRunningAnimationWhenWalking")) {
-        if call_ark_ext_thunk(mut host, .Some(who), "getrunningspeedmodifier", mut [.Bool(true)]) is .Some(.Some(by)) { speed = speed * by.as_f32() }
+        if route_ark_ext(mut host, .Some(who), "getrunningspeedmodifier", mut [.Bool(true)]) is .Some(.Some(by)) { speed = speed * by.as_f32() }
     }
     speed
 }

@@ -862,18 +862,10 @@ pub fn ArkNativeHost.resolve_function(
         }
     }
     if start_cls is .Some(sc) {
-        let cur = ascii_lower(sc)
-        let hops: u64 = 0
-        while hops < 16 {
-            hops += 1
-            match native_super_class(cur) {
-                .Some(parent) => {
-                    if host.memory.resolve_function(.None, .Some(parent.clone()), func_name) is .Some(ft) {
-                        return .Some(ft)
-                    }
-                    cur = move parent
-                }
-                .None => break
+        let supers = walk_native_super_chain(sc, 16u64)
+        for i in 0..supers.len() {
+            if host.memory.resolve_function(.None, .Some(supers[i].clone()), func_name) is .Some(ft) {
+                return .Some(ft)
             }
         }
     }
@@ -883,10 +875,6 @@ pub fn ArkNativeHost.resolve_function(
             .None => .None
         }
         return .Some(.Native { class_hint: move eff_cls, func_name: func_name.clone() })
-    }
-    // An event of ARK's own that no Blueprint here has: calling it does nothing.
-    if host.thunks_enabled && unanswered_event(ascii_lower(func_name)).is_some() {
-        return .Some(.Native { class_hint: match class_hint { .Some(c) => .Some(c.clone()), .None => .None }, func_name: func_name.clone() })
     }
     .None
 }
@@ -947,42 +935,8 @@ pub fn ArkNativeHost.is_valid_object(host: ArkNativeHost, id: ObjectId) -> bool 
 }
 
 pub fn ArkNativeHost.class_is_child_of(host: ArkNativeHost, class_name: str, parent_class: str) -> bool {
-    if host.memory.class_is_child_of(class_name, parent_class) {
-        return true
-    }
-    let target_parent = ascii_lower(parent_class)
-    let cur = ascii_lower(class_name)
-    for _ in 0..64 {
-        if cur == target_parent {
-            return true
-        }
-        let next_from_mem: Option<str> = if host.memory.classes.get_view(cur) is .Some(def) {
-            match def.super_class {
-                .Some(s) => {
-                    let low_s = ascii_lower(s.clone())
-                    .Some(move low_s)
-                }
-                .None => .None
-            }
-        } else { .None }
-        if next_from_mem is .Some(sup) {
-            cur = move sup
-            continue
-        }
-        if native_super_class(cur) is .Some(nat) {
-            cur = move nat
-            continue
-        }
-        if cur.ends_with("_c") && cur.len() > 2 {
-            let stripped: view str = cur[0..cur.len() - 2]
-            if native_super_class(stripped) is .Some(nat) {
-                cur = move nat
-                continue
-            }
-        }
-        break
-    }
-    false
+    host.memory.class_is_child_of(class_name, parent_class)
+        || hierarchy_is_child_of(host.memory.classes, class_name, parent_class)
 }
 
 pub fn ArkNativeHost.is_a(host: ArkNativeHost, obj: ObjectId, class_name: str) -> bool {
@@ -1981,57 +1935,20 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     if eq_ignore_ascii_case(short, "PrimalGameData") {
         return .Some(host.singleton_game_data)
     }
-    let low_short = ascii_lower(short)
-    let cls = if low_short.starts_with("default__") && short.len() > 9 {
-        let tail: view str = short[9..short.len()]
-        tail.to_owned()
-    } else {
-        short.clone()
-    }
-    let id = host.memory.spawn_object(short, cls)
-    host.memory.named_objects.insert(ascii_lower(path), id)
-    if low_short.starts_with("default__") { ensure_cdo_subobjects(mut host, id, short) }
-    if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
-    .Some(id)
+    .None
 }
 
 /// Returns true if `func_name` is implemented by `ark-bp-thunks` (in addition to core Kismet builtins).
 pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
     let lower = ascii_lower(func_name)
-    has_buff_thunk(lower)
-        || has_body_thunk(lower)
-        || has_script_tool(lower)
-        || has_shot_native(lower)
-        || has_octree_native(lower)
-        || has_animation_native(lower)
-        || has_weapon_native(lower)
-        || has_reached_native(lower)
-        || has_structure_thunk(lower)
-        || has_dino_ai_thunk(lower)
-        || only_on_a_screen(lower)
+    has_canonical_native(lower)
         || is_plain_native(lower)
-        || has_engine_answer(lower)
-        || has_thing_answer(lower)
-        || has_stat_answer(lower)
-        || has_player_answer(lower)
-        || has_gear_answer(lower)
-        || has_round_answer(lower)
-        || has_growth_answer(lower)
-        || has_decision_answer(lower)
-        || has_movement_answer(lower)
-        || has_gadget_answer(lower)
         || has_math_ext_thunk(lower)
-        || has_gameplay_statics_thunk(lower)
-        || has_world_ops_thunk(lower)
-        || has_actor_thunk(lower)
-        || has_primal_thunk(lower)
-        || has_inventory_thunk(lower)
-        || has_ark_ext_thunk(lower)
 }
 
 /// Returns true if `func_name` is implemented by either core Kismet builtins OR `ark-bp-thunks`.
 pub fn is_supported_thunk(class_hint: Option<str>, func_name: str) -> bool {
-    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name) || unanswered_event(ascii_lower(func_name)).is_some()
+    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name)
 }
 
 /// Dispatches a native thunk through `ArkNativeHost`:
@@ -2085,43 +2002,8 @@ priv fn ArkNativeHost.dispatch_native_in(
         }
         fail .FunctionNotFound { target, name: func_name.clone() }
     }
-    if has_gear_answer(lower) {
-        if call_gear_answer(mut host, target, lower, args) is .Some(res) { return (res, family) }
-    }
-    if has_growth_answer(lower) {
-        if call_growth_answer(mut host, target, lower, args) is .Some(res) { return (res, family) }
-    }
-    if has_decision_answer(lower) {
-        if call_decision_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
-    }
-    if has_round_answer(lower) {
-        if call_round_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
-    }
-    if has_stat_answer(lower) {
-        if call_stat_answer(mut host, target, lower, args) is .Some(res) { return (res, family) }
-    }
-    if has_player_answer(lower) {
-        if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
-    }
-    // One that does no more than read a field or give a constant is ARK's own, read from its code.
-    let plain = (family == ANSWERED_NOWHERE || family == PLAIN) && is_plain_native(lower)
-    if plain && target is .Some(whose) {
-        if call_plain_native(mut host, whose, lower, args) is .Some(res) { return (res, PLAIN) }
-    }
-    if has_movement_answer(lower) {
-        if call_movement_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
-    }
-    if has_gadget_answer(lower) {
-        if call_gadget_answer(mut host, target, lower, args) is .Some(res) { return (res, family) }
-    }
-    if has_thing_answer(lower) {
-        if call_thing_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
-    }
-    if family != ANSWERED_NOWHERE && family != PLAIN {
-        if host.ask_family(family, target, func_name, lower, mut args) is .Some(res) { return (res, family) }
-    }
-    for f in 0u8..ANSWERED_NOWHERE {
-        if host.ask_family(f, target, func_name, lower, mut args) is .Some(res) { return (res, if plain { PLAIN } else { f }) }
+    if dispatch_canonical_native(mut host, target, class_hint, func_name, lower, mut args) is .Some(res) {
+        return (res, family)
     }
 
     let eff_hint: Option<str> = match class_hint {
@@ -2135,38 +2017,4 @@ priv fn ArkNativeHost.dispatch_native_in(
     fail .FunctionNotFound { target, name: func_name.clone() }
 }
 
-/// The families of engine functions a call is looked for in, in this order.
-const PLAIN: u8 = 18u8
 const ANSWERED_NOWHERE: u8 = 22u8
-
-priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    match family {
-        // `IsValid` says no to an actor about to go, though it can still be read this frame.
-        0u8 => {
-            if lower != "isvalid" { return .None }
-            let ok = if args.is_empty() { false } else { match args[0].as_object() { .Some(id) => host.is_valid_object(id), .None => false } }
-            .Some(.Some(.Bool(ok)))
-        }
-        1u8 => call_buff_thunk(mut host, target, lower, mut args)
-        2u8 => if has_builtin_native(func_name) { dispatch_builtin_native(mut host.memory, func_name, mut args) } else { .None }
-        3u8 => call_math_ext_thunk(mut host, target, lower, mut args)
-        4u8 => call_gameplay_statics_thunk(mut host, target, lower, mut args)
-        5u8 => call_world_ops_thunk(mut host, target, lower, mut args)
-        6u8 => call_actor_thunk(mut host, target, lower, mut args)
-        7u8 => call_primal_thunk(mut host, target, lower, mut args)
-        8u8 => call_inventory_thunk(mut host, target, lower, mut args)
-        9u8 => call_ark_ext_thunk(mut host, target, lower, mut args)
-        11u8 => call_body_thunk(mut host, target, lower, mut args)
-        12u8 => call_script_tool(mut host, target, lower, mut args)
-        13u8 => call_shot_native(mut host, target, lower, mut args)
-        14u8 => call_octree_native(mut host, lower, args)
-        15u8 => call_weapon_native(mut host, target, lower, mut args)
-        16u8 => call_structure_thunk(mut host, target, lower, args)
-        19u8 => call_dino_ai_thunk(mut host, target, lower, args)
-        17u8 => call_engine_answer(mut host, target, lower, mut args)
-        21u8 => call_animation_native(mut host, target, lower, mut args)
-        20u8 => call_reached_native(mut host, target, lower, mut args)
-        10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
-        _ => .None
-    }
-}

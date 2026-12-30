@@ -32,7 +32,7 @@ priv fn ArkNativeHost.looks_at(mut host: ArkNativeHost, who: ObjectId, target: O
     let goal = host.get_actor_location(target)
     if host.raise_if(who, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", [.Vector(goal)]) is .Some(v) { goal = v.as_vector() }
     let socket: Value = host.raise_if(who, "bUseBPGetLookOffsetSocketName", "BPGetLookOffsetSocketName", [.Object(.None)]) ?? .Name("LookOffsetSocket")
-    let from = match call_actor_thunk(mut host, host.object_prop(who, "Mesh"), "getsocketlocation", mut [socket]) { .Some(.Some(v)) => v.as_vector(), _ => host.get_actor_location(who) }
+    let from = match route_actor(mut host, host.object_prop(who, "Mesh"), "getsocketlocation", mut [socket]) { .Some(.Some(v)) => v.as_vector(), _ => host.get_actor_location(who) }
     turn_between(facing, vec_to_rotator(Vec3.new(goal.x - from.x, goal.y - from.y, goal.z - from.z)))
 }
 

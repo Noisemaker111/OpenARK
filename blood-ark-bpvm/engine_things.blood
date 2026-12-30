@@ -2,22 +2,6 @@
 /// asked before every older answer.
 namespace blood_ark_bpvm
 
-fn has_thing_answer(lower: str) -> bool {
-    match lower {
-        "iswalking" | "isprimalcharwalking" | "getprimalcharmovementmode" | "getmaxspeed" | "getremainingtime" | "getcollisionprofilename" | "setcollisionobjecttype"
-        | "getweaponmesh" | "getdinoplatformcollisionignoreactors" | "getrunningspeedmodifier" | "makehitresult" | "clientsendnetexeccommandtoserver"
-        | "bpgetattackofplayedanimation" | "raceplayerdata_gettargetcheckpoint" | "isrotatorinfiniteornan" | "isinfiniteornan" | "rotatorfromaxisandangle"
-        | "setaccessoryenabled" | "toggleaccessory" | "setwalkablefloorangle" | "getcanmutatestat" | "setenvironmentindex" | "isfirstpersonmeshvisible"
-        | "getbeamweaponcomponents" | "addtoactorlist" | "getclosestactorarray" | "setcurrentattackindex" | "setignoremoveinput" | "multicastpropertytoplayer"
-        | "createdynamicmaterials" | "setupdynamicmeshmaterials" | "updatedhealth" | "stopmovement" | "stopmissionmusic" | "startfiring" | "startcharging" | "startchargingbeams"
-        | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
-        | "getobjectname" | "getdisplayname" | "conv_objecttostring" | "buildstring_object" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
-        | "verifypincode" | "flattendirectionvectorinlocalspace" | "getinterpolatedrotation"
-        | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_seldom_answer(lower) || has_path_answer(lower) || has_list_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
-    }
-}
-
 /// The part that moves a body, when it is one's own or itself one.
 fn ArkNativeHost.mover_of(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> {
     if host.is_a(id, "MovementComponent") { .Some(id) } else { host.held(id, "CharacterMovement").as_object() }
@@ -92,7 +76,7 @@ priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attac
         return false
     }
     let may: Vec<Value> = [.Int(attack)]
-    let can = match call_ark_ext_thunk(mut host, .Some(who), "canattack", mut may) { .Some(.Some(v)) => v.as_bool(), _ => false }
+    let can = match route_ark_ext(mut host, .Some(who), "canattack", mut may) { .Some(.Some(v)) => v.as_bool(), _ => false }
     if !can { return false }
     if host.raise_if(who, "bUseBPShouldCancelDoAttack", "BPShouldCancelDoAttack", [.Int(attack)]) is .Some(v) { if v.as_bool() { return true } }
     if sets { host.keep(who, "CurrentAttackIndex", .Byte(attack.to_u8())) }
@@ -126,8 +110,8 @@ fn ArkNativeHost.set_flight(mut host: ArkNativeHost, who: ObjectId, fly: bool) {
     host.movement.insert(who.id, mv)
 }
 
-fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_thing_answer(lower) { return .None }
+/// @route ROUTE_THING
+fn route_thing(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execIsRotatorInfiniteOrNaN
@@ -211,35 +195,14 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             .None
         }
         _ => {
-            if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
-            if has_seldom_answer(lower) { return host.seldom_answer(target ?? ObjectId { id: 0u64 }, lower, mut args) }
-            // On nothing a call is never made.
             let .Some(id) = target else { return .None }
-            if has_path_answer(lower) {
-                let said = host.path_answer(id, lower, mut args)
-                if said is .Some(v) { return .Some(v) }
-            }
-            if has_list_answer(lower) {
-                let said = host.list_answer(id, lower, mut args)
-                if said is .Some(v) { return .Some(v) }
-            }
-            if has_carry_answer(lower) {
-                let said = host.carry_answer(id, lower, mut args)
-                if said is .Some(v) { return .Some(v) }
-            }
-            if has_deed_answer(lower) {
-                let said = host.deed_answer(id, lower, mut args)
-                if said is .Some(v) { return .Some(v) }
-            }
-            if has_measure_answer(lower) { return host.measure_answer(id, lower, mut args) }
-            if has_body_answer(lower) { return host.body_answer(id, lower, mut args) }
-            if has_mission_answer(lower) { return host.mission_answer(id, lower, mut args) }
             return host.thing_answer(id, lower, mut args)
         }
     }
     .Some(answer)
 }
 
+/// @route_sub ROUTE_THING
 priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {

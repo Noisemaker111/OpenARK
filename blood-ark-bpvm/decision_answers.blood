@@ -2,40 +2,36 @@
 /// inventory this is, how strong a blow is and how fast a value comes back. Each asks what ARK asks, in ARK's order.
 namespace blood_ark_bpvm
 
-fn has_decision_answer(lower: str) -> bool {
-    match lower {
-        "isowningclient" | "allowedtofire" | "playweaponanimation" | "canmeleeattack" | "endfxdelay" | "updatetpvbowanimation" | "isbroken" | "usesdurability"
-        | "isatmaxinventoryitems" | "allowaddinventoryitem" | "allowaddinventoryitem_anyquantity" | "allowaddinventoryitem_onlyaddall"
-        | "allowaddinventoryitem_maxquantity" | "getequippedarmorrating" | "islocal" | "islocaltoplayer" | "bpgetitemoftemplate" | "getprimalcharacter"
-        | "getmeleedamagemodifier" | "getstatusvaluerecoveryrate" | "isinstatusstate" | "timesincegivenattackpriority" => true
-        _ => false
-    }
-}
-
 /// Asks an engine function of `kind` by name; what nobody answers is nothing.
 priv fn ArkNativeHost.engine_ask(mut host: ArkNativeHost, on: ObjectId, kind: str, name: str, move args: Vec<Value>) -> Value {
     let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(on), .Some(kind.clone()), name, mut args)?) } catch { e => .Err(e) }
     if said is .Ok(.Some(v)) { v } else { .None }
 }
 
-fn call_decision_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+/// @derived ShooterGame.pdb APrimalBotAIController::TimeSinceGivenAttackPriority LastTimeGivenAttackPriority
+/// @thunk APrimalBotAIController::TimeSinceGivenAttackPriority
+pub fn thunk_time_since_given_attack_priority(mut host: ArkNativeHost, target: Option<ObjectId>, mut _args: Vec<Value>) -> Option<Option<Value>> {
+    let id = target ?? return .None
+    if !host.is_a(id, "PrimalBotAIController") { return .None }
+    let world = host.engine_ask(id, "Actor", "GetWorld", [])
+    let since: Vec<Value> = [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))]
+    .Some(host.call_native(.None, .Some("VictoryCore"), "TimeSince_Network", mut since) catch { _ => return .None })
+}
+
+/// @route ROUTE_DECISION
+fn route_decision(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let id = target ?? return .None
     if host.is_a(id, "PrimalCharacterStatusComponent") { return host.status_decision(id, lower, args) }
     if host.is_a(id, "ShooterWeapon") { return host.weapon_decision(id, lower, args) }
     if host.is_a(id, "PrimalInventoryComponent") { return host.bag_decision(id, lower, mut args) }
     if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_decision(id, lower) }
-    // @derived ShooterGame.pdb APrimalBotAIController::TimeSinceGivenAttackPriority LastTimeGivenAttackPriority
-    if lower == "timesincegivenattackpriority" && host.is_a(id, "PrimalBotAIController") {
-        let world = host.engine_ask(id, "Actor", "GetWorld", [])
-        let since: Vec<Value> = [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))]
-        return .Some(host.call_native(.None, .Some("VictoryCore"), "TimeSince_Network", mut since) catch { _ => return .None })
-    }
     .None
 }
 
 /// @derived ShooterGame.pdb AShooterWeapon::IsOwningClient, AllowedToFire, PlayWeaponAnimation, CanMeleeAttack
 /// @derived ShooterGame.pdb AShooterWeapon_FlameThrower::EndFXDelay, APrimalWeaponBow::UpdateTPVBowAnimation
 /// @runs AShooterWeapon::BPCanMeleeAttack
+/// @route_sub ROUTE_DECISION
 priv fn ArkNativeHost.weapon_decision(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let answer: Option<Value> = match lower {
         "isowningclient" => {
@@ -91,6 +87,7 @@ priv fn ArkNativeHost.weapon_decision(mut host: ArkNativeHost, id: ObjectId, low
 }
 
 /// @derived ShooterGame.pdb UPrimalItem::IsBroken, UsesDurability
+/// @route_sub ROUTE_DECISION
 priv fn ArkNativeHost.item_decision(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
     let answer: bool = match lower {
         "usesdurability" => {
@@ -106,6 +103,7 @@ priv fn ArkNativeHost.item_decision(mut host: ArkNativeHost, id: ObjectId, lower
 /// @derived ShooterGame.pdb UPrimalInventoryComponent::IsAtMaxInventoryItems, AllowAddInventoryItem, AllowAddInventoryItem_AnyQuantity, AllowAddInventoryItem_OnlyAddAll
 /// @derived ShooterGame.pdb UPrimalInventoryComponent::AllowAddInventoryItem_MaxQuantity, GetEquippedArmorRating, IsLocal, IsLocalToPlayer, BPGetItemOfTemplate
 /// @runs UPrimalItem::BPCanAddToInventory
+/// @route_sub ROUTE_DECISION
 priv fn ArkNativeHost.bag_decision(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let answer: Value = match lower {
@@ -203,6 +201,7 @@ priv fn ArkNativeHost.allow_add(mut host: ArkNativeHost, id: ObjectId, mut args:
 }
 
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetPrimalCharacter, IsInStatusState, GetMeleeDamageModifier, GetStatusValueRecoveryRate
+/// @route_sub ROUTE_DECISION
 priv fn ArkNativeHost.status_decision(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let answer: Value = match lower {
         "getprimalcharacter" => if host.held_flag(id, "bHasCachedOwner") { .Object(host.held(id, "CachedOwner").as_object()) } else { host.engine_ask(id, "ActorComponent", "GetOwner", []) }

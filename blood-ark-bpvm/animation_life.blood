@@ -585,24 +585,20 @@ priv fn ArkNativeHost.jump_to_part(mut host: ArkNativeHost, anim: ObjectId, name
     }
 }
 
-fn has_animation_native(lower: str) -> bool {
-    match lower {
-        "playanimex" | "playanimmontage" | "stopanimex" | "stopanimmontage" | "ismontageplaying" | "getcurrentmontage" | "montage_play" | "montage_play_withblending" | "montage_stop"
-        | "montage_isplaying" | "montage_isactive" | "montage_jumptosection" | "montage_jumptosectionsend" | "montage_setplayrate" | "getsimplemontageduration" => true
-        _ => false
-    }
+/// @derived ShooterGameServer.pdb UVictoryCore::GetSimpleMontageDuration
+/// @thunk UVictoryCore::GetSimpleMontageDuration
+pub fn thunk_get_simple_montage_duration(mut host: ArkNativeHost, _target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0).as_object()
+    let lasts = -1.0f32
+    if first is .Some(m) { let parts = host.montage_parts(m); if !parts.is_empty() { lasts = (parts[0].ends - parts[0].starts) / (1.0f32 / arg_at(args, 1).as_f32()) } }
+    .Some(.Some(.Float(lasts)))
 }
 
 /// What a script asks of animations. `None` for a name that is not one of these.
-/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx, ACharacter::StopAnimMontage, ACharacter::GetCurrentMontage, UAnimInstance::Montage_Play, UAnimInstance::Montage_IsActive, UAnimInstance::Montage_SetPlayRate, UVictoryCore::GetSimpleMontageDuration
-fn call_animation_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_animation_native(lower) { return .None }
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx, ACharacter::StopAnimMontage, ACharacter::GetCurrentMontage, UAnimInstance::Montage_Play, UAnimInstance::Montage_IsActive, UAnimInstance::Montage_SetPlayRate
+/// @route ROUTE_ANIMATION
+fn route_animation(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0).as_object()
-    if lower == "getsimplemontageduration" {
-        let lasts = -1.0f32
-        if first is .Some(m) { let parts = host.montage_parts(m); if !parts.is_empty() { lasts = (parts[0].ends - parts[0].starts) / (1.0f32 / arg_at(args, 1).as_f32()) } }
-        return .Some(.Some(.Float(lasts)))
-    }
     let .Some(on) = target else { return .Some(match lower {
         "playanimex" | "playanimmontage" | "montage_play" | "montage_play_withblending" => .Some(.Float(0.0f32))
         "ismontageplaying" | "montage_isplaying" | "montage_isactive" => .Some(.Bool(false))

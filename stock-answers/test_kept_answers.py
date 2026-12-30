@@ -246,6 +246,74 @@ class KeptAnswersTest(unittest.TestCase):
         self.assertEqual([(r[0], r[1]) for r in ka.rows(out_server)], [(dodo_pkg, "ReceiveBeginPlay")])
         self.assertEqual([(r[0], r[1]) for r in ka.rows(out_client)], [(dodo_pkg, "OnRep_HatColor")])
 
+    def test_failed_or_empty_ask_drops_stale_shelf_and_verdicts(self):
+        files = ka.Files(self.manifest, self.mods)
+        dodo_pkg = "/Game/PrimalEarth/Dinos/Dodo_BP"
+        anim_pkg = "/Game/PrimalEarth/Dinos/Dodo_AnimBP"
+        dodo_chain = f"{dodo_pkg}|/Game/PrimalEarth/Dinos/Dino_Base"
+        dodo_key = files.key(dodo_chain.split("|"))
+        anim_key = files.key([anim_pkg])
+        shelf_num = files.shelf(dodo_pkg)
+
+        (self.dir / "list.tsv").write_text(
+            f"{dodo_pkg}\tReceiveBeginPlay\n{dodo_pkg}\tLayEgg\n{anim_pkg}\t*\n",
+            encoding="utf-8",
+        )
+        # Re-ask LayEgg and whole Dodo_AnimBP, but provide NO part-*.gz (simulating failed/empty ask).
+        (self.dir / "ask.tsv").write_text(
+            f"0\t{dodo_pkg}\tLayEgg\n1\t{anim_pkg}\t*\n",
+            encoding="utf-8",
+        )
+        (self.dir / "last.tsv").write_text(
+            f"{dodo_pkg}\tReceiveBeginPlay\texact\t10\t10\t2\t\t\n"
+            f"{dodo_pkg}\tLayEgg\texact\t10\t10\t2\t\t\n"
+            f"{anim_pkg}\tBlueprintUpdateAnimation\texact\t5\t5\t1\t\t\n",
+            encoding="utf-8",
+        )
+        (self.dir / "index.tsv").write_text(
+            f"{dodo_pkg}\tReceiveBeginPlay\t{dodo_chain}\t{dodo_key}\task1\n"
+            f"{dodo_pkg}\tLayEgg\t{dodo_chain}\t{dodo_key}\task1\n"
+            f"{anim_pkg}\t*\t{anim_pkg}\t{anim_key}\task1\n",
+            encoding="utf-8",
+        )
+        (self.dir / "reach.txt").write_text("ask\n", encoding="utf-8")
+
+        # touch must say "write" for a shelf with re-asked scripts even when no part-*.gz arrived.
+        touch_buf = io.StringIO()
+        with redirect_stdout(touch_buf):
+            ka.touch(shelf_num, self.dir)
+        self.assertEqual(touch_buf.getvalue().strip(), "write")
+
+        old_shelf = self.dir / "old.txt"
+        old_shelf.write_text(
+            f"package\t{dodo_pkg}\tAPrimalDinoCharacter\t{dodo_chain}\n"
+            "object\tself\tAPrimalDinoCharacter\t\n"
+            "script\tReceiveBeginPlay\n"
+            "run\tReceiveBeginPlay\t\t1\n"
+            "script\tLayEgg\n"
+            "run\tLayEgg\t\t1\n",
+            encoding="utf-8",
+        )
+        run_out = self.dir / "run.txt"
+        need_out = self.dir / "need.txt"
+        shelve_buf = io.StringIO()
+        with mock.patch.object(ka, "asker", return_value="ask2"), redirect_stdout(shelve_buf):
+            ka.shelve(shelf_num, self.dir, old_shelf, run_out, need_out, [])
+
+        # Shelve keeps non-reasked ReceiveBeginPlay, but drops stale LayEgg.
+        shelved = shelve_buf.getvalue()
+        self.assertEqual(shelved.count("script\tReceiveBeginPlay"), 1)
+        self.assertEqual(shelved.count("script\tLayEgg"), 0)
+        idx_rows = ka.rows(self.dir / f"index-{shelf_num}.tsv")
+        self.assertEqual([(r[0], r[1]) for r in idx_rows], [(dodo_pkg, "ReceiveBeginPlay")])
+
+        # Merge drops stale verdicts for re-asked LayEgg and whole Dodo_AnimBP when 0 fresh rows arrive.
+        empty_fresh = self.dir / "empty.tsv"
+        empty_fresh.write_text("", encoding="utf-8")
+        out_v = self.dir / "out.tsv"
+        ka.merge(self.dir, self.dir / "last.tsv", out_v, [str(empty_fresh)])
+        self.assertEqual([(r[0], r[1]) for r in ka.rows(out_v)], [(dodo_pkg, "ReceiveBeginPlay")])
+
 
 if __name__ == "__main__":
     unittest.main()

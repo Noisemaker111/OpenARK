@@ -11,46 +11,22 @@ pub struct AiFocus {
 /// `FAISystem::InvalidLocation`, every part the largest float.
 const NOWHERE: f32 = 340282346638528859811704183484516925440.0f32
 
-fn has_dino_ai_thunk(lower: str) -> bool {
-    match lower {
-        "getmovestatus" | "iscurrentattackstopsmovement" | "setcurrentattackindex" | "cleartamedlandtarget"
-        | "k2_setfocus" | "k2_setfocalpoint" | "getfocalpoint" | "updatemovefocus" | "clearblackboardvalueasvector" => true
-        _ => false
-    }
-}
-
 priv fn current_attack(host: ArkNativeHost, id: ObjectId) -> Option<Value> {
     let index = match host.memory.get_property(id, "CurrentAttackIndex") catch { _ => return .None } { .Byte(v) => v.to_u64(), _ => return .None }
     let attacks = host.memory.get_property(id, "AttackInfos") catch { _ => return .None }
     if attacks is .Array(items) && index != 255u64 && index < items.len() { .Some(items[index].clone()) } else { .None }
 }
 
-fn call_dino_ai_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+/// @route ROUTE_DINO_AI
+fn route_dino_ai(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let first = if args.is_empty() { Value.None } else { args[0].clone() }
     match lower {
-        // @derived ShooterGameServer.pdb AAIController::execGetMoveStatus: `EPathFollowingStatus`, Idle until a move is asked
-        "getmovestatus" => {
-            let at = match target { .Some(id) => host.memory.get_property(id, "MoveStatus") catch { _ => Value.None }, .None => Value.None }
-            .Some(.Some(if at is .Byte(v) { .Byte(v) } else { .Byte(0u8) }))
-        }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsCurrentAttackStopsMovement: never while falling
         "iscurrentattackstopsmovement" => {
             let id = target ?? return .Some(.Some(.Bool(false)))
             let mode = match host.movement.get_view(id.id) { .Some(m) => m.movement_mode, .None => MOVE_NONE }
             let stops = match current_attack(host, id) { .Some(a) => a.get_struct_field("bAttackStopsMovement").as_bool(), .None => false }
             .Some(.Some(.Bool(stops && mode != MOVE_FALLING)))
-        }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCurrentAttackIndex: only an attack it has
-        "setcurrentattackindex" => {
-            let id = target ?? return .Some(.None)
-            let index = first.as_i32()
-            let attacks = host.memory.get_property(id, "AttackInfos") catch { _ => return .Some(.None) }
-            if attacks is .Array(items) && index >= 0i32 && index.to_u64() < items.len() {
-                let at = index.to_u64().to_u8()
-                let _ = host.memory.try_set_property(id, "CurrentAttackIndex", .Byte(at))
-                if at != 255u8 { let _ = host.memory.try_set_property(id, "LastAttackIndex", .Byte(at)) }
-            }
-            .Some(.None)
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearTamedLandTarget
         "cleartamedlandtarget" => {

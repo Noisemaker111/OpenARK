@@ -99,12 +99,9 @@ pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, 
     left = left * blow.after
     if left == 0.0f32 { return 0.0f32 }
     for i in 0..on.len() { left = left * host.held_num(on[i], "ReceiveDamageMultiplier") }
-    let asked = left
     let origin = if blow.blast { hit.with_struct_field("Location", .Vector(blow.from)) } else { hit }
     if host.raise_if(victim, "bUseBPAdjustDamage", "BPAdjustDamage", [.Float(left), blow.event_value(damage), blow.controller(host), .Object(blow.causer), .Bool(blow.is_point()), origin]) is .Some(v) {
         left = v.as_f32()
-        // A Mek's script cannot take all of a blow away.
-        if left == 0.0f32 && host.held(victim, "CustomTag").as_str_value() == "Mek" { left = asked }
     }
     left
 }

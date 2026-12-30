@@ -1,0 +1,946 @@
+/// Pure-Blood PDB-validated canonical native dispatch table generator.
+///
+/// Scans `blood-ark-bpvm/*.blood` for:
+///   1. `/// @thunk OwnerClass::MethodName` on named handler functions
+///   2. `/// @route ROUTE_NAME` on per-route dispatch functions (and `ROUTE_SCREEN` constant list)
+///
+/// Validates every `@thunk OwnerClass::MethodName` against ARK's PDB/function lists, refuses
+/// duplicate `(owner, method)` entries across all files, sorts lexicographically by
+/// `(NATIVE_NAME, NATIVE_OWNER)`, and emits:
+///   - `blood-ark-bpvm/native_table.blood`
+///   - `blood-ark-bpvm/native_dispatch.blood`
+namespace blood_ark_bpvm
+
+const SIG_FULL: u8 = 0u8
+const SIG_IMMUT_ARGS: u8 = 1u8
+const SIG_NO_TARGET: u8 = 2u8
+const SIG_TARGET_ID: u8 = 3u8
+const SIG_TARGET_ID_IMMUT: u8 = 4u8
+const SIG_SCREEN_ONLY: u8 = 5u8
+const SIG_METHOD_TARGET: u8 = 6u8
+
+pub struct PdbCatalog {
+    pub classes: Set<str>
+    pub parents: Map<str, str>
+    pub pairs: Set<str>
+    pub methods: Set<str>
+    pub has_full_pdb: bool
+}
+
+pub struct ThunkHandlerSpec {
+    pub owner_raw: str
+    pub owner_key: str
+    pub method_raw: str
+    pub method_lower: str
+    pub fn_name: str
+    pub sig_kind: u8
+    pub source_file: str
+}
+
+pub struct RouteHandlerSpec {
+    pub route_id: u8
+    pub route_const: str
+    pub fn_name: str
+    pub sig_kind: u8
+    pub source_file: str
+    pub methods: Vec<str>
+}
+
+pub struct CanonicalEntry {
+    pub name: str
+    pub owner: str
+    pub route_const: str
+    pub route_id: u8
+    pub handler: u16
+    pub source: str
+}
+
+pub struct GenOutput {
+    pub table_src: str
+    pub dispatch_src: str
+    pub entry_count: u64
+    pub thunk_fn_count: u64
+    pub route_count: u64
+}
+
+pub struct GenError {
+    pub detail: str
+}
+
+pub fn cmp_str_bytes(a: str, b: str) -> i32 {
+    let al = a.len()
+    let bl = b.len()
+    let n = if al < bl { al } else { bl }
+    for i in 0u64..n {
+        let ab = a.byte(i)
+        let bb = b.byte(i)
+        if ab < bb { return -1i32 }
+        if ab > bb { return 1i32 }
+    }
+    if al < bl { -1i32 } else if al > bl { 1i32 } else { 0i32 }
+}
+
+priv fn read_text_opt(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+}
+
+priv fn add_class_variants(mut classes: Set<str>, raw_cls: str) {
+    let low = ascii_lower(raw_cls)
+    if low.is_empty() { return }
+    let _ = classes.insert(low.clone())
+    let canon = canonical_class_key(low)
+    let _ = classes.insert(move canon)
+    if low.len() > 1u64 && (low.byte(0u64) == 'a' || low.byte(0u64) == 'u' || low.byte(0u64) == 'f') {
+        let tail: view str = low[1u64..low.len()]
+        let _ = classes.insert(tail.to_owned())
+    }
+}
+
+priv fn add_pair_variants(mut pairs: Set<str>, mut methods: Set<str>, raw_cls: str, raw_method: str) {
+    let m = ascii_lower(raw_method)
+    if m.is_empty() { return }
+    let _ = methods.insert(m.clone())
+    let c_low = ascii_lower(raw_cls)
+    let c_canon = canonical_class_key(c_low)
+    let _ = pairs.insert("${c_low}::${m}")
+    let _ = pairs.insert("${c_canon}::${m}")
+    if c_low.len() > 1u64 && (c_low.byte(0u64) == 'a' || c_low.byte(0u64) == 'u' || c_low.byte(0u64) == 'f') {
+        let tail: view str = c_low[1u64..c_low.len()]
+        let _ = pairs.insert("${tail}::${m}")
+    }
+}
+
+priv fn load_classes_tsv(path: str, mut cat: PdbCatalog) needs { std.sys.Fs } {
+    let text = read_text_opt(path)
+    if text.is_empty() { return }
+    let lines = text.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i]
+        if line.is_empty() || line.starts_with("#") { continue }
+        let tab = line.find("\t") catch { std.NotFound { .. } => continue }
+        let child: view str = line[0u64..tab]
+        let parent: view str = line[tab + 1u64..line.len()]
+        let child_s = child.trim()
+        let parent_s = parent.trim()
+        add_class_variants(mut cat.classes, child_s)
+        add_class_variants(mut cat.classes, parent_s)
+        let ck = canonical_class_key(child_s)
+        let pk = canonical_class_key(parent_s)
+        if !ck.is_empty() && !pk.is_empty() {
+            cat.parents.insert(move ck, move pk)
+        }
+    }
+}
+
+priv fn load_colon_list_tsv(path: str, col: u64, mut cat: PdbCatalog) needs { std.sys.Fs } {
+    let text = read_text_opt(path)
+    if text.is_empty() { return }
+    let lines = text.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i]
+        if line.is_empty() || line.starts_with("#") { continue }
+        let parts = line.split("\t")
+        if col >= parts.len() { continue }
+        let sym = parts[col].trim()
+        let sep = sym.find("::") catch { std.NotFound { .. } => continue }
+        let cls: view str = sym[0u64..sep]
+        let meth: view str = sym[sep + 2u64..sym.len()]
+        add_class_variants(mut cat.classes, cls.to_owned())
+        add_pair_variants(mut cat.pairs, mut cat.methods, cls.to_owned(), meth.to_owned())
+    }
+}
+
+priv fn load_pdb_index_tsv(path: str, mut cat: PdbCatalog) needs { std.sys.Fs } {
+    let text = read_text_opt(path)
+    if text.is_empty() { return }
+    cat.has_full_pdb = true
+    let lines = text.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i]
+        if line.is_empty() { continue }
+        let sym = try {
+            let pos = line.find("\t")?
+            line[0u64..pos].clone()
+        } catch {
+            std.NotFound { .. } => line.clone()
+        }
+        if sym.starts_with("Z_Construct_UFunction_") {
+            let rest: view str = sym[22u64..sym.len()]
+            // Split Z_Construct_UFunction_<Class>_<Method> by finding the longest known class prefix.
+            let rest_s = rest.to_owned()
+            let rlen = rest_s.len()
+            for j in 1u64..rlen {
+                if rest_s.byte(j) == '_' {
+                    let cand_cls = rest_s[0u64..j].clone()
+                    let cand_meth = rest_s[j + 1u64..rlen].clone()
+                    if cat.classes.contains(ascii_lower(cand_cls)) && !cand_meth.is_empty() {
+                        add_pair_variants(mut cat.pairs, mut cat.methods, cand_cls, cand_meth)
+                    }
+                }
+            }
+            continue
+        }
+        let sep = sym.find("::") catch { std.NotFound { .. } => continue }
+        let cls_s = sym[0u64..sep].clone()
+        let meth_s = sym[sep + 2u64..sym.len()].clone()
+        if cls_s.starts_with("<") || meth_s.starts_with("~") || meth_s.contains("::") { continue }
+        add_class_variants(mut cat.classes, cls_s)
+        add_pair_variants(mut cat.pairs, mut cat.methods, cls_s, meth_s)
+        let mlow = ascii_lower(meth_s)
+        if mlow.starts_with("exec") && mlow.len() > 4u64 {
+            let tail = mlow[4u64..mlow.len()].clone()
+            add_pair_variants(mut cat.pairs, mut cat.methods, cls_s, tail)
+        }
+    }
+}
+
+pub fn load_pdb_catalog(repo_root: str, pdb_index_path: Option<str>) -> PdbCatalog needs { std.sys.Fs, std.sys.Env } {
+    let cat = PdbCatalog {
+        classes: Set.new<str>(),
+        parents: Map.new<str, str>(),
+        pairs: Set.new<str>(),
+        methods: Set.new<str>(),
+        has_full_pdb: false,
+    }
+    load_classes_tsv(std.path.join(repo_root, "ark-server-list/classes.tsv"), mut cat)
+    load_classes_tsv(std.path.join(repo_root, "ark-client-list/classes.tsv"), mut cat)
+    load_colon_list_tsv(std.path.join(repo_root, "ark-server-list/functions.tsv"), 0u64, mut cat)
+    load_colon_list_tsv(std.path.join(repo_root, "ark-server-list/stock.tsv"), 1u64, mut cat)
+    load_colon_list_tsv(std.path.join(repo_root, "ark-client-list/stock.tsv"), 1u64, mut cat)
+    let resolved_pdb: Option<str> = match pdb_index_path {
+        .Some(p) => .Some(p.clone())
+        .None => match std.sys.Env.var("HOME") {
+            .Some(home) => {
+                let candidate = std.path.join(home, ".cache/openark/decompiled/server/index.tsv")
+                let ok = std.sys.Fs.exists(candidate) catch { std.sys.IoError { .. } => false }
+                if ok { .Some(move candidate) } else { .None }
+            }
+            .None => .None
+        }
+    }
+    if resolved_pdb is .Some(p) {
+        load_pdb_index_tsv(p, mut cat)
+    }
+    cat
+}
+
+pub fn validate_thunk_against_pdb(cat: PdbCatalog, owner_raw: str, method_raw: str) fails { GenError } {
+    let owner_low = ascii_lower(owner_raw)
+    let owner_key = canonical_class_key(owner_raw)
+    let method_low = ascii_lower(method_raw)
+    if owner_low.is_empty() || method_low.is_empty() {
+        fail GenError { detail: "invalid empty @thunk annotation '${owner_raw}::${method_raw}'" }
+    }
+    if !cat.classes.contains(owner_low) && !cat.classes.contains(owner_key) {
+        fail GenError { detail: "PDB validation failed: unknown owner class '${owner_raw}' in @thunk ${owner_raw}::${method_raw}" }
+    }
+    if !cat.has_full_pdb {
+        return
+    }
+    if cat.pairs.contains("${owner_low}::${method_low}") || cat.pairs.contains("${owner_key}::${method_low}") {
+        return
+    }
+    // Check superclass chain in PDB class hierarchy.
+    let cur = owner_key.clone()
+    for _ in 0u64..32u64 {
+        let next_opt: Option<str> = match cat.parents.lookup(cur) {
+            .Some(p) => .Some(move p)
+            .None => native_super_class(cur)
+        }
+        let .Some(sup) = next_opt else { break }
+        if cat.pairs.contains("${sup}::${method_low}") {
+            return
+        }
+        cur = move sup
+    }
+    fail GenError { detail: "PDB validation failed: '${owner_raw}::${method_raw}' not found in ARK PDB index" }
+}
+
+priv fn parse_fn_name_from_line(line: str) -> Option<str> {
+    let trimmed = line.trim()
+    let rest = if trimmed.starts_with("pub fn ") {
+        trimmed[7u64..trimmed.len()].clone()
+    } else if trimmed.starts_with("priv fn ") {
+        trimmed[8u64..trimmed.len()].clone()
+    } else if trimmed.starts_with("fn ") {
+        trimmed[3u64..trimmed.len()].clone()
+    } else {
+        return .None
+    }
+    let paren = rest.find("(") catch { std.NotFound { .. } => return .None }
+    let name = rest[0u64..paren].trim()
+    if name.is_empty() { .None } else { .Some(move name) }
+}
+
+priv fn infer_sig_kind(sig_text: str, fn_name: str) -> u8 {
+    let is_method = fn_name.contains(".")
+    let has_mut_args = sig_text.contains("mut args") || sig_text.contains("mut _args")
+    if is_method {
+        if sig_text.contains("target:") {
+            SIG_METHOD_TARGET
+        } else if has_mut_args {
+            SIG_TARGET_ID
+        } else {
+            SIG_TARGET_ID_IMMUT
+        }
+    } else if !sig_text.contains("target:") {
+        SIG_NO_TARGET
+    } else if has_mut_args {
+        SIG_FULL
+    } else {
+        SIG_IMMUT_ARGS
+    }
+}
+
+priv fn extract_quoted_before_arrow(line: str, mut out: Vec<str>) {
+    let limit = try { line.find("=>")? } catch { std.NotFound { .. } => line.len() }
+    let i: u64 = 0u64
+    while i < limit {
+        if line.byte(i) == '"' {
+            let start = i + 1u64
+            let j = start
+            while j < limit && line.byte(j) != '"' {
+                if line.byte(j) == '\\' && j + 1u64 < limit { j += 2u64 } else { j += 1u64 }
+            }
+            if j < limit && j > start {
+                out.push(line[start..j].clone())
+            }
+            i = j + 1u64
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+priv fn extract_all_quoted(line: str, mut out: Vec<str>) {
+    let n = line.len()
+    let i: u64 = 0u64
+    while i < n {
+        if line.byte(i) == '/' && i + 1u64 < n && line.byte(i + 1u64) == '/' {
+            break
+        }
+        if line.byte(i) == '"' {
+            let start = i + 1u64
+            let j = start
+            while j < n && line.byte(j) != '"' {
+                if line.byte(j) == '\\' && j + 1u64 < n { j += 2u64 } else { j += 1u64 }
+            }
+            if j < n && j > start {
+                out.push(line[start..j].clone())
+            }
+            i = j + 1u64
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+priv fn brace_delta(line: str) -> i64 {
+    let n = line.len()
+    let d: i64 = 0i64
+    let in_str = false
+    let i: u64 = 0u64
+    while i < n {
+        let b = line.byte(i)
+        if !in_str && b == '/' && i + 1u64 < n && line.byte(i + 1u64) == '/' {
+            break
+        }
+        if b == '"' {
+            in_str = !in_str
+        } else if in_str && b == '\\' && i + 1u64 < n {
+            i += 1u64
+        } else if !in_str {
+            if b == '{' { d += 1i64 }
+            else if b == '}' { d -= 1i64 }
+        }
+        i += 1u64
+    }
+    d
+}
+
+/// Scans one `.blood` source text for `/// @thunk Owner::Method` and `/// @route ROUTE_NAME` declarations.
+pub fn scan_source_file(
+    file_name: str,
+    text: str,
+    cat: PdbCatalog,
+    mut thunks: Vec<ThunkHandlerSpec>,
+    mut routes: Vec<RouteHandlerSpec>,
+) fails { GenError } {
+    let lines = text.lines()
+    let pending_thunks: Vec<(str, str)> = []
+    let pending_route: Option<str> = .None
+    let pending_route_sub: Option<str> = .None
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let trimmed = lines[i].trim()
+        if trimmed.starts_with("/// @thunk ") {
+            let spec = trimmed[11u64..trimmed.len()].trim()
+            let sep = spec.find("::") catch {
+                std.NotFound { .. } => fail GenError { detail: "${file_name}:${i + 1u64}: malformed @thunk '${spec}' (expected OwnerClass::MethodName)" }
+            }
+            let owner_raw = spec[0u64..sep].trim()
+            let method_raw = spec[sep + 2u64..spec.len()].trim()
+            validate_thunk_against_pdb(cat, owner_raw, method_raw)?
+            pending_thunks.push((move owner_raw, move method_raw))
+            i += 1u64
+            continue
+        }
+        if trimmed.starts_with("/// @route_sub ") {
+            pending_route_sub = .Some(trimmed[15u64..trimmed.len()].trim())
+            i += 1u64
+            continue
+        }
+        if trimmed.starts_with("/// @route ") {
+            pending_route = .Some(trimmed[11u64..trimmed.len()].trim())
+            i += 1u64
+            continue
+        }
+        if trimmed.starts_with("///") || trimmed.starts_with("//") || trimmed.is_empty() || trimmed.starts_with("@") {
+            i += 1u64
+            continue
+        }
+        if !pending_thunks.is_empty() {
+            let .Some(fn_name) = parse_fn_name_from_line(trimmed) else {
+                fail GenError { detail: "${file_name}:${i + 1u64}: @thunk must immediately precede a fn declaration" }
+            }
+            // Collect full signature up to '{'
+            let sig = trimmed.clone()
+            let j = i
+            while !sig.contains("{") && j + 1u64 < lines.len() {
+                j += 1u64
+                sig.push(" ")
+                sig.push(lines[j].trim())
+            }
+            let sk = infer_sig_kind(sig, fn_name)
+            for k in 0u64..pending_thunks.len() {
+                let (o_raw, m_raw) = (pending_thunks[k].0.clone(), pending_thunks[k].1.clone())
+                thunks.push(ThunkHandlerSpec {
+                    owner_key: canonical_class_key(o_raw),
+                    owner_raw: move o_raw,
+                    method_lower: ascii_lower(m_raw),
+                    method_raw: move m_raw,
+                    fn_name: fn_name.clone(),
+                    sig_kind: sk,
+                    source_file: file_name.clone(),
+                })
+            }
+            pending_thunks.clear()
+            i += 1u64
+            continue
+        }
+        if pending_route_sub is .Some(sub_rc) {
+            let sub_const = sub_rc.clone()
+            pending_route_sub = .None
+            let j = i
+            let sig = trimmed.clone()
+            while !sig.contains("{") && j + 1u64 < lines.len() {
+                j += 1u64
+                sig.push(" ")
+                sig.push(lines[j].trim())
+            }
+            let methods: Vec<str> = []
+            let fn_depth: i64 = 0i64
+            let in_match = false
+            let match_depth: i64 = 0i64
+            let k = i
+            while k < lines.len() {
+                let ln = lines[k]
+                let delta = brace_delta(ln)
+                if !in_match {
+                    let lt = ln.trim()
+                    if (lt.contains("match lower {") || lt.contains("match lower_name {") || lt.contains("match name {")) && fn_depth >= 1i64 {
+                        in_match = true
+                        match_depth = 1i64
+                        fn_depth += delta
+                        k += 1u64
+                        continue
+                    }
+                    fn_depth += delta
+                    if fn_depth <= 0i64 && k >= j { break }
+                } else {
+                    if match_depth == 1i64 {
+                        extract_quoted_before_arrow(ln, mut methods)
+                    }
+                    match_depth += delta
+                    fn_depth += delta
+                    if match_depth <= 0i64 {
+                        in_match = false
+                    }
+                    if fn_depth <= 0i64 { break }
+                }
+                k += 1u64
+            }
+            // Append methods to existing route or record a sub-route entry with empty fn_name.
+            let attached = false
+            for r in 0u64..routes.len() {
+                if routes[r].route_const == sub_const {
+                    for m in 0u64..methods.len() {
+                        routes[r].methods.push(methods[m].clone())
+                    }
+                    attached = true
+                    break
+                }
+            }
+            if !attached {
+                routes.push(RouteHandlerSpec {
+                    route_id: 0u8,
+                    route_const: move sub_const,
+                    fn_name: "",
+                    sig_kind: 255u8,
+                    source_file: file_name.clone(),
+                    methods: move methods,
+                })
+            }
+            i = k + 1u64
+            continue
+        }
+        if pending_route is .Some(rc) {
+            let route_const = rc.clone()
+            pending_route = .None
+            if route_const == "ROUTE_SCREEN" {
+                let methods: Vec<str> = []
+                let j = i + 1u64
+                while j < lines.len() {
+                    if lines[j].trim() == "]" { break }
+                    extract_all_quoted(lines[j], mut methods)
+                    j += 1u64
+                }
+                routes.push(RouteHandlerSpec {
+                    route_id: (routes.len() + 1u64).to_u8(),
+                    route_const: move route_const,
+                    fn_name: "",
+                    sig_kind: SIG_SCREEN_ONLY,
+                    source_file: file_name.clone(),
+                    methods: move methods,
+                })
+                i = j + 1u64
+                continue
+            }
+            let .Some(fn_name) = parse_fn_name_from_line(trimmed) else {
+                fail GenError { detail: "${file_name}:${i + 1u64}: @route ${route_const} must immediately precede a fn declaration" }
+            }
+            let sig = trimmed.clone()
+            let j = i
+            while !sig.contains("{") && j + 1u64 < lines.len() {
+                j += 1u64
+                sig.push(" ")
+                sig.push(lines[j].trim())
+            }
+            let sk = infer_sig_kind(sig, fn_name)
+            // Walk function body to find top-level `match lower` / `match lower_name` / `match name` arms.
+            let methods: Vec<str> = []
+            let fn_depth: i64 = 0i64
+            let in_match = false
+            let match_depth: i64 = 0i64
+            let k = i
+            while k < lines.len() {
+                let ln = lines[k]
+                let delta = brace_delta(ln)
+                if !in_match {
+                    let lt = ln.trim()
+                    if (lt.contains("match lower {") || lt.contains("match lower_name {") || lt.contains("match name {")) && fn_depth >= 1i64 {
+                        in_match = true
+                        match_depth = 1i64
+                        fn_depth += delta
+                        k += 1u64
+                        continue
+                    }
+                    fn_depth += delta
+                    if fn_depth <= 0i64 && k >= j { break }
+                } else {
+                    if match_depth == 1i64 {
+                        extract_quoted_before_arrow(ln, mut methods)
+                    }
+                    match_depth += delta
+                    fn_depth += delta
+                    if match_depth <= 0i64 {
+                        in_match = false
+                    }
+                    if fn_depth <= 0i64 { break }
+                }
+                k += 1u64
+            }
+        // Merge any earlier @route_sub methods targeting this route_const.
+            let merged_methods = move methods
+            let kept_routes: Vec<RouteHandlerSpec> = []
+            for r in 0u64..routes.len() {
+                if routes[r].route_const == route_const && routes[r].sig_kind == 255u8 {
+                    for m in 0u64..routes[r].methods.len() {
+                        merged_methods.push(routes[r].methods[m].clone())
+                    }
+                } else {
+                    kept_routes.push(routes[r].clone())
+                }
+            }
+            routes = move kept_routes
+            routes.push(RouteHandlerSpec {
+                route_id: (routes.len() + 1u64).to_u8(),
+                route_const: move route_const,
+                fn_name: move fn_name,
+                sig_kind: sk,
+                source_file: file_name.clone(),
+                methods: move merged_methods,
+            })
+            i = k + 1u64
+            continue
+        }
+        i += 1u64
+    }
+}
+
+/// Builds and validates the sorted canonical table and emits both `native_table.blood` and `native_dispatch.blood`.
+pub fn generate_canonical_tables(
+    thunks: Vec<ThunkHandlerSpec>,
+    routes: Vec<RouteHandlerSpec>,
+) -> GenOutput fails { GenError } {
+    let entries: Vec<CanonicalEntry> = []
+    let seen: Map<str, str> = Map.new<str, str>()
+    let claimed_by_thunk: Set<str> = Set.new<str>()
+    // Map unique thunk fn_names to handler indices.
+    let fn_to_idx: Map<str, u16> = Map.new<str, u16>()
+    let unique_thunks: Vec<ThunkHandlerSpec> = []
+
+    for i in 0u64..thunks.len() {
+        let t = thunks[i]
+        let key = "${t.owner_key}::${t.method_lower}"
+        if seen.get_view(key) is .Some(prev) {
+            fail GenError { detail: "duplicate (owner, method) entry '${key}' in ${t.source_file} (${t.fn_name}) and ${prev}" }
+        }
+        seen.insert(move key, "${t.source_file}::${t.fn_name}")
+        let _ = claimed_by_thunk.insert(t.method_lower.clone())
+        let h_idx: u16 = match fn_to_idx.lookup(t.fn_name) {
+            .Some(idx) => idx
+            .None => {
+                let idx = unique_thunks.len().to_u16()
+                fn_to_idx.insert(t.fn_name.clone(), idx)
+                unique_thunks.push(t.clone())
+                idx
+            }
+        }
+        entries.push(CanonicalEntry {
+            name: t.method_lower.clone(),
+            owner: t.owner_key.clone(),
+            route_const: "ROUTE_THUNK_FN",
+            route_id: 0u8,
+            handler: h_idx,
+            source: "${t.source_file}::${t.fn_name}",
+        })
+    }
+
+    let dup_errors: Vec<str> = []
+    for r in 0u64..routes.len() {
+        let rt = routes[r]
+        let rid = (r + 1u64).to_u8()
+        let seen_in_route: Set<str> = Set.new<str>()
+        for m in 0u64..rt.methods.len() {
+            let meth = ascii_lower(rt.methods[m])
+            if seen_in_route.contains(meth) { continue }
+            let _ = seen_in_route.insert(meth.clone())
+            if claimed_by_thunk.contains(meth) { continue }
+            let key = "::${meth}"
+            if seen.get_view(key) is .Some(prev) {
+                if dup_errors.len() < 200u64 {
+                    dup_errors.push("duplicate '${meth}': ${rt.source_file} (${rt.route_const}) vs ${prev}")
+                }
+                continue
+            }
+            seen.insert(move key, "${rt.source_file}::${rt.route_const}")
+            entries.push(CanonicalEntry {
+                name: move meth,
+                owner: "",
+                route_const: rt.route_const.clone(),
+                route_id: rid,
+                handler: 0u16,
+                source: "${rt.source_file}::${rt.route_const}",
+            })
+        }
+    }
+    if !dup_errors.is_empty() {
+        fail GenError { detail: "${dup_errors.len()} duplicate native dispatch entries:\n  ${std.text.join(dup_errors, "\n  ")}" }
+    }
+
+    entries.sort_by { a, b =>
+        let c = cmp_str_bytes(a.name, b.name)
+        if c < 0i32 { .Less }
+        else if c > 0i32 { .Greater }
+        else {
+            let oc = cmp_str_bytes(a.owner, b.owner)
+            if oc < 0i32 { .Less } else if oc > 0i32 { .Greater } else { .Equal }
+        }
+    }
+
+    // Emit native_table.blood
+    let tb = std.bytes.Bytes.new()
+    tb.push_str("/// Generated by `blood run blood-ark-bpvm -- gen-native-table` — DO NOT EDIT BY HAND.\n")
+    tb.push_str("/// Sorted, PDB-validated canonical native dispatch table (binary-searched in O(log N)).\n")
+    tb.push_str("namespace blood_ark_bpvm\n\n")
+    tb.push_str("pub const ROUTE_THUNK_FN: u8 = 0u8\n")
+    for r in 0u64..routes.len() {
+        tb.push_str("pub const ${routes[r].route_const}: u8 = ${(r + 1u64).to_u8()}u8\n")
+    }
+    tb.push_str("\npub const NATIVE_COUNT: u64 = ${entries.len()}u64\n\n")
+
+    tb.push_str("pub const NATIVE_NAME: [str; ${entries.len()}] = [\n")
+    for i in 0u64..entries.len() {
+        tb.push_str("    \"${entries[i].name}\",\n")
+    }
+    tb.push_str("]\n\n")
+
+    tb.push_str("pub const NATIVE_OWNER: [str; ${entries.len()}] = [\n")
+    for i in 0u64..entries.len() {
+        tb.push_str("    \"${entries[i].owner}\",\n")
+    }
+    tb.push_str("]\n\n")
+
+    tb.push_str("pub const NATIVE_ROUTE: [u8; ${entries.len()}] = [\n")
+    for i in 0u64..entries.len() {
+        tb.push_str("    ${entries[i].route_const},\n")
+    }
+    tb.push_str("]\n\n")
+
+    tb.push_str("pub const NATIVE_HANDLER: [u16; ${entries.len()}] = [\n")
+    for i in 0u64..entries.len() {
+        tb.push_str("    ${entries[i].handler}u16,\n")
+    }
+    tb.push_str("]\n\n")
+
+    tb.push_str("/// Returns the half-open index range `[lo, hi)` in `NATIVE_NAME` matching `lower`.\n")
+    tb.push_str("pub fn lookup_native_range(lower: str) -> (u64, u64) {\n")
+    tb.push_str("    let lo: u64 = 0u64\n")
+    tb.push_str("    let hi: u64 = NATIVE_COUNT\n")
+    tb.push_str("    while lo < hi {\n")
+    tb.push_str("        let mid = lo + (hi - lo) / 2u64\n")
+    tb.push_str("        if cmp_str_bytes(NATIVE_NAME[mid], lower) < 0i32 {\n")
+    tb.push_str("            lo = mid + 1u64\n")
+    tb.push_str("        } else {\n")
+    tb.push_str("            hi = mid\n")
+    tb.push_str("        }\n")
+    tb.push_str("    }\n")
+    tb.push_str("    let end = lo\n")
+    tb.push_str("    while end < NATIVE_COUNT && NATIVE_NAME[end] == lower {\n")
+    tb.push_str("        end += 1u64\n")
+    tb.push_str("    }\n")
+    tb.push_str("    (lo, end)\n")
+    tb.push_str("}\n\n")
+
+    tb.push_str("pub fn has_canonical_native(lower: str) -> bool {\n")
+    tb.push_str("    let (lo, hi) = lookup_native_range(lower)\n")
+    tb.push_str("    lo < hi\n")
+    tb.push_str("}\n")
+
+    // Emit native_dispatch.blood
+    let db = std.bytes.Bytes.new()
+    db.push_str("/// Generated by `blood run blood-ark-bpvm -- gen-native-table` — DO NOT EDIT BY HAND.\n")
+    db.push_str("/// Canonical O(log N) native dispatch router using `native_table.blood` and `native_hierarchy.blood`.\n")
+    db.push_str("namespace blood_ark_bpvm\n\n")
+
+    db.push_str("priv fn dispatch_thunk_fn(\n")
+    db.push_str("    handler: u16,\n")
+    db.push_str("    mut host: ArkNativeHost,\n")
+    db.push_str("    target: Option<ObjectId>,\n")
+    db.push_str("    mut args: Vec<Value>,\n")
+    db.push_str(") -> Option<Option<Value>> {\n")
+    db.push_str("    match handler {\n")
+    for i in 0u64..unique_thunks.len() {
+        let t = unique_thunks[i]
+        if t.sig_kind == SIG_IMMUT_ARGS {
+            db.push_str("        ${i}u16 => ${t.fn_name}(mut host, target, args)\n")
+        } else {
+            db.push_str("        ${i}u16 => ${t.fn_name}(mut host, target, mut args)\n")
+        }
+    }
+    db.push_str("        _ => .None\n")
+    db.push_str("    }\n")
+    db.push_str("}\n\n")
+
+    db.push_str("priv fn dispatch_route_entry(\n")
+    db.push_str("    route: u8,\n")
+    db.push_str("    handler: u16,\n")
+    db.push_str("    mut host: ArkNativeHost,\n")
+    db.push_str("    target: Option<ObjectId>,\n")
+    db.push_str("    lower: str,\n")
+    db.push_str("    mut args: Vec<Value>,\n")
+    db.push_str(") -> Option<Option<Value>> {\n")
+    db.push_str("    match route {\n")
+    db.push_str("        ROUTE_THUNK_FN => dispatch_thunk_fn(handler, mut host, target, mut args)\n")
+    for r in 0u64..routes.len() {
+        let rt = routes[r]
+        if rt.sig_kind == SIG_SCREEN_ONLY {
+            db.push_str("        ${rt.route_const} => .None\n")
+        } else if rt.sig_kind == SIG_FULL {
+            db.push_str("        ${rt.route_const} => ${rt.fn_name}(mut host, target, lower, mut args)\n")
+        } else if rt.sig_kind == SIG_IMMUT_ARGS {
+            db.push_str("        ${rt.route_const} => ${rt.fn_name}(mut host, target, lower, args)\n")
+        } else if rt.sig_kind == SIG_NO_TARGET {
+            db.push_str("        ${rt.route_const} => ${rt.fn_name}(mut host, lower, args)\n")
+        } else if rt.sig_kind == SIG_METHOD_TARGET {
+            db.push_str("        ${rt.route_const} => ${rt.fn_name}(mut host, target, lower, mut args)\n")
+        } else if rt.sig_kind == SIG_TARGET_ID {
+            if rt.route_const == "ROUTE_SELDOM" {
+                db.push_str("        ${rt.route_const} => ${rt.fn_name}(mut host, target ?? ObjectId { id: 0u64 }, lower, mut args)\n")
+            } else {
+                db.push_str("        ${rt.route_const} => if target is .Some(id) { ${rt.fn_name}(mut host, id, lower, mut args) } else { .None }\n")
+            }
+        } else {
+            db.push_str("        ${rt.route_const} => if target is .Some(id) { ${rt.fn_name}(mut host, id, lower, args) } else { .None }\n")
+        }
+    }
+    db.push_str("        _ => .None\n")
+    db.push_str("    }\n")
+    db.push_str("}\n\n")
+
+    db.push_str("priv fn is_pre_plain_route(route: u8) -> bool {\n")
+    db.push_str("    route == ROUTE_THUNK_FN\n")
+    for r in 0u64..routes.len() {
+        let rc = routes[r].route_const
+        if rc == "ROUTE_GEAR" || rc == "ROUTE_GROWTH" || rc == "ROUTE_DECISION" || rc == "ROUTE_ROUND" || rc == "ROUTE_STAT" || rc == "ROUTE_PLAYER" {
+            db.push_str("        || route == ${rc}\n")
+        }
+    }
+    db.push_str("}\n\n")
+
+    db.push_str("/// Canonical O(log N) native dispatch entry point.\n")
+    db.push_str("pub fn dispatch_canonical_native(\n")
+    db.push_str("    mut host: ArkNativeHost,\n")
+    db.push_str("    target: Option<ObjectId>,\n")
+    db.push_str("    class_hint: Option<str>,\n")
+    db.push_str("    func_name: str,\n")
+    db.push_str("    lower: str,\n")
+    db.push_str("    mut args: Vec<Value>,\n")
+    db.push_str(") -> Option<Option<Value>> {\n")
+    db.push_str("    if lower == \"isvalid\" {\n")
+    db.push_str("        let ok = if args.is_empty() { false } else { match args[0].as_object() { .Some(id) => host.is_valid_object(id), .None => false } }\n")
+    db.push_str("        return .Some(.Some(.Bool(ok)))\n")
+    db.push_str("    }\n")
+    db.push_str("    let (lo, hi) = lookup_native_range(lower)\n")
+    db.push_str("    let pre_plain = lo < hi && is_pre_plain_route(NATIVE_ROUTE[lo])\n")
+    db.push_str("    if !pre_plain && is_plain_native(lower) {\n")
+    db.push_str("        if target is .Some(whose) {\n")
+    db.push_str("            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }\n")
+    db.push_str("        }\n")
+    db.push_str("    }\n")
+    db.push_str("    if lo < hi {\n")
+    db.push_str("        // 1. Owner-specific matches first via unified native_hierarchy.blood.\n")
+    db.push_str("        for i in lo..hi {\n")
+    db.push_str("            let owner = NATIVE_OWNER[i]\n")
+    db.push_str("            if !owner.is_empty() && receiver_matches_native_owner(host, target, class_hint, owner) {\n")
+    db.push_str("                if dispatch_route_entry(NATIVE_ROUTE[i], NATIVE_HANDLER[i], mut host, target, lower, mut args) is .Some(res) {\n")
+    db.push_str("                    return .Some(res)\n")
+    db.push_str("                }\n")
+    db.push_str("            }\n")
+    db.push_str("        }\n")
+    db.push_str("        // 2. Wildcard route entries.\n")
+    db.push_str("        for i in lo..hi {\n")
+    db.push_str("            if NATIVE_OWNER[i].is_empty() {\n")
+    db.push_str("                if dispatch_route_entry(NATIVE_ROUTE[i], NATIVE_HANDLER[i], mut host, target, lower, mut args) is .Some(res) {\n")
+    db.push_str("                    return .Some(res)\n")
+    db.push_str("                }\n")
+    db.push_str("            }\n")
+    db.push_str("        }\n")
+    db.push_str("        // 3. Unique canonical @thunk entry for single-owner methods.\n")
+    db.push_str("        if hi - lo == 1u64 && !NATIVE_OWNER[lo].is_empty() {\n")
+    db.push_str("            if dispatch_route_entry(NATIVE_ROUTE[lo], NATIVE_HANDLER[lo], mut host, target, lower, mut args) is .Some(res) {\n")
+    db.push_str("                return .Some(res)\n")
+    db.push_str("            }\n")
+    db.push_str("        }\n")
+    db.push_str("    }\n")
+    db.push_str("    if pre_plain && is_plain_native(lower) {\n")
+    db.push_str("        if target is .Some(whose) {\n")
+    db.push_str("            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }\n")
+    db.push_str("        }\n")
+    db.push_str("    }\n")
+    db.push_str("    if has_builtin_native(func_name) {\n")
+    db.push_str("        if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(res) { return .Some(res) }\n")
+    db.push_str("    }\n")
+    db.push_str("    if has_math_ext_thunk(lower) {\n")
+    db.push_str("        if call_math_ext_thunk(mut host, target, lower, mut args) is .Some(res) { return .Some(res) }\n")
+    db.push_str("    }\n")
+    db.push_str("    .None\n")
+    db.push_str("}\n")
+
+    let table_src = std.text.from_utf8_lossy(tb.view_of())
+    let dispatch_src = std.text.from_utf8_lossy(db.view_of())
+    GenOutput {
+        table_src: move table_src,
+        dispatch_src: move dispatch_src,
+        entry_count: entries.len(),
+        thunk_fn_count: unique_thunks.len(),
+        route_count: routes.len(),
+    }
+}
+
+priv fn should_scan_bpvm_file(name: str) -> bool {
+    if !name.ends_with(".blood") || name.ends_with("_tests.blood") { return false }
+    if name == "native_table.blood" || name == "native_dispatch.blood" || name == "native_table_gen.blood" { return false }
+    if name == "plain_natives.blood" || name == "natives.blood" || name == "thunks_math_ext.blood" { return false }
+    true
+}
+
+pub fn cmd_gen_native_table(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let repo_root = "."
+    let pdb_path: Option<str> = .None
+    let idx: u64 = 0u64
+    while idx < args.len() {
+        if args[idx] == "--root" && idx + 1u64 < args.len() {
+            repo_root = args[idx + 1u64].clone()
+            idx += 2u64
+        } else if args[idx] == "--pdb" && idx + 1u64 < args.len() {
+            pdb_path = .Some(args[idx + 1u64].clone())
+            idx += 2u64
+        } else {
+            idx += 1u64
+        }
+    }
+    let bpvm_dir = std.path.join(repo_root, "blood-ark-bpvm")
+    let cat = load_pdb_catalog(repo_root, pdb_path)
+    let entries = std.sys.Fs.list(bpvm_dir) catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not list $bpvm_dir")
+            return 1u8
+        }
+    }
+    let files: Vec<str> = []
+    for i in 0u64..entries.len() {
+        if entries[i].kind == .File && should_scan_bpvm_file(entries[i].name) {
+            files.push(entries[i].name.clone())
+        }
+    }
+    files.sort()
+    let thunks: Vec<ThunkHandlerSpec> = []
+    let routes: Vec<RouteHandlerSpec> = []
+    for i in 0u64..files.len() {
+        let full = std.path.join(bpvm_dir, files[i])
+        let text = read_text_opt(full)
+        scan_source_file(files[i], text, cat, mut thunks, mut routes) catch {
+            GenError { detail } => {
+                write_line("FAIL: $detail")
+                return 1u8
+            }
+        }
+    }
+    let out = generate_canonical_tables(thunks, routes) catch {
+        GenError { detail } => {
+            write_line("FAIL: $detail")
+            return 1u8
+        }
+    }
+    let t_path = std.path.join(bpvm_dir, "native_table.blood")
+    let d_path = std.path.join(bpvm_dir, "native_dispatch.blood")
+    std.sys.Fs.write(t_path, std.bytes.of_str(out.table_src)) catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not write $t_path")
+            return 1u8
+        }
+    }
+    std.sys.Fs.write(d_path, std.bytes.of_str(out.dispatch_src)) catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not write $d_path")
+            return 1u8
+        }
+    }
+    write_line("gen-native-table: wrote ${out.entry_count} entries (${out.thunk_fn_count} @thunk fns, ${out.route_count} routes, pdb=${cat.has_full_pdb})")
+    0u8
+}

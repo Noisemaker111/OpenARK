@@ -1,23 +1,6 @@
 /// The engine functions of missions that scripts call: each does its part of the mission's life (mission_life.blood).
 namespace blood_ark_bpvm
 
-fn has_mission_native(lower: str) -> bool {
-    match lower {
-        "onplayerspawned" | "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
-        | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
-        | "raceclosestplayertocheckpoint"
-        | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
-        | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
-        | "updaterequirements" | "updateworldindicators" | "generateperplayerphaserequirements" | "spawnmission" | "startmission" | "spawnmissionitem" | "teleportcharacterformission" | "fireprojectiles" | "multideactivatemissionactors" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
-        | "getphasedisplaytext" | "bpgetphasedisplaytext" | "getmissiondisplayname"
-        | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
-        | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
-        | "getdifficultystring"
-        | "hasplayercompletedmission" | "hasplayercompletedmissionbytag" | "playmissionmusic" | "getbiomemissiontag" | "numlivingcharacters" | "getnearbyplayerseligibleformission" | "updatemissionpreparea" | "setupmissionpreparea" | "setplayerprepareastate" => true
-        _ => false
-    }
-}
-
 /// Whether what a note holds is of the kind its reader asks for.
 /// @derived ShooterGameServer.pdb FJsonObject::TryGetBoolField, TryGetNumberField, TryGetStringField
 priv fn note_fits(kind: str, held: Value) -> bool {
@@ -99,6 +82,7 @@ priv fn ArkNativeHost.gather_players(mut host: ArkNativeHost, mission: ObjectId,
 /// Writes `answer` into the parameter at `at` that a script gets back.
 priv fn give_back(mut args: Vec<Value>, at: u64, move answer: Value) { if at < args.len() { args[at] = move answer } }
 
+/// @route ROUTE_MISSION_NATIVE
 fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let who = first.as_object()

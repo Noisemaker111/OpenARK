@@ -2,17 +2,21 @@
 /// function decides it.
 namespace blood_ark_bpvm
 
-fn has_gear_answer(lower: str) -> bool {
-    match lower {
-        "bpflerpfast" | "hascraftingrequirementsgreaterthanone" | "bpsimulatedresetsetpullingtime" | "hidepin" | "unhidepin" | "canreload" | "getweaponmesh"
-        | "forcetpvtargetinganimation" | "clearsmoothing" | "removestatusvaluemodifierbyindex" | "removestatusvaluemodifierbyinstigator" | "consumeresources"
-        | "isrepairingallowed" | "allowremoteaddtoinventory" | "candrop" | "getweapontemplatedurabilitytoconsumepermeleehit" | "getweapontemplatemeleedamageamount"
-        | "selectmeleeattackanim" | "consumearmordurability" | "gettotalequippeditemstat" => true
-        _ => false
-    }
+/// @derived ShooterGame.pdb UPlayerInput::ClearSmoothing ZeroTime, SmoothedMouse, MouseSamplingTotal, MouseSamples
+/// @thunk UPlayerInput::ClearSmoothing
+pub fn thunk_clear_smoothing(mut host: ArkNativeHost, target: Option<ObjectId>, _args: Vec<Value>) -> Option<Option<Value>> {
+    let id = target ?? return .None
+    if !host.is_a(id, "PlayerInput") { return .None }
+    let still: Vec<Value> = [.Float(0.0f32), .Float(0.0f32)]
+    let start = host.default_object("PlayerInput")
+    host.keep(id, "ZeroTime", .Array(still.clone()))
+    host.keep(id, "SmoothedMouse", .Array(move still))
+    for field in ["MouseSamplingTotal", "MouseSamples"] { if host.held(start, field) is .None { () } else { host.keep(id, field, host.held(start, field)) } }
+    .Some(.None)
 }
 
-fn call_gear_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+/// @route ROUTE_GEAR
+fn route_gear(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     match lower {
         // @derived ShooterGame.pdb UVictoryCore::BPFLerpFast
@@ -29,16 +33,6 @@ fn call_gear_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: st
         _ => ()
     }
     let id = target ?? return .None
-    // @derived ShooterGame.pdb UPlayerInput::ClearSmoothing ZeroTime, SmoothedMouse, MouseSamplingTotal, MouseSamples
-    if lower == "clearsmoothing" {
-        if !host.is_a(id, "PlayerInput") { return .None }
-        let still: Vec<Value> = [.Float(0.0f32), .Float(0.0f32)]
-        let start = host.default_object("PlayerInput")
-        host.keep(id, "ZeroTime", .Array(still.clone()))
-        host.keep(id, "SmoothedMouse", .Array(move still))
-        for field in ["MouseSamplingTotal", "MouseSamples"] { if host.held(start, field) is .None { () } else { host.keep(id, field, host.held(start, field)) } }
-        return .Some(.None)
-    }
     if host.is_a(id, "PrimalCharacterStatusComponent") { return host.modifier_answer(id, lower, first) }
     if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_rule(id, lower, args) }
     if host.is_a(id, "ShooterWeapon") { return host.weapon_rule(id, lower) }
@@ -55,6 +49,7 @@ priv fn part_named(v: Value) -> Option<ObjectId> {
 /// @derived ShooterGame.pdb AShooterWeapon::CanReload, GetWeaponMesh, ForceTPVTargetingAnimation, SelectMeleeAttackAnim, APrimalWeaponGrenade::HidePin, UnHidePin
 /// @derived ShooterGame.pdb APrimalWeaponBow::BPSimulatedResetSetPullingTime
 /// @runs AShooterWeapon::BPForceTPVTargetingAnimation AShooterWeapon::BPGetSelectedMeleeAttackAnim
+/// @route_sub ROUTE_GEAR
 priv fn ArkNativeHost.weapon_rule(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
     let answer: Option<Value> = match lower {
         "canreload" => {
@@ -107,6 +102,7 @@ priv fn ArkNativeHost.weapon_rule(mut host: ArkNativeHost, id: ObjectId, lower: 
 
 /// @derived ShooterGame.pdb UPrimalItem::AllowRemoteAddToInventory, CanDrop, GetWeaponTemplateDurabilityToConsumePerMeleeHit, GetWeaponTemplateMeleeDamageAmount
 /// @runs UPrimalItem::BPAllowRemoteAddToInventory
+/// @route_sub ROUTE_GEAR
 priv fn ArkNativeHost.item_rule(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let answer: Value = match lower {
         "allowremoteaddtoinventory" => {
@@ -143,6 +139,7 @@ priv fn ArkNativeHost.item_rule(mut host: ArkNativeHost, id: ObjectId, lower: st
 }
 
 /// @derived ShooterGame.pdb UPrimalInventoryComponent::ConsumeResources, IsRepairingAllowed, ConsumeArmorDurability, GetTotalEquippedItemStat
+/// @route_sub ROUTE_GEAR
 priv fn ArkNativeHost.bag_rule(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {
@@ -211,21 +208,26 @@ priv fn ArkNativeHost.worn_things(mut host: ArkNativeHost, id: ObjectId) -> Vec<
 
 /// Takes changes off a survivor's or creature's scores.
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::RemoveStatusValueModifierByIndex, RemoveStatusValueModifierByInstigator
+/// @route_sub ROUTE_GEAR
 priv fn ArkNativeHost.modifier_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, first: Value) -> Option<Option<Value>> {
-    if lower == "removestatusvaluemodifierbyindex" {
-        if first.as_i32() < 0i32 { return .Some(.None) }
-        if host.own(id, "StatusValueModifiers").is_none() { return .None }
-        host.drop_modifier(id, first.as_i32())
-        return .Some(.None)
+    match lower {
+        "removestatusvaluemodifierbyindex" => {
+            if first.as_i32() < 0i32 { return .Some(.None) }
+            if host.own(id, "StatusValueModifiers").is_none() { return .None }
+            host.drop_modifier(id, first.as_i32())
+            .Some(.None)
+        }
+        "removestatusvaluemodifierbyinstigator" => {
+            let who = first.as_object() ?? return .Some(.None)
+            let .Some(.Array(l)) = host.own(id, "StatusValueModifiers") else { return .None }
+            for k in 0..l.len() {
+                let i = l.len() - 1u64 - k
+                if l[i].get_struct_field("Instigator").as_object() == .Some(who) { host.drop_modifier(id, i.to_i32()) }
+            }
+            .Some(.None)
+        }
+        _ => .None
     }
-    if lower != "removestatusvaluemodifierbyinstigator" { return .None }
-    let who = first.as_object() ?? return .Some(.None)
-    let .Some(.Array(l)) = host.own(id, "StatusValueModifiers") else { return .None }
-    for k in 0..l.len() {
-        let i = l.len() - 1u64 - k
-        if l[i].get_struct_field("Instigator").as_object() == .Some(who) { host.drop_modifier(id, i.to_i32()) }
-    }
-    .Some(.None)
 }
 
 priv fn ArkNativeHost.drop_modifier(mut host: ArkNativeHost, id: ObjectId, at: i32) {

@@ -8,57 +8,6 @@
 /// `VictoryCore`, `JsonObject`, and server-safe UMG/HUD/Canvas setters).
 namespace blood_ark_bpvm
 
-/// @derived UKismetMathLibrary / APrimalCharacter / UVictoryCore / UPrimalItem Wave-2 thunk registry
-pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // KismetMathLibrary
-        "multiply_rotatorfloat" | "makerotationfromaxes" | "boundtocube"
-        | "clampvectorsize" | "hsvtorgb_vector" | "qinterpto"
-        // Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX
-        | "setactorlocationandrotation" | "detachrootcomponentfromparent"
-        | "k2_attachrootcomponenttoactor" | "doessocketexist"
-        | "addlocaltransform" | "getscaledcapsulesize"
-        | "getinstancetransform" | "dealdirectdamage"
-        | "setcastshadows"
-        | "setownernosee" | "setemitterenable" | "spawnfx" | "setbase"
-        | "setmotorstate"
-        // PrimalCharacter / PrimalDinoCharacter / ShooterCharacter / Movement / Status
-        | "getridingdino" | "cancarrycharacter" | "getcurrentacceleration"
-        | "setignorelookinput" | "settargeting" | "givedefaultweapon"
-        | "isblockingwithshield" | "ischaracterhardattached" | "isunderwaterwalking"
-        | "getlastmovementdesiredrotation" | "isinstatusstate" | "getactivestate"
-        | "ispackleader" | "isprimalstructure" | "isswimming"
-        | "bpnetsetmovementmode" | "bp_getmaxspeedmodifier"
-        | "getmeleedamagemodifier" | "startcameratransition"
-        | "startsurfacecamera" | "startsurfacecameraforpassenger"
-        | "getdefaultplayer" | "getpc" | "isplayerinwatervolume"
-        | "getinterpolatedlocation" | "getallactorsinbossarena"
-        | "serversendexeccommandtoplayer" | "sendservernotification"
-        // PrimalItem / PrimalInventoryComponent / PrimalStructure / PrimalGameData / Volume
-        | "getitemcolorid" | "getstructuresinrange" | "updatenetweaponclipammo"
-        | "getmaxitemquantity" | "getitemdyecolors"
-        | "staticgetitemnameandicon" | "localispermapexplorernoteunlocked"
-        | "localisglobalexplorernoteunlocked" | "getphysicsvolumeatlocation"
-        // AIController / BehaviorTree / PrimalDinoAIController / AnimInstance
-        | "k2_clearfocus" | "movetolocation" | "getbehaviortree"
-        | "resetinterval" | "findservice"
-        | "pausebraincomponent" | "resumebraincomponent"
-        | "getaggroentriescount" | "getaggroentriesattackeratindex"
-        | "getanimassetplayertimefromendfraction"
-        // VictoryCore / JsonObject / UMG / HUD / Canvas
-        | "getscreenpercentage" | "bpgetscreenresolution" | "registercomponentbp" | "bpformatastime" | "simplereplaceunicodewithsupportedalternatives" | "projectworldlocationtoscreenorscreenedgeposition" | "baseprojectworldtoscreenposition" | "bpforcedinonametargetingteamoverride" | "playmovie"
-        | "playmusic" | "vtracespherebp" | "createjsonobject"
-        | "setstringarrayfield" | "getlinearcolorvalue" | "touobject"
-        | "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
-        | "settextcolorandopacity" | "setbrush" | "drawmaterialsimple"
-        | "bpremovehudrichtextoverlay" | "k2_drawtexture"
-        | "getalllocalplayercameramanagers" | "setrider" | "setcharactermeshesmaterialscalarparamvalue"
-        | "getcurrentcompanionreactiondata" | "getredirectedclass" | "setendscale"
-        | "ispointinvacuumbase" | "breakgrappletether" => true
-        _ => has_ark_ext3_thunk(lower_name)
-    }
-}
-
 /// @derived UKismetMathLibrary::MakeRotationFromAxes (0x25aeb70)
 priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
     let fl = std.f32.sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z)
@@ -138,7 +87,8 @@ priv fn format_ark_time(in_time: i32, use_leading_zero: bool, force_hour: bool, 
 }
 
 /// @derived UKismetMathLibrary / APrimalCharacter / UVictoryCore Wave-2 thunk dispatch
-pub fn call_ark_ext2_thunk(
+/// @route ROUTE_ARK_EXT2
+pub fn route_ark_ext2(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -147,13 +97,11 @@ pub fn call_ark_ext2_thunk(
     if call_ark_ext2_math_actor(mut host, target, lower_name, mut args) is .Some(res) {
         return .Some(move res)
     }
-    if call_ark_ext2_game_ai_ui(mut host, target, lower_name, mut args) is .Some(res) {
-        return .Some(move res)
-    }
-    call_ark_ext3_thunk(mut host, target, lower_name, mut args)
+    call_ark_ext2_game_ai_ui(mut host, target, lower_name, mut args)
 }
 
 /// @derived UKismetMathLibrary / AActor / USceneComponent / APrimalCharacter Wave-2 dispatch
+/// @route_sub ROUTE_ARK_EXT2
 priv fn call_ark_ext2_math_actor(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
@@ -498,6 +446,7 @@ priv fn call_ark_ext2_math_actor(
 }
 
 /// @derived UPrimalItem / APrimalStructure / APrimalDinoAIController / UVictoryCore Wave-2 dispatch
+/// @route_sub ROUTE_ARK_EXT2
 priv fn call_ark_ext2_game_ai_ui(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,

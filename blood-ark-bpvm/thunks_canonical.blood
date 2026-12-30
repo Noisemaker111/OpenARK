@@ -1,0 +1,795 @@
+/// Canonical PDB-validated `@thunk OwnerClass::MethodName` dispatchers for native methods
+/// that span cooked-property (`*_answers.blood`) and live-server (`thunks_*.blood`) routes.
+namespace blood_ark_bpvm
+
+/// @thunk UPrimitiveComponent::AddForce
+pub fn thunk_canon_addforce(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_movement(mut host, target, "addforce", mut args)) is .Some(res) { return .Some(move res) }
+    route_body(mut host, target, "addforce", mut args)
+}
+
+/// @thunk UPrimalItem::AddNewItem
+pub fn thunk_canon_addnewitem(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "addnewitem", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "addnewitem", mut args)
+}
+
+/// @thunk AShooterWeapon::AllowedToFire
+pub fn thunk_canon_allowedtofire(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "allowedtofire", mut args)) is .Some(res) { return .Some(move res) }
+    route_weapon(mut host, target, "allowedtofire", mut args)
+}
+
+/// @thunk APrimalStructure::AllowStructureAccess
+pub fn thunk_canon_allowstructureaccess(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "allowstructureaccess", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "allowstructureaccess", mut args)
+}
+
+/// @thunk AShooterPlayerController::AllowTribeGroupPermission
+pub fn thunk_canon_allowtribegrouppermission(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "allowtribegrouppermission", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "allowtribegrouppermission", mut args)
+}
+
+/// @thunk APrimalCharacter::BP_GetMaxSpeedModifier
+pub fn thunk_canon_bp_getmaxspeedmodifier(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "bp_getmaxspeedmodifier", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "bp_getmaxspeedmodifier", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue
+pub fn thunk_canon_bpdirectsetcurrentstatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "bpdirectsetcurrentstatusvalue", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpdirectsetcurrentstatusvalue", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::BPDirectSetMaxStatusValue
+pub fn thunk_canon_bpdirectsetmaxstatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "bpdirectsetmaxstatusvalue", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpdirectsetmaxstatusvalue", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::BPGetCurrentStatusValue
+pub fn thunk_canon_bpgetcurrentstatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "bpgetcurrentstatusvalue", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpgetcurrentstatusvalue", mut args)
+}
+
+/// @thunk UPrimalItem::BPGetItemID
+pub fn thunk_canon_bpgetitemid(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "bpgetitemid", mut args)) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "bpgetitemid", mut args)
+}
+
+/// @thunk UPrimalInventoryComponent::BPGetItemOfTemplate
+pub fn thunk_canon_bpgetitemoftemplate(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "bpgetitemoftemplate", mut args)) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "bpgetitemoftemplate", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::BPGetMaxStatusValue
+pub fn thunk_canon_bpgetmaxstatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_stat(mut host, target, "bpgetmaxstatusvalue", args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpgetmaxstatusvalue", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::BPGetPercentStatusValue
+pub fn thunk_canon_bpgetpercentstatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "bpgetpercentstatusvalue", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpgetpercentstatusvalue", mut args)
+}
+
+/// @thunk APrimalStructure::BPGetStructureID
+pub fn thunk_canon_bpgetstructureid(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "bpgetstructureid", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpgetstructureid", mut args)
+}
+
+/// @thunk UPrimalItem::BPMatchesItemID
+pub fn thunk_canon_bpmatchesitemid(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "bpmatchesitemid", mut args)) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "bpmatchesitemid", mut args)
+}
+
+/// @thunk APrimalStructureDoor::BPSetDoorState
+pub fn thunk_canon_bpsetdoorstate(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "bpsetdoorstate", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "bpsetdoorstate", mut args)
+}
+
+/// @thunk APrimalBuff_Grappled::BreakGrappleTether
+pub fn thunk_canon_breakgrappletether(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "breakgrappletether", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "breakgrappletether", mut args)
+}
+
+/// @thunk APrimalStructure::CanAttachToExosuit
+pub fn thunk_canon_canattachtoexosuit(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "canattachtoexosuit", mut args)) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "canattachtoexosuit", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "canattachtoexosuit", mut args) }
+}
+
+/// @thunk APrimalStructure::CanBeStoredByExosuit
+pub fn thunk_canon_canbestoredbyexosuit(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "canbestoredbyexosuit", mut args)) is .Some(res) { return .Some(move res) }
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "canbestoredbyexosuit", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "canbestoredbyexosuit", mut args) }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.body_answer(mut host, id, "canbestoredbyexosuit", mut args) } else { .None }
+}
+
+/// @thunk APrimalDinoCharacter::CanCarryCharacter
+pub fn thunk_canon_cancarrycharacter(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.carry_answer(mut host, id, "cancarrycharacter", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "cancarrycharacter", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::CarryCharacter
+pub fn thunk_canon_carrycharacter(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.carry_answer(mut host, id, "carrycharacter", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "carrycharacter", mut args) } else { .None }
+}
+
+/// @thunk UPrimalCharacterStatusComponent::ClearAllLevelUpPoints
+pub fn thunk_canon_clearallleveluppoints(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "clearallleveluppoints", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "clearallleveluppoints", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::ClearCarriedCharacter
+pub fn thunk_canon_clearcarriedcharacter(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "clearcarriedcharacter", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "clearcarriedcharacter", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum
+pub fn thunk_canon_convertinttocharacterstatusenum(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "convertinttocharacterstatusenum", mut args)) is .Some(res) { return .Some(move res) }
+    route_body(mut host, target, "convertinttocharacterstatusenum", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::DinoFireProjectileEx
+pub fn thunk_canon_dinofireprojectileex(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "dinofireprojectileex", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "dinofireprojectileex", mut args)
+}
+
+/// @thunk UCharacterMovementComponent::DisableMovement
+pub fn thunk_canon_disablemovement(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_movement(mut host, target, "disablemovement", mut args)) is .Some(res) { return .Some(move res) }
+    route_body(mut host, target, "disablemovement", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::DoAttack
+pub fn thunk_canon_doattack(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "doattack", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "doattack", mut args)
+}
+
+/// @thunk USceneComponent::DoesSocketExist
+pub fn thunk_canon_doessocketexist(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "doessocketexist", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "doessocketexist", mut args)
+}
+
+/// @thunk APrimalCharacter::EnableBPTimerNonDedicated
+pub fn thunk_canon_enablebptimernondedicated(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_body(mut host, target, "enablebptimernondedicated", mut args)) is .Some(res) { return .Some(move res) }
+    route_script_tool(mut host, target, "enablebptimernondedicated", mut args)
+}
+
+/// @thunk AMissionType::FinalizeMissionPrep
+pub fn thunk_canon_finalizemissionprep(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.list_answer(mut host, id, "finalizemissionprep", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.mission_native(mut host, id, "finalizemissionprep", mut args) } else { .None }
+}
+
+/// @thunk APrimalDinoAIController::FindNewTarget
+pub fn thunk_canon_findnewtarget(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.carry_answer(mut host, id, "findnewtarget", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.body_answer(mut host, id, "findnewtarget", mut args) } else { .None }
+}
+
+/// @thunk AShooterHUD::ForceHUDHidden
+pub fn thunk_canon_forcehudhidden(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "forcehudhidden", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "forcehudhidden", mut args) }) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "forcehudhidden", mut args)
+}
+
+/// @thunk AActor::GetActorBounds
+pub fn thunk_canon_getactorbounds(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getactorbounds", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getactorbounds", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::GetAffinityIncreaseForFoodItem
+pub fn thunk_canon_getaffinityincreaseforfooditem(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getaffinityincreaseforfooditem", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getaffinityincreaseforfooditem", mut args)
+}
+
+/// @thunk APrimalDinoAIController::GetAggroEntry
+pub fn thunk_canon_getaggroentry(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.list_answer(mut host, id, "getaggroentry", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.body_answer(mut host, id, "getaggroentry", mut args) } else { .None }
+}
+
+/// @thunk APrimalCharacter::GetBaseStatusValue
+pub fn thunk_canon_getbasestatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_stat(mut host, target, "getbasestatusvalue", args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getbasestatusvalue", mut args)
+}
+
+/// @thunk APrimalBuff_MissionData::GetBiomeMissionTag
+pub fn thunk_canon_getbiomemissiontag(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "getbiomemissiontag", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "getbiomemissiontag", mut args) }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.mission_native(mut host, id, "getbiomemissiontag", mut args) } else { .None }
+}
+
+/// @thunk UPrimalGameData::GetBPDinoAncestorsFromNonBP
+pub fn thunk_canon_getbpdinoancestorsfromnonbp(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "getbpdinoancestorsfromnonbp", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "getbpdinoancestorsfromnonbp", mut args) }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getbpdinoancestorsfromnonbp", mut args)
+}
+
+/// @thunk APrimalCharacter::GetCapsuleBottomLocation
+pub fn thunk_canon_getcapsulebottomlocation(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getcapsulebottomlocation", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_body(mut host, target, "getcapsulebottomlocation", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::GetCharacterLevel
+pub fn thunk_canon_getcharacterlevel(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "getcharacterlevel", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getcharacterlevel", mut args)
+}
+
+/// @thunk APrimalCharacter::GetCharacterViewLocationAndDirection
+pub fn thunk_canon_getcharacterviewlocationanddirection(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getcharacterviewlocationanddirection", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getcharacterviewlocationanddirection", mut args)
+}
+
+/// @thunk AActor::GetComponentsByClass
+pub fn thunk_canon_getcomponentsbyclass(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "getcomponentsbyclass", mut args)) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getcomponentsbyclass", mut args)
+}
+
+/// @thunk UPrimalItem::GetCraftingResourceRequirement
+pub fn thunk_canon_getcraftingresourcerequirement(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "getcraftingresourcerequirement", mut args)) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "getcraftingresourcerequirement", mut args)
+}
+
+/// @thunk APrimalBuff_Companion::GetCurrentCompanionReactionData
+pub fn thunk_canon_getcurrentcompanionreactiondata(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_primal(mut host, target, "getcurrentcompanionreactiondata", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "getcurrentcompanionreactiondata", mut args)
+}
+
+/// @thunk UPrimalItem::GetCustomItemData
+pub fn thunk_canon_getcustomitemdata(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getcustomitemdata", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "getcustomitemdata", mut args)
+}
+
+/// @thunk APrimalCharacter::GetDefaultMovementSpeed
+pub fn thunk_canon_getdefaultmovementspeed(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getdefaultmovementspeed", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getdefaultmovementspeed", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::GetDinoIDs
+pub fn thunk_canon_getdinoids(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getdinoids", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "getdinoids", mut args)
+}
+
+/// @thunk UPrimalItem::GetDurabilityPercentage
+pub fn thunk_canon_getdurabilitypercentage(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getdurabilitypercentage", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "getdurabilitypercentage", mut args)
+}
+
+/// @thunk APrimalCharacter::GetHealth
+pub fn thunk_canon_gethealth(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_stat(mut host, target, "gethealth", args)) is .Some(res) { return .Some(move res) }
+    route_body(mut host, target, "gethealth", mut args)
+}
+
+/// @thunk APrimalCharacter::GetHealthPercentage
+pub fn thunk_canon_gethealthpercentage(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_stat(mut host, target, "gethealthpercentage", args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "gethealthpercentage", mut args)
+}
+
+/// @thunk UPrimalItem::GetItemStatInfo
+pub fn thunk_canon_getitemstatinfo(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getitemstatinfo", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext3(mut host, target, "getitemstatinfo", mut args)
+}
+
+/// @thunk ACharacter::GetLastMovementDesiredRotation
+pub fn thunk_canon_getlastmovementdesiredrotation(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getlastmovementdesiredrotation", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "getlastmovementdesiredrotation", mut args)
+}
+
+/// @thunk APrimalCharacter::GetMaxHealth
+pub fn thunk_canon_getmaxhealth(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_stat(mut host, target, "getmaxhealth", args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "getmaxhealth", mut args)
+}
+
+/// @thunk UPrimalInventoryComponent::GetMaxInventoryItems
+pub fn thunk_canon_getmaxinventoryitems(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "getmaxinventoryitems", mut args)) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getmaxinventoryitems", mut args) } else { .None }
+}
+
+/// @thunk UMovementComponent::GetMaxSpeed
+pub fn thunk_canon_getmaxspeed(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "getmaxspeed", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "getmaxspeed", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::GetMeleeDamageModifier
+pub fn thunk_canon_getmeleedamagemodifier(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "getmeleedamagemodifier", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "getmeleedamagemodifier", mut args)
+}
+
+/// @thunk APawn::GetOwnerController
+pub fn thunk_canon_getownercontroller(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getownercontroller", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getownercontroller", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::GetPassengersAndSeatIndexes
+pub fn thunk_canon_getpassengersandseatindexes(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getpassengersandseatindexes", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getpassengersandseatindexes", mut args)
+}
+
+/// @thunk AShooterGameMode::GetPlayerData
+pub fn thunk_canon_getplayerdata(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "getplayerdata", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "getplayerdata", mut args) }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.list_answer(mut host, id, "getplayerdata", mut args) } else { .None }
+}
+
+/// @thunk AController::GetPlayerViewPoint
+pub fn thunk_canon_getplayerviewpoint(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getplayerviewpoint", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getplayerviewpoint", mut args)
+}
+
+/// @thunk APrimalCharacter::GetPrimalCharMovementMode
+pub fn thunk_canon_getprimalcharmovementmode(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "getprimalcharmovementmode", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getprimalcharmovementmode", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate
+pub fn thunk_canon_getrawstatusvaluerecoveryrate(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "getrawstatusvaluerecoveryrate", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getrawstatusvaluerecoveryrate", mut args)
+}
+
+/// @thunk UPrimalGameData::GetRedirectedClass
+pub fn thunk_canon_getredirectedclass(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "getredirectedclass", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "getredirectedclass", mut args)
+}
+
+/// @thunk USceneComponent::GetRelativeTransform
+pub fn thunk_canon_getrelativetransform(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getrelativetransform", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getrelativetransform", mut args)
+}
+
+/// @thunk AMissionType::GetRemainingTime
+pub fn thunk_canon_getremainingtime(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "getremainingtime", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getremainingtime", mut args)
+}
+
+/// @thunk APrimalCharacter::GetRunningSpeedModifier
+pub fn thunk_canon_getrunningspeedmodifier(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "getrunningspeedmodifier", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "getrunningspeedmodifier", mut args)
+}
+
+/// @thunk UCapsuleComponent::GetScaledCapsuleHalfHeight
+pub fn thunk_canon_getscaledcapsulehalfheight(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getscaledcapsulehalfheight", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getscaledcapsulehalfheight", mut args)
+}
+
+/// @thunk UCapsuleComponent::GetScaledCapsuleRadius
+pub fn thunk_canon_getscaledcapsuleradius(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getscaledcapsuleradius", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getscaledcapsuleradius", mut args)
+}
+
+/// @thunk USceneComponent::GetSocketLocation
+pub fn thunk_canon_getsocketlocation(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getsocketlocation", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getsocketlocation", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getsocketlocation", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::GetSocketLocationTemp
+pub fn thunk_canon_getsocketlocationtemp(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getsocketlocationtemp", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "getsocketlocationtemp", mut args)
+}
+
+/// @thunk USceneComponent::GetSocketTransform
+pub fn thunk_canon_getsockettransform(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getsockettransform", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getsockettransform", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate
+pub fn thunk_canon_getstatusvaluerecoveryrate(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "getstatusvaluerecoveryrate", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "getstatusvaluerecoveryrate", mut args)
+}
+
+/// @thunk APawn::GetVelocity
+pub fn thunk_canon_getvelocity(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getvelocity", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "getvelocity", mut args)
+}
+
+/// @thunk UPrimalItem::GetWeaponClipAmmo
+pub fn thunk_canon_getweaponclipammo(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "getweaponclipammo", mut args)) is .Some(res) { return .Some(move res) }
+    route_inventory(mut host, target, "getweaponclipammo", mut args)
+}
+
+/// @thunk AShooterWeapon::GetWeaponMesh
+pub fn thunk_canon_getweaponmesh(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_gear(mut host, target, "getweaponmesh", args)) is .Some(res) { return .Some(move res) }
+    if (route_thing(mut host, target, "getweaponmesh", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getweaponmesh", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::GiveSaddle
+pub fn thunk_canon_givesaddle(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "givesaddle", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "givesaddle", mut args)
+}
+
+/// @thunk AShooterCharacter::HideWeapon
+pub fn thunk_canon_hideweapon(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "hideweapon", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "hideweapon", mut args)
+}
+
+/// @thunk UPrimalInventoryComponent::IsAtMaxInventoryItems
+pub fn thunk_canon_isatmaxinventoryitems(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "isatmaxinventoryitems", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext3(mut host, target, "isatmaxinventoryitems", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::IsAtMaxLevel
+pub fn thunk_canon_isatmaxlevel(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_growth(mut host, target, "isatmaxlevel", args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "isatmaxlevel", mut args)
+}
+
+/// @thunk UPrimalItem::IsBroken
+pub fn thunk_canon_isbroken(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "isbroken", mut args)) is .Some(res) { return .Some(move res) }
+    route_weapon(mut host, target, "isbroken", mut args)
+}
+
+/// @thunk APrimalCharacter::IsCharacterHardAttached
+pub fn thunk_canon_ischaracterhardattached(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "ischaracterhardattached", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "ischaracterhardattached", mut args)
+}
+
+/// @thunk APrimalCharacter::IsInStatusState
+pub fn thunk_canon_isinstatusstate(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "isinstatusstate", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "isinstatusstate", mut args)
+}
+
+/// @thunk APrimalBuff::IsOwningClient
+pub fn thunk_canon_isowningclient(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "isowningclient", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "isowningclient", mut args)
+}
+
+/// @thunk AMissionType::IsPlayerOnMission
+pub fn thunk_canon_isplayeronmission(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.list_answer(mut host, id, "isplayeronmission", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.mission_native(mut host, id, "isplayeronmission", mut args) } else { .None }
+}
+
+/// @thunk APrimalCharacter::IsPrimalCharWalking
+pub fn thunk_canon_isprimalcharwalking(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "isprimalcharwalking", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "isprimalcharwalking", mut args)
+}
+
+/// @thunk APrimalCharacter::IsRunning
+pub fn thunk_canon_isrunning(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "isrunning", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "isrunning", mut args)
+}
+
+/// @thunk APawn::IsWalking
+pub fn thunk_canon_iswalking(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "iswalking", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "iswalking", mut args)
+}
+
+/// @thunk AActor::K2_GetRootComponent
+pub fn thunk_canon_k2_getrootcomponent(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "k2_getrootcomponent", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "k2_getrootcomponent", mut args)
+}
+
+/// @thunk UPrimitiveComponent::K2_LineTraceComponent
+pub fn thunk_canon_k2_linetracecomponent(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "k2_linetracecomponent", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "k2_linetracecomponent", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::ModifyCurrentStatusValue
+pub fn thunk_canon_modifycurrentstatusvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_stat(mut host, target, "modifycurrentstatusvalue", args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "modifycurrentstatusvalue", mut args)
+}
+
+/// @thunk AMissionType::PlayMissionMusic
+pub fn thunk_canon_playmissionmusic(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.list_answer(mut host, id, "playmissionmusic", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.mission_native(mut host, id, "playmissionmusic", mut args) } else { .None }
+}
+
+/// @thunk AShooterWeapon::PlayWeaponAnimation
+pub fn thunk_canon_playweaponanimation(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_decision(mut host, target, "playweaponanimation", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "playweaponanimation", mut args)
+}
+
+/// @thunk AMissionType::RacePlayerData_FixupControllers
+pub fn thunk_canon_raceplayerdata_fixupcontrollers(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "raceplayerdata_fixupcontrollers", mut args)) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "raceplayerdata_fixupcontrollers", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "raceplayerdata_fixupcontrollers", mut args) }
+}
+
+/// @thunk AMissionType::RacePlayerData_GetTargetCheckpoint
+pub fn thunk_canon_raceplayerdata_gettargetcheckpoint(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "raceplayerdata_gettargetcheckpoint", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "raceplayerdata_gettargetcheckpoint", mut args)
+}
+
+/// @thunk UPrimalItem::RemoveCustomItemData
+pub fn thunk_canon_removecustomitemdata(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "removecustomitemdata", mut args)) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "removecustomitemdata", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "removecustomitemdata", mut args) }
+}
+
+/// @thunk APrimalDinoCharacter::RemoveDinoReferenceFromLatchingStructure
+pub fn thunk_canon_removedinoreferencefromlatchingstructure(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "removedinoreferencefromlatchingstructure", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "removedinoreferencefromlatchingstructure", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::ServerRequestAttack
+pub fn thunk_canon_serverrequestattack(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "serverrequestattack", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "serverrequestattack", mut args)
+}
+
+/// @thunk AShooterPlayerController::ServerRequestStructuresPlacedOnFloor
+pub fn thunk_canon_serverrequeststructuresplacedonfloor(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "serverrequeststructuresplacedonfloor", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "serverrequeststructuresplacedonfloor", mut args) }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.list_answer(mut host, id, "serverrequeststructuresplacedonfloor", mut args) } else { .None }
+}
+
+/// @thunk AActor::ServerSendExecCommandToPlayer
+pub fn thunk_canon_serversendexeccommandtoplayer(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "serversendexeccommandtoplayer", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "serversendexeccommandtoplayer", mut args)
+}
+
+/// @thunk UPrimalItem::ServerSendItemExecCommandToPlayer
+pub fn thunk_canon_serversenditemexeccommandtoplayer(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "serversenditemexeccommandtoplayer", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "serversenditemexeccommandtoplayer", mut args) }) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "serversenditemexeccommandtoplayer", mut args)
+}
+
+/// @thunk AActor::SetActorRotation
+pub fn thunk_canon_setactorrotation(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "setactorrotation", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "setactorrotation", mut args)
+}
+
+/// @thunk ACharacter::SetBase
+pub fn thunk_canon_setbase(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_movement(mut host, target, "setbase", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "setbase", mut args)
+}
+
+/// @thunk AShooterCharacter::SetCameraMode
+pub fn thunk_canon_setcameramode(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.body_answer(mut host, id, "setcameramode", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_thing(mut host, target, "setcameramode", mut args)
+}
+
+/// @thunk APrimalShip::SetCharacterMeshesMaterialScalarParamValue
+pub fn thunk_canon_setcharactermeshesmaterialscalarparamvalue(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "setcharactermeshesmaterialscalarparamvalue", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "setcharactermeshesmaterialscalarparamvalue", mut args)
+}
+
+/// @thunk AEmitter::SetColorParameter
+pub fn thunk_canon_setcolorparameter(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_movement(mut host, target, "setcolorparameter", mut args)) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "setcolorparameter", mut args)
+}
+
+/// @thunk USplineMeshComponent::SetEndScale
+pub fn thunk_canon_setendscale(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "setendscale", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "setendscale", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::SetExtraCharacterLevel
+pub fn thunk_canon_setextracharacterlevel(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "setextracharacterlevel", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "setextracharacterlevel", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::SetFlight
+pub fn thunk_canon_setflight(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "setflight", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "setflight", mut args)
+}
+
+/// @thunk AEmitter::SetFloatParameter
+pub fn thunk_canon_setfloatparameter(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_movement(mut host, target, "setfloatparameter", mut args)) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "setfloatparameter", mut args)
+}
+
+/// @thunk UPrimalCharacterStatusComponent::SetLevelUpPoints
+pub fn thunk_canon_setleveluppoints(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_player(mut host, target, "setleveluppoints", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "setleveluppoints", mut args)
+}
+
+/// @thunk APrimalShip::SetRider
+pub fn thunk_canon_setrider(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "setrider", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "setrider", mut args)
+}
+
+/// @thunk AEmitter::SetVectorParameter
+pub fn thunk_canon_setvectorparameter(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_movement(mut host, target, "setvectorparameter", mut args)) is .Some(res) { return .Some(move res) }
+    route_actor(mut host, target, "setvectorparameter", mut args)
+}
+
+/// @thunk AShooterCharacter::ShowWeapon
+pub fn thunk_canon_showweapon(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "showweapon", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "showweapon", mut args)
+}
+
+/// @thunk APrimalDinoCharacter::SpawnDino
+pub fn thunk_canon_spawndino(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "spawndino", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "spawndino", mut args)
+}
+
+/// @thunk UPrimalItem::StaticGetDinoColorSetIndexForItemColorID
+pub fn thunk_canon_staticgetdinocolorsetindexforitemcolorid(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "staticgetdinocolorsetindexforitemcolorid", mut args)) is .Some(res) { return .Some(move res) }
+    route_reached(mut host, target, "staticgetdinocolorsetindexforitemcolorid", mut args)
+}
+
+/// @thunk AController::StopMovement
+pub fn thunk_canon_stopmovement(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "stopmovement", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "stopmovement", mut args)
+}
+
+/// @thunk APawn::TakeDamage
+pub fn thunk_canon_takedamage(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.carry_answer(mut host, id, "takedamage", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.body_answer(mut host, id, "takedamage", mut args) } else { .None }
+}
+
+/// @thunk APrimalDinoCharacter::TamedProcessOrder
+pub fn thunk_canon_tamedprocessorder(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "tamedprocessorder", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext(mut host, target, "tamedprocessorder", mut args)
+}
+
+/// @thunk AActor::TryMultiUse
+pub fn thunk_canon_trymultiuse(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "trymultiuse", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "trymultiuse", mut args)
+}
+
+/// @thunk ABiomeZoneVolume::IsPointInVacuumBase
+pub fn thunk_canon_ispointinvacuumbase(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "ispointinvacuumbase", mut args)) is .Some(res) { return .Some(move res) }
+    route_ark_ext2(mut host, target, "ispointinvacuumbase", mut args)
+}
+
+/// @thunk AShooterGameState::BaseGetAllShooterControllers
+pub fn thunk_canon_basegetallshootercontrollers(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "basegetallshootercontrollers", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "basegetallshootercontrollers", mut args)
+}
+
+/// @thunk UAIBlueprintHelperLibrary::GetBlackboard
+pub fn thunk_canon_getblackboard(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "getblackboard", mut args)) is .Some(res) { return .Some(move res) }
+    route_primal(mut host, target, "getblackboard", mut args)
+}
+
+/// @thunk UVictoryCore::GetArrayIndicesSorted_Float
+pub fn thunk_canon_getarrayindicessorted_float(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_script_tool(mut host, target, "getarrayindicessorted_float", mut args)) is .Some(res) { return .Some(move res) }
+    route_engine(mut host, target, "getarrayindicessorted_float", mut args)
+}
+
+/// @thunk UVictoryCore::GetDinoSetupCapsuleSize
+pub fn thunk_canon_getdinosetupcapsulesize(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (ArkNativeHost.world_answer(mut host, target, "getdinosetupcapsulesize", mut args)) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { ArkNativeHost.seldom_answer(mut host, id, "getdinosetupcapsulesize", mut args) } else { ArkNativeHost.seldom_answer(mut host, ObjectId { id: 0u64 }, "getdinosetupcapsulesize", mut args) }
+}
+
+/// @thunk UVictoryCore::GetLastMapPlayed
+pub fn thunk_canon_getlastmapplayed(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_world_ops(mut host, target, "getlastmapplayed", mut args)) is .Some(res) { return .Some(move res) }
+    route_script_tool(mut host, target, "getlastmapplayed", mut args)
+}
+
+/// @thunk UVictoryCore::MakeHitResult
+pub fn thunk_canon_makehitresult(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "makehitresult", mut args)) is .Some(res) { return .Some(move res) }
+    route_gameplay_statics(mut host, target, "makehitresult", mut args)
+}
+
+/// @thunk UVictoryCore::SpawnActorInWorld
+pub fn thunk_canon_spawnactorinworld(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "spawnactorinworld", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    route_ark_ext4(mut host, target, "spawnactorinworld", mut args)
+}
+
+/// @thunk AActor::K2_DestroyActor
+pub fn thunk_canon_k2_destroyactor(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "k2_destroyactor", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    if target is .Some(id) { host.leave_world(id) }
+    .Some(.None)
+}
+
+/// @thunk USkinnedMeshComponent::GetSocketBoneName
+pub fn thunk_canon_getsocketbonename(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.deed_answer(mut host, id, "getsocketbonename", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    let name = arg_at(args, 0).as_str_value()
+    .Some(.Some(.Name(if name.is_empty() { "None" } else { name })))
+}
+
+/// @thunk USceneComponent::GetSocketRotation
+pub fn thunk_canon_getsocketrotation(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (if target is .Some(id) { ArkNativeHost.measure_answer(mut host, id, "getsocketrotation", mut args) } else { Option.None<Option<Value>> }) is .Some(res) { return .Some(move res) }
+    .Some(.Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() })))
+}
+
+/// @thunk APlayerController::ClientSendNetExecCommandToServer
+pub fn thunk_canon_clientsendnetexeccommandtoserver(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if (route_thing(mut host, target, "clientsendnetexeccommandtoserver", mut args)) is .Some(res) { return .Some(move res) }
+    host.replication_events.push("net_exec:${arg_at(args, 0).as_str_value()}")
+    .Some(.None)
+}

@@ -142,13 +142,7 @@ fn ArkNativeHost.rift_timer(mut host: ArkNativeHost, id: ObjectId, name: str) ->
     true
 }
 
-fn has_rift_native(name: str) -> bool {
-    match name {
-        "activaterift" | "activatechargedrift" | "deactivaterift" | "addriftchargepercent" | "setriftchargepercent" | "refreshactivetime" | "getriftspawningvolume" => true
-        _ => false
-    }
-}
-
+/// @route ROUTE_RIFT
 fn ArkNativeHost.rift_native(mut host: ArkNativeHost, id: ObjectId, name: str, args: Vec<Value>) -> Option<Option<Value>> {
     if !host.is_a(id, "PrimalRift") { return .None }
     let first = arg_at(args, 0)

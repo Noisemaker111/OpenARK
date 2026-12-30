@@ -103,7 +103,9 @@ and keeps the verdicts on the branch `script-verdicts` (`verdicts.tsv` for serve
 `client-verdicts.tsv` for client-only scripts from `ark-client-list/scripts.tsv`). `stock-answers/kept_answers.py`
 caches ARK's half of every script in sixteen shelves keyed by the hashes of the script's class chain, server binary,
 and Workshop mod versions, so ARK's own interpreter is asked again only for scripts that are new, changed, or not yet
-`exact` when the asker changed. Our interpreter runs over the scripts a change since the last run can reach, and over
+`exact` when the asker changed. Publishing is atomic: `keep` only runs when every `ask` part succeeds (or none were
+needed), and `kept_answers.py` drops stale shelf and verdict rows for re-asked scripts or packages unless fresh rows
+arrive. Our interpreter runs over the scripts a change since the last run can reach, and over
 all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
 and only when present (something of ours starts it and it lacks no native function).
 

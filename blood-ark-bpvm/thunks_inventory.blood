@@ -3,31 +3,6 @@
 /// 1:1 port of `games/evolved/ark-bp-thunks/src/inventory.rs` (59 thunks).
 namespace blood_ark_bpvm
 
-pub fn has_inventory_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // PrimalInventoryComponent
-        "getitemtemplatequantity" | "bpincrementitemtemplatequantity" | "removeitem"
-        | "getequippeditemoftype" | "getequippeditemofclass" | "finditem"
-        | "finditemoftemplate" | "findallitemsoftype" | "bpgetitemoftemplate" | "getitemoftemplate"
-        | "bpfinditemwithid" | "additem" | "additemobject" | "additemobjectex"
-        | "bpadditem" | "bpadditemwithinfo" | "inventoryrefresh" | "bpremoveitemoftemplate"
-        | "bpdropinventorydeposit" | "hasitemsequipped" | "gettotalweight"
-        | "getmaxinventoryweight" | "getinventoryitemcount" | "hasitemoftemplate"
-        | "getallitems" | "getequippeditems" | "dropitem" | "equipitem" | "isinventoryfull"
-        // PrimalItem
-        | "getcustomitemdata" | "setcustomitemdata" | "bpgetitemid" | "bpmatchesitemid"
-        | "additemdurability" | "getitemweight" | "canfullycraft"
-        | "getcraftingresourcerequirement" | "staticgetcolorforitemcolorid"
-        | "getweapontemplateharvestdamagemultiplier" | "getinitializeitemownerinventory"
-        | "getownerinventory" | "getitemquantity" | "setitemquantity"
-        | "incrementitemquantity" | "getitemstatmodifier" | "getdurabilitypercentage"
-        | "getspoilingtime" | "getclassweight" | "isblueprint" | "isengram"
-        | "canstackwithitem" | "bpgetdescriptivename" | "removeitemfrominventory"
-        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo" | "getitemnetinfo" => true
-        _ => false
-    }
-}
-
 priv fn item_key_from_struct(val: Value) -> u64 {
     combine_item_id(
         val.get_struct_field("ItemID1").as_i32().to_u32(),
@@ -55,7 +30,8 @@ priv fn find_last_item_id_by_class(inv: InventoryState, cls: str) -> Option<u64>
     .None
 }
 
-pub fn call_inventory_thunk(
+/// @route ROUTE_INVENTORY
+pub fn route_inventory(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,

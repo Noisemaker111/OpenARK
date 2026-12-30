@@ -28,13 +28,13 @@ test "script input follows possession, both edges, controller consumption and UI
         c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
         assert(s.host.held(a, "Jump").as_i32() == 1i32 && s.host.held(a, "Land").as_i32() == 3i32)
         let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(pc))]
-        let _ = blood_ark_bpvm.call_actor_thunk(mut s.host, .Some(b), "enableinput", mut args)
+        let _ = blood_ark_bpvm.route_actor(mut s.host, .Some(b), "enableinput", mut args)
         for blocked in [true, false] { c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_UP), blocked) }
         c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
         assert(s.host.held(b, "Jump") is .None && s.host.held(b, "Land") is .None)
         c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_UP), false)
         assert(s.host.held(b, "Jump").as_i32() == 2i32 && s.host.held(a, "Jump").as_i32() == 1i32)
-        let _ = blood_ark_bpvm.call_actor_thunk(mut s.host, .Some(b), "disableinput", mut args)
+        let _ = blood_ark_bpvm.route_actor(mut s.host, .Some(b), "disableinput", mut args)
         assert(s.host.enabled_input.is_empty())
     }
 }
@@ -197,7 +197,7 @@ test "controller attack buttons keep their owner and use the mount's attack slot
         // A component above the controller can block the whole input stack.
         let blocker = s.host.memory.spawn_object("Menu", "Actor")
         let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(pc))]
-        let _ = blood_ark_bpvm.call_actor_thunk(mut s.host, .Some(blocker), "enableinput", mut args)
+        let _ = blood_ark_bpvm.route_actor(mut s.host, .Some(blocker), "enableinput", mut args)
         s.host.keep(blocker, "bBlockInput", .Bool(true))
         c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(WIN_KEY_LMB), false)
         s.host.keep(blocker, "bBlockInput", .Bool(false))

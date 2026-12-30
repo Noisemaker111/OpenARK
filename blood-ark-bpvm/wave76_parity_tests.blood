@@ -25,10 +25,10 @@ test "wave76 get_aimed_actor and bp_current_attack_index" {
     host.keep(dino, "AttackInfos", .Array([atk0, atk1]))
     host.keep(dino, "CurrentAttackIndex", .Byte(1u8))
     let a2: Vec<Value> = []
-    assert(call_primal_thunk(mut host, .Some(dino), "bpgetcurrentattackindex", mut a2) is .Some(.Some(.Int(1i32))))
+    assert(route_primal(mut host, .Some(dino), "bpgetcurrentattackindex", mut a2) is .Some(.Some(.Int(1i32))))
     host.keep(dino, "CurrentAttackIndex", .Byte(255u8))
     let a3: Vec<Value> = []
-    assert(call_primal_thunk(mut host, .Some(dino), "bpgetcurrentattackindex", mut a3) is .Some(.Some(.Int(-1i32))))
+    assert(route_primal(mut host, .Some(dino), "bpgetcurrentattackindex", mut a3) is .Some(.Some(.Int(-1i32))))
 }
 
 test "wave76 vinterpto and seldom helpers" {

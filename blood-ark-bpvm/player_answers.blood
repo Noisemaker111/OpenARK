@@ -3,19 +3,6 @@
 /// has none of those fields is somebody the server keeps in its own form, and is answered from that.
 namespace blood_ark_bpvm
 
-fn has_player_answer(lower: str) -> bool {
-    match lower {
-        "bpgetcurrentstatusvalue" | "bpgetpercentstatusvalue" | "bpdirectsetcurrentstatusvalue" | "bpdirectsetmaxstatusvalue" | "getrawstatusvaluerecoveryrate"
-        | "getcraftingspeedmodifier" | "getcharacterlevel" | "setextracharacterlevel" | "setleveluppoints" | "clearallleveluppoints" | "getbaselevelfromleveluppoints"
-        | "convertinttocharacterstatusenum" | "getweaponclipammo" | "bpgetitemid" | "bpbreakitemid" | "bpmatchesitemid" | "getitemstatvalues" | "setitemstatvalues"
-        | "doesitemusecolorregion" | "getitemcustomcolor" | "isdyed" | "getattachedcomponentsnum" | "getcraftingresourcerequirement" | "getactualequipmenttype"
-        | "getstructuretobuild" | "setskintemplate" | "removecustomitemdata" | "canusewithitemdestination" | "getuseitemaddcharacterstatusvalue" | "getitemicon" | "canequipweapon" | "usesammo"
-        | "hasinfiniteammo" | "isinmeleeattack" | "getcurrentspread" | "getbeamtarget" | "getconsumedurabilitypershot" | "getmaxinventoryitems" | "iscraftingallowed"
-        | "getlastplacementproperties" => true
-        _ => false
-    }
-}
-
 /// A field somebody gave this very object, not what its class starts with.
 fn ArkNativeHost.own(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
     let o = host.memory.objects.lookup(id.id) ?? return .None
@@ -59,6 +46,7 @@ fn named_class(v: Value) -> str {
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::BPGetCurrentStatusValue, BPGetPercentStatusValue, BPDirectSetCurrentStatusValue, BPDirectSetMaxStatusValue
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate, GetCraftingSpeedModifier, GetCharacterLevel, SetExtraCharacterLevel
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::SetLevelUpPoints, ClearAllLevelUpPoints, GetBaseLevelFromLevelUpPoints
+/// @route_sub ROUTE_PLAYER
 priv fn ArkNativeHost.status_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let at = arg_at(args, 0).as_i32()
     let answer: Option<Value> = match lower {
@@ -124,6 +112,7 @@ priv fn ArkNativeHost.status_answer(mut host: ArkNativeHost, id: ObjectId, lower
 /// @derived ShooterGame.pdb UPrimalItem::GetWeaponClipAmmo, BPGetItemID, BPMatchesItemID, GetItemStatValues, SetItemStatValues, DoesItemUseColorRegion
 /// @derived ShooterGame.pdb UPrimalItem::GetItemCustomColor, IsDyed, GetAttachedComponentsNum, GetCraftingResourceRequirement, GetActualEquipmentType
 /// @derived ShooterGame.pdb UPrimalItem::GetStructureToBuild, SetSkinTemplate, RemoveCustomItemData, CanUseWithItemDestination, GetUseItemAddCharacterStatusValue
+/// @route_sub ROUTE_PLAYER
 priv fn ArkNativeHost.item_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let at = first.as_i32()
@@ -273,6 +262,7 @@ priv fn ArkNativeHost.put_item_stat(mut host: ArkNativeHost, id: ObjectId, at: u
 /// @derived ShooterGame.pdb AShooterWeapon::UsesAmmo, HasInfiniteAmmo, IsInMeleeAttack, GetConsumeDurabilityPerShot
 /// @derived ShooterGame.pdb AShooterWeapon_Instant::GetCurrentSpread, AShooterWeapon_Activated::GetBeamTarget
 /// @runs AShooterWeapon_Instant::BPGetCurrentSpread
+/// @route_sub ROUTE_PLAYER
 priv fn ArkNativeHost.weapon_field_answer(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
     let config = host.held(id, "WeaponConfig")
     let answer: Value = match lower {
@@ -314,6 +304,7 @@ priv fn ArkNativeHost.weapon_field_answer(mut host: ArkNativeHost, id: ObjectId,
 
 /// @derived ShooterGame.pdb UPrimalInventoryComponent::GetMaxInventoryItems, IsCraftingAllowed
 /// @runs UPrimalInventoryComponent::BPIsCraftingAllowed
+/// @route_sub ROUTE_PLAYER
 priv fn ArkNativeHost.inventory_field_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     match lower {
         "getmaxinventoryitems" => {
@@ -340,7 +331,19 @@ priv fn ArkNativeHost.inventory_field_answer(mut host: ArkNativeHost, id: Object
     }
 }
 
-fn call_player_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+/// @derived ShooterGame.pdb APrimalStructurePlacer::GetLastPlacementProperties
+/// @thunk APrimalStructurePlacer::GetLastPlacementProperties
+pub fn thunk_get_last_placement_properties(mut host: ArkNativeHost, target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let id = target ?? return .None
+    let place = host.own(id, "LastHitLoc") ?? return .None
+    if args.len() > 0u64 { args[0] = move place }
+    if args.len() > 1u64 { args[1] = .Rotator(host.held(id, "LastHitRotation").as_rotator()) }
+    if args.len() > 2u64 { args[2] = .Rotator(host.held(id, "LastSetViewRotation").as_rotator()) }
+    .Some(.None)
+}
+
+/// @route ROUTE_PLAYER
+fn route_player(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match lower {
         // @derived ShooterGame.pdb UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum
         "convertinttocharacterstatusenum" => {
@@ -357,14 +360,6 @@ fn call_player_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: 
         _ => ()
     }
     let id = target ?? return .None
-    // @derived ShooterGame.pdb APrimalStructurePlacer::GetLastPlacementProperties
-    if lower == "getlastplacementproperties" {
-        let place = host.own(id, "LastHitLoc") ?? return .None
-        if args.len() > 0u64 { args[0] = move place }
-        if args.len() > 1u64 { args[1] = .Rotator(host.held(id, "LastHitRotation").as_rotator()) }
-        if args.len() > 2u64 { args[2] = .Rotator(host.held(id, "LastSetViewRotation").as_rotator()) }
-        return .Some(.None)
-    }
     if host.is_a(id, "PrimalCharacterStatusComponent") { return host.status_answer(id, lower, args) }
     // An item in an inventory the server keeps is one, whether its class's file was read or not.
     if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_answer(id, lower, mut args) }

@@ -2,31 +2,14 @@
 /// has. A movement that has none of them is one the server keeps in its own form, and is answered from that.
 namespace blood_ark_bpvm
 
-fn has_movement_answer(lower: str) -> bool {
-    match lower {
-        "setbase" | "disablemovement" | "addforce" | "hasvaliddata" | "isonwalkablefloor" | "getperchradiusthreshold" | "getvalidperchradius"
-        | "getmodifiedmaxacceleration" | "k2_getmodifiedmaxacceleration" | "requestdirectmove" | "getimpartedmovementbasevelocity" => true
-        _ => is_effect_answer(lower)
-    }
-}
-
-priv fn is_effect_answer(lower: str) -> bool {
-    match lower {
-        "setfloatparameter" | "setvectorparameter" | "setcolorparameter" | "setmaterialparameter" | "getfloatparameter" | "getvectorparameter" | "getcolorparameter"
-        | "getactorparameter" | "getmaterialparameter" | "getnumactiveparticles" | "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent"
-        | "setbeamtargetpoint" | "setbeamtargetstrength" | "setbeamtargettangent" | "setbeamendpoint" | "settrailsourcedata" | "begintrails" | "endtrails"
-        | "activatesystem" | "deactivatesystem" => true
-        _ => false
-    }
-}
-
-fn call_movement_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+/// @route ROUTE_MOVEMENT
+fn route_movement(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let id = target ?? return .None
-    if is_effect_answer(lower) {
-        let part = if host.is_a(id, "Emitter") { host.held(id, "ParticleSystemComponent").as_object() ?? return .None } else { id }
-        return if host.is_a(part, "ParticleSystemComponent") { host.effect_answer(part, lower, mut args) } else { .None }
+    if host.is_a(id, "MovementComponent") {
+        if host.movement_answer(id, lower, args) is .Some(res) { return .Some(res) }
     }
-    if host.is_a(id, "MovementComponent") { host.movement_answer(id, lower, args) } else { .None }
+    let part = if host.is_a(id, "Emitter") { host.held(id, "ParticleSystemComponent").as_object() ?? return .None } else { id }
+    if host.is_a(part, "ParticleSystemComponent") { host.effect_answer(part, lower, mut args) } else { .None }
 }
 
 /// A field somebody gave this very object, not what its class starts with.
@@ -40,6 +23,7 @@ priv fn ArkNativeHost.given(host: ArkNativeHost, id: ObjectId, prop: str) -> Opt
 
 /// @derived ShooterGame.pdb UCharacterMovementComponent::SetBase, DisableMovement, AddForce, HasValidData, IsOnWalkableFloor, GetPerchRadiusThreshold
 /// @derived ShooterGame.pdb UCharacterMovementComponent::GetValidPerchRadius, GetModifiedMaxAcceleration, RequestDirectMove, GetImpartedMovementBaseVelocity
+/// @route_sub ROUTE_MOVEMENT
 priv fn ArkNativeHost.movement_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     let answer: Option<Value> = match lower {
         "setbase" => {
@@ -148,6 +132,7 @@ priv fn give_setting(mut args: Vec<Value>, found: Option<Value>) -> Option<Optio
 /// @derived ShooterGame.pdb UParticleSystemComponent::SetFloatParameter, SetVectorParameter, SetColorParameter, SetMaterialParameter, GetFloatParameter
 /// @derived ShooterGame.pdb UParticleSystemComponent::GetVectorParameter, GetColorParameter, GetActorParameter, GetMaterialParameter, SetBeamSourcePoint
 /// @derived ShooterGame.pdb UParticleSystemComponent::SetTrailSourceData, BeginTrails, EndTrails, ActivateSystem, DeactivateSystem
+/// @route_sub ROUTE_MOVEMENT
 priv fn ArkNativeHost.effect_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let (name, value) = (arg_at(args, 0), arg_at(args, 1))
     // The emitters an effect runs belong to who draws it. One that runs none has nothing for these to reach.

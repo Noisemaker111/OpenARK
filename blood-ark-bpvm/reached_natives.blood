@@ -67,18 +67,6 @@ fn stat_of_item(stat: Value, rolled: i32) -> f32 {
     stat_of_item_at(stat, -1i32, rolled)
 }
 
-fn has_reached_native(lower: str) -> bool {
-    match lower {
-        "settimelinelength" | "getplayrate" | "islooping" | "getbeamendlocation" | "stopfiringbeams" | "getnumvalidtethers"
-        | "givesaddle" | "getitemshortname" | "dinofireprojectileex" | "firemultipleprojectiles" | "showweapon" | "hideweapon" | "drawdebugcone"
-        | "drawdebugcylinder" | "rease" | "getsocketlocationtemp" | "clientorderedattacktarget" | "k2_linetracecomponent" | "setavoidanceareaarraytransform"
-        | "isteamidinvincible" | "setfogtexturesdirectly" | "bpgetitemstatmodifier" | "elevatedinobp" | "lowerdinobp" | "removedinoreferencefromlatchingstructure"
-        | "resetmousepositiontocenter" | "staticgetdinocolorsetindexforitemcolorid" | "zoomin" | "bprefreshbonetransforms" | "enablebodiesgravity" | "copydinocolorsetindicies"
-        | "copyprimalstatuscomponentvalues" | "hasresources" | "applycolorsfromstructure" | "forcemeshrelevant" | "getfooditemeffectivenessmultipliersindex" | "updateimprintingquality" => true
-        _ => false
-    }
-}
-
 /// What a list property holds that is an object.
 priv fn ArkNativeHost.held_objects(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<ObjectId> {
     let out = Vec.new<ObjectId>()
@@ -182,8 +170,8 @@ priv fn half_turn(angle: f32) -> f32 {
     if a > 180.0f32 { a - 360.0f32 } else { a }
 }
 
-fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_reached_native(lower) { return .None }
+/// @route ROUTE_REACHED
+fn route_reached(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let everyones: Option<Option<Value>> = match lower {
         // Drawn lines are not in a shipped server.

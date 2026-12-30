@@ -1,14 +1,6 @@
 /// What the engine's own functions answer about missions and the pieces they are made of.
 namespace blood_ark_bpvm
 
-fn has_mission_answer(lower: str) -> bool {
-    match lower {
-        "handlemissionmodulebegin" | "handlemissionmoduleend" | "executenextmissionmodule" | "ispointofinterestvalid" | "canbeviewed" | "getpointofinterestdata" | "bponmissioncomplete" | "bpcustomharvestresource"
-        | "sendnotificationtoallplayers" | "sendmissionalerttoallplayers" | "setnextenvironmentindex" | "getworld" => true
-        _ => has_mission_native(lower) || has_modular_part(lower)
-    }
-}
-
 /// @derived ShooterGameServer.pdb FPointOfInterestData::IsPointValid, FPointOfInterestData::IsPointInitialized
 priv fn point_is_valid(at: Value) -> bool {
     let tag = at.get_struct_field("PointTag").as_str_value()
@@ -16,9 +8,8 @@ priv fn point_is_valid(at: Value) -> bool {
     named && (at.get_struct_field("bPointTagValidated").as_bool() || !at.get_struct_field("bPointTagRequiresValidation").as_bool())
 }
 
+/// @route ROUTE_MISSION_ANSWER
 fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if has_mission_native(lower) { return host.mission_native(id, lower, mut args) }
-    if has_modular_part(lower) { return host.modular_part(id, lower, mut args) }
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {
         // A piece of a mission begins at once, or after the wait its class asks for.

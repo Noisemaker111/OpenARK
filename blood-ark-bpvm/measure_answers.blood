@@ -2,21 +2,6 @@
 /// attack are told: each read from what the object holds.
 namespace blood_ark_bpvm
 
-fn has_measure_answer(lower: str) -> bool {
-    match lower {
-        "getrelativetransform" | "getsockettransform" | "getsocketlocation" | "getsocketrotation" | "getscaledcapsuleradius" | "getscaledcapsulehalfheight"
-        | "getunscaledcapsuleradius" | "getunscaledcapsulehalfheight" | "k2_getrootcomponent" | "setboxextent" | "setsphereradius" | "getlastmovementdesiredrotation"
-        | "gethorizontaldotproductto" | "getdotproductto" | "bpgetapproachradius" | "ischaracterhardattached" | "clearcarriedcharacter"
-        | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring"
-        | "getcurrentammotype" | "getboneindex" | "doessocketexist"
-        | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
-        | "getnumavailablepassengerseats" | "gettargetinglocation" | "getdinoids" | "isdeadordying"
-        | "getplayerviewpoint" | "getactoreyesviewpoint" | "getpawnviewlocation" | "getcharacterviewlocationanddirection"
-        | "setactorrotation" | "k2_setactorrotation" => true
-        _ => false
-    }
-}
-
 /// A number the object holds, or `usual` where nothing tells it.
 fn ArkNativeHost.held_or(host: ArkNativeHost, id: ObjectId, prop: str, usual: f32) -> f32 {
     let v = host.held(id, prop)
@@ -130,6 +115,7 @@ fn ArkNativeHost.looks_from(host: ArkNativeHost, pc: ObjectId) -> (Vec3, Rotator
     host.eyes_of(pc)
 }
 
+/// @route ROUTE_MEASURE
 fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {

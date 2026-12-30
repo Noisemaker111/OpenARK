@@ -7,104 +7,13 @@
 /// 1:1 port of `games/evolved/ark-bp-thunks/src/primal.rs` (254 thunks).
 namespace blood_ark_bpvm
 
-pub fn has_primal_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // PrimalCharacter & PrimalDinoCharacter
-        "bpistamed" | "istamed" | "bpisconscious" | "isconscious" | "isalive" | "isdead" | "die"
-        | "iswildslow" | "isrunning" | "forceclearrider" | "getpassengers" | "playweaponanimation"
-        | "getinstigatorplayercontroller" | "basegetallshootercharacters" | "getstructurecolor"
-        | "getstringoption" | "spawndino"
-        | "setvalueasbool" | "setvalueasint" | "setvalueasfloat" | "setvalueasobject" | "setvalueasvector"
-        | "getvalueasbool" | "getvalueasint" | "getvalueasfloat" | "getvalueasobject" | "getvalueasvector"
-        | "isshootercharacter" | "isowningclient" | "isalliedwithotherteam"
-        | "getdinovelocity" | "getdefaultmovementspeed" | "bpnetsetcharactermovementvelocity"
-        | "bpnetaddcharactermovementimpulse"
-        | "getcharacterviewlocationanddirection" | "modifycurrentstatusvalue"
-        | "getownercontroller" | "getplayercharacter" | "getshooterhud" | "getpawnowner"
-        | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent" | "setmyinventorycomponent"
-        | "getbasestatusvalue" | "bpforcereacheddestination" | "forcerefreshbones"
-        | "getallbuffs" | "hasbuffwithcustomtag"
-        | "isprimalcharswimming" | "isprimalcharflying" | "isprimalcharfalling"
-        | "isprimalcharwalking" | "getprimalcharmovementmode" | "getrole"
-        | "ismeshgameplayrelevant" | "getmybiomezonevolume" | "isunderwaterwalkingtoggledon"
-        | "forceupdateaimedcharacters" | "applycustomfalldamage" | "getsnapshotcomponent"
-        | "staticgetsnapshotposecount" | "getcolorizationdata" | "getdinocolor"
-        | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
-        | "spawnfromdinodata" | "tamedino" | "setbabyage" | "getpassengerperseat"
-        | "clearcarriedcharacter" | "clearpassengers" | "bpgetcurrentattackindex"
-        | "iscurrentlyplayingattackanimation" | "gettamedfollowtarget" | "gettamedlandtarget" | "getdragweight"
-        | "hastarget" | "isfleeing" | "shouldforceflee" | "setstasiscomponentradius" | "bpisvalidunstasiscaster"
-        | "bpresetclone" | "getaffinityincreaseforfooditem" | "getaimoffsets"
-        | "linkedplayeridstring" | "getfacialhairindex" | "getheadhairindex"
-        | "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
-        | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
-        | "getweapon" | "getweaponmesh" | "islocallycontrolledbyplayer" | "isfirstperson"
-        | "isusingshield" | "islocallyowned" | "bpstartequippednotify"
-        | "getweapondamagemultiplier" | "setammoinclip" | "stopweaponanimation"
-        | "getviewdirection" | "isclimbinghanging" | "releaseclimbinganchor"
-        | "bpattachedrootcomponent" | "levelupplayeraddedstat" | "setboundsscale"
-        | "getviewlocation" | "getpassengersandseatindexes" | "getdinodata" | "getdinoentryicon"
-        | "getdinodescriptivename" | "hidegrenade"
-        // PrimalCharacterStatusComponent
-        | "bpgetcurrentstatusvalue" | "bpgetmaxstatusvalue" | "bpgetpercentstatusvalue"
-        | "bpsetcurrentstatusvalue" | "bpdirectsetcurrentstatusvalue" | "bpmodifystatusvalue"
-        | "getleveluppoints" | "getcharacterlevel" | "getexperiencepoints" | "addexperience"
-        | "serversyncreplicatedvalues" | "rescaleallstats" | "updateweightstat"
-        | "setallstatstomaximum" | "setextracharacterlevel" | "getrawstatusvaluerecoveryrate"
-        | "isatmaxlevel" | "updatedcurrentstatusvalue" | "bpdirectsetmaxstatusvalue"
-        | "getextracharacterlevel" | "canlevelup" | "rescalemaxstat"
-        | "clearallleveluppoints" | "setleveluppoints"
-        // PrimalBuff
-        | "getbuff" | "getbuffs" | "getbuffwithcustomtag" | "hasbuff"
-        | "bpclienthandlenetexeccommand"
-        | "getbuffpostprocessmaterial"
-        | "getbpdinoancestorsfromnonbp" | "getnonbpdinoancestorsfrombp"
-        | "load server settings" | "refresh settings on client"
-        // PrimalStructure & StructuresPlus
-        | "getdoorstate" | "bpsetdoorstate" | "canpickupstructurefromrecentplacement"
-        | "allowstructureaccess" | "bpgetstructureid"
-        | "disablestructurepickup" | "linkstructure" | "bpinventoryrefresh" | "trymultiuse"
-        | "sp_getspecialmenucolor" | "sp_getcentralpointforflexibleconnection"
-        | "sp_getnearbystructuresforflexibleconnection"
-        | "bpunstasis" | "bptriggerstasisevent" | "bpstasis" | "bppreventstasis" | "bpplaydying"
-        // ShooterPlayerController / PlayerState / GameState / UI notifications
-        | "clientservernotification" | "clientservernotificationsingle"
-        | "setmultiusewheelcategory" | "sp_messageclient" | "getinventoryuiselecteditemremote"
-        | "clientplaylocalsound" | "allowtribegrouppermission" | "getlinkedplayerid"
-        | "getuniqueidstring" | "bpnetspawnactoratlocation" | "netsetfacialhairpercent"
-        | "netsetheadhairpercent" | "getbiomezonevolume"
-        | "getoverlappingdinocharactersofteamandclass" | "getactivemission"
-        | "isviewinginventoryui" | "forceunstasisatlocation" | "endcustomwheelradialselector"
-        | "bpshowuiscene" | "getcamerastyle" | "hasengram" | "serverunlockengram"
-        | "isalliedwith" | "dorespec" | "getnetworktimedelta" | "isengramclasshidden"
-        | "allowdinoclasstame"
-        // ShooterGameMode INI options & rules
-        | "getfloatoptionini" | "getbooloptionini" | "getintoptionini" | "getstringoptionini"
-        | "trygetintoptionini" | "trygetbooloptionini" | "trygetfloatoptionini"
-        | "trygetstringoptionini" | "initoptionbool" | "aretribesallied"
-        | "isplayerallowedtocheat" | "allowtaming" | "allowdamage"
-        // PrimalGameData / PrimalGlobals / DayCycleManager / MissionType / BiomeZoneVolume
-        | "bpgetgamedata" | "getlevelexperienceramp" | "getdaycyclemanager" | "isdaytime"
-        | "ispointunderwater"
-        | "getremainingtime"
-        | "addcompanionreaction" | "canplaycompanionreaction" | "getcurrentcompanionreactiondata" | "oncompanionreactionplayed"
-        | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
-        // AIModule & PrimalDinoAIController
-        | "finishexecute" | "finishabort" | "istaskexecuting" | "setfinishonmessage" | "setfinishonmessagewithid"
-        | "finishconditioncheck" | "getblackboard"
-        | "getblackboardvalueasactor" | "getblackboardvalueasobject"
-        | "getblackboardvalueasvector" | "getblackboardvalueasbool"
-        | "getblackboardvalueasint" | "getblackboardvalueasfloat"
-        | "getblackboardvalueasenum" | "setblackboardvalueasenum" | "forcenotifyblackboardvalue"
-        | "getblackboardvalueasstring" | "getblackboardvalueasname"
-        | "setblackboardvalueasobject" | "setblackboardvalueasvector"
-        | "setblackboardvalueasbool" | "setblackboardvalueasint"
-        | "setblackboardvalueasfloat" | "setblackboardvalueasstring"
-        | "setblackboardvalueasname" | "clearblackboardvalue"
-        | "settarget" | "gettarget" | "getcontrolleddino" | "getcontrollerpawn"
-        | "addtoaggro" | "iswithinattackrange" | "movetoactor" => true
-        _ => false
-    }
+/// @thunk AShooterPlayerController::GetPlayerCharacter
+pub fn thunk_pc_get_player_character(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    mut _args: Vec<Value>,
+) -> Option<Option<Value>> {
+    .Some(.Some(.Object(match target { .Some(id) => host.get_controlled_pawn(id), .None => .None })))
 }
 
 priv fn stat_index_from_u8(idx: u8) -> u64 {
@@ -165,7 +74,8 @@ priv fn parse_ini_i32(s: str) -> Option<i32> {
     }
 }
 
-pub fn call_primal_thunk(
+/// @route ROUTE_PRIMAL
+pub fn route_primal(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -527,7 +437,6 @@ pub fn call_primal_thunk(
             }
             .Some(.Object(ctrl))
         }
-        "getplayercharacter" => .Some(.Object(match target { .Some(id) => host.get_controlled_pawn(id), .None => .None }))
         "getshooterhud" => .Some(.Object(.None))
         "getpawnowner" => .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         "gettargetingteam" => {

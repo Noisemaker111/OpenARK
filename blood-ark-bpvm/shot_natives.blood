@@ -20,16 +20,6 @@ fn ArkNativeHost.fire_delegate(mut host: ArkNativeHost, from: ObjectId, event: s
     for i in 0..listeners.len() { if listeners[i].object is .Some(o) { if host.is_valid_object(o) { let _ = host.raise(o, listeners[i].function, args.clone()) } } }
 }
 
-fn has_shot_native(lower_name: str) -> bool {
-    match lower_name {
-        "stopprojectilemovement" | "restartprojectilemovement" | "stopsimulating" | "addmoveignoreactor" | "netresettransformandvelocity" | "clearhomingtarget"
-        | "bpinitvelocity" | "bpapplyexplosiondamageandvfx" | "keepphysicsactiveforduration" | "consumeprojectileimpact" | "colorize"
-        | "setattachendoverridecomponent" | "getendpositions" | "spreadoutparticles" | "getcablemidpoint"
-        | "actorhaslineofsighttoworldlocation" => true
-        _ => false
-    }
-}
-
 /// Where the projectile's scripts sent it after, while it lasts.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent HomingTargetComponent (0x174), HomingTargetComponentOffset
 pub fn ArkNativeHost.shot_chases(host: ArkNativeHost, shot: ObjectId) -> Option<Vec3> {
@@ -85,14 +75,16 @@ fn ArkNativeHost.worn_stops_shot(mut host: ArkNativeHost, who: ObjectId, shot: V
     false
 }
 
-fn call_shot_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_shot_native(lower_name) { return .None }
+/// @derived ShooterGameServer.pdb UVictoryCore::ActorHasLineOfSightToWorldLocation (0x01282bb0)
+/// @thunk UVictoryCore::ActorHasLineOfSightToWorldLocation
+pub fn thunk_actor_has_los_to_world_location(mut host: ArkNativeHost, _target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let .Some(who) = arg_at(args, 0).as_object() else { return .Some(.Some(.Bool(false))) }
+    .Some(.Some(.Bool(perform_line_trace(host, host.get_actor_location(who), arg_at(args, 1).as_vector(), [who]) is .None)))
+}
+
+/// @route ROUTE_SHOT
+fn route_shot(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
-    // @derived ShooterGameServer.pdb UVictoryCore::ActorHasLineOfSightToWorldLocation (0x01282bb0)
-    if lower_name == "actorhaslineofsighttoworldlocation" {
-        let .Some(who) = first.as_object() else { return .Some(.Some(.Bool(false))) }
-        return .Some(.Some(.Bool(perform_line_trace(host, host.get_actor_location(who), arg_at(args, 1).as_vector(), [who]) is .None)))
-    }
     let .Some(id) = target else { return .Some(.None) }
     .Some(match lower_name {
         // @derived ShooterGameServer.pdb AShooterProjectile::StopProjectileMovement (0x00f2a420)

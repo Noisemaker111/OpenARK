@@ -2,13 +2,6 @@
 /// tribe, and how a number is written in a menu.
 namespace blood_ark_bpvm
 
-fn has_structure_thunk(lower_name: str) -> bool {
-    match lower_name {
-        "precisionround" | "simplefloatstring" | "istribeadmin" | "remoteinventoryallowviewing" | "setfont" => true
-        _ => false
-    }
-}
-
 /// `%.1f` of a number.
 /// @derived ShooterGameServer.pdb FString::Printf<float>
 priv fn one_decimal(v: f32) -> str {
@@ -20,10 +13,10 @@ priv fn one_decimal(v: f32) -> str {
     "${if v < 0.0f32 { "-" } else { "" }}${n / 10i64}.${n % 10i64}"
 }
 
-fn call_structure_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_structure_thunk(lower_name) { return .None }
+/// @route ROUTE_STRUCTURE
+fn route_structure(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
-    .Some(match lower_name {
+    let ans: Option<Value> = match lower_name {
         // @derived ShooterGameServer.pdb UVictoryCore::PrecisionRound (0x0129f350)
         "precisionround" => {
             let step = 1.0f32 / arg_at(args, 1).as_i32().to_f32()
@@ -38,6 +31,7 @@ fn call_structure_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower
         "remoteinventoryallowviewing" => .Some(.Bool(match (target, first.as_object()) { (.Some(bag), .Some(player)) => host.let_in.lookup((bag.id << 32u32) | player.id) ?? false, _ => false }))
         // @derived ShooterGameServer.pdb UTextRenderComponent::SetFont (0x026fcdf0)
         "setfont" => { if target is .Some(id) { host.keep(id, "Font", first) }; .None }
-        _ => .None
-    })
+        _ => return .None
+    }
+    .Some(ans)
 }

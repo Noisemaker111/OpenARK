@@ -4,38 +4,9 @@
 /// PrimalEarth/TheIsland gameplay coverage above 98.5% and Structures Plus (731604991) above 99.6%.
 namespace blood_ark_bpvm
 
-/// @derived UVictoryCore / APrimalDinoCharacter / APrimalStructure / UPrimalItem Wave-3 thunk registry
-pub fn has_ark_ext3_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // VictoryCore
-        "bpflerp" | "bprtransform" | "finishspawning" | "getlocalespecificaudio"
-        | "joinstringarraywithnewlines" | "spawnactordeferred"
-        // PrimalDinoCharacter / ShooterCharacter / Character
-        | "clearridingdino" | "clearrider" | "getblockingshieldoffsets"
-        | "getusersettings" | "getcameraaimviewpoint" | "unlockexplorernote"
-        | "isbaby" | "setimprintplayer"
-        | "updateimprintingdetailsforcontroller" | "processorderattacktarget"
-        | "getrandomwanderdestination" | "tickmovementcomponent"
-        | "staticapplycharactersnapshot"
-        | "staticapplycharactersnapshotequipment" | "staticremovecharactersnapshot"
-        // PrimalStructure / Container / CropPlot / Inventory / PrimalItem
-        | "getstructurecolorvalue" | "setpoweredoverridecounter"
-        | "islinkedtowaterorpowersource" 
-        | "addwater" | "canopen" | "demolish" | "explodeatlocation"
-        | "isatmaxinventoryitems" | "staticdropnewitem"
-        | "getitemstatinfo" | "getunreplicatedeggdata"
-        | "setquantity" | "tempdisableforcedvelcoitydirection"
-        // Actor / SceneComponent / SplineMesh / Volume / Math / UMG / Canvas
-        | "setactorrelativescale3d" | "getattachedactors" | "stopsound"
-        | "getchildcomponent" | "setstartandend" | "getdeepwaterstartz" | "getwaterlinestartz"
-        | "getoverlappedactornum" | "add_vectorfloat"
-        | "clearoptions" | "removechildat" | "k2_drawboxex" => true
-        _ => has_ark_ext4_thunk(lower_name)
-    }
-}
-
 /// @derived UVictoryCore / APrimalDinoCharacter / APrimalStructure / UPrimalItem Wave-3 dispatch
-pub fn call_ark_ext3_thunk(
+/// @route ROUTE_ARK_EXT3
+pub fn route_ark_ext3(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -307,7 +278,7 @@ pub fn call_ark_ext3_thunk(
         }
         "stopsound" | "setstartandend" | "clearoptions" | "removechildat" | "k2_drawboxex" => .None
 
-        _ => return call_ark_ext4_thunk(mut host, target, lower_name, mut args)
+        _ => return .None
     }
     .Some(move v)
 }

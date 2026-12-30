@@ -1332,16 +1332,6 @@ pub fn ArkNativeHost.buffs_rest(mut host: ArkNativeHost, who: ObjectId, rests: b
 
 // --- What scripts ask of a buff ---
 
-pub fn has_buff_thunk(lower_name: str) -> bool {
-    match lower_name {
-        "staticaddbuff" | "bpdeactivate" | "deactivate" | "deactivatebuffs" | "bpdeactivated"
-        | "extendbufftime" | "reducebufftime" | "resetbuffstart" | "addbufflifetime" | "updatebufflifetime"
-        | "getremainingtime" | "getdeactivationtime" | "resetserverbufftick" | "getbufftickserverdeltatime" | "resetclientbufftick" | "getbufftickclientdeltatime"
-        | "immobilize" | "setunderwaterwalkingenabled" | "getbufftype" | "getbuffdescription" => true
-        _ => false
-    }
-}
-
 /// Whether a buff asks not to be shown, when its own script does not say.
 /// @derived ShooterGameServer.pdb APrimalBuff::HideBuffFromHUD_Implementation
 pub fn ArkNativeHost.hides_from_hud(host: ArkNativeHost, buff: ObjectId) -> bool { host.held_flag(buff, "bHideBuffFromHUD") }
@@ -1354,24 +1344,41 @@ pub fn ArkNativeHost.buff_type(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
     (told ?? host.held(buff, "BuffDescription")).get_struct_field("BuffType").as_i32()
 }
 
-/// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
-pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_buff_thunk(lower_name) { return .None }
-    // @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x43c800): Role != ROLE_Authority && !bForceOnClient => null
-    if lower_name == "staticaddbuff" {
-        let given: Option<ObjectId> = match arg_at(args, 1).as_object() {
-            .Some(who) => {
-                let role = match host_get_prop_opt(host, who, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
-                if role != 3i32 && !arg_at(args, 4).as_bool() {
-                    .None
-                } else {
-                    host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
-                }
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x43c800): Role != ROLE_Authority && !bForceOnClient => null
+/// @thunk APrimalBuff::StaticAddBuff
+pub fn thunk_buff_static_add_buff(mut host: ArkNativeHost, _target: Option<ObjectId>, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let given: Option<ObjectId> = match arg_at(args, 1).as_object() {
+        .Some(who) => {
+            let role = match host_get_prop_opt(host, who, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+            if role != 3i32 && !arg_at(args, 4).as_bool() {
+                .None
+            } else {
+                host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
             }
-            .None => .None
         }
-        return .Some(.Some(.Object(given)))
+        .None => .None
     }
+    .Some(.Some(.Object(given)))
+}
+
+/// @thunk APrimalBuff::Deactivate
+pub fn thunk_buff_deactivate(mut host: ArkNativeHost, target: Option<ObjectId>, mut _args: Vec<Value>) -> Option<Option<Value>> {
+    let .Some(id) = target else { return .Some(.None) }
+    if !host.is_a(id, "PrimalBuff") { return .None }
+    host.end_buff(id)
+    .Some(.None)
+}
+
+/// @thunk APrimalBuff::GetRemainingTime
+pub fn thunk_buff_get_remaining_time(mut host: ArkNativeHost, target: Option<ObjectId>, mut _args: Vec<Value>) -> Option<Option<Value>> {
+    let .Some(id) = target else { return .Some(.None) }
+    if !host.is_a(id, "PrimalBuff") { return .None }
+    .Some(.Some(.Float(host.buff_time_left(id))))
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
+/// @route ROUTE_BUFF
+pub fn route_buff(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let .Some(id) = target else { return .Some(.None) }
     match lower_name {
         "deactivatebuffs" => {
@@ -1392,14 +1399,13 @@ pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_
     // A component is switched off by the same name.
     if !host.is_a(id, "PrimalBuff") { return .None }
     .Some(match lower_name {
-        "bpdeactivate" | "deactivate" => { host.end_buff(id); .None }
+        "bpdeactivate" => { host.end_buff(id); .None }
         "bpdeactivated" => .None
         "extendbufftime" => .Some(.Bool(host.extend_buff_time(id, arg_at(args, 0).as_f32())))
         "reducebufftime" => .Some(.Bool(host.reduce_buff_time(id, arg_at(args, 0).as_f32())))
         "resetbuffstart" => .Some(.Bool(host.reset_buff_start(id)))
         "addbufflifetime" => { host.add_buff_lifetime(id, arg_at(args, 0).as_f32()); .None }
         "updatebufflifetime" => { host.set_buff_lifetime(id, arg_at(args, 0).as_f32(), arg_at(args, 1).as_bool()); .None }
-        "getremainingtime" => .Some(.Float(host.buff_time_left(id)))
         "getbufftype" => .Some(.Int(host.buff_type(id)))
         "getbuffdescription" => .Some(host.held(id, "BuffDescription"))
         "getdeactivationtime" => .Some(.Double(host.held_time(id, "TickingDeactivationTime")))

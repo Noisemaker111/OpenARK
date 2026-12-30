@@ -21,7 +21,7 @@ test "wave61_spawncustomdino_tamed_and_soft_ref" {
         ],
     }
     let a1: Vec<Value> = [.Object(.Some(world)), .Vector(Vec3.zero()), .Rotator(Rotator.zero()), tamed_setup, .Object(.Some(pc))]
-    assert(call_world_ops_thunk(mut host, .None, "spawncustomdino", mut a1) is .Some(.Some(.Object(.None))))
+    assert(route_world_ops(mut host, .None, "spawncustomdino", mut a1) is .Some(.Some(.Object(.None))))
 
     let soft_ref = Value.Struct {
         type_name: "StringAssetReference",
@@ -35,7 +35,7 @@ test "wave61_spawncustomdino_tamed_and_soft_ref" {
         ],
     }
     let a2: Vec<Value> = [.Object(.Some(world)), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Rotator(Rotator.zero()), wild_setup, .Object(.None)]
-    let spawned = call_world_ops_thunk(mut host, .None, "spawncustomdino", mut a2)
+    let spawned = route_world_ops(mut host, .None, "spawncustomdino", mut a2)
     assert(spawned is .Some(.Some(.Object(.Some(_)))))
 }
 
@@ -44,7 +44,7 @@ test "wave61_movetoactor_null_pawn_already_at_goal" {
     let ai = host.spawn_actor_at("PrimalDinoAIController", Vec3.zero(), .None)
     let goal = host.spawn_actor_at("PrimalDinoCharacter", Vec3.new(5000.0f32, 0.0f32, 0.0f32), .None)
     let args: Vec<Value> = [.Object(.Some(goal)), .Float(100.0f32)]
-    let res = call_primal_thunk(mut host, .Some(ai), "movetoactor", mut args)
+    let res = route_primal(mut host, .Some(ai), "movetoactor", mut args)
     assert(res is .Some(.Some(.Byte(1u8))))
 }
 
@@ -54,16 +54,16 @@ test "wave61_bpistamed_lists_nobody_and_allow_weapon_and_savegame" {
     let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
     let _ = host.take_or_init_status(dino)
     let a1: Vec<Value> = []
-    assert(call_primal_thunk(mut host, .Some(dino), "bpistamed", mut a1) is .Some(.Some(.Bool(false))))
+    assert(route_primal(mut host, .Some(dino), "bpistamed", mut a1) is .Some(.Some(.Bool(false))))
     let a2: Vec<Value> = []
-    assert(call_primal_thunk(mut host, .Some(dino), "iswildslow", mut a2) is .Some(.Some(.Bool(true))))
+    assert(route_primal(mut host, .Some(dino), "iswildslow", mut a2) is .Some(.Some(.Bool(true))))
 
     let dcm = host.spawn_actor_at("DayCycleManager", Vec3.zero(), .None)
     assert(host.try_native(dcm, "AllowWeaponFiring", [.Object(.Some(dino))]) is .Some(.Bool(false)))
 
     let sg = host.spawn_actor_at("SaveGame", Vec3.zero(), .None)
     let a4: Vec<Value> = [.Object(.Some(sg)), .Str("UserSettings"), .Int(0i32)]
-    assert(call_gameplay_statics_thunk(mut host, .None, "savegametoslot", mut a4) is .Some(.Some(.Bool(false))))
+    assert(route_gameplay_statics(mut host, .None, "savegametoslot", mut a4) is .Some(.Some(.Bool(false))))
 }
 
 test "wave61_deal_blow_targetable_actor_and_dead_guard" {

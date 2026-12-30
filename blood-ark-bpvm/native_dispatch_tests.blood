@@ -1,0 +1,82 @@
+/// Unit tests for Track 1: unified `native_hierarchy.blood`, sorted binary-searchable
+/// `native_table.blood`, PDB-validated duplicate-refusing `native_table_gen.blood`,
+/// polymorphic owner dispatch, and honest `resolve_object`.
+namespace blood_ark_bpvm
+
+test "native_table is sorted and binary-searchable with multi-owner overloads" {
+    assert NATIVE_COUNT > 2500u64
+    for i in 1u64..NATIVE_COUNT {
+        let c = cmp_str_bytes(NATIVE_NAME[i - 1u64], NATIVE_NAME[i])
+        assert c <= 0i32
+        if c == 0i32 {
+            assert cmp_str_bytes(NATIVE_OWNER[i - 1u64], NATIVE_OWNER[i]) < 0i32
+        }
+    }
+    // Overloaded across two distinct UE4/ARK classes: APrimalBuff::Deactivate & UActorComponent::Deactivate
+    let (d_lo, d_hi) = lookup_native_range("deactivate")
+    assert d_hi - d_lo == 2u64
+    // Overloaded across UGameplayStatics::GetPlayerCharacter & AShooterPlayerController::GetPlayerCharacter
+    let (p_lo, p_hi) = lookup_native_range("getplayercharacter")
+    assert p_hi - p_lo == 2u64
+    // Overloaded across APrimalBuff::GetRemainingTime & AMissionType::GetRemainingTime
+    let (r_lo, r_hi) = lookup_native_range("getremainingtime")
+    assert r_hi - r_lo == 2u64
+    // Unknown name returns empty range
+    let (u_lo, u_hi) = lookup_native_range("totally_nonexistent_fake_thunk_xyz")
+    assert u_lo == u_hi
+    assert !has_canonical_native("totally_nonexistent_fake_thunk_xyz")
+}
+
+test "native_hierarchy resolves UE4 A/U prefixes and superclass chains" {
+    assert canonical_class_key("APrimalDinoCharacter") == "primaldinocharacter"
+    assert canonical_class_key("UPrimalInventoryComponent") == "primalinventorycomponent"
+    let chain = walk_native_super_chain("APrimalDinoCharacter", 16u64)
+    assert chain.contains("primalcharacter")
+    assert chain.contains("character")
+    assert chain.contains("actor")
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    assert receiver_matches_native_owner(host, .Some(dino), .None, "actor")
+    assert receiver_matches_native_owner(host, .Some(dino), .None, "primalcharacter")
+    assert !receiver_matches_native_owner(host, .Some(dino), .None, "primalbuff")
+}
+
+test "resolve_object refuses to fabricate unknown objects" {
+    let host = ArkNativeHost.new()
+    assert host.resolve_object("/Game/NonExistent/FakeActor_999").is_none()
+    assert host.resolve_object("CompletelyFakeObject").is_none()
+    assert host.resolve_object("World") == .Some(host.singleton_world)
+    assert host.resolve_object("PrimalGameData") == .Some(host.singleton_game_data)
+    assert host.resolve_object("Default__PrimalDinoCharacter").is_some()
+}
+
+test "native_table_gen refuses duplicate (owner, method) and unknown PDB symbols" {
+    let dup_thunks: Vec<ThunkHandlerSpec> = [
+        ThunkHandlerSpec { owner_raw: "AActor", owner_key: "actor", method_raw: "Foo", method_lower: "foo", fn_name: "fn_a", sig_kind: 0u8, source_file: "a.blood" },
+        ThunkHandlerSpec { owner_raw: "AActor", owner_key: "actor", method_raw: "Foo", method_lower: "foo", fn_name: "fn_b", sig_kind: 0u8, source_file: "b.blood" },
+    ]
+    let dup_res: Result<u64, str> = try {
+        let o = generate_canonical_tables(dup_thunks, [])?
+        .Ok(o.entry_count)
+    } catch {
+        GenError { detail } => .Err(detail)
+    }
+    assert dup_res.is_err()
+
+    let cat = PdbCatalog {
+        classes: Set.new<str>(),
+        parents: Map.new<str, str>(),
+        pairs: Set.new<str>(),
+        methods: Set.new<str>(),
+        has_full_pdb: true,
+    }
+    let _ = cat.classes.insert("actor")
+    let _ = cat.pairs.insert("actor::k2_destroyactor")
+    let bad_pdb: Result<bool, str> = try {
+        validate_thunk_against_pdb(cat, "UFakeNonExistentClass", "FakeMethod")?
+        .Ok(true)
+    } catch {
+        GenError { detail } => .Err(detail)
+    }
+    assert bad_pdb.is_err()
+}

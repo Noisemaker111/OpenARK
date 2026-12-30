@@ -252,11 +252,11 @@ def shelf_parts(shelf, folder, files):
 
 
 def touch(shelf, folder):
-    """Whether `shelf` needs `write` (new ARK answers), `read` (filter for our half), or `skip`."""
+    """Whether `shelf` needs `write` (new ARK answers or re-asked scripts to purge), `read` (filter for our half), or `skip`."""
     folder = Path(folder)
     files = Files(folder / "manifest.txt", folder / "mods.txt")
     parts = shelf_parts(shelf, folder, files)
-    if any(Path(p).name.split("-")[1] in parts for p in folder.glob("part-*.gz")):
+    if parts or any(Path(p).name.split("-")[1] in parts for p in folder.glob("part-*.gz")):
         print("write")
         return
     mode = (folder / "reach.txt").read_text(encoding="utf-8").strip() if (folder / "reach.txt").exists() else "all"
@@ -291,14 +291,16 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
     files = Files(folder / "manifest.txt", folder / "mods.txt")
     listed = {(p, s) for p, s in rows(folder / "list.tsv")}
     was = {(r[0], r[1]): r for r in rows(folder / "index.tsv")}
+    asked_rows = rows(folder / "ask.tsv")
     parts = shelf_parts(shelf, folder, files)
+    asked_for_shelf = {(package, s) for _, package, s in asked_rows if files.shelf(package) == shelf}
     new = [path for path in new if Path(path).name.split("-")[1] in parts]  # part-<part>-<core>.gz
-    writing = bool(new) or not (Path(kept).exists() and Path(kept).stat().st_size > 0)
+    writing = bool(new) or bool(asked_for_shelf) or not (Path(kept).exists() and Path(kept).stat().st_size > 0)
 
     mode_raw = (folder / "reach.txt").read_text(encoding="utf-8").strip() if (folder / "reach.txt").exists() else "all"
     mode_parts = mode_raw.split("\t")
     mode, native_names = mode_parts[0], set(mode_parts[1:])
-    asked_pkgs = {package for _, package, _ in rows(folder / "ask.tsv")}
+    asked_pkgs = {package for _, package, _ in asked_rows}
     exact = {(r[0], r[1]) for r in rows(folder / "last.tsv") + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
 
     def fresh():
@@ -320,7 +322,9 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
         blob = "".join(lines)
         return any(n in blob for n in native_names)
 
-    again = {name(head[1], s) for head, lines in fresh() for s in (told_of(lines) or [WHOLE])}
+    # Never carry forward old shelf rows for scripts that were re-asked (even if their ask part failed or returned 0 rows).
+    reasked = {name(package, s) for package, s in asked_for_shelf}
+    again = reasked | {name(head[1], s) for head, lines in fresh() for s in (told_of(lines) or [WHOLE])}
     needed_pkgs = set()
     with open(folder / f"index-{shelf}.tsv", "w", encoding="utf-8") as index, open(run_out, "w", encoding="utf-8") as run_f:
         for head, lines in classes(kept):
@@ -399,11 +403,15 @@ def write_index(folder):
 
 def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, client_out=None):
     """Merges fresh verdicts over `last_verdicts` (and `client_last`), keeping only entries still in `list.tsv`,
+    dropping stale verdicts for re-asked scripts/packages unless fresh rows arrive,
     splitting client-only scripts into `client_out` when requested, and updates `index.tsv`."""
     folder = Path(folder)
     listed = {(p, s) for p, s in rows(folder / "list.tsv")}
     client_listed = {(p, s) for p, s in rows(folder / "client-list.tsv")}
     moving = {p for p, s in listed if s == WHOLE}
+    asked_rows = rows(folder / "ask.tsv")
+    reasked_scripts = {(p, s) for _, p, s in asked_rows if s != WHOLE}
+    reasked_whole_pkgs = {p for _, p, s in asked_rows if s == WHOLE}
     by_key = {}
     for prev in (last_verdicts, client_last):
         if prev and Path(prev).exists():
@@ -413,6 +421,8 @@ def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, cl
                         continue
                     c = line.rstrip("\n").split("\t")
                     if len(c) >= 3 and ((c[0], c[1]) in listed or c[0] in moving):
+                        if (c[0], c[1]) in reasked_scripts or c[0] in reasked_whole_pkgs:
+                            continue
                         by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
     for path in fresh_paths:
         if not Path(path).exists():

@@ -4,69 +4,6 @@
 /// 1:1 port of `games/evolved/ark-bp-thunks/src/world_ops.rs` (131 thunks).
 namespace blood_ark_bpvm
 
-pub fn has_world_ops_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // Network / Server role & environment
-        "isserver" | "isdedicatedserver" | "islistenserver" | "isrunningonserver" | "isclient" | "isstandalone"
-        | "canruncosmeticevents" | "switchnetworkmode" | "isloadingsavegame" | "isshipping"
-        | "iseditor" | "ispveserver" | "getprimaryworld" | "bpgetprimarymapname"
-        | "getshootergameusersettings"
-        // Time & VictoryCore time helpers
-        | "getgametimeinseconds" | "getnetworktimeinseconds" | "getrealworldutctimeinseconds"
-        | "timeseconds" | "getworldloadedattime" | "getworldsettings" | "istimesince" | "istimesince_network"
-        | "timesince" | "timesince_network" | "staticgettimesince"
-        // Timers & latent delays
-        | "k2_settimer" | "k2_settimerdelegate" | "k2_settimerfornexttick"
-        | "k2_settimerfornexttickdelegate" | "k2_cleartimer" | "k2_cleartimerhandle"
-        | "k2_istimeractive" | "k2_istimeractivehandle" | "k2_istimerpaused"
-        | "k2_pausetimer" | "k2_unpausetimer" | "k2_gettimerremainingtime"
-        | "k2_gettimerelapsedtime" | "k2_timerexists" | "delay" | "retriggerabledelay"
-        // Physics traces & octree overlaps
-        | "linetracesingle_new" | "linetracemulti_new" | "linetracesingleforobjects"
-        | "linetracemultiforobjects" | "spheretracesingle_new" | "spheretracemulti_new"
-        | "spheretracesingleforobjects" | "spheretracemultiforobjects"
-        | "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects" | "boxtracemulti"
-        | "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new"
-        | "bpfasttrace" | "vtracesinglebp" | "vtracemultibp" | "capsuleoverlapfast"
-        | "getgroundlocation"
-        | "getcomponentbounds"
-        // Reflection, CDOs, interfaces & dynamic property mutation
-        | "getclassdefaultobject" | "getdefaultobject" | "pureclassdefaultobject" | "ischildofclasses" | "ischildofclassessoft"
-        | "doesimplementinterface" | "stringreferencetoclass" | "classtostringreference"
-        | "classreftoobjectref" | "bploadclass" | "getobjectpathname" | "getclasspathname"
-        | "getclassstring" | "vnewobjectfromblueprint"
-        | "setobjectpropertybyname" | "setstructurepropertybyname" | "setboolpropertybyname"
-        | "setintpropertybyname" | "setfloatpropertybyname" | "setstringpropertybyname"
-        | "setnamepropertybyname" | "setbytepropertybyname" | "setvectorpropertybyname"
-        | "setrotatorpropertybyname" | "constructobjectautonamebp"
-        | "getcustomactorlist" | "getspecialactorlist" | "getalllocalplayercharacters"
-        | "getalllocalplayercontrollers" | "getshootercharacterfromcontroller"
-        | "getplayercharacterbycontroller" | "getshootercharacterfrompawn"
-        | "stringtointascii" | "inttostringascii" | "getnewlinecharacter"
-        | "formatastime" | "bpformatastimelong"
-        | "bpgetweightedrandomindex" | "getweightedrandomindexfromarray"
-        | "vectordistance" | "isdistancelessthan" | "getanglebetweenvectorspure"
-        | "getanglebetweenvectors" | "sortactorsbydistance"
-        | "multicastdrawdebugline" | "multicastdrawdebugsphere" | "callgloballevelevent"
-        | "bpprojectworldtoscreenposition" | "getcurrentcameraexposure" | "steamoverlayopenurl"
-        // Literals
-        | "makeliteralint" | "makeliteralfloat" | "makeliteralbool" | "makeliteralbyte"
-        | "makeliteralname" | "makeliteralstring" | "makeliteraltext"
-        // Logging, debug & misc VictoryCore helpers
-        | "printwarning" | "printmessageinshippingbuild" | "drawdebugline" | "drawdebugsphere"
-        | "drawdebugbox" | "drawdebugpoint" | "drawdebugstring" | "flushpersistentdebuglines"
-        | "maprangetocurveclamped" | "simplecurveeval" | "simplecurveinterpclamped"
-        | "playcompanionreactiononsoleplayer" | "playcompanionreactiontoplayers"
-        | "allowtoggleactivation" | "bpcreatedropiteminventoryempty" | "spawncustomdino"
-        | "updatestencilvalueswithstenildepth" | "sp_isconnectedtoinfinitewatersource"
-        | "serversetitemballoonlocation" | "bptickpose" | "applybonemodifiers"
-        | "traceforcompanionblockersfromplayer"
-        | "getlastmapplayed" | "getdaynumberstring" | "getexplorernotedescription"
-        | "executeconsolecommand" => true
-        _ => false
-    }
-}
-
 priv fn has_valid_world_arg(args: Vec<Value>) -> bool {
     if args.is_empty() {
         return true
@@ -213,7 +150,8 @@ fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_sentine
     if clamp_last { (weights.len() - 1).to_i32() } else { empty_sentinel }
 }
 
-pub fn call_world_ops_thunk(
+/// @route ROUTE_WORLD_OPS
+pub fn route_world_ops(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,

@@ -1343,6 +1343,13 @@ pub fn main() -> u8 {
             }
             return cmd_thunk_audit(rest)
         }
+        if sub == "gen-native-table" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() {
+                rest.push(args[i].clone())
+            }
+            return cmd_gen_native_table(rest)
+        }
         if sub == "disasm" && args.len() >= 2 {
             return cmd_disasm(args[1], if args.len() > 2 { args[2].clone() } else { "" })
         }

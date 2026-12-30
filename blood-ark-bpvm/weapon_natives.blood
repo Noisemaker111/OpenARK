@@ -2,14 +2,6 @@
 /// Ported from ARK's own code, function by function.
 namespace blood_ark_bpvm
 
-fn has_weapon_native(lower_name: str) -> bool {
-    match lower_name {
-        "getowneractor" | "isfiring" | "getcurrentammoinclip" | "getcurrentammo" | "getmuzzlelocation" | "dohandlefiring" | "isbroken" | "forceupdateclientammo" | "bprequestreload"
-        | "domeleeattack" | "allowedtofire" | "canfire" | "bpsetweaponclipammo" | "playweaponsound" | "startunequip" | "playweaponanimationex" | "reloadweapon" | "hidearrow" | "unhidearrow" => true
-        _ => false
-    }
-}
-
 /// Whether the weapon could fire this moment.
 /// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) CurrentState, bPendingReload, bIsWeaponBreaking
 priv fn ArkNativeHost.weapon_can_fire(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
@@ -23,8 +15,8 @@ priv fn ArkNativeHost.item_is_broken(host: ArkNativeHost, item: ObjectId) -> boo
     host.held_flag(item, "bUseItemDurability") && !(host.held_num(item, "ItemDurability") > 0.0f32) && !host.held_flag(item, "bPreventNativeItemBroken")
 }
 
-fn call_weapon_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_weapon_native(lower_name) { return .None }
+/// @route ROUTE_WEAPON
+fn route_weapon(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let .Some(id) = target else { return .Some(.None) }
     .Some(match lower_name {
         // @derived ShooterGameServer.pdb AShooterWeapon::IsFiring (0x00f6a170)

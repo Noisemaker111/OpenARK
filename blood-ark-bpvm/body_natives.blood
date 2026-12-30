@@ -10,24 +10,6 @@ pub struct AskedOfServer {
     pub item: Option<ObjectId> = .None
 }
 
-fn has_body_thunk(lower_name: str) -> bool {
-    match lower_name {
-        "preventinputtype" | "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstartjump" | "onstopjump" | "onstartrunning" | "onstoprunning"
-        | "gethealth" | "iswatered" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
-        | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
-        | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
-        | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
-        | "enablebptimerserver" | "enablebptimernondedicated" | "hascryosickness" | "canclearrider" | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop" | "interruptlanding" | "applymutagen"
-        | "setpausewaterpressureacclimation" | "getwaterpressureacclimationpercent" | "haswaterpressureacclimation" | "toggleunderwaterwalking"
-        | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
-        | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
-        | "bpsetrecoveryratestatusvalue" | "setvaluetoaddpersecond" | "convertinttocharacterstatusenum" | "addstatusvaluemodifier" | "setmaxstatusvalue"
-        | "gethexcosttopurchasenextengrampoint" | "purchaseengrampoint" | "use"
-        | "getattackinterval" | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" | "newfallvelocity" => true
-        _ => false
-    }
-}
-
 /// Tells every buff on `who` that listens for it.
 fn ArkNativeHost.tell_buffs(mut host: ArkNativeHost, who: ObjectId, flag: str, event: str, args: Vec<Value>) {
     let on = host.active_buff_actors(who)
@@ -127,8 +109,8 @@ priv fn ArkNativeHost.may_freeze(mut host: ArkNativeHost, who: ObjectId, by: Opt
 
 /// @runs APrimalBuff::BPHandleOnStartAltFire APrimalBuff::BPHandleOnStopAltFire APrimalBuff::BPBuffPreventUploading
 /// @derived ShooterGameServer.pdb APrimalCharacter::exec*, APrimalDinoCharacter::exec*, UPrimalCharacterStatusComponent::exec*, UCharacterMovementComponent::exec*
-fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if !has_body_thunk(lower_name) { return .None }
+/// @route ROUTE_BODY
+fn route_body(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let .Some(id) = target else { return .Some(.None) }
     let first = arg_at(args, 0)
     .Some(match lower_name {

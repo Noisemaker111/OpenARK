@@ -1,0 +1,105 @@
+/// Unified UE 4.5 / ARK native & Blueprint class hierarchy resolution for `ArkNativeHost`
+/// and canonical `(owner, method)` dispatch.
+///
+/// Wraps `native_super_class` and loaded `ClassDef` inheritance so actor queries,
+/// Blueprint function resolution, and native thunk owner matching share one 64-hop walk.
+namespace blood_ark_bpvm
+
+/// Normalizes a UE4 / PDB / Blueprint class name to its canonical lowercase native key:
+/// - strips trailing `_c` when the base is a known native class
+/// - strips leading UE4 `A` / `U` prefix when the stripped form is a known native class
+pub fn canonical_class_key(cls: str) -> str {
+    let low = ascii_lower(cls)
+    if low.ends_with("_c") && low.len() > 2u64 {
+        let stripped: view str = low[0u64..low.len() - 2u64]
+        if native_super_class(stripped).is_some() || stripped == "object" || stripped == "actor" {
+            return stripped.to_owned()
+        }
+    }
+    if native_super_class(low).is_some() || low == "object" || low == "actor" {
+        return low
+    }
+    if low.len() > 1u64 && (low.byte(0u64) == 'a' || low.byte(0u64) == 'u') {
+        let tail: view str = low[1u64..low.len()]
+        if native_super_class(tail).is_some() || tail == "object" || tail == "actor" {
+            return tail.to_owned()
+        }
+    }
+    low
+}
+
+/// Returns the immediate superclass (lowercased) of `lower_cls`, checking loaded Blueprint
+/// class definitions first and falling back to the canonical UE 4.5 / ARK native hierarchy.
+pub fn resolve_super_class(classes: Map<str, ClassDef>, lower_cls: str) -> Option<str> {
+    if classes.get_view(lower_cls) is .Some(def) {
+        if def.super_class is .Some(s) {
+            return .Some(ascii_lower(s.clone()))
+        }
+    }
+    if native_super_class(lower_cls) is .Some(nat) {
+        return .Some(move nat)
+    }
+    if lower_cls.ends_with("_c") && lower_cls.len() > 2u64 {
+        let stripped: view str = lower_cls[0u64..lower_cls.len() - 2u64]
+        if native_super_class(stripped) is .Some(nat) {
+            return .Some(move nat)
+        }
+    }
+    .None
+}
+
+/// Walks up to 64 superclasses from `class_name` to test whether it derives from `parent_class`.
+pub fn hierarchy_is_child_of(classes: Map<str, ClassDef>, class_name: str, parent_class: str) -> bool {
+    let target_parent = canonical_class_key(parent_class)
+    let cur = ascii_lower(class_name)
+    for _ in 0u64..64u64 {
+        if cur == target_parent || canonical_class_key(cur) == target_parent {
+            return true
+        }
+        match resolve_super_class(classes, cur) {
+            .Some(sup) => { cur = move sup }
+            .None => break
+        }
+    }
+    false
+}
+
+/// Walks native C++ superclasses starting from `start_cls` (up to `max_hops`).
+pub fn walk_native_super_chain(start_cls: str, max_hops: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = canonical_class_key(start_cls)
+    for _ in 0u64..max_hops {
+        match native_super_class(cur) {
+            .Some(parent) => {
+                out.push(parent.clone())
+                cur = move parent
+            }
+            .None => break
+        }
+    }
+    out
+}
+
+/// Returns true when the call's receiver (`target` or `class_hint`) is an instance/subclass of `owner_lower`.
+/// An empty `owner_lower` matches any receiver (static/library/global dispatch).
+pub fn receiver_matches_native_owner(
+    host: ArkNativeHost,
+    target: Option<ObjectId>,
+    class_hint: Option<str>,
+    owner_lower: str,
+) -> bool {
+    if owner_lower.is_empty() {
+        return true
+    }
+    if class_hint is .Some(c) {
+        if !c.is_empty() && host.class_is_child_of(c, owner_lower) {
+            return true
+        }
+    }
+    if target is .Some(tid) {
+        if host.is_a(tid, owner_lower) {
+            return true
+        }
+    }
+    false
+}

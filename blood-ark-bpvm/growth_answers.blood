@@ -2,54 +2,60 @@
 /// attack, each as ARK's own function works it out.
 namespace blood_ark_bpvm
 
-fn has_growth_answer(lower: str) -> bool {
+/// @route ROUTE_GROWTH
+fn route_growth(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     match lower {
-        "getadjustedaim" | "getmuzzledirection" | "getexperiencerequiredforpreviouslevelup" | "getexperiencerequiredfornextlevelup" | "hasexperienceforlevelup"
-        | "isatmaxlevel" | "isatmaxexperience" | "getegghatchtimeremaining" | "addattacker" | "componentboundsencompassespoint" | "inventoryviewersplaylocalsound" => true
-        _ => false
-    }
-}
-
-fn call_growth_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
-    if lower == "componentboundsencompassespoint" { return .Some(.Some(.Bool(host.bounds_hold(args)))) }
-    let id = target ?? return .None
-    let first = arg_at(args, 0)
-    if host.is_a(id, "PrimalCharacterStatusComponent") { return host.level_answer(id, lower) }
-    if host.is_a(id, "ShooterWeapon") {
-        if lower == "getadjustedaim" { return .Some(.Some(.Vector(host.weapon_aim(id)))) }
+        "componentboundsencompassespoint" => return .Some(.Some(.Bool(host.bounds_hold(args))))
+        "getadjustedaim" => {
+            let id = target ?? return .None
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Vector(host.weapon_aim(id)))) }
+            return .None
+        }
         // @derived ShooterGame.pdb AShooterWeapon::GetMuzzleDirection GetWeaponMesh, MuzzleAttachPoint
-        if lower == "getmuzzledirection" {
+        "getmuzzledirection" => {
+            let id = target ?? return .None
+            if !host.is_a(id, "ShooterWeapon") { return .None }
             let mesh = (host.try_native(id, "GetWeaponMesh", []) ?? return .None).as_object() ?? return .None
             let turned = host.try_native(mesh, "GetSocketRotation", [host.held(id, "MuzzleAttachPoint")]) ?? return .None
             return .Some(.Some(.Vector(rotator_axes(turned.as_rotator()).0)))
         }
-    }
-    // @derived ShooterGame.pdb UPrimalItem::GetEggHatchTimeRemaining EggLoseDurabilityPerSecond, ExtraEggLoseDurabilityPerSecondMultiplier; AShooterGameState EggHatchSpeedMultiplier
-    if lower == "getegghatchtimeremaining" && (host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id)) {
-        if first.as_object().is_none() { return .Some(.Some(.Float(0.0f32))) }
-        let speed = host.held_or(host.singleton_game_state, "EggHatchSpeedMultiplier", 1.0f32)
-        let left = host.held_num(id, "ItemDurability") / (host.held_num(id, "EggLoseDurabilityPerSecond") * host.held_or(id, "ExtraEggLoseDurabilityPerSecondMultiplier", 1.0f32) * speed * arg_at(args, 1).as_f32())
-        return .Some(.Some(.Float(if left < 0.0f32 { 0.0f32 } else { left })))
-    }
-    // One who joins waits for its turn.
-    // @derived ShooterGame.pdb AAIAttackCoordinator::AddAttacker Attackers, APrimalDinoAIController::SetHasAttackPriority
-    if lower == "addattacker" && host.is_a(id, "AIAttackCoordinator") {
-        let mind = first.as_object() ?? return .Some(.None)
-        host.keep(mind, "HasAttackPriority", .Bool(false))
-        let on: Vec<Value> = match host.held(id, "Attackers") { .Array(l) => l.clone(), _ => [] }
-        on.push(.WeakObject(.Some(mind)))
-        host.keep(id, "Attackers", .Array(move on))
-        return .Some(.None)
-    }
-    // @derived ShooterGame.pdb UPrimalInventoryComponent::InventoryViewersPlayLocalSound RemoteViewingInventoryPlayerControllers
-    if lower == "inventoryviewersplaylocalsound" && host.is_a(id, "PrimalInventoryComponent") {
-        if first.as_object().is_none() { return .Some(.None) }
-        if (host.try_native(id, "GetOwnerController", []) ?? Value.None).as_object() is .Some(own) { let _ = host.try_native(own, "ClientPlayLocalSound", args.clone()) }
-        if host.held(id, "RemoteViewingInventoryPlayerControllers") is .Array(l) {
-            for i in 0..l.len() { if l[i].as_object() is .Some(who) { let _ = host.try_native(who, "ClientPlayLocalSound", args.clone()) } }
+        // @derived ShooterGame.pdb UPrimalItem::GetEggHatchTimeRemaining EggLoseDurabilityPerSecond, ExtraEggLoseDurabilityPerSecondMultiplier; AShooterGameState EggHatchSpeedMultiplier
+        "getegghatchtimeremaining" => {
+            let id = target ?? return .None
+            if !(host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id)) { return .None }
+            let first = arg_at(args, 0)
+            if first.as_object().is_none() { return .Some(.Some(.Float(0.0f32))) }
+            let speed = host.held_or(host.singleton_game_state, "EggHatchSpeedMultiplier", 1.0f32)
+            let left = host.held_num(id, "ItemDurability") / (host.held_num(id, "EggLoseDurabilityPerSecond") * host.held_or(id, "ExtraEggLoseDurabilityPerSecondMultiplier", 1.0f32) * speed * arg_at(args, 1).as_f32())
+            return .Some(.Some(.Float(if left < 0.0f32 { 0.0f32 } else { left })))
         }
-        return .Some(.None)
+        // One who joins waits for its turn.
+        // @derived ShooterGame.pdb AAIAttackCoordinator::AddAttacker Attackers, APrimalDinoAIController::SetHasAttackPriority
+        "addattacker" => {
+            let id = target ?? return .None
+            if !host.is_a(id, "AIAttackCoordinator") { return .None }
+            let mind = arg_at(args, 0).as_object() ?? return .Some(.None)
+            host.keep(mind, "HasAttackPriority", .Bool(false))
+            let on: Vec<Value> = match host.held(id, "Attackers") { .Array(l) => l.clone(), _ => [] }
+            on.push(.WeakObject(.Some(mind)))
+            host.keep(id, "Attackers", .Array(move on))
+            return .Some(.None)
+        }
+        // @derived ShooterGame.pdb UPrimalInventoryComponent::InventoryViewersPlayLocalSound RemoteViewingInventoryPlayerControllers
+        "inventoryviewersplaylocalsound" => {
+            let id = target ?? return .None
+            if !host.is_a(id, "PrimalInventoryComponent") { return .None }
+            if arg_at(args, 0).as_object().is_none() { return .Some(.None) }
+            if (host.try_native(id, "GetOwnerController", []) ?? Value.None).as_object() is .Some(own) { let _ = host.try_native(own, "ClientPlayLocalSound", args.clone()) }
+            if host.held(id, "RemoteViewingInventoryPlayerControllers") is .Array(l) {
+                for i in 0..l.len() { if l[i].as_object() is .Some(who) { let _ = host.try_native(who, "ClientPlayLocalSound", args.clone()) } }
+            }
+            return .Some(.None)
+        }
+        _ => ()
     }
+    let id = target ?? return .None
+    if host.is_a(id, "PrimalCharacterStatusComponent") { return host.level_answer(id, lower) }
     .None
 }
 
@@ -116,6 +122,7 @@ priv fn ArkNativeHost.level_steps(host: ArkNativeHost, status: ObjectId) -> Vec<
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::IsAtMaxLevel, HasExperienceForLevelUp, IsAtMaxExperience, CanGainLevel
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetExperienceRequiredForPreviousLevelUp, GetExperienceRequiredForNextLevelUp
 /// @runs UPrimalCharacterStatusComponent::BPModifyMaxLevel UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints
+/// @route_sub ROUTE_GROWTH
 priv fn ArkNativeHost.level_answer(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
     let gained = host.held(id, "ExtraCharacterLevel").as_i32()
     if lower == "getexperiencerequiredforpreviouslevelup" && gained == 0i32 { return .Some(.Some(.Float(0.0f32))) }

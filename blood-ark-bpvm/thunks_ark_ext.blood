@@ -5,42 +5,6 @@
 /// PrimalEarth, TheIsland, and Workshop mod (Structures Plus) `.uasset` packages.
 namespace blood_ark_bpvm
 
-/// @derived APrimalDinoCharacter::CanAttack / UVictoryCore::ServerOctreeOverlapActorsBitMask thunk registry
-pub fn has_ark_ext_thunk(lower_name: str) -> bool {
-    match lower_name {
-        // PrimalDinoCharacter & PrimalCharacter combat/movement/status
-        "canattack" | "doattack" | "isattacking" | "setflight"
-        | "getrunningspeedmodifier" | "cycleattackweightsforattackatindex"
-        | "tamedprocessorder" | "netupdatedinonamestrings"
-        | "adddinoreferenceinlatchingstructure" | "stopactivestate"
-        | "getmaxhealth" | "gethealthpercentage" | "issubmerged" | "getimmersiondepth"
-        | "ismoving" | "isplayergrounded" | "ishostileto"
-        | "getowningprimalcharacter" | "istargeting"
-        | "getmaxspeed" | "stopmovementimmediately"
-        | "trygetpawnowner"
-        | "getaimoffsetstransform" | "usealtaimoffsetanim" | "usealternatestandinganim" | "getoverridenmontage" | "getoverridenanimsequence" | "getdinoridinganimation" | "getdinoridingmoveanimation"
-        | "settekignoremoveinput" | "settekignorelookinput"
-        | "bpisbasedondynamicactor" | "forceupdatecharacter"
-        | "isattachedtosomething" | "setanimweightsforattackatindex"
-        | "serverrequestattack"
-        // Actor / Network / World / Scene / Camera / HUD / VictoryCore
-        | "forcereplicatenow" | "getcameralocation" | "getallsocketnames"
-        | "bpaddhudnotification" | "puredefaultobject"
-        | "getowningplayercontroller"
-        | "triggerlevelcustomevents"
-        // PrimalStructure / Container / Placer
-        | "setcontaineractive" | "iscontaineractive"
-        | "getnumstructuresinrangestructuretypeflag" | "isplacingactive"
-        // PrimalItem & AI
-        | "overrideitemrating"
-        | "getattachedcomponent" | "clearaggroentries" | "getaggrodesirability"
-        | "countoverlappingdinocharactersofteamandclass" | "getbasedondino" | "ismissiondino" | "getaggroentriescount"
-        // KismetMathLibrary
-        | "breakrotintoaxes" => true
-        _ => has_ark_ext2_thunk(lower_name)
-    }
-}
-
 /// The object a variable of `id` holds.
 /// @derived UE4.5 UObjectPropertyBase::GetObjectPropertyValue
 fn ArkNativeHost.object_prop(host: ArkNativeHost, id: ObjectId, name: str) -> Option<ObjectId> {
@@ -127,7 +91,8 @@ priv fn attack_is_open(host: ArkNativeHost, id: ObjectId, index: i32) -> bool {
 }
 
 /// @derived APrimalDinoCharacter::CanAttack / UVictoryCore::ServerOctreeOverlapActorsBitMask thunk dispatch
-pub fn call_ark_ext_thunk(
+/// @route ROUTE_ARK_EXT
+pub fn route_ark_ext(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
     lower_name: str,
@@ -136,12 +101,10 @@ pub fn call_ark_ext_thunk(
     if call_ark_ext_char_thunk(mut host, target, lower_name, mut args) is .Some(res) {
         return .Some(move res)
     }
-    if call_ark_ext_world_thunk(mut host, target, lower_name, mut args) is .Some(res) {
-        return .Some(move res)
-    }
-    call_ark_ext2_thunk(mut host, target, lower_name, mut args)
+    call_ark_ext_world_thunk(mut host, target, lower_name, mut args)
 }
 
+/// @route_sub ROUTE_ARK_EXT
 priv fn call_ark_ext_char_thunk(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
@@ -417,6 +380,7 @@ priv fn call_ark_ext_char_thunk(
     .Some(move v)
 }
 
+/// @route_sub ROUTE_ARK_EXT
 priv fn call_ark_ext_world_thunk(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,

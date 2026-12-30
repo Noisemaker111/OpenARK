@@ -1,26 +1,34 @@
 /// A round spent, a reload asked for, and where a thrown thing would land, as ARK's own functions have it.
 namespace blood_ark_bpvm
 
-fn has_round_answer(lower: str) -> bool {
-    match lower { "useammo" | "consumeammoitem" | "serverstartreload" | "traceprojectilearc" => true, _ => false }
-}
-
-fn call_round_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
-    if lower == "traceprojectilearc" { return .Some(.Some(.Bool(host.follow_arc(mut args)))) }
-    let id = target ?? return .None
-    if !host.is_a(id, "ShooterWeapon") { return .None }
+/// @route ROUTE_ROUND
+fn route_round(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match lower {
+        "traceprojectilearc" => return .Some(.Some(.Bool(host.follow_arc(mut args))))
         // The server is asked, as for any reload.
         // @derived ShooterGame.pdb AShooterWeapon::ServerStartReload, ServerStartReload_Implementation StartReload
-        "serverstartreload" => host.asked.push(AskedOfServer { what: "Reload", who: id })
-        "consumeammoitem" => host.take_from_bag(id, arg_at(args, 0).as_i32())
-        _ => {
+        "serverstartreload" => {
+            let id = target ?? return .None
+            if !host.is_a(id, "ShooterWeapon") { return .None }
+            host.asked.push(AskedOfServer { what: "Reload", who: id })
+            .Some(.None)
+        }
+        "consumeammoitem" => {
+            let id = target ?? return .None
+            if !host.is_a(id, "ShooterWeapon") { return .None }
+            host.take_from_bag(id, arg_at(args, 0).as_i32())
+            .Some(.None)
+        }
+        "useammo" => {
+            let id = target ?? return .None
+            if !host.is_a(id, "ShooterWeapon") { return .None }
             // What this grenade spends it takes out of its fuse as well.
             if host.is_a(id, "PrimalWeaponUncookGrenade") { return .None }
             host.spend_rounds(id, arg_at(args, 0).as_i32())
+            .Some(.None)
         }
+        _ => .None
     }
-    .Some(.None)
 }
 
 /// @derived ShooterGame.pdb AShooterWeapon::UseAmmo bUseAmmoServerOnly, bConsumeAmmoOnUseAmmo, bUseAmmoSupportsAdjustedAmmoPerShot, bClientTriggersHandleFiring
