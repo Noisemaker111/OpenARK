@@ -533,3 +533,50 @@ test "scene component, biome, torch, bot, sea mine, binoculars, and AI state BP 
     assert native_scene_is_visible_in_editor(true) == .Some(true)
     assert native_scene_is_visible_in_editor(false) == .Some(false)
 }
+
+test "grenade cooking life, dino melee state, harvesting attach, and 7 more gameplay classes are wired" {
+    assert is_server_wired_native("AGameMode::GetDefaultPawnClassForController_Implementation")
+    assert is_server_wired_native("AHazardTrigger_Slide::CanActivate")
+    assert is_server_wired_native("APrimalStructureItemContainer_SupplyCrate::CanOpen")
+    assert is_server_wired_native("APrimalStructureSign::RefreshStructureColors")
+    assert is_server_wired_native("APrimalWeaponGrenade::ApplyWeaponConfig")
+    assert is_server_wired_native("APrimalWheeledVehicleCharacter::TurnInput")
+    assert is_server_wired_native("ASupplyCrateSpawningSettings::ApplyToVolume")
+    assert is_server_wired_native("UBeamWeaponComponent::DoDamageToActor")
+    assert is_server_wired_native("UPrimalAIStateDinoMeleeState::CanUseState")
+    assert is_server_wired_native("UPrimalHarvestingComponent::ShouldAddToActorComponents")
+
+    // Grenade fuse remaining = MaxGrenadeLife (5.0) - CookingTime (2.0) = 3.0.
+    let fuse = native_grenade_cooked_life(5.0f32, 2.0f32, 10.0f32) ?? ""
+    assert fuse.contains(frame_f32(3.0f32))
+
+    // Flying dinos cannot use melee AI state unless bCanAttackWhileFlying is true.
+    assert native_dino_melee_state_can_use(false, false, false) == .Some(true)
+    assert native_dino_melee_state_can_use(false, false, true) == .Some(false)
+    assert native_dino_melee_state_can_use(false, true, true) == .Some(true)
+
+    assert native_harvesting_should_attach(true) == .Some(true)
+    assert native_harvesting_should_attach(false) == .Some(false)
+}
+
+test "damage type victim buff, primitive step-up, and remaining 9 gameplay classes are wired" {
+    assert is_server_wired_native("AMatineeActor::GetNetPriority")
+    assert is_server_wired_native("APrimalStructureItemContainer_CropPlot_VisualItems::OnRep_HasItems")
+    assert is_server_wired_native("UDestructibleComponent::IsAnySimulatingPhysics")
+    assert is_server_wired_native("UNavLinkCustomComponent::GetLinkAreaClass")
+    assert is_server_wired_native("UNavMovementComponent::UpdateNavAgent")
+    assert is_server_wired_native("UPrimalAIStateDinoSpiderRangedAcidState::EndAnimationState")
+    assert is_server_wired_native("UPrimalAIStateDinoSpiderRangedWebState::EndAnimationState")
+    assert is_server_wired_native("UPrimalCableComponent::VerletIntegrate")
+    assert is_server_wired_native("UPrimitiveComponent::CanCharacterStepUp")
+    assert is_server_wired_native("UShooterDamageType::OverrideBuffToGiveVictimCharacter_Implementation")
+    assert is_server_wired_native("UWheeledVehicleMovementComponent4W::ComputeConstants")
+
+    let buff = native_damage_type_victim_buff("Buff_Stunned_C") ?? ""
+    assert buff.contains("Buff_Stunned_C")
+    let none_buff = native_damage_type_victim_buff("") ?? ""
+    assert none_buff.contains("Class=@;")
+
+    assert native_primitive_can_step_up(1u8) == .Some(true)
+    assert native_primitive_can_step_up(0u8) == .Some(false)
+}
