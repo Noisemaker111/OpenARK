@@ -165,7 +165,7 @@ pub fn AnimSpace.near(s: AnimSpace, x: f32, y: f32) -> Vec<AnimShare> {
 
 /// @derived ShooterGame.pdb UBlendSpaceBase::GetGridSampleInternal
 priv fn AnimSpace.corner(s: AnimSpace, at: i64, share: f32, mut out: Vec<AnimShare>) {
-    if at < 0i64 || at.to_u64() >= s.corners.len() { return }
+    if blend_space_grid_sample_ptr(1u64, s.corners.len().to_i32(), at.to_i32()) == 0u64 { return }
     let c = s.corners[at.to_u64()]
     for k in 0u64..3u64 { s.count(c.of[k], share * c.shares[k], mut out) }
 }

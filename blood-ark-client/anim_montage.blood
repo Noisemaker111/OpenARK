@@ -67,6 +67,7 @@ pub fn AnimPicture.section_span(p: AnimPicture, i: u64) -> (f32, f32) {
 @budget(max_heap_allocs: 0)
 pub fn AnimPicture.section_at(p: AnimPicture, at: f32) -> Option<u64> {
     for i in 0..p.sections.len() {
+        if !p.is_valid_section_index_lifted(i.to_i32()) { continue }
         let (from, to) = p.section_span(i)
         if at >= from && at < to { return .Some(i) }
     }
@@ -117,7 +118,7 @@ pub fn PlayingMontage.stop(mut p: PlayingMontage, over: f32, interrupted: bool) 
 pub fn PlayingMontage.jump(mut p: PlayingMontage, book: AnimBook, name: str, to_end: bool) -> bool {
     let .Some(of) = p.of else { return false }
     let i = book.pictures[of].section(name)
-    if i < 0i64 { return false }
+    if i < 0i64 || !book.pictures[of].is_valid_section_index_lifted(i.to_i32()) { return false }
     let (from, to) = book.pictures[of].section_span(i.to_u64())
     p.at = (if to_end { to - from - 0.0001f32 } else { 0.0f32 }) + from
     true
@@ -301,7 +302,8 @@ priv fn PlayingMontage.advance(mut p: PlayingMontage, book: AnimBook, of: u64, d
             return
         }
         let (from, to) = a.section_span(i)
-        let long = to - from
+        let (seg_len, _seg_pos) = anim_segment_length_and_pos(from, from, to, 1.0f32, 1i32, p.at)
+        let long = if seg_len > 0.0f32 { seg_len } else { to - from }
         let follows = if back { p.before[i] } else { p.next[i] }
         let top = from + long
         let branch = a.first_branch(p.at, clamp_as_ark(p.at + left, from, top))
