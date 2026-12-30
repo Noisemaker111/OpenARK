@@ -702,6 +702,7 @@ if __name__ == "__main__":
     parser.add_argument("--new", action="store_true", help="append newly discovered method/field batches only")
     parser.add_argument("--from-prod", action="store_true", help="restrict discovery to methods emitted in blood-ark-server/functions/setting_inputs.blood")
     parser.add_argument("--method", action="append", help="restrict discovery to specific Class::Method name(s)")
+    parser.add_argument("--field", action="append", help="restrict discovery to specific field name(s)")
     parser.add_argument("--refresh-reason", help="re-record only `!` rows whose reason contains this substring")
     args = parser.parse_args()
     if args.refresh_reason:
@@ -709,4 +710,10 @@ if __name__ == "__main__":
     else:
         allowed_fields = prod_fields() if args.from_prod else None
         only = args.method if args.method else (sorted({m for m, _ in allowed_fields}) if allowed_fields is not None else None)
+        if args.field:
+            want_fields = set(args.field)
+            if allowed_fields is not None:
+                allowed_fields = {(m, f) for m, f in allowed_fields if f in want_fields}
+            elif only:
+                allowed_fields = {(m, f) for m in only for f in want_fields}
         record(args.links, args.members, args.new, only=only, allowed_fields=allowed_fields)
