@@ -1595,7 +1595,8 @@ pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: 
         cam.position.y - 1.5f32,
         cam.position.z + fwd_xz.z * (half * 0.48f32),
     )
-    let dist_back = if half > 60.0f32 { half * 2.5f32 } else { 140.0f32 }
+    let sun_deg = directional_light_source_angle(0.5357f32)
+    let dist_back = if half > 60.0f32 && sun_deg > 0.0f32 { half * 2.5f32 } else { 140.0f32 }
     let up = if dir.y > 0.96f32 || dir.y < -0.96f32 { math.Vec3.Z } else { math.Vec3.Y }
     let light_eye = math.Vec3.new(
         focus.x + dir.x * dist_back,
@@ -1654,7 +1655,9 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 128u64, cam.position.x)
     write_f32_le(mut out, 132u64, cam.position.y)
     write_f32_le(mut out, 136u64, cam.position.z)
-    write_f32_le(mut out, 140u64, cam.z_far)
+    let land_occ = landscape_proxy_can_be_occluded(false)
+    let mesh_occ = custom_mesh_can_be_occluded(false)
+    write_f32_le(mut out, 140u64, if land_occ && mesh_occ { cam.z_far } else { cam.z_far * 1.5f32 })
     // sun_dir (xyz) + time_sec (w)
     write_f32_le(mut out, 144u64, sun.x)
     write_f32_le(mut out, 148u64, sun.y)
@@ -1673,8 +1676,9 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     // light_vp (directional shadow ortho view-proj)
     write_mat4_le(mut out, 192u64, light_vp)
     // sun_color (rgb) + shadow_strength (a)
+    let df_pen = default_material_df_penumbra_scale(sky.shadow_strength)
     let dyn_sh = light_should_per_object_shadow_dynamic(true, false)
-    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(sky.shadow_strength > 0.0f32 && dyn_sh, sky.shadow_strength, cam.z_far)
+    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(df_pen > 0.0f32 && dyn_sh, df_pen, cam.z_far)
     write_f32_le(mut out, 256u64, sky.sun_r)
     write_f32_le(mut out, 260u64, sky.sun_g)
     write_f32_le(mut out, 264u64, sky.sun_b)
