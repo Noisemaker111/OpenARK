@@ -195,10 +195,11 @@ jobs:
           if [ -n "$BLOOD" ]; then
             run_pkg() {
               local dir=$1
+              shift
               echo "=== blood test: $dir ==="
               (
                 cd "$dir"
-                took=0; BLOOD_TEST_TIMEOUT_MS=120000 timeout 600 blood test . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
+                took=0; BLOOD_TEST_TIMEOUT_MS=120000 timeout 600 blood test "$@" . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
                 if [ "$took" = 124 ]; then
                   echo "::error::blood test: $dir timed out after 600 s"
                   [ -s "$RUNNER_TEMP/tests" ] && tail -40 "$RUNNER_TEMP/tests"
@@ -229,7 +230,7 @@ jobs:
                   timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >>"$RUNNER_TEMP/served" 2>&1 ||
                   { fail=1; echo "The server does not start:"; tail -30 "$RUNNER_TEMP/served"; }
               fi
-              run_pkg blood-ark-server
+              run_pkg blood-ark-server --skip-tag game-files
             fi
             if $all_pkgs || grep -qE '^blood-ark-bpvm/' <<<"$diff_files"; then run_pkg blood-ark-bpvm; fi
             if $all_pkgs || grep -qE '^blood-ark-core/' <<<"$diff_files"; then run_pkg blood-ark-core; fi
