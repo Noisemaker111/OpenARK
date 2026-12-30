@@ -15,7 +15,7 @@ Everything for OpenARK is in this one repository, [Noisemaker111/OpenARK](https:
 And for all of it:
 
 - Copied from the real game's files, never invented.
-- All Blood, with no hidden C or Rust.
+- Goal: 100% Blood, with no hidden C or Rust. Active C/Rust shims (`wgpu_shim.c`, `arkfix`, `livemods`, `panel`, `ark-render`) remain while they are still being replaced.
 - Speed only counts when the comparison is fair.
 
 ## Score
