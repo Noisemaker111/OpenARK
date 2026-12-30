@@ -573,12 +573,6 @@ pub fn fx_mean_emissive_rgb(data: FxMeshData) -> (f32, f32, f32) {
 /// Uploads `FxMeshData` onto a `SLOT_KIND_BEAM` GPU slot rendered by `ge_encode_fx`.
 pub fn fx_upload_to_slot(slot: u32, data: FxMeshData, opacity: f32, emissive_boost: f32) -> bool needs { WgpuFfi, ArkWgpuHost } {
     if data.index_count == 0u32 || data.vertex_count == 0u32 { return false }
-    let (beam_b, mesh_b, rib_b, spr_b, spr_vf) = fx_emitter_allocated_sizes(data.vertex_count.to_i32(), data.vertex_count.to_i32(), 80i32)
-    let mesh_vf = fx_mesh_vertex_factory_type()
-    let (trail_cur, _trail_max) = fx_trail_allocated_size(data.vertex_count.to_i32(), data.vertex_count.to_i32(), 80i32)
-    if beam_b <= 0i32 || mesh_b <= 0i32 || rib_b <= 0i32 || spr_b <= 0i32 || trail_cur <= 0i32 || spr_vf == 0u64 || mesh_vf == 0u64 {
-        return false
-    }
     if ArkWgpuHost.upload_mesh_slot(slot, data.pos_verts_64b.view_of(), data.index_bytes.view_of(), data.index_count) != 0i32 {
         return false
     }
