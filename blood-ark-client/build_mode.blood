@@ -14,7 +14,7 @@ pub const BUILD_STRUCT_SLOTS: u32 = 32u32
 /// (or its mesh is not wired yet).
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure (PrimalItemStructure_* item classes)
 pub fn structure_kind_for_item_class(class_name: str) -> u16 {
-    let table: [(str, u16); 17] = [
+    let table: [(str, u16); 21] = [
         ("PrimalItemStructure_ThatchFloor_C", STRUCT_KIND_THATCH_FOUNDATION),
         ("PrimalItemStructure_WoodFloor_C", STRUCT_KIND_WOOD_FOUNDATION),
         ("PrimalItemStructure_StoneFloor_C", STRUCT_KIND_STONE_FOUNDATION),
@@ -32,8 +32,12 @@ pub fn structure_kind_for_item_class(class_name: str) -> u16 {
         ("PrimalItemStructure_ThatchDoor_C", STRUCT_KIND_THATCH_DOOR),
         ("PrimalItemStructure_WoodDoor_C", STRUCT_KIND_WOOD_DOOR),
         ("PrimalItemStructure_StoneDoor_C", STRUCT_KIND_STONE_DOOR),
+        ("PrimalItemStructure_Bed_Simple_C", STRUCT_KIND_SIMPLE_BED),
+        ("PrimalItemStructure_StandingTorch_C", STRUCT_KIND_STANDING_TORCH),
+        ("PrimalItemStructure_TekGenerator_C", STRUCT_KIND_TEK_GENERATOR),
+        ("PrimalItemStructure_TurretTek_C", STRUCT_KIND_AUTO_TURRET_TEK),
     ]
-    for i in 0u64..17u64 {
+    for i in 0u64..21u64 {
         let (name, kind): (str, u16) = table[i]
         // Replicated classes arrive as full paths (`/Game/.../X.X_C`).
         if class_name == name || class_name.ends_with(".$name") { return kind }
@@ -421,4 +425,11 @@ test "structures_signature changes when a campfire or torch is ignited" {
     })
     let sig_lit = structures_signature(structs)
     assert sig_unlit != sig_lit
+}
+
+test "structure_kind_for_item_class maps beds, torches, and tek structures" {
+    assert structure_kind_for_item_class("PrimalItemStructure_Bed_Simple_C") == STRUCT_KIND_SIMPLE_BED
+    assert structure_kind_for_item_class("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_StandingTorch.PrimalItemStructure_StandingTorch_C") == STRUCT_KIND_STANDING_TORCH
+    assert structure_kind_for_item_class("PrimalItemStructure_TekGenerator_C") == STRUCT_KIND_TEK_GENERATOR
+    assert structure_kind_for_item_class("PrimalItemStructure_TurretTek_C") == STRUCT_KIND_AUTO_TURRET_TEK
 }
