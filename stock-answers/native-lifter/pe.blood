@@ -16,6 +16,15 @@ pub struct PeImage {
     pub raw: Vec<u8>
 }
 
+pub fn PeImage.empty() -> PeImage {
+    PeImage {
+        image_base: 0u64
+        image_size: 0u64
+        sections: Vec.new<PeSection>()
+        raw: Vec.new<u8>()
+    }
+}
+
 pub enum PeError {
     BadHeader { reason: str }
 }

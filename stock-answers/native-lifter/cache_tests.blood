@@ -1,0 +1,19 @@
+namespace native_lifter
+
+test "function_cache stores, retrieves, and invalidates on byte change" {
+    provide { std.sys.MemFs } {
+        let fc = FunctionCache.new("/cache", "v1")
+        let code1 = [0x48u8, 0x89u8, 0xc8u8, 0xc3u8]
+        let code2 = [0x48u8, 0x89u8, 0xd0u8, 0xc3u8]
+
+        assert(fc.get("AActor::Foo", code1) is .None)
+        fc.put("AActor::Foo", code1, "OK\tAActor::Foo\tret=arg0")
+        let hit = fc.get("AActor::Foo", code1)
+        assert(hit is .Some("OK\tAActor::Foo\tret=arg0"))
+        // Different bytes -> cache miss
+        assert(fc.get("AActor::Foo", code2) is .None)
+        // Different salt -> cache miss
+        let fc2 = FunctionCache.new("/cache", "v2")
+        assert(fc2.get("AActor::Foo", code1) is .None)
+    }
+}

@@ -1,0 +1,673 @@
+namespace native_lifter
+
+pub struct LiftedFunction {
+    pub name: str
+    pub start: u64
+    pub ret_rax: u32
+    pub ret_xmm0: u32
+    pub writes: Map<MemKey, u32>
+    pub insns_executed: u64
+}
+
+pub struct SymReader {
+    pub arena: ExprArena
+    pub allocs: Map<u32, AllocInfo>
+    pub next_heap_id: u32
+    pub insns_executed: u64
+    pub max_insns: u64
+}
+
+pub fn SymReader.new() -> SymReader {
+    SymReader {
+        arena: ExprArena.new()
+        allocs: Map.new<u32, AllocInfo>()
+        next_heap_id: 0u32
+        insns_executed: 0u64
+        max_insns: 50000u64
+    }
+}
+
+/// Evaluates an x86-64 memory operand address expression (64-bit NodeId).
+pub fn SymReader.eval_addr(mut r: SymReader, insn: X86Insn, op: X86Op, s: SymState) -> u32 {
+    if op.base == REG_RIP {
+        let target = (insn.addr + insn.len.to_u64()).to_i64().wrapping_add(op.disp)
+        return r.arena.const_u64(target.to_u64(), 64u32)
+    }
+    let acc = r.arena.const_u64(op.disp.to_u64(), 64u32)
+    if op.base != REG_NONE {
+        let bv = s.get_reg(mut r.arena, op.base)
+        let bv64 = if r.arena.width(bv) == 64u32 { bv } else { r.arena.zext(bv, 64u32) }
+        acc = r.arena.add(bv64, acc)
+    }
+    if op.index != REG_NONE {
+        let iv = s.get_reg(mut r.arena, op.index)
+        let iv64 = if r.arena.width(iv) == 64u32 { iv } else { r.arena.zext(iv, 64u32) }
+        let scaled = if op.scale > 1u8 {
+            let sc = r.arena.const_u64(op.scale.to_u64(), 64u32)
+            r.arena.mul(iv64, sc)
+        } else {
+            iv64
+        }
+        acc = r.arena.add(acc, scaled)
+    }
+    acc
+}
+
+/// Reads an operand value (register, immediate, or memory) of bit width `want_w` (0 = natural operand width).
+pub fn SymReader.eval_op(mut r: SymReader, pe: PeImage, insn: X86Insn, op: X86Op, s: SymState, want_w: u32) -> u32 fails { LiftError } {
+    if op.kind == OP_REG {
+        let v = s.get_reg(mut r.arena, op.reg)
+        if want_w > 0u32 && want_w < r.arena.width(v) {
+            return r.arena.ext(v, 0u32, want_w)
+        }
+        return v
+    }
+    if op.kind == OP_IMM {
+        let w = if want_w > 0u32 { want_w } else { op.size.to_u32() * 8u32 }
+        return r.arena.const_i64(op.imm, w)
+    }
+    if op.kind == OP_MEM {
+        let nbytes = if want_w > 0u32 { want_w / 8u32 } else { op.size.to_u32() }
+        let addr = r.eval_addr(insn, op, s)
+        return r.fetch_mem(pe, addr, nbytes, s)?
+    }
+    fail .NotPlain { reason: "empty operand" }
+}
+
+/// Writes `val` to a register or memory operand.
+pub fn SymReader.put_op(mut r: SymReader, insn: X86Insn, op: X86Op, mut s: SymState, val: u32) -> () fails { LiftError } {
+    if op.kind == OP_REG {
+        s.set_reg(mut r.arena, op.reg, val)
+        return
+    }
+    if op.kind == OP_MEM {
+        let addr = r.eval_addr(insn, op, s)
+        r.store_mem(addr, val, mut s)?
+        return
+    }
+    fail .NotPlain { reason: "cannot write to immediate operand" }
+}
+
+/// Loads `nbytes` from symbolic address `addr` (handling Ptr, Const in PE .rdata/.text, and Ite of addresses).
+pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, addr: u32, nbytes: u32, s: SymState) -> u32 fails { LiftError } {
+    match r.arena.nodes[addr.to_u64()].op.clone() {
+        .Ptr { base_sym, off } => s.load_bytes(mut r.arena, r.allocs, base_sym, off, nbytes)?
+        .Const { lo, .. } => {
+            if lo < 0x1000u64 {
+                fail .NullRead { addr: lo }
+            }
+            if pe.image_size > 0u64 && lo >= pe.image_base && lo < pe.image_base + pe.image_size {
+                let rva = lo - pe.image_base
+                if pe.read_rva(rva, nbytes.to_u64()) is .Some(raw) {
+                    let c_lo = 0u64
+                    let c_hi = 0u64
+                    let i = 0u64
+                    while i < raw.len() {
+                        if i < 8u64 {
+                            c_lo = c_lo | (raw[i].to_u64() << (i * 8u64))
+                        } else if i < 16u64 {
+                            c_hi = c_hi | (raw[i].to_u64() << ((i - 8u64) * 8u64))
+                        }
+                        i += 1u64
+                    }
+                    return r.arena.const_u128(c_lo, c_hi, nbytes * 8u32)
+                }
+            }
+            fail .NotPlain { reason: "reads unmapped constant address" }
+        }
+        .Ite { cond, t, f } => {
+            let vt = r.fetch_mem(pe, t, nbytes, s)?
+            let vf = r.fetch_mem(pe, f, nbytes, s)?
+            r.arena.ite(cond, vt, vf)
+        }
+        _ => fail .NotPlain { reason: "reads computed pointer" }
+    }
+}
+
+/// Stores `val` at symbolic address `addr`.
+pub fn SymReader.store_mem(mut r: SymReader, addr: u32, val: u32, mut s: SymState) -> () fails { LiftError } {
+    match r.arena.nodes[addr.to_u64()].op.clone() {
+        .Ptr { base_sym, off } => s.store_bytes(mut r.arena, r.allocs, base_sym, off, val)?
+        .Const { lo, .. } => {
+            if lo < 0x1000u64 {
+                fail .NullRead { addr: lo }
+            }
+            fail .NotPlain { reason: "writes constant address" }
+        }
+        _ => fail .NotPlain { reason: "writes computed pointer" }
+    }
+}
+
+/// Executes one decoded x86-64 instruction on `s` (mirrors `Reader.step` + `Reader.vector`).
+pub fn SymReader.step(mut r: SymReader, pe: PeImage, insn: X86Insn, mut s: SymState) -> () fails { LiftError } {
+    r.insns_executed += 1u64
+    if r.insns_executed > r.max_insns {
+        fail .NotPlain { reason: "instruction budget exceeded" }
+    }
+    let name = insn.mnem.clone()
+    let op0 = insn.op0
+    let op1 = insn.op1
+    let op2 = insn.op2
+
+    // Strip "lock " prefix (single-threaded symbolic semantics)
+    let eff_name = if name.starts_with("lock ") {
+        let b = std.bytes.of_str(name)
+        std.text.from_utf8_slice(b.view_of()[5u64..b.len()]) catch { _ => name.clone() }
+    } else {
+        name.clone()
+    }
+
+    if eff_name == "nop" || eff_name == "pause" || eff_name == "prefetcht0" || eff_name == "prefetchnta" || eff_name == "clc" || eff_name == "cld" {
+        return
+    }
+
+    // Moves & LEA
+    if eff_name == "mov" || eff_name == "movabs" {
+        let w = op0.size.to_u32() * 8u32
+        let v = r.eval_op(pe, insn, op1, s, w)?
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+    if eff_name == "movzx" {
+        let v = r.eval_op(pe, insn, op1, s, 0u32)?
+        let z = r.arena.zext(v, op0.size.to_u32() * 8u32)
+        r.put_op(insn, op0, mut s, z)?
+        return
+    }
+    if eff_name == "movsx" || eff_name == "movsxd" {
+        let v = r.eval_op(pe, insn, op1, s, 0u32)?
+        let sx = r.arena.sext(v, op0.size.to_u32() * 8u32)
+        r.put_op(insn, op0, mut s, sx)?
+        return
+    }
+    if eff_name == "lea" {
+        let addr = r.eval_addr(insn, op1, s)
+        let v = r.arena.ext(addr, 0u32, op0.size.to_u32() * 8u32)
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+
+    // Push / Pop
+    if eff_name == "push" {
+        let sp = s.get_reg(mut r.arena, REG_RSP)
+        let m8 = r.arena.const_i64(-8i64, 64u32)
+        let new_sp = r.arena.add(sp, m8)
+        s.set_reg(mut r.arena, REG_RSP, new_sp)
+        let v = r.eval_op(pe, insn, op0, s, 64u32)?
+        let v64 = if r.arena.width(v) == 64u32 { v } else { r.arena.zext(v, 64u32) }
+        r.store_mem(new_sp, v64, mut s)?
+        return
+    }
+    if eff_name == "pop" {
+        let sp = s.get_reg(mut r.arena, REG_RSP)
+        let v = r.fetch_mem(pe, sp, 8u32, s)?
+        let p8 = r.arena.const_u64(8u64, 64u32)
+        let next_sp = r.arena.add(sp, p8)
+        s.set_reg(mut r.arena, REG_RSP, next_sp)
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+
+    // Bitwise ALU
+    if eff_name == "and" || eff_name == "or" || eff_name == "xor" {
+        let w = op0.size.to_u32() * 8u32
+        let v = if eff_name == "xor" && op0.kind == OP_REG && op1.kind == OP_REG && op0.reg == op1.reg {
+            r.arena.const_u64(0u64, w)
+        } else {
+            let a = r.eval_op(pe, insn, op0, s, 0u32)?
+            let b = r.eval_op(pe, insn, op1, s, w)?
+            let bop = if eff_name == "and" { BOP_AND } else if eff_name == "or" { BOP_OR } else { BOP_XOR }
+            r.arena.bitwise(bop, a, b)
+        }
+        s.flags = FlagsState { kind: FLAGS_LOGIC, a: v, b: 0u32 }
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+
+    if eff_name == "test" {
+        let w = op0.size.to_u32() * 8u32
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        let v = r.arena.bitwise(BOP_AND, a, b)
+        s.flags = FlagsState { kind: FLAGS_LOGIC, a: v, b: 0u32 }
+        return
+    }
+
+    // Add / Sub / Cmp / Inc / Dec / Neg / Not / Sbb
+    if eff_name == "add" || eff_name == "sub" || eff_name == "cmp" {
+        let w = op0.size.to_u32() * 8u32
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        if eff_name == "add" {
+            let v = r.arena.add(a, b)
+            s.flags = FlagsState { kind: FLAGS_SUM, a: v, b: 0u32 }
+            r.put_op(insn, op0, mut s, v)?
+        } else {
+            let v = r.arena.sub(a, b)
+            s.flags = FlagsState { kind: FLAGS_SUB, a: a, b: b }
+            if eff_name == "sub" {
+                r.put_op(insn, op0, mut s, v)?
+            }
+        }
+        return
+    }
+    if eff_name == "inc" || eff_name == "dec" {
+        let w = op0.size.to_u32() * 8u32
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let delta = r.arena.const_i64(if eff_name == "inc" { 1i64 } else { -1i64 }, w)
+        let v = r.arena.add(a, delta)
+        s.flags = FlagsState { kind: FLAGS_SUM, a: v, b: 0u32 }
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+    if eff_name == "neg" {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let w = r.arena.width(a)
+        let z = r.arena.const_u64(0u64, w)
+        let v = r.arena.sub(z, a)
+        let cf = r.arena.no(r.arena.same(a, z))
+        s.flags = FlagsState { kind: FLAGS_CARRY, a: v, b: cf }
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+    if eff_name == "not" {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let m1 = r.arena.const_i64(-1i64, r.arena.width(a))
+        r.put_op(insn, op0, mut s, r.arena.bitwise(BOP_XOR, a, m1))?
+        return
+    }
+    if eff_name == "sbb" {
+        let w = op0.size.to_u32() * 8u32
+        let cf = s.condition(mut r.arena, "b")?
+        if op0.kind == OP_REG && op1.kind == OP_REG && op0.reg == op1.reg {
+            let v = r.arena.sext(cf, w)
+            r.put_op(insn, op0, mut s, v)?
+            return
+        }
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        let zcf = r.arena.zext(cf, w)
+        let sum = r.arena.add(b, zcf)
+        let v = r.arena.sub(a, sum)
+        s.flags = flags_none()
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+
+    // Shifts & rotates
+    if eff_name == "shl" || eff_name == "sal" || eff_name == "shr" || eff_name == "sar" {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let w = r.arena.width(a)
+        let by = if insn.op_count > 1u8 { r.eval_op(pe, insn, op1, s, 8u32)? } else { r.arena.const_u64(1u64, 8u32) }
+        if !r.arena.is_const_any(by) {
+            if w < 32u32 { fail .NotPlain { reason: "variable narrow shift" } }
+            let mask_bits: u32 = if w == 64u32 { 6u32 } else { 5u32 }
+            let cnt = r.arena.zext(r.arena.ext(by, 0u32, mask_bits), w)
+            let bop = if eff_name == "shr" { BOP_SHR } else if eff_name == "sar" { BOP_SAR } else { BOP_SHL }
+            s.flags = flags_none()
+            r.put_op(insn, op0, mut s, r.arena.raw_node(w, ExprOp.Binary { op: bop, a: a, b: cnt }))?
+            return
+        }
+        let k = (r.arena.const_val(by) & (if w == 64u32 { 63u64 } else { 31u64 })).to_u32()
+        if k == 0u32 { return }
+        if k >= w { fail .NotPlain { reason: "shifts everything out" } }
+        let v = if eff_name == "shl" || eff_name == "sal" {
+            r.arena.shift_left(a, k)
+        } else if eff_name == "shr" {
+            let hi = r.arena.ext(a, k, w - k)
+            r.arena.zext(hi, w)
+        } else {
+            let hi = r.arena.ext(a, k, w - k)
+            r.arena.sext(hi, w)
+        }
+        s.flags = FlagsState { kind: FLAGS_SUM, a: v, b: 0u32 }
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+
+    // Multiplication & Division
+    if eff_name == "imul" && insn.op_count >= 2u8 {
+        let w = op0.size.to_u32() * 8u32
+        let v = if insn.op_count == 2u8 {
+            let a = r.eval_op(pe, insn, op0, s, 0u32)?
+            let b = r.eval_op(pe, insn, op1, s, w)?
+            r.arena.mul(a, b)
+        } else {
+            let a = r.eval_op(pe, insn, op1, s, 0u32)?
+            let b = r.eval_op(pe, insn, op2, s, w)?
+            r.arena.mul(a, b)
+        }
+        s.flags = flags_none()
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+    if (eff_name == "mul" || eff_name == "imul") && insn.op_count == 1u8 {
+        let b = r.eval_op(pe, insn, op0, s, 0u32)?
+        let bw = r.arena.width(b)
+        s.flags = flags_none()
+        if bw == 32u32 {
+            let eax = s.get_reg(mut r.arena, REG_EAX)
+            let a64 = if eff_name == "mul" { r.arena.zext(eax, 64u32) } else { r.arena.sext(eax, 64u32) }
+            let b64 = if eff_name == "mul" { r.arena.zext(b, 64u32) } else { r.arena.sext(b, 64u32) }
+            let prod = r.arena.mul(a64, b64)
+            let lo32 = r.arena.ext(prod, 0u32, 32u32)
+            let hi32 = r.arena.ext(prod, 32u32, 32u32)
+            s.set_reg(mut r.arena, REG_EAX, lo32)
+            s.set_reg(mut r.arena, REG_EAX + 2u8, hi32)
+            return
+        }
+        if bw == 64u32 {
+            let rax = s.get_reg(mut r.arena, REG_RAX)
+            let lo64 = r.arena.mul(rax, b)
+            let hi_op = if eff_name == "mul" { BOP_UMULH } else { BOP_SMULH }
+            let hi64 = r.arena.raw_node(64u32, ExprOp.Binary { op: hi_op, a: rax, b: b })
+            s.set_reg(mut r.arena, REG_RAX, lo64)
+            s.set_reg(mut r.arena, REG_RDX, hi64)
+            return
+        }
+        fail .NotPlain { reason: "wide multiplication" }
+    }
+    if eff_name == "cdq" || eff_name == "cqo" {
+        let src_r = if eff_name == "cdq" { REG_EAX } else { REG_RAX }
+        let dst_r = if eff_name == "cdq" { REG_EAX + 2u8 } else { REG_RDX }
+        let a = s.get_reg(mut r.arena, src_r)
+        let w = r.arena.width(a)
+        let sign = r.arena.ext(a, w - 1u32, 1u32)
+        let sx = r.arena.sext(sign, w)
+        s.set_reg(mut r.arena, dst_r, sx)
+        return
+    }
+    if eff_name == "cdqe" || eff_name == "cwde" {
+        if eff_name == "cdqe" {
+            let a = s.get_reg(mut r.arena, REG_EAX)
+            let sx = r.arena.sext(a, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, sx)
+        } else {
+            let a = s.get_reg(mut r.arena, REG_AX)
+            let sx = r.arena.sext(a, 32u32)
+            s.set_reg(mut r.arena, REG_EAX, sx)
+        }
+        return
+    }
+    if eff_name == "div" || eff_name == "idiv" {
+        let b = r.eval_op(pe, insn, op0, s, 0u32)?
+        let bw = r.arena.width(b)
+        if bw < 32u32 { fail .NotPlain { reason: "narrow division" } }
+        let lo_r = if bw == 32u32 { REG_EAX } else { REG_RAX }
+        let hi_r = if bw == 32u32 { REG_EAX + 2u8 } else { REG_RDX }
+        let a = s.get_reg(mut r.arena, lo_r)
+        let dop = if eff_name == "div" { BOP_UDIV } else { BOP_SDIV }
+        let rop = if eff_name == "div" { BOP_UREM } else { BOP_SREM }
+        let qv = r.arena.raw_node(bw, ExprOp.Binary { op: dop, a: a, b: b })
+        let rv = r.arena.raw_node(bw, ExprOp.Binary { op: rop, a: a, b: b })
+        s.set_reg(mut r.arena, lo_r, qv)
+        s.set_reg(mut r.arena, hi_r, rv)
+        s.flags = flags_none()
+        return
+    }
+
+    // Conditional set / cmov / xchg / xadd / cmpxchg / bsf / bsr / bt
+    if eff_name.starts_with("set") {
+        let sb = std.bytes.of_str(eff_name)
+        let cc = std.text.from_utf8_slice(sb.view_of()[3u64..sb.len()]) catch { _ => "" }
+        let c = s.condition(mut r.arena, cc)?
+        r.put_op(insn, op0, mut s, r.arena.zext(c, 8u32))?
+        return
+    }
+    if eff_name.starts_with("cmov") {
+        let sb = std.bytes.of_str(eff_name)
+        let cc = std.text.from_utf8_slice(sb.view_of()[4u64..sb.len()]) catch { _ => "" }
+        let c = s.condition(mut r.arena, cc)?
+        let t = r.eval_op(pe, insn, op1, s, 0u32)?
+        let f = r.eval_op(pe, insn, op0, s, 0u32)?
+        r.put_op(insn, op0, mut s, r.arena.ite(c, t, f))?
+        return
+    }
+    if eff_name == "xchg" {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let b = r.eval_op(pe, insn, op1, s, 0u32)?
+        r.put_op(insn, op0, mut s, b)?
+        r.put_op(insn, op1, mut s, a)?
+        return
+    }
+    if eff_name == "xadd" {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let b = r.eval_op(pe, insn, op1, s, 0u32)?
+        let v = r.arena.add(a, b)
+        s.flags = FlagsState { kind: FLAGS_SUM, a: v, b: 0u32 }
+        r.put_op(insn, op1, mut s, a)?
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+    if eff_name == "bsr" || eff_name == "bsf" {
+        let src = r.eval_op(pe, insn, op1, s, 0u32)?
+        let w = r.arena.width(src)
+        s.flags = FlagsState { kind: FLAGS_LOGIC, a: src, b: 0u32 }
+        let uop = if eff_name == "bsr" { UOP_BSR } else { UOP_BSF }
+        r.put_op(insn, op0, mut s, r.arena.raw_node(w, ExprOp.Unary { op: uop, a: src }))?
+        return
+    }
+
+    // ---- SSE / SSE2 scalar & packed operations ------------------------------
+    if eff_name == "movaps" || eff_name == "movups" || eff_name == "movapd" || eff_name == "movupd" || eff_name == "movdqa" || eff_name == "movdqu" {
+        let v = r.eval_op(pe, insn, op1, s, 128u32)?
+        r.put_op(insn, op0, mut s, v)?
+        return
+    }
+    if eff_name == "movss" || eff_name == "movsd" || eff_name == "movq" || eff_name == "movd" {
+        let w: u32 = if eff_name == "movss" || eff_name == "movd" { 32u32 } else { 64u32 }
+        let v = r.eval_op(pe, insn, op1, s, w)?
+        if op0.kind != OP_REG || op0.reg < REG_XMM0 {
+            r.put_op(insn, op0, mut s, v)?
+            return
+        }
+        if (eff_name == "movss" || eff_name == "movsd") && op1.kind == OP_REG {
+            let old = s.get_reg(mut r.arena, op0.reg)
+            let hi = r.arena.ext(old, w, 128u32 - w)
+            r.put_op(insn, op0, mut s, r.arena.cat2(v, hi))?
+            return
+        }
+        r.put_op(insn, op0, mut s, r.arena.zext(v, 128u32))?
+        return
+    }
+    if (eff_name == "xorps" || eff_name == "xorpd" || eff_name == "pxor") && op0.kind == OP_REG && op1.kind == OP_REG && op0.reg == op1.reg {
+        r.put_op(insn, op0, mut s, r.arena.const_u128(0u64, 0u64, 128u32))?
+        return
+    }
+    if eff_name == "ucomiss" || eff_name == "comiss" || eff_name == "ucomisd" || eff_name == "comisd" {
+        let w: u32 = if eff_name.ends_with("ss") { 32u32 } else { 64u32 }
+        let a = r.eval_op(pe, insn, op0, s, w)?
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        s.flags = FlagsState { kind: FLAGS_FLOAT, a: a, b: b }
+        return
+    }
+    if eff_name == "addss" || eff_name == "subss" || eff_name == "mulss" || eff_name == "divss"
+        || eff_name == "addsd" || eff_name == "subsd" || eff_name == "mulsd" || eff_name == "divsd" {
+        let w: u32 = if eff_name.ends_with("ss") { 32u32 } else { 64u32 }
+        let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let a = r.arena.ext(full_a, 0u32, w)
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        let bop = if eff_name.starts_with("add") { BOP_FADD }
+            else if eff_name.starts_with("sub") { BOP_FSUB }
+            else if eff_name.starts_with("mul") { BOP_FMUL }
+            else { BOP_FDIV }
+        let res = r.arena.f_binary(bop, a, b)
+        let hi = r.arena.ext(full_a, w, 128u32 - w)
+        r.put_op(insn, op0, mut s, r.arena.cat2(res, hi))?
+        return
+    }
+    if eff_name == "minss" || eff_name == "maxss" || eff_name == "minsd" || eff_name == "maxsd" {
+        let w: u32 = if eff_name.ends_with("ss") { 32u32 } else { 64u32 }
+        let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let a = r.arena.ext(full_a, 0u32, w)
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        let cmp = if eff_name.starts_with("min") { r.arena.fcmp(BOP_FLT, a, b) } else { r.arena.fcmp(BOP_FLT, b, a) }
+        let res = r.arena.ite(cmp, a, b)
+        let hi = r.arena.ext(full_a, w, 128u32 - w)
+        r.put_op(insn, op0, mut s, r.arena.cat2(res, hi))?
+        return
+    }
+    if eff_name == "sqrtss" || eff_name == "sqrtsd" {
+        let w: u32 = if eff_name == "sqrtss" { 32u32 } else { 64u32 }
+        let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let b = r.eval_op(pe, insn, op1, s, w)?
+        let res = r.arena.f_unary(UOP_FSQRT, b)
+        let hi = r.arena.ext(full_a, w, 128u32 - w)
+        r.put_op(insn, op0, mut s, r.arena.cat2(res, hi))?
+        return
+    }
+    if eff_name == "cvtsi2ss" || eff_name == "cvtsi2sd" {
+        let w: u32 = if eff_name == "cvtsi2ss" { 32u32 } else { 64u32 }
+        let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let v = r.eval_op(pe, insn, op1, s, 0u32)?
+        let conv = if r.arena.is_unk(v) { r.arena.unk(w) } else { r.arena.raw_node(w, ExprOp.Unary { op: UOP_FROM_INT, a: v }) }
+        let hi = r.arena.ext(full_a, w, 128u32 - w)
+        r.put_op(insn, op0, mut s, r.arena.cat2(conv, hi))?
+        return
+    }
+    if eff_name == "cvttss2si" || eff_name == "cvttsd2si" || eff_name == "cvtss2si" {
+        let src_w: u32 = if eff_name == "cvttsd2si" { 64u32 } else { 32u32 }
+        let dst_w = op0.size.to_u32() * 8u32
+        let v = r.eval_op(pe, insn, op1, s, src_w)?
+        let v2 = if eff_name == "cvtss2si" { r.arena.f_unary(UOP_FROUND, v) } else { v }
+        let conv = if r.arena.is_unk(v2) { r.arena.unk(dst_w) } else { r.arena.raw_node(dst_w, ExprOp.Unary { op: UOP_TO_INT, a: v2 }) }
+        r.put_op(insn, op0, mut s, conv)?
+        return
+    }
+    if eff_name == "cvtss2sd" || eff_name == "cvtsd2ss" {
+        let src_w: u32 = if eff_name == "cvtss2sd" { 32u32 } else { 64u32 }
+        let dst_w: u32 = if eff_name == "cvtss2sd" { 64u32 } else { 32u32 }
+        let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let v = r.eval_op(pe, insn, op1, s, src_w)?
+        let conv = if r.arena.is_unk(v) { r.arena.unk(dst_w) } else { r.arena.raw_node(dst_w, ExprOp.Unary { op: UOP_RESIZE, a: v }) }
+        let hi = r.arena.ext(full_a, dst_w, 128u32 - dst_w)
+        r.put_op(insn, op0, mut s, r.arena.cat2(conv, hi))?
+        return
+    }
+
+    fail .NotPlain { reason: "instruction ${name}" }
+}
+
+/// Runs symbolic execution on `cfg` starting at `at` until `stop` (exclusive) or `ret`.
+pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s: SymState, depth: u32) -> SymState fails { LiftError } {
+    let at = at_in
+    if depth > 64u32 { fail .NotPlain { reason: "branch depth exceeded" } }
+    let steps = 0u32
+    while steps < 512u32 {
+        steps += 1u32
+        if stop is .Some(st) {
+            if at == st { return s }
+        }
+        let .Some(blk) = cfg.blocks.lookup(at) else {
+            fail .NotPlain { reason: "missing basic block" }
+        }
+        let n = blk.insns.len()
+        let i = 0u64
+        while i < n {
+            let ins = blk.insns[i].clone()
+            let mnem = ins.mnem.clone()
+            if mnem == "ret" {
+                return s
+            }
+            if mnem == "int3" {
+                fail .NotPlain { reason: "hit int3" }
+            }
+            if mnem == "call" {
+                fail .NotPlain { reason: "calls external function" }
+            }
+            if mnem == "jmp" {
+                if ins.op0.kind == OP_IMM {
+                    at = ins.op0.imm.to_u64()
+                    break
+                }
+                fail .NotPlain { reason: "indirect jump" }
+            }
+            if mnem.starts_with("j") {
+                // Conditional branch: split and join at immediate post-dominator `meet`
+                let mb = std.bytes.of_str(mnem)
+                let cc = std.text.from_utf8_slice(mb.view_of()[1u64..mb.len()]) catch { _ => "" }
+                let raw_cond = s.condition(mut r.arena, cc)?
+                let budget = 512i64
+                let cond = r.arena.given_facts(raw_cond, s.facts.clone(), 0u32, false, mut budget)
+                let taken_addr = ins.op0.imm.to_u64()
+                let fall_addr = ins.addr + ins.len.to_u64()
+                if r.arena.is_const_val(cond, 1u64) {
+                    at = taken_addr
+                    break
+                }
+                if r.arena.is_const_val(cond, 0u64) {
+                    at = fall_addr
+                    break
+                }
+                let join_at = cfg.meet.lookup(at) ?? .None
+                let s_taken = s.clone()
+                s_taken.facts = r.arena.add_fact(s_taken.facts.clone(), cond)
+                let ncond = r.arena.no(cond)
+                let s_fall = s.clone()
+                s_fall.facts = r.arena.add_fact(s_fall.facts.clone(), ncond)
+                let out_t = r.run_cfg(pe, cfg.clone(), taken_addr, join_at, move s_taken, depth + 1u32)?
+                let out_f = r.run_cfg(pe, cfg.clone(), fall_addr, join_at, move s_fall, depth + 1u32)?
+                s = join_states(mut r.arena, cond, out_t, out_f)
+                match join_at {
+                    .Some(ja) => {
+                        at = ja
+                        break
+                    }
+                    .None => return s
+                }
+            }
+            r.step(pe, ins, mut s)?
+            i += 1u64
+        }
+        // If we fell through the end of the block without a branch/ret, go to single successor
+        if i == n {
+            if blk.succs.len() == 1u64 {
+                at = blk.succs[0u64]
+            } else {
+                return s
+            }
+        }
+    }
+    fail .NotPlain { reason: "CFG step limit exceeded" }
+}
+
+/// Lifts a complete acyclic x86-64 function from raw machine code bytes into symbolic return values & writes.
+pub fn SymReader.lift_function(mut r: SymReader, pe: PeImage, name: str, code: [u8], start: u64) -> LiftedFunction fails { LiftError } {
+    let cfg = build_cfg(code, start) catch {
+        CfgError.DecodeFailed { addr } => fail .NotPlain { reason: "decode failed at ${format_hex_u64(addr)}" }
+        CfgError.RunsOffEnd { addr } => fail .NotPlain { reason: "runs off end at ${format_hex_u64(addr)}" }
+        CfgError.IrreducibleLoop { head } => fail .NotPlain { reason: "irreducible loop at ${format_hex_u64(head)}" }
+    }
+    let s = SymState.new()
+    // Standard Windows x64 ABI entry state
+    let p_sp = r.arena.ptr("stack", 0i64)
+    let p_a0 = r.arena.ptr("arg0", 0i64)
+    let n_a1 = r.arena.named(64u32, "arg1")
+    let n_a2 = r.arena.named(64u32, "arg2")
+    let n_a3 = r.arena.named(64u32, "arg3")
+    let n_x0 = r.arena.named(128u32, "xmm0")
+    let n_x1 = r.arena.named(128u32, "xmm1")
+    let n_x2 = r.arena.named(128u32, "xmm2")
+    let n_x3 = r.arena.named(128u32, "xmm3")
+    s.set_reg(mut r.arena, REG_RSP, p_sp)
+    s.set_reg(mut r.arena, REG_RCX, p_a0)
+    s.set_reg(mut r.arena, REG_RDX, n_a1)
+    s.set_reg(mut r.arena, REG_R8, n_a2)
+    s.set_reg(mut r.arena, REG_R9, n_a3)
+    s.set_reg(mut r.arena, REG_XMM0, n_x0)
+    s.set_reg(mut r.arena, REG_XMM0 + 1u8, n_x1)
+    s.set_reg(mut r.arena, REG_XMM0 + 2u8, n_x2)
+    s.set_reg(mut r.arena, REG_XMM0 + 3u8, n_x3)
+
+    let out = r.run_cfg(pe, cfg, start, .None, move s, 0u32)?
+    let ret_rax = out.get_reg(mut r.arena, REG_RAX)
+    let ret_xmm0 = out.get_reg(mut r.arena, REG_XMM0)
+    LiftedFunction {
+        name: name.clone()
+        start: start
+        ret_rax: ret_rax
+        ret_xmm0: ret_xmm0
+        writes: out.mem
+        insns_executed: r.insns_executed
+    }
+}

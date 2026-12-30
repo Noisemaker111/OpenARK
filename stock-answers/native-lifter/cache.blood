@@ -1,0 +1,48 @@
+namespace native_lifter
+
+/// Computes a fast 64-bit FNV-1a fingerprint over function bytes + name + version salt.
+pub fn fnv1a_64(salt: str, data: [u8]) -> u64 {
+    let h = 0xcbf29ce484222325u64
+    let prime = 0x100000001b3u64
+    let si = 0u64
+    while si < salt.len() {
+        h = (h ^ salt.byte(si).to_u64()).wrapping_mul(prime)
+        si += 1u64
+    }
+    let i = 0u64
+    while i < data.len() {
+        h = (h ^ data[i].to_u64()).wrapping_mul(prime)
+        i += 1u64
+    }
+    h
+}
+
+/// Content-addressed per-function incremental cache stored as `fn-<hash>.txt` files.
+pub struct FunctionCache {
+    pub dir: str
+    pub salt: str
+}
+
+pub fn FunctionCache.new(dir: str, salt: str) -> FunctionCache {
+    FunctionCache { dir: dir.clone(), salt: salt.clone() }
+}
+
+pub fn FunctionCache.key_path(fc: FunctionCache, name: str, code: [u8]) -> str {
+    let h = fnv1a_64("${fc.salt}:${name}:", code)
+    let hex = format_hex_u64(h)
+    "${fc.dir}/fn-${hex}.txt"
+}
+
+pub fn FunctionCache.get(fc: FunctionCache, name: str, code: [u8]) -> Option<str> needs { std.sys.Fs } {
+    let path = fc.key_path(name, code)
+    let ok = std.sys.Fs.exists(path) catch { _ => false }
+    if !ok { return .None }
+    let txt = std.sys.Fs.read_text(path) catch { _ => return .None }
+    .Some(txt)
+}
+
+pub fn FunctionCache.put(fc: FunctionCache, name: str, code: [u8], value: str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(fc.dir) catch { _ => return }
+    let path = fc.key_path(name, code)
+    std.sys.write_text(path, value) catch { _ => {} }
+}

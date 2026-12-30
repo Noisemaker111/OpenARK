@@ -12,6 +12,7 @@ pub const REG_RBP: u8 = 6u8
 pub const REG_RSI: u8 = 7u8
 pub const REG_RDI: u8 = 8u8
 pub const REG_R8: u8 = 9u8
+pub const REG_R9: u8 = 10u8
 // 32-bit GPRs: 17..32
 pub const REG_EAX: u8 = 17u8
 // 16-bit GPRs: 33..48
@@ -52,6 +53,7 @@ pub struct X86Insn {
     pub mnem: str
     pub rep: u8
     pub lock: bool
+    pub pfx_u32: u32
     pub op_count: u8
     pub op0: X86Op
     pub op1: X86Op
@@ -268,18 +270,34 @@ fn decode_modrm(code: [u8], pos: u64, rex_r: u8, rex_x: u8, rex_b: u8, has_rex: 
 
 fn make_insn(addr: u64, len: u64, mnem: str, rep: u8, lock: bool, op_count: u8, op0: X86Op, op1: X86Op, op2: X86Op) -> X86Insn {
     let full_mnem = if lock {
-        "lock ${mnem}"
-    } else if rep == 0xF3u8 && op_count == 0u8 && (mnem.starts_with("movs") || mnem.starts_with("stos")) {
+        if rep == 0xF2u8 {
+            "xacquire lock ${mnem}"
+        } else if rep == 0xF3u8 {
+            "xrelease lock ${mnem}"
+        } else {
+            "lock ${mnem}"
+        }
+    } else if rep == 0xF3u8 && (mnem == "movsb" || mnem == "movsw" || mnem == "movsq" || mnem.starts_with("stos") || (mnem == "movsd" && op0.kind == OP_MEM && op1.kind == OP_MEM)) {
         "rep ${mnem}"
     } else {
         mnem.clone()
     }
+    let p0 = if lock { 0xF0u32 } else { rep.to_u32() }
+    let seg_reg = if op0.kind == OP_MEM && op0.seg != REG_NONE {
+        op0.seg
+    } else if op1.kind == OP_MEM && op1.seg != REG_NONE {
+        op1.seg
+    } else {
+        REG_NONE
+    }
+    let p1 = if seg_reg == REG_GS { 0x65u32 } else if seg_reg == REG_FS { 0x64u32 } else { 0u32 }
     X86Insn {
         addr: addr
         len: len.to_u8()
         mnem: full_mnem
         rep: rep
         lock: lock
+        pfx_u32: p0 | (p1 << 8u32)
         op_count: op_count
         op0: op0
         op1: op1
@@ -839,8 +857,15 @@ pub fn decode_x86(code: [u8], off: u64, addr: u64) -> Option<X86Insn> {
     // 0xA4/A5: movs*; 0xAA/AB: stos*
     if b0 == 0xA4u8 || b0 == 0xA5u8 || b0 == 0xAAu8 || b0 == 0xABu8 {
         let base_m = if b0 <= 0xA5u8 { "movs" } else { "stos" }
-        let suf = if (b0 & 1u8) == 0u8 { "b" } else if rex_w { "q" } else if p66 { "w" } else { "d" }
-        return .Some(make_insn(addr, p - off, "${base_m}${suf}", rep, lock, 0u8, op_none(), op_none(), op_none()))
+        let sz: u8 = if (b0 & 1u8) == 0u8 { 1u8 } else if rex_w { 8u8 } else if p66 { 2u8 } else { 4u8 }
+        let suf = if sz == 1u8 { "b" } else if sz == 8u8 { "q" } else if sz == 2u8 { "w" } else { "d" }
+        let dst = op_mem(sz, REG_NONE, REG_RDI, REG_NONE, 1u8, 0i64)
+        let src = if b0 <= 0xA5u8 {
+            op_mem(sz, REG_NONE, REG_RSI, REG_NONE, 1u8, 0i64)
+        } else {
+            op_reg(gpr_reg(0u8, sz, false), sz)
+        }
+        return .Some(make_insn(addr, p - off, "${base_m}${suf}", rep, lock, 2u8, dst, src, op_none()))
     }
 
     // 0xA8/A9: test al/eax/rax, imm
@@ -975,6 +1000,16 @@ pub fn decode_x86(code: [u8], off: u64, addr: u64) -> Option<X86Insn> {
 /// Returns number of instructions decoded.
 @export("ark_decode_stream")
 pub fn decode_stream_ffi(code: [u8], start_addr: u64, mut out: [i64], mut mnem_buf: [u8]) -> u64 {
+    decode_stream_impl(code, start_addr, mut out, mut mnem_buf, false)
+}
+
+/// Decodes one basic block (stops right after `ret`, `int3`, or any `j*` branch).
+@export("ark_decode_block")
+pub fn decode_block_ffi(code: [u8], start_addr: u64, mut out: [i64], mut mnem_buf: [u8]) -> u64 {
+    decode_stream_impl(code, start_addr, mut out, mut mnem_buf, true)
+}
+
+fn decode_stream_impl(code: [u8], start_addr: u64, mut out: [i64], mut mnem_buf: [u8], stop_at_term: bool) -> u64 {
     let off = 0u64
     let n = code.len()
     let count = 0u64
@@ -1003,10 +1038,13 @@ pub fn decode_stream_ffi(code: [u8], start_addr: u64, mut out: [i64], mut mnem_b
         out[base + 8u64] = if ins.op1.kind == OP_MEM { ins.op1.disp } else { ins.op1.imm }
         out[base + 9u64] = pack_op(ins.op2)
         out[base + 10u64] = if ins.op2.kind == OP_MEM { ins.op2.disp } else { ins.op2.imm }
-        out[base + 11u64] = ins.rep.to_i64() | (if ins.lock { 256i64 } else { 0i64 })
+        out[base + 11u64] = ins.pfx_u32.to_i64()
         mpos += mlen
         off += ins.len.to_u64()
         count += 1u64
+        if stop_at_term && (ins.mnem == "ret" || ins.mnem == "int3" || ins.mnem.starts_with("j")) {
+            break
+        }
     }
     count
 }

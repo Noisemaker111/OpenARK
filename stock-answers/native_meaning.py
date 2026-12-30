@@ -1376,9 +1376,25 @@ _PyBytes_AsString = ctypes.pythonapi.PyBytes_AsString
 _PyBytes_AsString.argtypes = [ctypes.py_object]
 _PyBytes_AsString.restype = ctypes.c_void_p
 _MNEMONICS = {}
-_PREFIXES = {0: b"\x00\x00\x00\x00"}
+_PREFIXES = {0: b"\x00\x00\x00\x00", 0xF0: b"\xf0\x00\x00\x00", 0xF2: b"\xf2\x00\x00\x00", 0xF3: b"\xf3\x00\x00\x00"}
 _EMPTY_OPS = ()
 _CS_LAYOUT = None
+_BLOOD_REG_NAMES = (
+    "",
+    "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+    "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi",
+    "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d",
+    "ax", "cx", "dx", "bx", "sp", "bp", "si", "di",
+    "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w",
+    "al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil",
+    "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b",
+    "ah", "ch", "dh", "bh",
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15",
+    "rip", "gs", "fs",
+)
+_BLOOD_TO_CS_REG = tuple(0 if not n else getattr(x86, "X86_REG_" + n.upper()) for n in _BLOOD_REG_NAMES)
 
 
 def _cs_field_ok(cls, fields, name, offset, size, signed=None, elem_type=None, length=None):
@@ -1480,6 +1496,9 @@ class _CapstoneStream:
         self._buf = None
         self._buf_addr = 0
         self._buf_len = 0
+        self._bl_out = array("q", [0]) * (256 * 16)
+        self._bl_mbuf = ctypes.create_string_buffer(256 * 20)
+        self._bl_mmv = memoryview(self._bl_mbuf).cast("B")
         self.hit_stop = False
         layout = _cs_layout(self.raw_ptr)
         self._layout = layout
@@ -1643,10 +1662,17 @@ class _CapstoneStream:
             yield insn_new(addr, insn.size, mnem, bytes(x.prefix), ops, reg_name)
 
     def scan_ways(self, reader, code, start, end, insns, heads, todo, tables, straight):
-        """Decode all reachable blocks directly without per-instruction generator yields."""
+        """Decode all reachable blocks directly using compiled Blood `ark_decode_stream` with Capstone fallback."""
         if self._layout is None:
             return False
         buf_addr, total = self._bind(code)
+        bl_decode = image.native_lifter().ark_decode_block
+        bl_out = self._bl_out
+        bl_out_ptr, bl_out_len = bl_out.buffer_info()
+        bl_mbuf = self._bl_mbuf
+        bl_mmv = self._bl_mmv
+        bl_mbuf_len = len(bl_mbuf)
+        to_cs = _BLOOD_TO_CS_REG
         p_buf = self._p_buf
         p_size = self._p_size
         p_addr = self._p_addr
@@ -1684,6 +1710,117 @@ class _CapstoneStream:
             off = at - start
             here = []
             stopped = False
+            if 0 <= off < total:
+                # Fast path: decode straight-line block in pure compiled Blood.
+                cur_off = off
+                cur_addr = at
+                while cur_off < total and not stopped:
+                    cnt = bl_decode(buf_addr + cur_off, total - cur_off, cur_addr, bl_out_ptr, bl_out_len, bl_mbuf, bl_mbuf_len)
+                    if cnt == 0:
+                        break
+                    for k in range(cnt):
+                        b = k * 16
+                        addr = bl_out[b]
+                        if addr in insns:
+                            stopped = True
+                            break
+                        size = bl_out[b + 1]
+                        count = bl_out[b + 2]
+                        moff = bl_out[b + 3]
+                        mlen = bl_out[b + 4]
+                        raw_mnem = bl_mmv[moff : moff + mlen].tobytes()
+                        name = mnemonics_get(raw_mnem)
+                        if name is None:
+                            name = intern(raw_mnem.decode("ascii"))
+                            mnemonics[raw_mnem] = name
+                        pfx_u32 = bl_out[b + 11]
+                        pfx_bytes = prefixes_get(pfx_u32)
+                        if pfx_bytes is None:
+                            pfx_bytes = pfx_pack(pfx_u32)
+                            prefixes[pfx_u32] = pfx_bytes
+                        if count == 0:
+                            ops = empty_ops
+                        elif count == 1:
+                            pk0 = bl_out[b + 5]
+                            v0 = bl_out[b + 6]
+                            t0 = pk0 & 0xFF
+                            s0 = (pk0 >> 8) & 0xFF
+                            if t0 == op_mem:
+                                r0 = to_cs[(pk0 >> 24) & 0xFF]
+                                ops = (op_new(op_cls, (t0, s0, r0, v0, op_new(mem_cls, (r0, to_cs[(pk0 >> 32) & 0xFF], to_cs[(pk0 >> 40) & 0xFF], (pk0 >> 48) & 0xFF, v0)))),)
+                            else:
+                                ops = (op_new(op_cls, (t0, s0, to_cs[(pk0 >> 16) & 0xFF], v0, None)),)
+                        elif count == 2:
+                            pk0 = bl_out[b + 5]
+                            v0 = bl_out[b + 6]
+                            t0 = pk0 & 0xFF
+                            s0 = (pk0 >> 8) & 0xFF
+                            if t0 == op_mem:
+                                r0 = to_cs[(pk0 >> 24) & 0xFF]
+                                d0 = op_new(op_cls, (t0, s0, r0, v0, op_new(mem_cls, (r0, to_cs[(pk0 >> 32) & 0xFF], to_cs[(pk0 >> 40) & 0xFF], (pk0 >> 48) & 0xFF, v0))))
+                            else:
+                                d0 = op_new(op_cls, (t0, s0, to_cs[(pk0 >> 16) & 0xFF], v0, None))
+                            pk1 = bl_out[b + 7]
+                            v1 = bl_out[b + 8]
+                            t1 = pk1 & 0xFF
+                            s1 = (pk1 >> 8) & 0xFF
+                            if t1 == op_mem:
+                                r1 = to_cs[(pk1 >> 24) & 0xFF]
+                                d1 = op_new(op_cls, (t1, s1, r1, v1, op_new(mem_cls, (r1, to_cs[(pk1 >> 32) & 0xFF], to_cs[(pk1 >> 40) & 0xFF], (pk1 >> 48) & 0xFF, v1))))
+                            else:
+                                d1 = op_new(op_cls, (t1, s1, to_cs[(pk1 >> 16) & 0xFF], v1, None))
+                            ops = (d0, d1)
+                        else:
+                            ops_list = []
+                            for oi in range(count):
+                                pk = bl_out[b + 5 + oi * 2]
+                                val = bl_out[b + 6 + oi * 2]
+                                ot = pk & 0xFF
+                                osz = (pk >> 8) & 0xFF
+                                if ot == op_mem:
+                                    seg_r = to_cs[(pk >> 24) & 0xFF]
+                                    ops_list.append(op_new(op_cls, (ot, osz, seg_r, val, op_new(mem_cls, (seg_r, to_cs[(pk >> 32) & 0xFF], to_cs[(pk >> 40) & 0xFF], (pk >> 48) & 0xFF, val)))))
+                                else:
+                                    ops_list.append(op_new(op_cls, (ot, osz, to_cs[(pk >> 16) & 0xFF], val, None)))
+                            ops = tuple(ops_list)
+                        insn = op_new(insn_cls, (addr, size, name, pfx_bytes, ops, reg_name))
+                        insns[addr] = insn
+                        here.append(insn)
+                        cur_off = (addr + size) - start
+                        cur_addr = addr + size
+                        if name == "ret" or name == "int3":
+                            stopped = True
+                            break
+                        if name[0] == "j":
+                            stopped = True
+                            op0 = ops[0]
+                            if op0.type != op_imm:
+                                if table := reader.jump_table(here, at, insns):
+                                    tables[addr] = at, table
+                                    for t in table[2]:
+                                        add_straight(t)
+                                        if t not in heads:
+                                            add_head(t)
+                                            if start <= t < end and t not in insns:
+                                                push_todo(t)
+                                break
+                            target = op0.imm
+                            add_straight(target)
+                            if target not in heads:
+                                add_head(target)
+                                if start <= target < end and target not in insns:
+                                    push_todo(target)
+                            if name != "jmp":
+                                fall = addr + size
+                                if fall not in heads:
+                                    add_head(fall)
+                                    if start <= fall < end and fall not in insns:
+                                        push_todo(fall)
+                            break
+                if stopped:
+                    continue
+                off = cur_off
+                at = cur_addr
             if 0 <= off < total:
                 p_buf.value = buf_addr + off
                 p_size.value = total - off

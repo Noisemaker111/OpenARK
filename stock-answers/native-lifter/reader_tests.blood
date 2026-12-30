@@ -1,0 +1,86 @@
+namespace native_lifter
+
+test "sym_reader lifts diamond branch function and emits exact Blood expression" {
+    // int fn(void* rcx) {
+    //   int eax = *(int*)(rcx + 0x10);
+    //   if (eax == 0) return 0;
+    //   return eax + 1;
+    // }
+    // 48 83 ec 28          sub rsp, 0x28
+    // 8b 41 10             mov eax, dword ptr [rcx + 0x10]
+    // 85 c0                test eax, eax
+    // 74 05                je +5 -> 0x1010
+    // 83 c0 01             add eax, 1
+    // eb 02                jmp +2 -> 0x1012
+    // 33 c0                xor eax, eax
+    // 48 83 c4 28          add rsp, 0x28
+    // c3                   ret
+    let code = [
+        0x48u8, 0x83u8, 0xecu8, 0x28u8,
+        0x8bu8, 0x41u8, 0x10u8,
+        0x85u8, 0xc0u8,
+        0x74u8, 0x05u8,
+        0x83u8, 0xc0u8, 0x01u8,
+        0xebu8, 0x02u8,
+        0x33u8, 0xc0u8,
+        0x48u8, 0x83u8, 0xc4u8, 0x28u8,
+        0xc3u8,
+    ]
+    let r = SymReader.new()
+    let lifted = r.lift_function(PeImage.empty(), "Test::IncIfNonZero", code, 0x1000u64) catch {
+        _ => { assert(false); return }
+    }
+    let eax = r.arena.ext(lifted.ret_rax, 0u32, 32u32)
+    // Verify it is an ITE expression over the field load!
+    assert(r.arena.nodes[eax.to_u64()].op is .Ite { .. })
+    // Verify ExprWriter emits valid Blood for it
+    let w = ExprWriter.new()
+    let s = w.u(r.arena, eax) catch { _ => "" }
+    assert(s.starts_with("(if "))
+    assert(s.contains("wrapping_add(1u32)"))
+}
+
+test "sym_reader lifts SSE float add and max" {
+    // float fn(float xmm1, float xmm2) { return max(xmm1 + xmm2, 0.0f); }
+    // f3 0f 58 ca          addss xmm1, xmm2
+    // 0f 57 c0             xorps xmm0, xmm0
+    // f3 0f 5f c1          maxss xmm0, xmm1
+    // c3                   ret
+    let code = [
+        0xf3u8, 0x0fu8, 0x58u8, 0xcau8,
+        0x0fu8, 0x57u8, 0xc0u8,
+        0xf3u8, 0x0fu8, 0x5fu8, 0xc1u8,
+        0xc3u8,
+    ]
+    let r = SymReader.new()
+    let lifted = r.lift_function(PeImage.empty(), "Test::MaxZero", code, 0x2000u64) catch {
+        _ => { assert(false); return }
+    }
+    let f0 = r.arena.ext(lifted.ret_xmm0, 0u32, 32u32)
+    assert(r.arena.nodes[f0.to_u64()].op is .Ite { .. })
+    let w = ExprWriter.new()
+    let s = w.f(r.arena, f0) catch { _ => "" }
+    assert(s.starts_with("(if "))
+    assert(s.contains(" + "))
+}
+
+test "sym_state heap bounds and join require both branches to initialize" {
+    let a = ExprArena.new()
+    let allocs = Map.new<u32, AllocInfo>()
+    let blk = a.intern_sym("heap0")
+    allocs.insert(blk, AllocInfo { size_node: a.const_u64(2u64, 64u32), exact_size: .Some(2u64) })
+
+    let s1 = SymState.new()
+    let c7 = a.const_u64(7u64, 8u32)
+    s1.store_bytes(mut a, allocs, blk, 0i64, c7) catch { _ => assert(false) }
+    let s2 = s1.clone()
+    let c0 = a.const_u64(0u64, 16u32)
+    s2.store_bytes(mut a, allocs, blk, 0i64, c0) catch { _ => assert(false) }
+
+    let cond = a.named(1u32, "condition")
+    let joined = join_states(mut a, cond, s1, s2)
+    let b0 = joined.load_bytes(mut a, allocs, blk, 0i64, 1u32) catch { _ => 0u32 }
+    assert(b0 == a.ite(cond, a.const_u64(7u64, 8u32), a.const_u64(0u64, 8u32)))
+    let b1 = joined.load_bytes(mut a, allocs, blk, 1i64, 1u32) catch { _ => 0u32 }
+    assert(a.has_hole(b1))
+}

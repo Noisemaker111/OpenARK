@@ -1,0 +1,148 @@
+namespace native_lifter
+
+fn parse_hex_or_dec(s: str) -> u64 {
+    if s.starts_with("0x") || s.starts_with("0X") {
+        let v = 0u64
+        let i = 2u64
+        while i < s.len() {
+            let b = s.byte(i)
+            let d = if b >= 48u8 && b <= 57u8 {
+                (b - 48u8).to_u64()
+            } else if b >= 97u8 && b <= 102u8 {
+                (b - 97u8 + 10u8).to_u64()
+            } else if b >= 65u8 && b <= 70u8 {
+                (b - 65u8 + 10u8).to_u64()
+            } else {
+                0u64
+            }
+            v = (v << 4u64) | d
+            i += 1u64
+        }
+        v
+    } else {
+        std.num.parse_u64(s) catch { _ => 0u64 }
+    }
+}
+
+fn write_line(s: str) needs { std.sys.Stdio } {
+    let b = std.bytes.of_str("${s}\n")
+    std.sys.Stdio.write_out(b.view_of()) catch { _ => {} }
+}
+
+/// Standalone pure-Blood native x86-64 lifter CLI.
+///
+/// Subcommands:
+///   lift <exe> <rva> <size> <name>
+///   batch <exe> <manifest.tsv> [cache_dir]
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2u64 {
+            write_line("usage: native-lifter <lift|batch> ...")
+            return 1u8
+        }
+        let cmd = args[0u64].clone()
+        if cmd == "lift" && args.len() >= 5u64 {
+            let exe_path = args[1u64].clone()
+            let rva = parse_hex_or_dec(args[2u64])
+            let size = parse_hex_or_dec(args[3u64])
+            let name = args[4u64].clone()
+            let raw = std.sys.Fs.read(exe_path) catch {
+                _ => { write_line("error: cannot read executable"); return 2u8 }
+            }
+            let pe = PeImage.parse(move raw) catch {
+                _ => { write_line("error: invalid PE64 image"); return 2u8 }
+            }
+            let .Some(code) = pe.read_rva(rva, size) else {
+                write_line("error: RVA out of bounds")
+                return 2u8
+            }
+            let r = SymReader.new()
+            let start = pe.image_base + rva
+            let lifted = r.lift_function(pe, name.clone(), code.view_of(), start) catch {
+                LiftError.NotPlain { reason } => {
+                    write_line("STOP\t${name}\t${reason}")
+                    return 0u8
+                }
+                LiftError.NullRead { addr } => {
+                    write_line("STOP\t${name}\tnull read ${format_hex_u64(addr)}")
+                    return 0u8
+                }
+            }
+            let w = ExprWriter.new()
+            let ret_s = w.u(r.arena, lifted.ret_rax) catch { _ => "<non-plain-ret>" }
+            write_line("OK\t${name}\tinsns=${lifted.insns_executed}\twrites=${lifted.writes.len()}\tret=${ret_s}")
+            return 0u8
+        }
+        if cmd == "batch" && args.len() >= 3u64 {
+            let exe_path = args[1u64].clone()
+            let manifest_path = args[2u64].clone()
+            let use_cache = args.len() >= 4u64
+            let cache_dir = if use_cache { args[3u64].clone() } else { "" }
+            let fc = FunctionCache.new(cache_dir, "native-lifter-v1")
+
+            let raw = std.sys.Fs.read(exe_path) catch {
+                _ => { write_line("error: cannot read executable"); return 2u8 }
+            }
+            let pe = PeImage.parse(move raw) catch {
+                _ => { write_line("error: invalid PE64 image"); return 2u8 }
+            }
+            let manifest = std.sys.Fs.read_text(manifest_path) catch {
+                _ => { write_line("error: cannot read manifest"); return 2u8 }
+            }
+            let lines = manifest.lines()
+            let ok_cnt = 0u64
+            let stop_cnt = 0u64
+            let hit_cnt = 0u64
+            let i = 0u64
+            while i < lines.len() {
+                let line = lines[i].trim()
+                i += 1u64
+                if line.is_empty() || line.starts_with("#") { continue }
+                let cols = line.split("\t")
+                if cols.len() < 3u64 { continue }
+                let name = cols[0u64].clone()
+                let rva = parse_hex_or_dec(cols[1u64])
+                let size = parse_hex_or_dec(cols[2u64])
+                let .Some(code) = pe.read_rva(rva, size) else {
+                    stop_cnt += 1u64
+                    continue
+                }
+                if use_cache {
+                    if fc.get(name, code.view_of()) is .Some(cached) {
+                        hit_cnt += 1u64
+                        if cached.starts_with("OK\t") { ok_cnt += 1u64 } else { stop_cnt += 1u64 }
+                        write_line(cached)
+                        continue
+                    }
+                }
+                let r = SymReader.new()
+                let start = pe.image_base + rva
+                let row = try {
+                    let lifted = r.lift_function(pe, name.clone(), code.view_of(), start)?
+                    let w = ExprWriter.new()
+                    let ret_s = w.u(r.arena, lifted.ret_rax) catch { _ => "<non-plain-ret>" }
+                    ok_cnt += 1u64
+                    "OK\t${name}\tinsns=${lifted.insns_executed}\twrites=${lifted.writes.len()}\tret=${ret_s}"
+                } catch {
+                    LiftError.NotPlain { reason } => {
+                        stop_cnt += 1u64
+                        "STOP\t${name}\t${reason}"
+                    }
+                    LiftError.NullRead { addr } => {
+                        stop_cnt += 1u64
+                        "STOP\t${name}\tnull read ${format_hex_u64(addr)}"
+                    }
+                }
+                if use_cache {
+                    fc.put(name, code.view_of(), row)
+                }
+                write_line(row)
+            }
+            write_line("SUMMARY\tok=${ok_cnt}\tstop=${stop_cnt}\tcache_hits=${hit_cnt}")
+            return 0u8
+        }
+        write_line("unknown command: ${cmd}")
+        1u8
+    }
+}
