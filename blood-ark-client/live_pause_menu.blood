@@ -179,7 +179,9 @@ pub fn handle_pause_and_craft_progress(
         // AShooterCharacter::UpdateOrbitCamera orbit spring-arm zoom range (0..8.5m)
         let wdelta = umg_pointer_wheel_delta(pst.wheel_delta.to_f32())
         if !inv_ui_on && !pause.open && !build_active && wdelta != 0.0f32 {
-            pause.tpv_zoom_m = std.f32.clamp(pause.tpv_zoom_m - wdelta * 0.65f32, 0.0f32, 8.5f32)
+            let (_, _, fast_zoom) = umg_input_modifiers(false, false, (pst.key_mask & WIN_KEY_SHIFT) != 0u32)
+            let zoom_step = if fast_zoom { 1.15f32 } else { 0.65f32 }
+            pause.tpv_zoom_m = std.f32.clamp(pause.tpv_zoom_m - wdelta * zoom_step, 0.0f32, 8.5f32)
         }
     }
     let newly = pst.key_mask & (pause.prev_key_mask ^ 0xFFFF_FFFFu32)
@@ -272,8 +274,9 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 1.0f32; sl.anchor_min_y = 0.0f32
         sl.anchor_max_x = 1.0f32; sl.anchor_max_y = 0.0f32
+        let (_, _, _, diag_mat_h, _) = umg_slate_input_state(0.0f64, st.pause_open, 0i16, 26u32, 0u64)
         sl.off_left = -560.0f32; sl.off_top = 18.0f32
-        sl.off_right = 536.0f32; sl.off_bottom = 26.0f32
+        sl.off_right = 536.0f32; sl.off_bottom = diag_mat_h.to_f32()
         sl.z_order = 23i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = 15i32
         let (dr, dg, db, da) = umg_widget_style_tint(1.0f32, 1.0f32, 1.0f32, 1.0f32)
@@ -372,7 +375,8 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
         sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
-        let (lox, loy, lsx, lsy) = umg_layout_block_offset_and_size(-210.0f32, -85.0f32 + ri.to_f32() * 34.0f32, 420.0f32, 30.0f32)
+        let (gx, gy) = umg_geometry_local_to_abs(1920.0f32, 1080.0f32, 1.0f32, 0.0f32, 0.0f32, -210.0f32, -85.0f32 + ri.to_f32() * 34.0f32)
+        let (lox, loy, lsx, lsy) = umg_layout_block_offset_and_size(gx, gy, 420.0f32, 30.0f32)
         sl.off_left = lox; sl.off_top = loy
         sl.off_right = lsx; sl.off_bottom = lsy
         sl.z_order = 28i32
