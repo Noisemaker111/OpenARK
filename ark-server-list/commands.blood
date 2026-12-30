@@ -99,9 +99,6 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     lines.push_str("# function\tentries it decides\n")
     for i in 0..order.len() { lines.push_str("${order[i].0}\t${order[i].1}\n") }
     save("$FOLDER/functions.tsv", move lines)?
-    let events = std.bytes.Bytes.new()
-    events.push_str(events_program(from.server_code, functions, facts.calls))
-    save("blood-ark-bpvm/native_events.blood", move events)?
     write_content(FOLDER, move cooked, [], [], types.bases)?
     say("a server can run ${runs.len()} of ${functions.len()} functions; ${unrun.len()} settings only the others look at")
     say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; ${program.unnamed.len()} timers fire a function the machine code does not name: each is listed by the function that sets it")
