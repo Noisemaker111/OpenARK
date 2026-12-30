@@ -2,41 +2,38 @@
 # Puts the game's own files of all its particle effects in ~/.cache/openark/effects, once: 290 MB from ARK's free server, whose
 # files hold the same numbers as the game's. `client-answers.sh` plays every one of them. Nothing of ARK starts.
 # The fields of forces they name, 2 MB, go in ~/.cache/openark/effect-fields. On a T3 box the game's own shader file, which moves
-# the particles of the graphics card, is streamed straight from client.tar.zst without downloading the rest of the world.
+# the particles of the graphics card, is taken from any local/shared ARK install or cache before streaming just that one file
+# from client.tar.zst.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -w /opt/depotdownloader ] || { sudo mkdir -p /opt/depotdownloader && sudo chown "$(id -un)" /opt/depotdownloader; }
+source tools/client-assets.sh
 want_effects=$(mktemp)
 want_fields=$(mktemp)
 trap 'rm -f "$want_effects" "$want_fields"' EXIT
 fetch() { ARK_SERVER_DIR=${HOME:?}/.cache/openark/$1 ARK_FILES=$2 ARK_MODS=" " bash tools/runner-content.sh; }
-fetch_shader() {
-  local kept=/var/tmp/openark-client-box/bundle/files/engine/globalshadercache-pcd3d_sm5.bin
-  if [ ! -e "$kept" ]; then
-    local home=/var/tmp/openark-client-box
-    mkdir -p "$home" "$(dirname "$kept")"
-    if ! command -v zstd >/dev/null; then
-      sudo -n apt-get install -y -q zstd >/dev/null 2>&1 || { sudo -n apt-get update -q >/dev/null 2>&1 && sudo -n apt-get install -y -q zstd >/dev/null 2>&1; }
-    fi
-    source tools/private-files.sh
-    local size tmp=$kept.$$.part
-    size=$(length client.tar.zst)
-    # Stream-extract only globalshadercache-pcd3d_sm5.bin and stop on first match.
-    set +o pipefail
-    pieces client.tar.zst "$size" | tar --zstd -xOf - --wildcards --occurrence=1 '*globalshadercache-pcd3d_sm5.bin' >"$tmp"
-    local tar_rc=${PIPESTATUS[1]}
-    set -o pipefail
-    if [ "$tar_rc" -eq 0 ] && [ -s "$tmp" ]; then
-      mv "$tmp" "$kept"
-    else
-      rm -f "$tmp"
-      bash tools/world-files.sh true
-    fi
+
+need_effects=
+need_fields=
+if [ ! -e "${HOME:?}/.cache/openark/effects" ]; then
+  grep -P '^particle system\t/' ark-client-list/stock.tsv | cut -f2 | sed -e 's/ (.*//' -e 's#^/Game/#ShooterGame/Content/#' -e 's#^/Engine/#Engine/Content/#' -e 's#$#.uasset#' >"$want_effects"
+  if ! ark_seed_from_local "${HOME:?}/.cache/openark/effects" "$want_effects"; then need_effects=1; fi
+fi
+if [ ! -e "${HOME:?}/.cache/openark/effect-fields" ]; then
+  echo 'regex:^ShooterGame/Content/.*/(VectorFields/.*|V_Snow_Vector|Nukecloudvel)\.uasset$' >"$want_fields"
+  if ! ark_seed_from_local "${HOME:?}/.cache/openark/effect-fields" "$want_fields"; then need_fields=1; fi
+fi
+
+shader_mode=0
+if ! ark_link_shader; then
+  if [ -n "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ]; then
+    shader_mode=1
+  else
+    shader_mode=2
   fi
-  ln -sf "$kept" "$shaders"
-}
-pids=()
-if [ ! -e "${HOME:?}/.cache/openark/effects" ] || [ ! -e "${HOME:?}/.cache/openark/effect-fields" ]; then
+fi
+
+if [ -n "$need_effects" ] || [ -n "$need_fields" ]; then
+  [ -w /opt/depotdownloader ] || { sudo mkdir -p /opt/depotdownloader && sudo chown "$(id -un)" /opt/depotdownloader; }
   if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
     zip=$(mktemp)
     curl -fsSL "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip" -o "$zip"
@@ -45,22 +42,24 @@ if [ ! -e "${HOME:?}/.cache/openark/effects" ] || [ ! -e "${HOME:?}/.cache/opena
     rm -f "$zip"
   fi
 fi
-if [ ! -e "${HOME:?}/.cache/openark/effects" ]; then
-  grep -P '^particle system\t/' ark-client-list/stock.tsv | cut -f2 | sed -e 's/ (.*//' -e 's#^/Game/#ShooterGame/Content/#' -e 's#^/Engine/#Engine/Content/#' -e 's#$#.uasset#' >"$want_effects"
+
+pids=()
+failed=
+if [ -n "$need_effects" ]; then
   fetch effects "$want_effects" &
   pids+=($!)
 fi
-if [ ! -e "${HOME:?}/.cache/openark/effect-fields" ]; then
-  echo 'regex:^ShooterGame/Content/.*/(VectorFields/.*|V_Snow_Vector|Nukecloudvel)\.uasset$' >"$want_fields"
+if [ -n "$need_fields" ]; then
   fetch effect-fields "$want_fields" &
   pids+=($!)
 fi
-shaders=${HOME:?}/.cache/openark/globalshadercache-pcd3d_sm5.bin
-if [ ! -e "$shaders" ] && [ -n "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ]; then
-  fetch_shader &
+if [ "$shader_mode" = 1 ]; then
+  (ark_fetch_shader_single && ark_link_shader) &
   pids+=($!)
+elif [ "$shader_mode" = 2 ]; then
+  echo "GlobalShaderCache-PCD3D_SM5.bin missing from local/shared cache and no T3 gateway is available; set ARK_DIR/ARK_CONTENT or populate ~/.cache/openark/client-box" >&2
+  failed=1
 fi
-failed=
 if [ "${#pids[@]}" -gt 0 ]; then
   for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 fi

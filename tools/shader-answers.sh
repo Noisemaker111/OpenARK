@@ -6,14 +6,18 @@
 #   bash tools/shader-answers.sh --code               the hash of the code the kept answers hold for
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tools/client-assets.sh
 code=$(cat blood-ark-client/{dxbc_decode,dxbc_emit,shader_texts}.blood client-answers/shader_{answers,reference,run}.py | sha256sum | cut -c1-16)
 [ "${1:-}" != --code ] || { echo "$code"; exit; }
 export PATH="$HOME/.blood/bin:$PATH"
 shaders=${HOME:?}/.cache/openark/globalshadercache-pcd3d_sm5.bin
-if [ ! -e "$shaders" ]; then
-  bash tools/world-files.sh true
-  mkdir -p "$(dirname "$shaders")"
-  ln -sf /var/tmp/openark-client-box/bundle/files/engine/globalshadercache-pcd3d_sm5.bin "$shaders"
+if ! ark_link_shader; then
+  if [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ]; then
+    echo "GlobalShaderCache-PCD3D_SM5.bin missing from local/shared cache and no T3 gateway is available; set ARK_DIR/ARK_CONTENT or populate ~/.cache/openark/client-box" >&2
+    exit 1
+  fi
+  ark_fetch_shader_single
+  ark_link_shader
 fi
 if ! command -v vkd3d-compiler >/dev/null || ! command -v spirv-as >/dev/null || [ ! -e /usr/share/vulkan/icd.d/lvp_icd.json ]; then
   sudo apt-get update -q >/dev/null && sudo apt-get install -yq vkd3d-compiler spirv-tools mesa-vulkan-drivers >/dev/null

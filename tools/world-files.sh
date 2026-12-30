@@ -12,9 +12,16 @@
 # "not found" for a file that ARK does have means that nothing opened it before: ask for it to be added there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source tools/private-files.sh
-home=/var/tmp/openark-client-box
+source tools/client-assets.sh
+# Persistent cache first (~/.cache/openark/client-box), then a legacy /var/tmp box.
+home=$(ark_existing_box)
 mkdir -p "$home"
+legacy=/var/tmp/openark-client-box
+# Keep the legacy path working for tools that still name it; never duplicate the gigabytes.
+if [ "$home" != "$legacy" ] && [ ! -e "$legacy" ] && [ ! -L "$legacy" ]; then
+  ln -s "$home" "$legacy" 2>/dev/null || true
+fi
+gateway=$(git config --get-urlmatch http.proxy https://github.com/ || true)
 
 packages=""
 command -v rclone >/dev/null && command -v fusermount3 >/dev/null || packages="rclone fuse3"
@@ -36,16 +43,58 @@ if [ ! -e "$library/lib/libwgpu_native.so" ]; then
   python3 -m zipfile -e "$home/wgpu.zip" "$library"
 fi
 
-size=$(length client.tar.zst)
-mkdir -p "$HOME/.cache/openark"
-if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
-  rm -rf "$home/bundle.part" "$home/bundle"
-  mkdir -p "$home/bundle.part"
-  pieces client.tar.zst "$size" | tar --zstd -xf - -C "$home/bundle.part"
-  cp -r "$home/bundle.part/slice-cache" "$HOME/.cache/openark/"
-  rm -rf "$home/bundle.part/slice-cache"
-  echo "$size" >"$home/bundle.part/size"
-  mv "$home/bundle.part" "$home/bundle"
+if [ -z "$gateway" ]; then
+  local_only=$(ark_complete_client_root || true)
+  if [ -n "$local_only" ]; then
+    export ARK_DIR=$local_only VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+    exec "$@"
+  fi
+  echo "only a T3 box has the gateway this reads from; set ARK_DIR or populate ~/.cache/openark/client-box" >&2
+  exit 1
+fi
+source tools/private-files.sh
+
+local_client=$(ark_complete_client_root || true)
+linked_client=
+if [ -n "$local_client" ] && [ ! -e "$home/bundle/size" ]; then
+  echo "using local ARK client at $local_client instead of downloading client.tar.zst" >&2
+  linked_client=$home/local-client
+  if [ ! -e "$linked_client/.done" ] || [ "$local_client" -nt "$linked_client/.done" ]; then
+    rm -rf "$linked_client"
+    ark_link_lower_tree "$local_client" "$linked_client"
+    touch "$linked_client/.done"
+  fi
+  mkdir -p "$home/bundle"
+  rm -rf "$home/bundle/files"
+  ln -s "$linked_client" "$home/bundle/files"
+else
+  size=$(length client.tar.zst || true)
+  if [ -z "$size" ] && [ -s "$home/bundle/size" ]; then
+    size=$(cat "$home/bundle/size")
+  fi
+  [ -n "$size" ] || { echo "client.tar.zst is unreachable and no cached bundle exists in $home/bundle" >&2; exit 1; }
+  mkdir -p "$HOME/.cache/openark"
+  if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
+    rm -rf "$home/bundle.part" "$home/bundle"
+    mkdir -p "$home/bundle.part"
+    pieces client.tar.zst "$size" | tar --zstd -xf - -C "$home/bundle.part"
+    if [ -d "$home/bundle.part/slice-cache" ]; then
+      # Move (or hardlink across devices) instead of duplicating the decoded slice cache with cp -r.
+      rm -rf "$HOME/.cache/openark/slice-cache"
+      if [ "$(stat -c %d "$home/bundle.part/slice-cache")" = "$(stat -c %d "$HOME/.cache/openark")" ]; then
+        mv "$home/bundle.part/slice-cache" "$HOME/.cache/openark/slice-cache"
+      else
+        if cp -rlf "$home/bundle.part/slice-cache" "$HOME/.cache/openark/slice-cache" 2>/dev/null; then
+          rm -rf "$home/bundle.part/slice-cache"
+        else
+          rm -rf "$HOME/.cache/openark/slice-cache"
+          mv "$home/bundle.part/slice-cache" "$HOME/.cache/openark/slice-cache"
+        fi
+      fi
+    fi
+    echo "$size" >"$home/bundle.part/size"
+    mv "$home/bundle.part" "$home/bundle"
+  fi
 fi
 # The client looks through all of this one for the landscape's shaders, so it is here whole.
 land=shootergame/content/maps/theislandsubmaps/landscapesublevel.umap
@@ -85,7 +134,25 @@ regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_Po
 regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]Environment[/\\]Materials[/\\](Snow)?IslandParameters\.uasset$
 FILES
 )
-if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
+local_free=
+if [ -n "$local_client" ] && [ -d "$local_client" ]; then
+  if python3 -I - "$local_client" "$wanted" <<'PY'
+import os
+import re
+import sys
+
+root, text = sys.argv[1], sys.argv[2]
+patterns = [line.split(":", 1)[1] for line in text.splitlines() if line.startswith("regex:")]
+rxs = [re.compile(p, re.I) for p in patterns]
+paths = []
+for folder, _, files in os.walk(root):
+    for name in files:
+        paths.append(os.path.relpath(os.path.join(folder, name), root).replace("\\", "/"))
+sys.exit(0 if rxs and all(any(rx.search(path) for path in paths) for rx in rxs) else 1)
+PY
+  then local_free=1; fi
+fi
+if [ -z "$local_free" ] && [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
   rm -rf "$home/steam" "$free"
   mkdir -p "$home/steam/tool" "$free"
   curl -fsSL -o "$home/steam/tool.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
@@ -132,10 +199,39 @@ if [ -d "$named" ]; then
   }
   server=" $home/server:ro"
 fi
+# Other local/shared ARK installs ($ARK_CONTENT, /srv/ark, ~/.openark/ase-dev) are linked lower-case once and used after the
+# bundle/maps, so they are preferred over downloading or asking the far server.
+has_ark_tree() {
+  local r=$1 c
+  for c in "$r/ShooterGame/Content" "$r/shootergame/content" "$r/Engine" "$r/engine" "$r/Content" "$r/content"; do
+    [ -d "$c" ] && return 0
+  done
+  case "$(basename "$r" | tr '[:upper:]' '[:lower:]')" in
+    content|seekfreecontent) [ -d "$r" ] && return 0 ;;
+  esac
+  return 1
+}
+locals=
+n=0
+while IFS= read -r root; do
+  [ "$root" = "$local_client" ] && continue
+  [ "$root" = "$HOME/ark-server" ] && continue
+  has_ark_tree "$root" || continue
+  n=$((n + 1))
+  dst=$home/local-root-$n
+  if [ ! -e "$dst/.done" ] || [ "$root" -nt "$dst/.done" ]; then
+    rm -rf "$dst"
+    ark_link_lower_tree "$root" "$dst"
+    touch "$dst/.done"
+  fi
+  locals="$locals $dst:ro"
+done < <(ark_install_roots)
 # The far server is asked once a day which maps it has. The joined folder sees links to them, so opening anything else asks
 # nobody; it used to ask for every folder, six seconds of every start.
 maps=$home/maps
-export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $maps:ro$server"
+free_upstream=
+[ -n "$local_free" ] || free_upstream="$free:ro "
+export RCLONE_CONFIG_ARK_UPSTREAMS="${linked_client:+$linked_client:ro }$home/bundle/files:ro $free_upstream$maps:ro$locals$server"
 mounts=()
 trap 'fusermount3 -uz "$ark" 2>/dev/null || true; fusermount3 -uz "$far" 2>/dev/null || true; kill "${mounts[@]}" 2>/dev/null || true' EXIT
 rclone mount maps: "$far" --read-only --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" \
