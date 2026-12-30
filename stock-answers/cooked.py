@@ -25,10 +25,7 @@ def mod_folders():
     """Folder of each installed mod by the lowercased name its packages go by, which its `mod.info` starts with."""
     out = {}
     for info in CONTENT.glob("Mods/*/mod.info"):
-        try:
-            said = info.read_bytes()
-        except PermissionError:
-            continue
+        said = info.read_bytes()
         out[said[4:3 + struct.unpack_from("<i", said)[0]].decode().lower()] = info.parent.name
     return out
 
@@ -51,12 +48,6 @@ def package_file(package):
 def class_package(reference):
     """`BlueprintGeneratedClass'/Game/A/B.B_C'` is the class in package `/Game/A/B`."""
     m = re.search(r"'(/Game/[^.']+)\.", reference or "")
-    return m[1] if m else ""
-
-
-def asset_package(reference):
-    """`StaticMesh'/Game/A/B.B'` or `StaticMesh'/Engine/A/B.B'` is an asset with package identity."""
-    m = re.search(r"'(/(?:Game|Engine)/[^.']+)\.", reference or "")
     return m[1] if m else ""
 
 

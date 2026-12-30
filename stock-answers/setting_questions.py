@@ -2,7 +2,6 @@
 import argparse
 from collections import Counter
 import csv
-from dataclasses import dataclass
 import re
 import struct
 import tempfile
@@ -32,20 +31,9 @@ def subjects(content, package):
         yield name, kind, values
     # Walk only the nodes reached from the roots. A template left in the file need
     # not be constructed. A Blueprint component class needs its own defaults too.
-    seen = {name for name, _ in parts}
     for part in content.parts(package).values():
         if part["added"] and not part["class"].endswith("_C"):
-            seen.add(part["template"])
             yield part["template"], part["class"], part["values"]
-    # Also include BlueprintGeneratedClass ComponentTemplates (created by AddComponent nodes).
-    templates = {}
-    for parent in reversed(content.chain(package)):
-        for tmpl in content.packages[parent].get("templates", ()):
-            if tmpl["name"] not in seen and not tmpl["class"].endswith("_C"):
-                key = tmpl["name"], tmpl["class"]
-                cooked.Cooked._lay(templates.setdefault(key, {}), tmpl["props"])
-    for (name, kind), values in templates.items():
-        yield name, kind, values
 
 
 def compatible(a, kind, base):
@@ -55,86 +43,84 @@ def compatible(a, kind, base):
             return cls
 
 
-@dataclass(frozen=True)
-class _Leaf:
-    at: int
-    width: int
-    kind: str
-
-
 def targets(fn, kind, setting, props, layouts, a=None, identity=None):
     """Only vary a leaf that is both used in Blood and set by this cooked class."""
     owner, _, field = setting.partition("::")
-    if owner != fn.this_class and (0, owner) not in layouts.of(fn.this_class)[2]:
+    if owner != fn.m.kind and (0, owner) not in layouts.of(fn.m.kind)[2]:
         raise image.Unanswered("setting is not on the receiver")
     if layouts.field(owner, field) != layouts.field(kind, field):
         raise image.Unanswered("different field on subclass")
     paths = {}
-    for path, lkind in fn.reads:
-        if identity == "asset" and lkind == "obj" and path.startswith("." + field + "."):
-            member = path[len(field) + 2:]
-            row = props[field, 0]["value"]
-            if not isinstance(row, dict) or member not in row:
-                continue
-            offset, _, _, _, decl = layouts.field(kind, field)
-            base = decl.split()[0]
-            at, size, _, _, member_type = layouts.field(base, member)
-            if not member_type.startswith("U") or "*" not in member_type or size != 8:
-                raise image.Unanswered("asset member does not match symbols")
-            ref = row[member]
-            if isinstance(ref, str) and cooked.asset_package(ref):
-                paths[path] = (offset, base, member, _Leaf((offset + at) * 8, 64, lkind), cooked.asset(a, ref))
+    for leaf in fn.touched.get("this", ()):
+        if ("this", leaf) not in fn.m.reads:
             continue
-        if identity in ("asset", "name", "class") and path == "." + field + (".Class" if identity == "class" else ""):
-            at, size, _, _, decl = layouts.field(kind, field)
-            value = props[field, 0]["value"]
-            if size != 8:
-                raise image.Unanswered("identity does not match symbols")
-            leaf = _Leaf(at * 8, 64, lkind)
-            if identity == "asset" and value is None:
-                paths[path] = (0, kind, field, leaf, 0)
+        for path in leaf.paths:
+            if identity == "asset" and leaf.kind == "obj" and path.startswith("." + field + "."):
+                member = path[len(field) + 2:]
+                row = props[field, 0]["value"]
+                if not isinstance(row, dict) or member not in row:
+                    continue
+                offset, _, _, _, decl = layouts.field(kind, field)
+                base = decl.split()[0]
+                at, size, _, _, member_type = layouts.field(base, member)
+                if (not member_type.startswith("U") or "*" not in member_type or size != 8
+                        or leaf.width != 64 or leaf.at != (offset + at) * 8):
+                    raise image.Unanswered("asset member does not match symbols")
+                ref = row[member]
+                if isinstance(ref, str) and cooked.class_package(ref):
+                    paths[path] = (offset, base, member, leaf, cooked.asset(a, ref))
                 continue
-            if not isinstance(value, str):
-                raise image.Unanswered("identity does not match symbols")
-            if not value or value == "None":
-                raise image.Unanswered("empty reference or name")
-            if identity == "name":
-                value = int.from_bytes(engine_calls.name_bytes(a, value), "little")
-            elif identity == "class":
-                value = a.blueprint_class(cooked.class_package(value) or value)
+            if identity in ("asset", "name", "class") and path == "." + field + (".Class" if identity == "class" else ""):
+                at, size, _, _, decl = layouts.field(kind, field)
+                value = props[field, 0]["value"]
+                if size != 8 or leaf.width != 64 or leaf.at != at * 8:
+                    raise image.Unanswered("identity does not match symbols")
+                if identity == "asset" and value is None:
+                    paths[path] = (0, kind, field, leaf, 0)
+                    continue
+                if not isinstance(value, str):
+                    raise image.Unanswered("identity does not match symbols")
+                if not value or value == "None":
+                    raise image.Unanswered("empty reference or name")
+                if identity == "name":
+                    value = int.from_bytes(engine_calls.name_bytes(a, value), "little")
+                elif identity == "class":
+                    value = a.blueprint_class(cooked.class_package(value) or value)
+                else:
+                    if not cooked.class_package(value):
+                        raise image.Unanswered("asset has no package identity")
+                    value = cooked.asset(a, value)
+                paths[path] = (0, kind, field, leaf, value)
+                continue
+            if path == "." + field + "#num" and leaf.kind == "i32":
+                at, size, _, _, decl = layouts.field(kind, field)
+                value = props[field, 0]["value"]
+                if size != 16 or not decl.startswith("TArray<") or leaf.at != (at+8)*8 or not isinstance(value, list):
+                    raise image.Unanswered("array count does not match symbols")
+                paths[path] = (0, kind, field, leaf, len(value))
+                continue
+            parts = path.lstrip(".").split(".")
+            if parts[0] != field or leaf.kind not in ("bool", "i8", "i16", "i32", "i64",
+                                                     "u8", "u16", "u32", "u64", "f32", "f64"):
+                continue
+            value = props[field, 0]["value"]
+            base, offset = kind, 0
+            for name, child in zip(parts, parts[1:]):
+                at, _, _, _, decl = layouts.field(base, name)
+                offset += at
+                base = decl.split(" ")[0]
+                if not isinstance(value, dict) or child not in value:
+                    break
+                value = value[child]
             else:
-                if not cooked.asset_package(value):
-                    raise image.Unanswered("asset has no package identity")
-                value = cooked.asset(a, value)
-            paths[path] = (0, kind, field, leaf, value)
-            continue
-        if path == "." + field + "#num" and lkind == "i32":
-            at, size, _, _, decl = layouts.field(kind, field)
-            value = props[field, 0]["value"]
-            if size != 16 or not decl.startswith("TArray<") or not isinstance(value, list):
-                raise image.Unanswered("array count does not match symbols")
-            paths[path] = (0, kind, field, _Leaf((at + 8) * 8, 32, lkind), len(value))
-            continue
-        parts = path.lstrip(".").split(".")
-        if parts[0] != field or lkind not in ("bool", "i8", "i16", "i32", "i64",
-                                              "u8", "u16", "u32", "u64", "f32", "f64"):
-            continue
-        value = props[field, 0]["value"]
-        base, offset = kind, 0
-        for name, child in zip(parts, parts[1:]):
-            at, _, _, _, decl = layouts.field(base, name)
-            offset += at
-            base = decl.split(" ")[0]
-            if not isinstance(value, dict) or child not in value:
-                break
-            value = value[child]
-        else:
-            at, size, bit, count, decl = layouts.field(base, parts[-1])
-            if a and lkind == "u8" and isinstance(value, str) and decl.startswith("TEnumAsByte"):
-                value = cooked._enum(a, decl, value)
-            if not isinstance(value, (int, float)):
-                continue
-            paths[path] = (offset, base, parts[-1], _Leaf((offset + at) * 8 + bit, count or size * 8, lkind), value)
+                at, size, bit, count, decl = layouts.field(base, parts[-1])
+                if a and leaf.kind == "u8" and isinstance(value, str) and decl.startswith("TEnumAsByte"):
+                    value = cooked._enum(a, decl, value)
+                if not isinstance(value, (int, float)):
+                    continue
+                if (offset + at)*8 + bit != leaf.at or (count or size*8) != leaf.width:
+                    raise image.Unanswered("field layout mismatch for " + path)
+                paths[path] = (offset, base, parts[-1], leaf, value)
     if not paths:
         raise image.Unanswered("no supported numeric input in " + props[field, 0]["type"])
     return paths
@@ -209,7 +195,8 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                 raise ValueError("wrong argument count")
             args = list(arguments)
         default = ask.run(args)[:2]
-        inputs = {path.lstrip(".").partition(".")[0].partition("#")[0] for path, _ in fn.reads}
+        inputs = {path.lstrip(".").partition(".")[0].partition("#")[0]
+                  for base, leaf in fn.m.reads if base == "this" for path in leaf.paths}
         for (name, index), prop in props.items():
             if name in inputs:
                 try:
@@ -233,16 +220,16 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                 refs = [(ask.obj + at, base, child, ref) for child, ref in value.items()
                         if a.layouts.known(base) and child in a.layouts.of(base)[1]]
             for position, owner, name, ref in refs:
-                if not isinstance(ref, str) or not cooked.asset_package(ref):
+                if not isinstance(ref, str) or not cooked.class_package(ref):
                     continue
                 if (addr := a.assets.get(ref)) and a.get(position, owner, name) == addr:
                     ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for ref, addr in a.assets.items():
-            if addr not in ask.roots and isinstance(ref, str) and cooked.asset_package(ref):
+            if addr not in ask.roots and isinstance(ref, str) and cooked.class_package(ref):
                 ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for field, v in state:
             member = "." + field
-            if member in paths or not any(path == member for path, _ in fn.reads):
+            if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):
                 raise ValueError("not an independent receiver input")
             obj, base = ask.obj, kind
             parts = field.split(".")
@@ -278,7 +265,7 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                         raise image.Unanswered("no populated class array to compare")
                     cooked.put(a, obj, base, name, 0, alternate if not before else [])
                 elif identity == "asset" and not before:
-                    if not alternate or not cooked.asset_package(alternate):
+                    if not alternate or not cooked.class_package(alternate):
                         raise image.Unanswered("no populated asset on another class")
                     addr = cooked.asset(a, alternate)
                     ask.roots[addr] = "asset " + quoted(alternate.split("'")[1])
