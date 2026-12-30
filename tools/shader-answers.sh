@@ -30,6 +30,6 @@ mkdir -p "$out"
 (
   cd blood-ark-client
   blood pkg fetch >/dev/null 2>&1 || true
-  blood build --release -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
+  blood build --dev -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
 )
 "$venv/bin/python" client-answers/shader_answers.py "$out/client" "$shaders" "$code" "$@"
