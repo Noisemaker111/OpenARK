@@ -199,7 +199,8 @@ class Outside:
         a = self.ark
         dst, src, n = (a.arg(i) for i in range(3))
         fill = name.endswith("!memset")
-        if n > 65536:
+        limit = 4 * 1024 * 1024 if fill else 65536
+        if n > limit:
             raise Unanswered("large CRT transfer " + name)
 
         def check(at, read):
@@ -232,6 +233,9 @@ class Outside:
             source = source.partition(b"\0")[0]
             if src < dst+n and dst < src+len(source)+1:
                 raise Unanswered("overlapping CRT string copy")
+        if fill and n > 65536:
+            a.write(dst, bytes([src & 255]) * n)
+            return dst
         key = name, n, source
         if key not in self.transfers:
             result = handler(a)
@@ -485,6 +489,13 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
+                    if old and name not in self.rows and name == "MSVCP120!??0_Container_base12@std@@QEAA@XZ":
+                        ptr = a.arg(0)
+                        if not (STACK <= ptr <= STACK + STACK_SIZE - 8 or any(
+                                p <= ptr and ptr + 8 <= p + n for p, n, *_ in reversed(a.objects))):
+                            raise Unanswered("CRT container init outside stack or objects")
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', ptr)})")
+                        return old(a)
                     if name not in self.rows and name in (
                         "MSVCP120!?_Orphan_all@_Container_base0@std@@QEAAXXZ",
                         "MSVCP120!?_Orphan_all@_Container_base12@std@@QEAAXXZ",
@@ -492,6 +503,52 @@ class Outside:
                     ):
                         frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', a.arg(0))})")
                         return None
+                    if name not in self.rows and name == "MSVCP120!?_Swap_all@_Container_base0@std@@QEAAXAEAU12@@Z":
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', a.arg(0))},{frame.describe('void *', a.arg(1))})")
+                        return None
+                    if old and name not in self.rows and name == "KERNEL32!QueryPerformanceFrequency":
+                        dst = a.arg(0)
+                        if not (STACK <= dst <= STACK + STACK_SIZE - 8 or any(
+                                p <= dst and dst + 8 <= p + n for p, n, *_ in reversed(a.objects))):
+                            raise Unanswered("QueryPerformanceFrequency outside stack or objects")
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', dst)})")
+                        return old(a)
+                    if old and name not in self.rows and name in (
+                        "MSVCR120!??2@YAPEAX_K@Z",
+                        "MSVCR120!??_U@YAPEAX_K@Z",
+                        "MSVCR120!malloc",
+                    ):
+                        size = a.arg(0)
+                        if size > 4 * 1024 * 1024:
+                            raise Unanswered("large CRT allocation " + name)
+                        frame.trace.heard.append(f">{quoted(name)}({size})")
+                        return old(a)
+                    if old and name not in self.rows and name == "MSVCR120!calloc":
+                        count, elem = a.arg(0), a.arg(1)
+                        if count * elem > 4 * 1024 * 1024:
+                            raise Unanswered("large CRT allocation " + name)
+                        frame.trace.heard.append(f">{quoted(name)}({count},{elem})")
+                        return old(a)
+                    if name not in self.rows and name == "MSVCP120!?_Swap_all@_Container_base0@std@@QEAAXAEAU12@@Z":
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', a.arg(0))},{frame.describe('void *', a.arg(1))})")
+                        return None
+                    if old and name not in self.rows and name == "KERNEL32!QueryPerformanceFrequency":
+                        dst = a.arg(0)
+                        if not (STACK <= dst <= STACK + STACK_SIZE - 8 or any(
+                                p <= dst and dst + 8 <= p + n for p, n, *_ in reversed(a.objects))):
+                            raise Unanswered("QueryPerformanceFrequency outside stack or objects")
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', dst)})")
+                        return old(a)
+                    if old and name not in self.rows and name in (
+                        "MSVCR120!??3@YAXPEAX@Z",
+                        "MSVCR120!??_V@YAXPEAX@Z",
+                        "MSVCR120!free",
+                    ):
+                        ptr = a.arg(0)
+                        if ptr and not any(p <= ptr < p + n for p, n, *_ in a.objects + a.lasting):
+                            raise Unanswered("CRT free outside heap " + name)
+                        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', ptr)})")
+                        return old(a)
                     if old and name not in self.rows and name == "MSVCR120!_errno":
                         frame.trace.heard.append(f">{quoted(name)}()")
                         ptr = old(a)
