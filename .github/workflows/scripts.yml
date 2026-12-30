@@ -153,6 +153,18 @@ jobs:
             !/stock-answers/answers/
             !/client-answers/answers/
       - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods
+      - uses: ./.github/actions/setup-blood
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.CACHE }}/steam
+            ${{ env.CACHE }}/venv
+            ${{ env.CACHE }}/server
+            ${{ env.CACHE }}/content
+          key: scripts-ark-${{ hashFiles('tools/runner-content.sh') }}-${{ matrix.part }}
+          restore-keys: |
+            scripts-ark-${{ hashFiles('tools/runner-content.sh') }}-
+            scripts-ark-
       - uses: actions/download-artifact@v4
         with:
           name: programs

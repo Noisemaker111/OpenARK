@@ -27,9 +27,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename')
+          all=false
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename') || all=true
+          if [ "$all" = true ] || [ "$(wc -l <<<"$files")" -ge 300 ]; then
+            printf 'app=true\nclient=true\nmods=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if grep -qE '^(openark-blood-ui/|\.github/(workflows/app\.yml$|actions/app-blood/))' <<<"$files"; then echo app=true >> "$GITHUB_OUTPUT"; fi
-          if grep -qE '^(blood-ark-client|blood-ark-bpvm)/' <<<"$files"; then echo client=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(workspace\.blood$|package\.lock$|(blood-ark-client|blood-ark-bpvm)/)' <<<"$files"; then echo client=true >> "$GITHUB_OUTPUT"; fi
           if grep -qE '^(ark-render/(crates/livemods/|tools/mod/|Cargo\.)|games/evolved/ark-server-abi/|helpers/|openark-mod-check/|blood-mods/|blood-ark-client/mod-host/|blood-ark-core/(change_check|what_a_mod_runs)\.blood|tools/mod-check\.sh)' <<<"$files"; then echo mods=true >> "$GITHUB_OUTPUT"; fi
   app:
     needs: changed
