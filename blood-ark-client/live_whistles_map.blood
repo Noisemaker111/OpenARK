@@ -464,11 +464,13 @@ pub fn hud_append_radial_overlay(mut doc: UmgDocument, root_id: u64, radial: Hud
         sl.off_right = 190.0f32; sl.off_bottom = 36.0f32
         sl.z_order = 26i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = if active { 19i32 } else { 16i32 }
-        let col = if active {
-            UmgColor.rgba(1.0f32, 0.88f32, 0.30f32, 1.0f32)
+        let (rr, rg, rb, ra) = if active {
+            umg_widget_style_tint(1.0f32, 0.88f32, 0.30f32, 1.0f32)
         } else {
-            UmgColor.rgba(0.88f32, 0.94f32, 0.96f32, 0.88f32)
+            umg_slate_color_specified(0.88f32, 0.94f32, 0.96f32, 0.88f32)
         }
+        let col = UmgColor.rgba(rr, rg, rb, ra)
+        let (rsa, rsx, rsy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.92f32, 1.0f32, 1.0f32)
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudRadialSlice_$i", scope_path: "hud/radial_$i",
             class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
@@ -483,7 +485,7 @@ pub fn hud_append_radial_overlay(mut doc: UmgDocument, root_id: u64, radial: Hud
             is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
             text: whistle_radial_label(i), hint_text: "", font: move fnt,
             justify: .Center, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32,
-            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.92f32),
+            shadow_off_x: rsx, shadow_off_y: rsy, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, rsa),
             has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
             width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
             max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,

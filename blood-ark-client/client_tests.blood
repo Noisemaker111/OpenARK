@@ -334,4 +334,12 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f32.abs(tr - 0.5f32) < 1.0e-4f32 && std.f32.abs(tg - 0.5f32) < 1.0e-4f32 && std.f32.abs(tb - 0.2f32) < 1.0e-4f32 && std.f32.abs(ta - 0.2f32) < 1.0e-4f32)
     let (tsa, tsx, tsy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.75f32, 2.0f32, 3.0f32)
     assert(std.f32.abs(tsa - 0.75f32) < 1.0e-4f32 && std.f32.abs(tsx - 2.0f32) < 1.0e-4f32 && std.f32.abs(tsy - 3.0f32) < 1.0e-4f32)
+    let (wr, wg, wb, wa) = umg_widget_style_tint(0.2f32, 0.4f32, 0.6f32, 0.8f32)
+    assert(std.f32.abs(wr - 0.2f32) < 1.0e-4f32 && std.f32.abs(wg - 0.4f32) < 1.0e-4f32 && std.f32.abs(wb - 0.6f32) < 1.0e-4f32 && std.f32.abs(wa - 0.8f32) < 1.0e-4f32)
+    let (tb, te, wb2, we2) = umg_text_and_widget_run_ranges(1i32, 7i32)
+    assert(tb == 1i32 && te == 7i32 && wb2 == 1i32 && we2 == 7i32)
+    let (pl, pt, pr) = umg_style_padding(4.0f32, 6.0f32, 8.0f32, 10.0f32)
+    assert(std.f32.abs(pl - 4.0f32) < 1.0e-4f32 && std.f32.abs(pt - 6.0f32) < 1.0e-4f32 && std.f32.abs(pr - 8.0f32) < 1.0e-4f32)
+    let (ww, ha) = umg_text_layout_wrap_width(320.0f32, 1.0f32, 0.5f32, 0.0f32, 0.9f32)
+    assert(ww >= 0.0f32 && std.f32.abs(ha - 0.9f32) < 1.0e-4f32)
 }

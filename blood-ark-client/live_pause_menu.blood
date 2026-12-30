@@ -623,3 +623,58 @@ pub fn umg_text_style_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) -
     let _ = st.set_shadow_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
     (st.shadow_color_and_opacity_a, st.shadow_offset_x, st.shadow_offset_y)
 }
+
+/// Blends a widget style tint and sets foreground color via lifted `ShooterGame.exe` `FWidgetStyle`.
+/// @derived ShooterGame.exe FWidgetStyle::BlendColorAndOpacityTint
+@budget(max_heap_allocs: 0)
+pub fn umg_widget_style_tint(r: f32, g: f32, b: f32, a: f32) -> (f32, f32, f32, f32) {
+    let ws = blood_ark_functions.FWidgetStyle {
+        color_and_opacity_tint_r: 1.0f32,
+        color_and_opacity_tint_g: 1.0f32,
+        color_and_opacity_tint_b: 1.0f32,
+        color_and_opacity_tint_a: 1.0f32,
+    }
+    let c = blood_ark_functions.FLinearColor { r, g, b, a }
+    let _ = ws.blend_color_and_opacity_tint(c)
+    let _ = ws.set_foreground_color(c)
+    (ws.color_and_opacity_tint_r, ws.color_and_opacity_tint_g, ws.color_and_opacity_tint_b, ws.color_and_opacity_tint_a)
+}
+
+/// Updates and queries Slate text/widget run ranges via lifted `ShooterGame.exe` `FSlateTextRun` / `FSlateWidgetRun`.
+/// @derived ShooterGame.exe FSlateTextRun::SetTextRange
+@budget(max_heap_allocs: 0)
+pub fn umg_text_and_widget_run_ranges(begin_idx: i32, end_idx: i32) -> (i32, i32, i32, i32) {
+    let tr = blood_ark_functions.FSlateTextRun {}
+    let wr = blood_ark_functions.FSlateWidgetRun {}
+    let range = blood_ark_functions.FTextRange { begin_index: begin_idx, end_index: end_idx }
+    tr.set_text_range(range)
+    wr.set_text_range(range)
+    let tr_out = tr.get_text_range()
+    let wr_out = wr.get_text_range()
+    (tr_out.begin_index, tr_out.end_index, wr_out.begin_index, wr_out.end_index)
+}
+
+/// Updates button and spin-box padding via lifted `ShooterGame.exe` `FButtonStyle` / `FSpinBoxStyle`.
+/// @derived ShooterGame.exe FButtonStyle::SetNormalPadding
+@budget(max_heap_allocs: 0)
+pub fn umg_style_padding(left: f32, top: f32, right: f32, bottom: f32) -> (f32, f32, f32) {
+    let m = blood_ark_functions.FMargin { left, top, right, bottom }
+    let bs = blood_ark_functions.FButtonStyle {}
+    let _ = bs.set_normal_padding(m)
+    let _ = bs.set_pressed_padding(m)
+    let sb = blood_ark_functions.FSpinBoxStyle {}
+    let _ = sb.set_text_padding(m)
+    (bs.normal_padding_left, bs.pressed_padding_top, sb.text_padding_right)
+}
+
+/// Queries text layout wrapping draw width and highlight color via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FTextLayout::GetWrappingDrawWidth
+@budget(max_heap_allocs: 0)
+pub fn umg_text_layout_wrap_width(wrap_w: f32, r: f32, g: f32, b: f32, a: f32) -> (f32, f32) {
+    let tl = blood_ark_functions.FTextLayout { wrapping_width: wrap_w }
+    let w = tl.get_wrapping_draw_width()
+    tl.clear_wrapping_cache()
+    let tbs = blood_ark_functions.FTextBlockStyle {}
+    let _ = tbs.set_highlight_color(blood_ark_functions.FLinearColor { r, g, b, a })
+    (w, tbs.highlight_color_a)
+}
