@@ -491,14 +491,16 @@ class Ask:
         if len(data) > 512 or not self.a.layouts.known(kind):
             raise Unanswered("field type " + kind)
         parts = []
-        for name, at, n, bit, count, t in self.fields(kind, 0, len(data)):
+        field_list = list(self.fields(kind, 0, len(data)))
+        float_offsets = {f[1] for f in field_list if f[5] == "float"}
+        for name, at, n, bit, count, t in field_list:
             if not n or t == kind:
                 raise Unanswered("recursive field " + t)
             part = data[at:at+n]
             if kind == "FTransform" and t == "__m128":
                 t = "FQuat" if name == "Rotation" else "FVector"
                 part = part[:self.size(t)]
-            if t == "float" and at+8 <= len(data):
+            if t == "float" and at % 8 == 0 and at+8 <= len(data) and (at+4) in float_offsets:
                 # A misidentified union can otherwise publish an address as
                 # two colour channels, constant across both scratch patterns.
                 ptr = int.from_bytes(data[at:at+8], "little")

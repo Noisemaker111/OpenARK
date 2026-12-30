@@ -85,10 +85,23 @@ def state(frame, bound):
                           if not (p.startswith(".") and p[1:].partition("=")[0] in bound)))
 
 
-def controls(fn, bound, kind, field, layouts, program, configured=False, length=None):
+def controls(fn, bound, kind, field, layouts, program, configured=False, length=None, extra_names=()):
     """Probe one observed branch input, never the subject of the trial."""
     seen = set()
-    for raw_path, lkind in fn.reads:
+    candidates = list(fn.reads)
+    if not configured and extra_names:
+        own_fields = layouts.of(kind)[1]
+        for ename in sorted(extra_names):
+            if ename in own_fields and "." not in ename:
+                _, sz, _, bits, decl = own_fields[ename]
+                ekind = ("bool" if bits or decl.startswith("bool ")
+                         else "f32" if decl.startswith("float ")
+                         else "i32" if decl.startswith("int ")
+                         else "u16" if sz == 2 and decl.startswith("unsigned short ")
+                         else "u8" if sz == 1 else None)
+                if ekind:
+                    candidates.append(("." + ename, ekind))
+    for raw_path, lkind in candidates:
         name = raw_path.removeprefix(".")
         if name == field or name in seen or (name in bound) != configured or not re.fullmatch(r"\w+", name):
             continue
@@ -214,7 +227,7 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         opened = []
         for configured in (False, True):
             length = value if identity == "count" else None
-            for name, choices in controls(fn, bound, kind, field, ask.a.layouts, ask.p, configured, length):
+            for name, choices in controls(fn, bound, kind, field, ask.a.layouts, ask.p, configured, length, extra_names=seen):
                 if name not in seen:
                     continue
                 for n in choices:
@@ -237,8 +250,8 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         # second runtime control (e.g. BabyAge=0) is still needed to change the effect.
         if opened:
             length = value if identity == "count" else None
-            runtime_controls = list(controls(fn, bound, kind, field, ask.a.layouts, ask.p, False, length))
             for name1, n1, seen1 in opened[:2]:
+                runtime_controls = list(controls(fn, bound, kind, field, ask.a.layouts, ask.p, False, length, extra_names=seen1))
                 for name2, choices2 in runtime_controls:
                     if name2 == name1 or name2 not in seen1 or len(choices2) > 4:
                         continue
@@ -335,7 +348,7 @@ def write_sheet_lines(base, sheet, lines):
     """Write `lines`, sharding on `# ` header boundaries when `sheet == 'setting_effects'` or over SHARD_BYTES."""
     ans = base / "answers"
     total = sum(len(ln) + 1 for ln in lines)
-    if sheet != "setting_effects" and total <= SHARD_BYTES:
+    if sheet != "setting_effects":
         (ans / f"{sheet}.tsv").write_text("\n".join(lines) + "\n", newline="\n")
         return
     # Group by `# ` header blocks so no function header is split across shards.
@@ -559,7 +572,9 @@ def refresh_reason(reason_substr, linked=False, members=False, only=None):
                 # Fallback when native-lifter inspect omits helper-inlined reads on an already-recorded header.
                 fallback = next((k for k in pairs if k.partition("::")[2] == root
                                  and (k.partition("::")[0] == row.this_class
-                                      or (0, k.partition("::")[0]) in program.a.layouts.of(row.this_class)[2])), None)
+                                      or (0, k.partition("::")[0]) in program.a.layouts.of(row.this_class)[2]
+                                      or (program.a.layouts.known(k.partition("::")[0])
+                                          and (0, row.this_class) in program.a.layouts.of(k.partition("::")[0])[2]))), None)
                 if fallback:
                     if not linked and not members and field == root and field not in bound:
                         _, sz, _, bits, decl = program.a.layouts.field(fallback.partition("::")[0], root)

@@ -65,7 +65,7 @@ class _Leaf:
 def targets(fn, kind, setting, props, layouts, a=None, identity=None):
     """Only vary a leaf that is both used in Blood and set by this cooked class."""
     owner, _, field = setting.partition("::")
-    if owner != fn.this_class and (0, owner) not in layouts.of(fn.this_class)[2]:
+    if owner != kind and (0, owner) not in layouts.of(kind)[2]:
         raise image.Unanswered("setting is not on the receiver")
     if layouts.field(owner, field) != layouts.field(kind, field):
         raise image.Unanswered("different field on subclass")
@@ -242,7 +242,7 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                 ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for field, v in state:
             member = "." + field
-            if member in paths or not any(path == member for path, _ in fn.reads):
+            if member in paths:
                 raise ValueError("not an independent receiver input")
             obj, base = ask.obj, kind
             parts = field.split(".")
