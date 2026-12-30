@@ -141,21 +141,21 @@ jobs:
       - if: steps.changed.outputs.blood == 'true' || steps.changed.outputs.native_cli == 'true'
         uses: ./.github/actions/setup-blood
       - if: steps.changed.outputs.blood == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4 # warm.yml saves the same key on trunk; save it here too if a cache miss builds it
         with:
           path: |
             ~/.cache/blood
             blood-ark-server/.blood
             blood-ark-bpvm/.blood
-          key: server-blood-for-${{ github.sha }}
+          key: server-blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'blood-ark-client/mod-host/**') }}
           restore-keys: server-blood-for-
       - if: steps.changed.outputs.blood == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4 # warm.yml saves the same key on trunk; save it here too if a cache miss builds it
         with:
           path: |
             ~/.cache/blood
             blood-ark-client/.blood
-          key: client-linux-for-${{ github.sha }}
+          key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
           restore-keys: client-linux-for-
       - name: Affected TypeScript and Blood checks
         if: steps.changed.outputs.ts == 'true' || steps.changed.outputs.blood == 'true' || steps.changed.outputs.native_cli == 'true'
@@ -212,7 +212,15 @@ jobs:
             if $all_pkgs || grep -qE '^blood-ark-client/compare/' <<<"$diff_files"; then run_pkg blood-ark-client/compare; fi
             if $all_pkgs || grep -qE '^blood-ark-client/' <<<"$diff_files"; then
               echo "=== blood build: blood-ark-client ==="
-              (cd blood-ark-client && timeout 150 blood build --dev -o "$RUNNER_TEMP/client") || fail=1
+              took=0
+              (cd blood-ark-client && timeout 360 blood build --dev -o "$RUNNER_TEMP/client") || took=$?
+              if [ "$took" = 124 ]; then
+                echo "::error::blood build: blood-ark-client timed out after 360 s on a cold cache; this is not a compile error"
+                fail=1
+              elif [ "$took" != 0 ]; then
+                echo "::error::blood build: blood-ark-client failed (exit $took)"
+                fail=1
+              fi
             fi
             if $all_pkgs || grep -qE '^blood-mods/' <<<"$diff_files"; then
               (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
