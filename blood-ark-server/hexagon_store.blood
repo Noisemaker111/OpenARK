@@ -346,3 +346,18 @@ fn ArkServer.handle_hexagon_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ->
     if rpc.args.len() == 2u64 && rpc.args[0] is .Int32 { v: index } && rpc.args[1] is .Int32 { v: times } { srv.trade_hexagons(pi, index, times) }
     true
 }
+
+/// Evaluates a Hexagon trade option's native item cost via `UHexagonTradableOption::GetItemCost`.
+pub fn native_hexagon_item_cost(item_cost: i32, use_bp_cost: bool) -> Option<str> {
+    let frame = "member|@;|.ItemCost=$item_cost|.bUseBPGetItemCost=${if use_bp_cost { "T" } else { "F" }}"
+    answer_server_native_frame("UHexagonTradableOption::GetItemCost", frame)
+}
+
+/// Evaluates whether a Hexagon trade option may be bought natively via `UHexagonTradableOption::AllowedToBePurchased`.
+pub fn native_hexagon_allowed_to_purchase(use_bp_allowed: bool) -> Option<bool> {
+    let frame = "member|@;|.bUseBPAllowedToBePurchased=${if use_bp_allowed { "T" } else { "F" }}"
+    match answer_server_native_frame("UHexagonTradableOption::AllowedToBePurchased", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
