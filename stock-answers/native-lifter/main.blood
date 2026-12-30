@@ -214,6 +214,88 @@ pub fn main() -> u8 {
             write_line("TRANSLATE\tok=${ok_cnt}\tstop=${stop_cnt}\tcache_hits=${hit_cnt}\tfiles=${fks.len()}")
             return 0u8
         }
+        if cmd == "inspect" && args.len() >= 5u64 {
+            let exe_path = args[1u64].clone()
+            let types_path = args[2u64].clone()
+            let syms_path = args[3u64].clone()
+            let targets_path = args[4u64].clone()
+
+            let raw_pe = std.sys.Fs.read(exe_path) catch {
+                _ => { write_line("error: cannot read executable"); return 2u8 }
+            }
+            let pe = PeImage.parse(move raw_pe) catch {
+                _ => { write_line("error: invalid PE64 image"); return 2u8 }
+            }
+            let raw_types = std.sys.Fs.read(types_path) catch {
+                _ => { write_line("error: cannot read types dump"); return 2u8 }
+            }
+            let pl = Places.new(PdbTypeIndex.from_bytes(move raw_types))
+            let syms_txt = std.sys.Fs.read_text(syms_path) catch {
+                _ => { write_line("error: cannot read symbols tsv"); return 2u8 }
+            }
+            let syms = SymbolTable.from_tsv(syms_txt)
+            syms.populate_static_classes(pe)
+            let targets_txt = std.sys.Fs.read_text(targets_path) catch {
+                _ => { write_line("error: cannot read targets tsv"); return 2u8 }
+            }
+            let lines = targets_txt.lines()
+            let i = 0u64
+            while i < lines.len() {
+                let line = lines[i].trim()
+                i += 1u64
+                if line.is_empty() || line.starts_with("#") { continue }
+                let cols = line.split("\t")
+                if cols.len() < 3u64 { continue }
+                let name = cols[0u64].clone()
+                let rva = parse_hex_or_dec(cols[1u64])
+                let size = parse_hex_or_dec(cols[2u64])
+                let .Some(code) = pe.read_rva(rva, size) else {
+                    write_line("STOP\t${name}\tcannot read code")
+                    continue
+                }
+                let sig = match syms.lookup_rva(rva) {
+                    .Some(se) => parse_msvc_sig(se.mangled.clone(), name.contains("::"))
+                    .None => FnSig.unknown(name.contains("::"))
+                }
+                let r = SymReader.new()
+                let lifted_res: Result<LiftedFunction, str> = try {
+                    .Ok(r.lift_function_full(pe, syms, mut pl, true, sig.clone(), name.clone(), code.view_of(), pe.image_base + rva)?)
+                } catch {
+                    LiftError.NotPlain { reason } => .Err(reason)
+                    LiftError.NullRead { addr } => .Err("null read ${format_hex_u64(addr)}")
+                }
+                match lifted_res {
+                    .Ok(lifted) => {
+                        let reads = Vec.new<str>()
+                        let rseen = Set.new<str>()
+                        let li = 0u64
+                        while li < r.leaf_meta.len() {
+                            let lm = r.leaf_meta[li].clone()
+                            li += 1u64
+                            if r.arena.sym_str(lm.obj_sym) == "arg0" && !lm.def.paths.is_empty() {
+                                let p = "${lm.def.paths[0u64]}:${lm.def.kind}"
+                                if !rseen.contains(p.clone()) {
+                                    let _ = rseen.insert(p.clone())
+                                    reads.push(p)
+                                }
+                            }
+                        }
+                        let calls = Vec.new<str>()
+                        let ci = 0u64
+                        while ci < lifted.calls.len() {
+                            calls.push(lifted.calls[ci].name.clone())
+                            ci += 1u64
+                        }
+                        let wcnt = lifted.writes.len()
+                        write_line("OK\t${name}\t${r.this_class}\t${sig.ret_kind}\t${sig.param_kinds.len()}\t${wcnt}\t${std.text.join(reads, ",")}\t${std.text.join(calls, ",")}")
+                    }
+                    .Err(reason) => {
+                        write_line("STOP\t${name}\t${reason}")
+                    }
+                }
+            }
+            return 0u8
+        }
         if cmd == "batch" && args.len() >= 3u64 {
             let exe_path = args[1u64].clone()
             let manifest_path = args[2u64].clone()

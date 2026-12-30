@@ -256,3 +256,14 @@ test "join_states preserves common call prefix and guards diverging calls" {
     assert(out.calls[1u64].name == ">OnlyA" && out.calls[1u64].cond == cond)
     assert(out.calls[2u64].name == ">OnlyB" && out.calls[2u64].cond == ea.no(cond))
 }
+
+test "parse_msvc_sig handles nested template operator= and constructors" {
+    let s1 = parse_msvc_sig("??4?$$TArray@_WV?$$TSizedDefaultAllocator@$$0CA@@@@@QEAAAEAV0@AEBV0@@Z", true)
+    assert(s1.is_member)
+    assert(s1.param_kinds.len() == 1u64)
+    assert(s1.param_is_ptr[0u64])
+    let s2 = parse_msvc_sig("??0FName@@QEAA@XZ", true)
+    assert(s2.is_member)
+    assert(s2.ret_kind == "void")
+    assert(s2.param_kinds.is_empty())
+}

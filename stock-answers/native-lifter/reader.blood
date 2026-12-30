@@ -2165,7 +2165,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
     while steps < 512u32 {
         steps += 1u32
         r.insns_executed += 1u64
-        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 65536u64 {
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
         if stop is .Some(st) {
@@ -2252,6 +2252,10 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 let taken_addr = ins.op0.imm.to_u64()
                 let fall_addr = ins.addr + ins.len.to_u64()
                 if r.arena.is_const_val(cond, 1u64) {
+                    if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
+                        r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s, depth + 1u32)?
+                        return s
+                    }
                     at = taken_addr
                     break
                 }
@@ -2265,7 +2269,12 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 let ncond = r.arena.no(cond)
                 let s_fall = s.clone()
                 s_fall.facts = r.arena.add_fact(s_fall.facts.clone(), ncond)
-                let out_t = r.run_cfg_with_syms(pe, syms, mut pl, cfg, taken_addr, join_at, move s_taken, depth + 1u32)?
+                let out_t = if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
+                    r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s_taken, depth + 1u32)?
+                    s_taken
+                } else {
+                    r.run_cfg_with_syms(pe, syms, mut pl, cfg, taken_addr, join_at, move s_taken, depth + 1u32)?
+                }
                 let out_f = r.run_cfg_with_syms(pe, syms, mut pl, cfg, fall_addr, join_at, move s_fall, depth + 1u32)?
                 s = join_states(mut r.arena, cond, out_t, out_f)
                 match join_at {

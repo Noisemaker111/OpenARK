@@ -146,14 +146,45 @@ fn MsvcCursor.read_type(mut c: MsvcCursor) -> (str, bool, str) {
     ("u64", false, "")
 }
 
+fn is_msvc_fn_type_start(v: [u8], pos: u64) -> bool {
+    if pos + 2u64 > v.len() { return false }
+    let a = v[pos]
+    let b = v[pos + 1u64]
+    // Non-static x64 member: [A-V] + 'E' + [A-D] + [AEI]
+    if a >= 65u8 && a <= 86u8 && b == 69u8 && pos + 4u64 <= v.len() {
+        let c = v[pos + 2u64]
+        let d = v[pos + 3u64]
+        if (c == 65u8 || c == 66u8 || c == 67u8 || c == 68u8) && (d == 65u8 || d == 69u8 || d == 73u8) {
+            return true
+        }
+    }
+    // Static member or free function: [YSKC] + [AEI]
+    if (a == 89u8 || a == 83u8 || a == 75u8 || a == 67u8) && (b == 65u8 || b == 69u8 || b == 73u8) {
+        return true
+    }
+    false
+}
+
 /// Parses an MSVC mangled function symbol name (`?Method@Class@@QEAA...`) into a `FnSig`.
 pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
     if !mangled.starts_with("?") {
         return FnSig.unknown(fallback_is_member)
     }
-    let at = mangled.find("@@") catch { _ => return FnSig.unknown(fallback_is_member) }
     let bytes = std.bytes.of_str(mangled)
     let v = bytes.view_of()
+    // Locate the `@@` that terminates the qualified name (skipping `@@` inside template args!)
+    let at = 0u64
+    let scan = 1u64
+    while scan + 2u64 < v.len() {
+        if v[scan] == 64u8 && v[scan + 1u64] == 64u8 && is_msvc_fn_type_start(v, scan + 2u64) {
+            at = scan
+            break
+        }
+        scan += 1u64
+    }
+    if at == 0u64 {
+        at = mangled.find("@@") catch { _ => return FnSig.unknown(fallback_is_member) }
+    }
     let c = MsvcCursor { buf: v, pos: at + 2u64 }
     let access = c.next()
     // Member functions start with access code: A-V (non-static), static member S/K/C/..., free function Y
@@ -166,12 +197,19 @@ pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
     }
     // Calling convention (A = __cdecl, E = __thiscall, I = __fastcall, etc.)
     let _cc = c.next()
-    // Optional return-type storage class '?' followed by CV
-    if c.peek() == 63u8 {
+    // Constructors/destructors encode `@` as empty return type
+    let (ret_kind, ret_is_ptr) = if c.peek() == 64u8 {
         let _ = c.next()
-        let _ = c.next()
+        ("void", false)
+    } else {
+        // Optional return-type storage class '?' followed by CV
+        if c.peek() == 63u8 {
+            let _ = c.next()
+            let _ = c.next()
+        }
+        let (rk, rip, _) = c.read_type()
+        (rk, rip)
     }
-    let (ret_kind, ret_is_ptr, _) = c.read_type()
     let param_kinds = Vec.new<str>()
     let param_is_ptr = Vec.new<bool>()
     let param_classes = Vec.new<str>()
