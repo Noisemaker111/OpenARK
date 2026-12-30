@@ -103,8 +103,8 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
     if len <= 1.0e-5f32 { return false }
     let (nx, ny, nz) = projectile_receive_velocity(dx / len, dy / len, dz / len)
-    let _ = weapon_lock_and_gps_transponders(speed, false)
-    let (clamped_spd, _) = weapon_bow_clamp_and_aim(speed, 100.0f32, 6000.0f32, true)
+    let (vfx_lock, _) = weapon_lock_and_gps_transponders(speed, false)
+    let (clamped_spd, _) = weapon_bow_clamp_and_aim(vfx_lock, 100.0f32, 6000.0f32, true)
     let (_, can_fire, _, _, _, _, _) = weapon_state_flags(1u32, true, false, true)
     if !can_fire { return false }
     let body = if family == 3u8 {

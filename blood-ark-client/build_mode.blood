@@ -231,7 +231,8 @@ pub fn BuildMode.place(mut bm: BuildMode, mut sess: LiveUdpSession) -> bool need
     if bm.kind == 0u16 { return false }
     let p = bm.pose
     let (px, py, pz, pyaw) = build_placer_last_placement(p.x, p.y, p.z, p.yaw_deg)
-    let _ = structure_net_flags_and_turret_warn(false)
+    let (recv_floor, _, _, _, _) = structure_net_flags_and_turret_warn(false)
+    if recv_floor { return false }
     let sent = sess.send_place_item_rpc(bm.kind, px, py, pz, pyaw, p.snapped, bm.item_id1, bm.item_id2)
     if sent { bm.kind = 0u16 }
     sent
