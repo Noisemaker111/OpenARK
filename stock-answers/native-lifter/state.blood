@@ -1,0 +1,408 @@
+namespace native_lifter
+
+// Flags kinds (mirrors native_meaning.py's State.flags tuples)
+pub const FLAGS_NONE: u8 = 0u8
+pub const FLAGS_LOGIC: u8 = 1u8   // ("logic", val, _)
+pub const FLAGS_SUM: u8 = 2u8     // ("sum", val, _)
+pub const FLAGS_SUB: u8 = 3u8     // ("sub", a, b)
+pub const FLAGS_CARRY: u8 = 4u8   // ("carry", val, cf_bool)
+pub const FLAGS_FLOAT: u8 = 5u8   // ("float", a, b)
+
+@derive(Copy, Eq, Hash)
+pub struct FlagsState {
+    pub kind: u8
+    pub a: u32
+    pub b: u32
+}
+
+pub fn flags_none() -> FlagsState {
+    FlagsState { kind: FLAGS_NONE, a: 0u32, b: 0u32 }
+}
+
+@derive(Copy, Eq, Hash)
+pub struct MemKey {
+    pub base_sym: u32
+    pub off: i64
+}
+
+pub struct HeapBlock {
+    pub bytes: Map<i64, u32>
+}
+
+pub struct AllocInfo {
+    pub size_node: u32
+    pub exact_size: Option<u64>
+}
+
+pub struct CallRecord {
+    pub name: str
+    pub args: Vec<u32>
+}
+
+/// Symbolic execution state at a program point (mirrors `native_meaning.py`'s `State`).
+pub struct SymState {
+    /// Canonical registers: 1..16 (rax..r15), 69..84 (xmm0..xmm15) -> NodeId
+    pub regs: Map<u8, u32>
+    /// Written bytes in external objects: (base_sym, byte_off) -> 8-bit NodeId
+    pub mem: Map<MemKey, u32>
+    /// Written bytes on the stack: byte_off -> 8-bit NodeId
+    pub stack: Map<i64, u32>
+    /// Temporary heap blocks allocated inside the function: block_sym -> byte map
+    pub heap: Map<u32, HeapBlock>
+    /// Freed temporary heap blocks
+    pub freed: Set<u32>
+    /// Current CPU flags
+    pub flags: FlagsState
+    /// Known boolean path facts
+    pub facts: Set<u32>
+    /// Ordered side-effecting calls
+    pub calls: Vec<CallRecord>
+}
+
+pub enum LiftError {
+    NotPlain { reason: str }
+    NullRead { addr: u64 }
+}
+
+pub fn SymState.new() -> SymState {
+    SymState {
+        regs: Map.new<u8, u32>()
+        mem: Map.new<MemKey, u32>()
+        stack: Map.new<i64, u32>()
+        heap: Map.new<u32, HeapBlock>()
+        freed: Set.new<u32>()
+        flags: flags_none()
+        facts: Set.new<u32>()
+        calls: Vec.new<CallRecord>()
+    }
+}
+
+/// Reads register `r` (any GPR 8/16/32/64-bit or XMM 128-bit) from `s`.
+pub fn SymState.get_reg(s: SymState, mut arena: ExprArena, r: u8) -> u32 {
+    let (canon, bit_lo, bit_w) = reg_slice(r)
+    let full_w = if canon >= REG_XMM0 { 128u32 } else { 64u32 }
+    let full = match s.regs.lookup(canon) {
+        .Some(v) => v
+        .None => arena.unk(full_w)
+    }
+    arena.ext(full, bit_lo, bit_w)
+}
+
+/// Writes `val` to register `r` following exact x86-64 partial-register semantics:
+/// - 64-bit GPR or 128-bit XMM: replaces full register
+/// - 32-bit GPR: zero-extends to 64 bits
+/// - 16-bit / 8-bit GPR: merges into existing 64-bit register
+pub fn SymState.set_reg(mut s: SymState, mut arena: ExprArena, r: u8, val: u32) {
+    let (canon, bit_lo, bit_w) = reg_slice(r)
+    if canon >= REG_XMM0 {
+        let v128 = if arena.width(val) == 128u32 { val } else { arena.zext(val, 128u32) }
+        s.regs.insert(canon, v128)
+        return
+    }
+    if bit_w == 64u32 {
+        s.regs.insert(canon, val)
+        return
+    }
+    if bit_w == 32u32 {
+        let v64 = arena.zext(val, 64u32)
+        s.regs.insert(canon, v64)
+        return
+    }
+    let old = match s.regs.lookup(canon) {
+        .Some(v) => v
+        .None => arena.unk(64u32)
+    }
+    let parts = Vec.new<u32>()
+    if bit_lo > 0u32 {
+        parts.push(arena.ext(old, 0u32, bit_lo))
+    }
+    parts.push(arena.ext(val, 0u32, bit_w))
+    let top_lo = bit_lo + bit_w
+    if top_lo < 64u32 {
+        parts.push(arena.ext(old, top_lo, 64u32 - top_lo))
+    }
+    let merged = arena.cat(parts)
+    s.regs.insert(canon, merged)
+}
+
+/// Evaluates an x86-64 condition code suffix (`e`, `ne`, `b`, `ae`, `be`, `a`, `l`, `ge`, `le`, `g`, `s`, `ns`, `p`, `np`, `o`, `no`)
+/// against `s.flags`.
+pub fn SymState.condition(s: SymState, mut arena: ExprArena, cc: str) -> u32 fails { LiftError } {
+    let f = s.flags
+    if f.kind == FLAGS_NONE {
+        fail .NotPlain { reason: "condition without flags" }
+    }
+    if f.kind == FLAGS_FLOAT {
+        // ucomiss / comiss: ZF=PF=CF=1 if NaN; ZF=1 if eq; CF=1 if a < b
+        let a = f.a
+        let b = f.b
+        let is_nan = arena.either(arena.nan(a), arena.nan(b))
+        return match cc {
+            "p" => is_nan
+            "np" => arena.no(is_nan)
+            "e" => arena.either(is_nan, arena.fcmp(BOP_FEQ, a, b))
+            "ne" => arena.both(arena.no(is_nan), arena.no(arena.fcmp(BOP_FEQ, a, b)))
+            "b" => arena.either(is_nan, arena.fcmp(BOP_FLT, a, b))
+            "ae" => arena.both(arena.no(is_nan), arena.no(arena.fcmp(BOP_FLT, a, b)))
+            "be" => arena.either(is_nan, arena.fcmp(BOP_FLE, a, b))
+            "a" => arena.both(arena.no(is_nan), arena.no(arena.fcmp(BOP_FLE, a, b)))
+            _ => fail .NotPlain { reason: "float condition ${cc}" }
+        }
+    }
+    if f.kind == FLAGS_CARRY {
+        let z = arena.const_u64(0u64, arena.width(f.a))
+        return match cc {
+            "b" => f.b
+            "ae" => arena.no(f.b)
+            "e" => arena.same(f.a, z)
+            "ne" => arena.no(arena.same(f.a, z))
+            _ => fail .NotPlain { reason: "carry condition ${cc}" }
+        }
+    }
+    if f.kind == FLAGS_LOGIC || f.kind == FLAGS_SUM {
+        let v = f.a
+        let w = arena.width(v)
+        let z = arena.const_u64(0u64, w)
+        return match cc {
+            "e" => arena.same(v, z)
+            "ne" => arena.no(arena.same(v, z))
+            "s" => arena.ext(v, w - 1u32, 1u32)
+            "ns" => arena.no(arena.ext(v, w - 1u32, 1u32))
+            "l" => if f.kind == FLAGS_LOGIC { arena.ext(v, w - 1u32, 1u32) } else { fail .NotPlain { reason: "sum overflow l" } }
+            "ge" => if f.kind == FLAGS_LOGIC { arena.no(arena.ext(v, w - 1u32, 1u32)) } else { fail .NotPlain { reason: "sum overflow ge" } }
+            "le" => if f.kind == FLAGS_LOGIC { arena.either(arena.same(v, z), arena.ext(v, w - 1u32, 1u32)) } else { fail .NotPlain { reason: "sum overflow le" } }
+            "g" => if f.kind == FLAGS_LOGIC { arena.both(arena.no(arena.same(v, z)), arena.no(arena.ext(v, w - 1u32, 1u32))) } else { fail .NotPlain { reason: "sum overflow g" } }
+            _ => fail .NotPlain { reason: "logic/sum condition ${cc}" }
+        }
+    }
+    // FLAGS_SUB: cmp a, b / sub a, b
+    let a = f.a
+    let b = f.b
+    match cc {
+        "e" => arena.same(a, b)
+        "ne" => arena.no(arena.same(a, b))
+        "b" => arena.less(BOP_ULT, a, b)
+        "ae" => arena.no(arena.less(BOP_ULT, a, b))
+        "be" => arena.no(arena.less(BOP_ULT, b, a))
+        "a" => arena.less(BOP_ULT, b, a)
+        "l" => arena.less(BOP_SLT, a, b)
+        "ge" => arena.no(arena.less(BOP_SLT, a, b))
+        "le" => arena.no(arena.less(BOP_SLT, b, a))
+        "g" => arena.less(BOP_SLT, b, a)
+        "s" => {
+            let diff = arena.sub(a, b)
+            arena.ext(diff, arena.width(diff) - 1u32, 1u32)
+        }
+        "ns" => {
+            let diff = arena.sub(a, b)
+            arena.no(arena.ext(diff, arena.width(diff) - 1u32, 1u32))
+        }
+        _ => fail .NotPlain { reason: "sub condition ${cc}" }
+    }
+}
+
+/// Stores `val` (width `8 * nbytes`) into `s` at `(base_sym, off)` with byte granularity.
+pub fn SymState.store_bytes(mut s: SymState, mut arena: ExprArena, allocs: Map<u32, AllocInfo>, base_sym: u32, off: i64, val: u32) -> () fails { LiftError } {
+    let nbytes = (arena.width(val) / 8u32).to_i64()
+    if base_sym == arena.sym_stack {
+        let i = 0i64
+        while i < nbytes {
+            let b = arena.ext(val, (i * 8i64).to_u32(), 8u32)
+            s.stack.insert(off + i, b)
+            i += 1i64
+        }
+        return
+    }
+    if s.freed.contains(base_sym) {
+        fail .NotPlain { reason: "write to freed heap block" }
+    }
+    if allocs.lookup(base_sym) is .Some(info) {
+        let .Some(sz) = info.exact_size else {
+            fail .NotPlain { reason: "write to heap block of unknown size" }
+        }
+        let max_off = if sz == 0u64 { 1i64 } else { sz.to_i64() }
+        if off < 0i64 || off + nbytes > max_off {
+            fail .NotPlain { reason: "heap write out of bounds" }
+        }
+        let blk = s.heap.lookup(base_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }
+        let i = 0i64
+        while i < nbytes {
+            let b = arena.ext(val, (i * 8i64).to_u32(), 8u32)
+            blk.bytes.insert(off + i, b)
+            i += 1i64
+        }
+        s.heap.insert(base_sym, blk)
+        return
+    }
+    let i = 0i64
+    while i < nbytes {
+        let b = arena.ext(val, (i * 8i64).to_u32(), 8u32)
+        s.mem.insert(MemKey { base_sym: base_sym, off: off + i }, b)
+        i += 1i64
+    }
+}
+
+/// Loads `nbytes` from `s` at `(base_sym, off)` (returns `8 * nbytes`-bit NodeId).
+pub fn SymState.load_bytes(s: SymState, mut arena: ExprArena, allocs: Map<u32, AllocInfo>, base_sym: u32, off: i64, nbytes: u32) -> u32 fails { LiftError } {
+    let parts = Vec.with_capacity<u32>(nbytes.to_u64())
+    if base_sym == arena.sym_stack {
+        let i = 0u32
+        while i < nbytes {
+            let at = off + i.to_i64()
+            let b = match s.stack.lookup(at) {
+                .Some(v) => v
+                .None => arena.unwritten(8u32, base_sym, at.to_u32())
+            }
+            parts.push(b)
+            i += 1u32
+        }
+        return arena.cat(parts)
+    }
+    if s.freed.contains(base_sym) {
+        fail .NotPlain { reason: "read from freed heap block" }
+    }
+    if allocs.lookup(base_sym) is .Some(info) {
+        let .Some(sz) = info.exact_size else {
+            fail .NotPlain { reason: "read from heap block of unknown size" }
+        }
+        if off < 0i64 || off + nbytes.to_i64() > sz.to_i64() {
+            fail .NotPlain { reason: "heap read out of bounds" }
+        }
+        let blk = s.heap.lookup(base_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }
+        let i = 0u32
+        while i < nbytes {
+            let at = off + i.to_i64()
+            let b = match blk.bytes.lookup(at) {
+                .Some(v) => v
+                .None => arena.unk(8u32)
+            }
+            parts.push(b)
+            i += 1u32
+        }
+        return arena.cat(parts)
+    }
+    let i = 0u32
+    while i < nbytes {
+        let at = off + i.to_i64()
+        let key = MemKey { base_sym: base_sym, off: at }
+        let b = match s.mem.lookup(key) {
+            .Some(v) => v
+            .None => arena.leaf(8u32, base_sym, at.to_u32(), false)
+        }
+        parts.push(b)
+        i += 1u32
+    }
+    arena.cat(parts)
+}
+
+/// Joins two symbolic execution states `a` (when `cond` is true) and `b` (when `cond` is false).
+pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) -> SymState {
+    let out = SymState.new()
+    // Registers
+    let rkeys = Set.new<u8>()
+    let aks = a.regs.keys_view()
+    let i = 0u64
+    while i < aks.len() { let _ = rkeys.insert(aks[i]); i += 1u64 }
+    let bks = b.regs.keys_view()
+    let j = 0u64
+    while j < bks.len() { let _ = rkeys.insert(bks[j]); j += 1u64 }
+    let all_r = rkeys.items_view()
+    let ri = 0u64
+    while ri < all_r.len() {
+        let r = all_r[ri]
+        let full_w = if r >= REG_XMM0 { 128u32 } else { 64u32 }
+        let va = a.regs.lookup(r) ?? arena.unk(full_w)
+        let vb = b.regs.lookup(r) ?? arena.unk(full_w)
+        out.regs.insert(r, arena.ite(cond, va, vb))
+        ri += 1u64
+    }
+
+    // Stack
+    let skeys = Set.new<i64>()
+    let saks = a.stack.keys_view()
+    let si = 0u64
+    while si < saks.len() { let _ = skeys.insert(saks[si]); si += 1u64 }
+    let sbks = b.stack.keys_view()
+    let sj = 0u64
+    while sj < sbks.len() { let _ = skeys.insert(sbks[sj]); sj += 1u64 }
+    let all_s = skeys.items_view()
+    let ski = 0u64
+    while ski < all_s.len() {
+        let off = all_s[ski]
+        let va = a.stack.lookup(off) ?? arena.unwritten(8u32, arena.sym_stack, off.to_u32())
+        let vb = b.stack.lookup(off) ?? arena.unwritten(8u32, arena.sym_stack, off.to_u32())
+        out.stack.insert(off, arena.ite(cond, va, vb))
+        ski += 1u64
+    }
+
+    // Memory
+    let mkeys = Set.new<MemKey>()
+    let maks = a.mem.keys_view()
+    let mi = 0u64
+    while mi < maks.len() { let _ = mkeys.insert(maks[mi]); mi += 1u64 }
+    let mbks = b.mem.keys_view()
+    let mj = 0u64
+    while mj < mbks.len() { let _ = mkeys.insert(mbks[mj]); mj += 1u64 }
+    let all_m = mkeys.items_view()
+    let mki = 0u64
+    while mki < all_m.len() {
+        let key = all_m[mki]
+        let def_v = arena.leaf(8u32, key.base_sym, key.off.to_u32(), false)
+        let va = a.mem.lookup(key) ?? def_v
+        let vb = b.mem.lookup(key) ?? def_v
+        out.mem.insert(key, arena.ite(cond, va, vb))
+        mki += 1u64
+    }
+
+    // Heap: both branches must initialize a byte; release on either branch marks freed
+    let hkeys = Set.new<u32>()
+    let haks = a.heap.keys_view()
+    let hi = 0u64
+    while hi < haks.len() { let _ = hkeys.insert(haks[hi]); hi += 1u64 }
+    let hbks = b.heap.keys_view()
+    let hj = 0u64
+    while hj < hbks.len() { let _ = hkeys.insert(hbks[hj]); hj += 1u64 }
+    let all_h = hkeys.items_view()
+    let hki = 0u64
+    while hki < all_h.len() {
+        let blk_sym = all_h[hki]
+        let ba = a.heap.lookup(blk_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }
+        let bb = b.heap.lookup(blk_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }
+        let merged = HeapBlock { bytes: Map.new<i64, u32>() }
+        let bkeys = Set.new<i64>()
+        let baks = ba.bytes.keys_view()
+        let bi = 0u64
+        while bi < baks.len() { let _ = bkeys.insert(baks[bi]); bi += 1u64 }
+        let bbks = bb.bytes.keys_view()
+        let bj = 0u64
+        while bj < bbks.len() { let _ = bkeys.insert(bbks[bj]); bj += 1u64 }
+        let all_b = bkeys.items_view()
+        let bki = 0u64
+        while bki < all_b.len() {
+            let boff = all_b[bki]
+            let va = ba.bytes.lookup(boff) ?? arena.unk(8u32)
+            let vb = bb.bytes.lookup(boff) ?? arena.unk(8u32)
+            merged.bytes.insert(boff, arena.ite(cond, va, vb))
+            bki += 1u64
+        }
+        out.heap.insert(blk_sym, merged)
+        hki += 1u64
+    }
+
+    let fa = a.freed.items_view()
+    let fi = 0u64
+    while fi < fa.len() { let _ = out.freed.insert(fa[fi]); fi += 1u64 }
+    let fb = b.freed.items_view()
+    let fj = 0u64
+    while fj < fb.len() { let _ = out.freed.insert(fb[fj]); fj += 1u64 }
+
+    // Path facts: intersection of facts on both branches
+    let fitems = a.facts.items_view()
+    let fki = 0u64
+    while fki < fitems.len() {
+        let fx = fitems[fki]
+        if b.facts.contains(fx) { let _ = out.facts.insert(fx) }
+        fki += 1u64
+    }
+    out
+}

@@ -200,6 +200,8 @@ def native_lifter():
         ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64,
     ]
     lib.ark_decode_stream.restype = ctypes.c_uint64
+    lib.ark_decode_block.argtypes = lib.ark_decode_stream.argtypes
+    lib.ark_decode_block.restype = ctypes.c_uint64
     _NATIVE_LIFTER = lib
     return lib
 

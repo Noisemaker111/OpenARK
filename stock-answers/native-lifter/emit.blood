@@ -1,0 +1,148 @@
+namespace native_lifter
+
+pub struct FieldSpec {
+    pub off: i64
+    pub width: u32
+    pub name: str
+    pub kind: str
+}
+
+pub struct StructSpec {
+    pub name: str
+    pub fields: Vec<FieldSpec>
+}
+
+pub fn default_val_for_kind(kind: str) -> str {
+    if kind.starts_with("Vec<") { "[]" }
+    else if kind == "bool" { "false" }
+    else if kind == "f32" { "0.0f32" }
+    else if kind == "f64" { "0.0f64" }
+    else if kind == "i8" || kind == "i16" || kind == "i32" || kind == "i64" { "0${kind}" }
+    else if kind == "u8" || kind == "u16" || kind == "u32" || kind == "u64" { "0${kind}" }
+    else { "${kind} {}" }
+}
+
+/// Emits a Blood struct definition with defaults (matches `native_blood.py` struct format).
+pub fn emit_struct(s: StructSpec) -> str {
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("pub struct ${s.name} {\n")
+    let i = 0u64
+    while i < s.fields.len() {
+        let f = s.fields[i].clone()
+        let def_v = default_val_for_kind(f.kind)
+        out.push_str("    pub ${f.name}: ${f.kind} = ${def_v}\n")
+        i += 1u64
+    }
+    out.push_str("}\n")
+    out.to_str() catch { _ => "" }
+}
+
+/// Counts node references in `root` to identify shared subexpressions for `let` CSE binding.
+fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order: Vec<u32>) {
+    let prev = counts.lookup(root) ?? 0u32
+    counts.insert(root, prev + 1u32)
+    if prev > 0u32 { return }
+    match arena.nodes[root.to_u64()].op.clone() {
+        .Unary { a, .. } => count_refs(arena, a, mut counts, mut order)
+        .Binary { a, b, .. } => {
+            count_refs(arena, a, mut counts, mut order)
+            count_refs(arena, b, mut counts, mut order)
+        }
+        .Ite { cond, t, f } => {
+            count_refs(arena, cond, mut counts, mut order)
+            count_refs(arena, t, mut counts, mut order)
+            count_refs(arena, f, mut counts, mut order)
+        }
+        .Ext { src, .. } => count_refs(arena, src, mut counts, mut order)
+        .Cat { parts } => {
+            let i = 0u64
+            while i < parts.len() {
+                count_refs(arena, parts[i], mut counts, mut order)
+                i += 1u64
+            }
+        }
+        _ => {}
+    }
+    order.push(root)
+}
+
+fn is_trivial_node(arena: ExprArena, id: u32) -> bool {
+    match arena.nodes[id.to_u64()].op {
+        .Const { .. } | .Leaf { .. } | .Named { .. } | .Ptr { .. } | .Unk { .. } | .Ext { .. } => true
+        _ => false
+    }
+}
+
+/// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),
+/// hoisting shared subexpressions with `let vN = ...` bindings.
+pub fn emit_lifted_fn(arena: ExprArena, lifted: LiftedFunction, ret_kind: str) -> str fails { EmitError } {
+    let w = ExprWriter.new()
+    // Map byte-offset leaves on arg0 to `this.f_<hex>`
+    let i = 0u64
+    while i < arena.nodes.len() {
+        if arena.nodes[i].op.clone() is .Leaf { leaf_id, .. } {
+            if !w.leaf_names.contains(leaf_id) {
+                w.leaf_names.insert(leaf_id, "this.f_${format_hex_u64(leaf_id.to_u64())}")
+                w.leaf_kinds.insert(leaf_id, "u${wide(arena.nodes[i].w)}")
+            }
+        }
+        i += 1u64
+    }
+
+    let ret_node = if ret_kind == "f32" {
+        arena.nodes[lifted.ret_xmm0.to_u64()].w
+        lifted.ret_xmm0
+    } else if ret_kind == "f64" {
+        lifted.ret_xmm0
+    } else {
+        lifted.ret_rax
+    }
+
+    // CSE pass: hoist non-trivial nodes referenced >= 2 times
+    let counts = Map.new<u32, u32>()
+    let order = Vec.new<u32>()
+    count_refs(arena, ret_node, mut counts, mut order)
+
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let fn_name = snake(lifted.name)
+    out.push_str("/// @derived pure-blood ${lifted.name}\n")
+    out.push_str("pub fn ${fn_name}(this: u64, arg1: u64, arg2: u64, arg3: u64) -> ${ret_kind} {\n")
+
+    let next_tmp = 1u32
+    let oi = 0u64
+    while oi < order.len() {
+        let nid = order[oi]
+        oi += 1u64
+        if nid == ret_node { continue }
+        let c = counts.lookup(nid) ?? 0u32
+        if c >= 2u32 && !is_trivial_node(arena, nid) {
+            let nw = arena.width(nid)
+            if nw == 1u32 {
+                let expr_s = w.b(arena, nid)?
+                let vname = "b${next_tmp}"
+                next_tmp += 1u32
+                out.push_str("    let ${vname} = ${expr_s}\n")
+                w.named_b.insert(nid, vname)
+            } else if nw <= 64u32 {
+                let expr_s = w.u(arena, nid)?
+                let vname = "v${next_tmp}"
+                next_tmp += 1u32
+                out.push_str("    let ${vname} = ${expr_s}\n")
+                w.named_u.insert(nid, vname)
+            }
+        }
+    }
+
+    let ret_s = if ret_kind == "f32" || ret_kind == "f64" {
+        w.f(arena, ret_node)?
+    } else if ret_kind == "bool" {
+        w.b(arena, ret_node)?
+    } else if ret_kind.starts_with("i") {
+        w.s(arena, ret_node)?
+    } else {
+        w.u(arena, ret_node)?
+    }
+    out.push_str("    ${ret_s}\n")
+    out.push_str("}\n")
+    out.to_str() catch { _ => "" }
+}
