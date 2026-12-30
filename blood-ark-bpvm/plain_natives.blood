@@ -65,6 +65,31 @@ priv fn plain_native_rules(lower: str) -> Vec<PlainRule> {
         ]
         "activatedeathlights" | "bp_overridefireabilityc" | "bp_overridefireabilityd" | "bp_overridestopabilitya" | "bp_overridestopabilityb" | "bp_overridestopabilityc" | "bp_overridestopabilityd" | "onshipdiedhandler" | "onshipnotifydamagehandler" => [PlainRule { cls: "PrimalStingerShip", op: .Void }]
         "addforce" | "addforceatlocation" | "addimpulse" | "addimpulseatlocation" | "addradialforce" | "addradialimpulse" | "applydamage" | "applyradiusdamage" | "setcollisionresponsetoallchannels" => [PlainRule { cls: "DestructibleComponent", op: .Void }]
+        "addfallbackseed" | "animateinhlnasubtitleicon" | "deferredspawnandfireprojectile_finish" | "drawdebugavoidancearea" => [PlainRule { cls: "Object", op: .Void }]
+        "deactivate" => [
+            PlainRule { cls: "PrimalBuff", op: .Defer },
+            PlainRule { cls: "ActorComponent", op: .Defer },
+            PlainRule { cls: "Object", op: .SetConst("bIsActive", .Bool(false)) },
+        ]
+        "getallcurrentgrapplers" => [PlainRule { cls: "Actor", op: .Const(.Array([])) }]
+        "getperplayerworldindicators" => [
+            PlainRule { cls: "MissionType_ModularMissionBase", op: .Defer },
+            PlainRule { cls: "MissionType", op: .Void },
+        ]
+        "onuncryo" => [PlainRule { cls: "Actor", op: .Void }]
+        "pickupstructure" => [PlainRule { cls: "Actor", op: .Const(.Bool(false)) }]
+        "recapturesky" => [
+            PlainRule { cls: "SceneComponent", op: .Void },
+            PlainRule { cls: "Actor", op: .Void },
+        ]
+        "reregisterallcomponents" => [PlainRule { cls: "Actor", op: .Void }]
+        "setallbodiesphysicsblendweight" => [PlainRule { cls: "PrimitiveComponent", op: .Void }]
+        "settickgroupbp" => [
+            PlainRule { cls: "Actor", op: .Void },
+            PlainRule { cls: "ActorComponent", op: .Void },
+        ]
+        "setviewtargetwithblend" => [PlainRule { cls: "PlayerController", op: .Void }]
+        "unregistercomponentbp" => [PlainRule { cls: "ActorComponent", op: .SetConst("bRegistered", .Bool(false)) }]
         "allowgrappling" => [
             PlainRule { cls: "PrimalStructureItemContainer_SupplyCrate", op: .Const(.Bool(false)) },
             PlainRule { cls: "ShooterCharacter", op: .Defer },

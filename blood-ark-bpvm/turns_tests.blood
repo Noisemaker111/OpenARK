@@ -79,3 +79,19 @@ test "Divide_FloatFloat matches ShooterGameServer.exe execDivide_FloatFloat" {
     assert call_fast_native(NAT_DIVIDE_FLOATFLOAT, .Float(9.0f32), .Float(3.0f32), .None) == .Float(3.0f32)
     assert call_fast_native(NAT_DIVIDE_FLOATFLOAT, .Float(9.0f32), .Float(0.0f32), .None) == .Float(0.0f32)
 }
+
+test "ucrtbase double-rounded f32 math matches exact ARK bit patterns" {
+    // DegCos(50.0) in ARK (Crab_Character_BP BPShouldCancelDoAttack:358): 0x3f248dbb
+    assert single_cos(50.0f32 * 0.017453292f32).to_bits() == 0x3f248dbbu32
+    // Conv_ColorToLinearColor channel 200/255 ^ 2.2 in ARK (PrimalItemConsumable_GachaPod:942): 0x3f160253
+    let col = Value.Struct {
+        type_name: "Color",
+        fields: [
+            StructFieldEntry { name: "B", val: .Byte(200u8) },
+            StructFieldEntry { name: "G", val: .Byte(200u8) },
+            StructFieldEntry { name: "R", val: .Byte(200u8) },
+            StructFieldEntry { name: "A", val: .Byte(255u8) },
+        ],
+    }
+    assert light_of(col, "R").to_bits() == 0x3f160253u32
+}

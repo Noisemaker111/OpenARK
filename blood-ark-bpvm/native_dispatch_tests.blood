@@ -219,3 +219,32 @@ test "EX_ObjectConst and resolve_object resolve UserDefinedEnum assets" {
 priv fn fail_val_call() -> CallResult {
     CallResult { return_value: .None, out_params: Map.new(), steps: 0u64 }
 }
+
+test "Deactivate and newly wired plain natives dispatch cleanly" {
+    let host = ArkNativeHost.new()
+    // Non-PrimalBuff / non-ActorComponent receiver calling Deactivate (e.g. WoodElevatorTopSwitch)
+    let sw = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    host.keep(sw, "bIsActive", .Bool(true))
+    let e0: Vec<Value> = []
+    let _ = host.call_native(.Some(sw), .None, "Deactivate", mut e0)?
+    assert !host.held_flag(sw, "bIsActive")
+
+    // UnRegisterComponentBP clears bRegistered on ActorComponent
+    let comp = host.memory.spawn_object("FXComp", "ParticleSystemComponent")
+    host.keep(comp, "bRegistered", .Bool(true))
+    let e1: Vec<Value> = []
+    let _ = host.call_native(.Some(comp), .None, "UnRegisterComponentBP", mut e1)?
+    assert !host.held_flag(comp, "bRegistered")
+
+    // RecaptureSky, SetTickGroupBP, ReregisterAllComponents, GetPerPlayerWorldIndicators on base MissionType
+    let sky = host.memory.spawn_object("SkyLight0", "SceneComponent")
+    let e2: Vec<Value> = []
+    let _ = host.call_native(.Some(sky), .None, "RecaptureSky", mut e2)?
+    let e3: Vec<Value> = [.Byte(0u8)]
+    let _ = host.call_native(.Some(sw), .None, "SetTickGroupBP", mut e3)?
+    let e4: Vec<Value> = []
+    let _ = host.call_native(.Some(sw), .None, "ReregisterAllComponents", mut e4)?
+    let m = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let e5: Vec<Value> = [.Object(.None), .Object(.None), .Array([])]
+    let _ = host.call_native(.Some(m), .None, "GetPerPlayerWorldIndicators", mut e5)?
+}
