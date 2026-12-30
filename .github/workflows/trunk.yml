@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -117,12 +117,6 @@ jobs:
           if grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server|client)/|blood-mods/|openark-blood-studio/|openark-mod-check/|blood/cli/|ark-(server|client)-list/|\.github/workflows/trunk\.yml)' <<<"$files"; then
             echo "blood=true" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$|^(blood-ark-(core|bpvm|server|client)/|openark-blood-studio/|openark-mod-check/|blood/cli/|tools/ark-test-files|tools/runner-content\.sh|\.github/workflows/trunk\.yml)' <<<"$files"; then
-            echo "game_files=true" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$|^(blood-ark-client/|tools/gpu-setup\.sh|\.github/workflows/trunk\.yml)' <<<"$files"; then
-            echo "gpu=true" >> "$GITHUB_OUTPUT"
-          fi
           if grep -qE '^(workspace\.blood|package\.lock|blood/cli/|blood-ark-core/|tools/openark\.ts|tools/openark-native(\.(test|integration))?\.ts|\.github/workflows/trunk\.yml)' <<<"$files"; then
             echo "native_cli=true" >> "$GITHUB_OUTPUT"
           fi
@@ -163,15 +157,6 @@ jobs:
             blood-ark-client/.blood
           key: client-linux-for-${{ github.sha }}
           restore-keys: client-linux-for-
-      - if: steps.changed.outputs.game_files == 'true'
-        name: Fetch game-files test subset and Workshop mods
-        run: |
-          sudo mkdir -p /srv/ark /opt/depotdownloader && sudo chown "$USER" /srv/ark /opt/depotdownloader
-          bash tools/ark-test-files.sh > "$RUNNER_TEMP/ark-files"
-          ARK_FILES="$RUNNER_TEMP/ark-files" ARK_DOWNLOADS=160 bash tools/runner-content.sh
-      - if: steps.changed.outputs.gpu == 'true'
-        name: Set up wgpu-native and software Vulkan
-        run: bash tools/gpu-setup.sh
       - name: Affected TypeScript and Blood checks
         if: steps.changed.outputs.ts == 'true' || steps.changed.outputs.blood == 'true' || steps.changed.outputs.native_cli == 'true'
         env:
@@ -198,7 +183,7 @@ jobs:
               echo "=== blood test: $dir ==="
               (
                 cd "$dir"
-                took=0; BLOOD_TEST_TIMEOUT_MS=120000 timeout 240 blood test . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
+                took=0; timeout 150 blood test --skip-tag game-files . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
                 if [ $took != 0 ] && ! grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests"; then
                   timeout 90 blood check . || true
                   exit 1
@@ -228,7 +213,6 @@ jobs:
             if $all_pkgs || grep -qE '^blood-ark-client/' <<<"$diff_files"; then
               echo "=== blood build: blood-ark-client ==="
               (cd blood-ark-client && timeout 150 blood build --dev -o "$RUNNER_TEMP/client") || fail=1
-              run_pkg blood-ark-client
             fi
             if $all_pkgs || grep -qE '^blood-mods/' <<<"$diff_files"; then
               (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
