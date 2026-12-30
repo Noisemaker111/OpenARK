@@ -159,7 +159,11 @@ pub fn wide(w: u32) -> u32 {
 }
 
 pub fn turned(text: str, was: str, now: str) -> str {
-    if was == now { text.clone() } else { "${text}.to_${now}()" }
+    if was == now { text.clone() }
+    else if was == "bool" { "(if ${text} { 1${now} } else { 0${now} })" }
+    else if was == "f32" { turned("std.f32.to_bits(${text})", "u32", now) }
+    else if was == "f64" { turned("std.f64.to_bits(${text})", "u64", now) }
+    else { "${text}.to_${now}()" }
 }
 
 pub fn format_hex_u64(v: u64) -> str {
@@ -261,11 +265,29 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         .Leaf { leaf_id, .. } => {
             let place = ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
             let k = ew.leaf_kinds.lookup(leaf_id) ?? t.clone()
-            if k == "f32" || k == "f64" {
-                "std.${k}.to_bits(${place})"
-            } else {
-                turned(place, k, t)
-            }
+            turned(place, k, t)
+        }
+        .Elem { arr, idx, leaf_id, .. } => {
+            let k = ew.leaf_kinds.lookup(leaf_id) ?? t.clone()
+            let arr_name = "${snake(arena.sym_str(arr))}_${k}"
+            let idx_s = ew.u(arena, idx)?
+            let def_v = if k == "f32" { "0.0f32" } else if k == "f64" { "0.0f64" } else if k == "bool" { "false" } else { "0${k}" }
+            let expr = "(${arr_name}.get_cloned(${idx_s}) ?? ${def_v})"
+            turned(expr, k, t)
+        }
+        .Var { loop_id, slot } => {
+            let vname = "round${loop_id}_${slot}"
+            turned(vname, "u64", t)
+        }
+        .Registered { kind, .. } => {
+            if kind == REG_CLASS { "ark_place(5, 0)" }
+            else if kind == REG_GMALLOC { "ark_place(6, 0)" }
+            else { "ark_place(3, 0)" }
+        }
+        .Table { off, stride, idx, .. } => {
+            let idx_s = ew.u(arena, idx)?
+            let expr = "ark_table(${format_hex_u64(off)}u64, ${stride}u64, ${idx_s})"
+            turned(expr, "u64", t)
         }
         .Named { sym, .. } => arena.sym_str(sym)
         .Ptr { base_sym, off } => {
@@ -582,6 +604,12 @@ pub fn ExprWriter.b(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
     match arena.nodes[n.to_u64()].op.clone() {
         .Const { lo, .. } => if lo != 0u64 { "true" } else { "false" }
         .Leaf { leaf_id, .. } => ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
+        .Elem { arr, idx, .. } => {
+            let arr_name = "${snake(arena.sym_str(arr))}_bool"
+            let idx_s = ew.u(arena, idx)?
+            "(${arr_name}.get_cloned(${idx_s}) ?? false)"
+        }
+        .Var { loop_id, slot } => "(round${loop_id}_${slot} != 0u64)"
         .Named { sym, .. } => arena.sym_str(sym)
         .Unary { op: uop, a } => {
             if uop == UOP_NOT {

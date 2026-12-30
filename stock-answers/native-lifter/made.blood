@@ -262,8 +262,35 @@ pub fn MadePackage.emit_files(mp: MadePackage, include_lookup: bool) -> Map<str,
     }
 
     // 6. tied.blood
-    let tied_buf = std.bytes.Bytes.with_capacity(512u64)
+    let tied_buf = std.bytes.Bytes.with_capacity(1024u64)
     tied_buf.push_str(file_header(mp.side, "which function answers a frame", mp.ns))
+    tied_buf.push_str("\npub fn tied_group(function: str) -> Option<u32> {\n    match function {\n")
+    let g_idx = 0u32
+    let gfi = 0u64
+    while gfi < fam_order.len() {
+        let fam = fam_order[gfi].clone()
+        gfi += 1u64
+        let flist = by_fam.lookup(fam.clone()) ?? Vec.new<EmittedFunction>()
+        let off = 0u64
+        while off < flist.len() {
+            let end = if off + 60u64 < flist.len() { off + 60u64 } else { flist.len() }
+            let k = off
+            while k < end {
+                tied_buf.push_str("        \"${flist[k].name}\" => .Some(${g_idx}u32)\n")
+                k += 1u64
+            }
+            g_idx += 1u32
+            off = end
+        }
+    }
+    tied_buf.push_str("        _ => .None\n    }\n}\n")
+    tied_buf.push_str("\npub fn tied(group: u32, function: str, mut f: Frame) -> bool {\n    match group {\n")
+    let tmi = 0u64
+    while tmi < tie_fns.len() {
+        tied_buf.push_str("        ${tmi}u32 => ${tie_fns[tmi]}(function, mut f)\n")
+        tmi += 1u64
+    }
+    tied_buf.push_str("        _ => false\n    }\n}\n")
     tied_buf.push_str("\npub fn answer_frame(function: str, mut f: Frame) -> bool {\n")
     let tfi = 0u64
     while tfi < tie_fns.len() {

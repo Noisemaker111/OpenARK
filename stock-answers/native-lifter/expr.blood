@@ -62,6 +62,7 @@ pub const REG_CHILD: u8 = 6u8
 pub const REG_PROPERTY_CLASS: u8 = 7u8
 pub const REG_GMALLOC: u8 = 8u8
 pub const REG_UNSEEN: u8 = 9u8
+pub const REG_GMALLOC_VT: u8 = 10u8
 
 // Unk sub-kinds
 pub const UNK_PLAIN: u8 = 0u8
@@ -425,6 +426,19 @@ pub fn ExprArena.leaf(mut ea: ExprArena, w: u32, obj: u32, leaf_id: u32, is_ptr_
     ea.raw_node(w, ExprOp.Leaf { obj: obj, leaf_id: leaf_id, is_ptr_kind: is_ptr_kind })
 }
 
+pub fn ExprArena.elem(mut ea: ExprArena, w: u32, arr: u32, idx: u32, leaf_id: u32, is_ptr_kind: bool) -> u32 {
+    ea.raw_node(w, ExprOp.Elem { arr: arr, idx: idx, leaf_id: leaf_id, is_ptr_kind: is_ptr_kind })
+}
+
+pub fn ExprArena.isa(mut ea: ExprArena, obj: u32, class_name: str) -> u32 {
+    let csym = ea.intern_sym(class_name)
+    ea.raw_node(1u32, ExprOp.Isa { obj: obj, class_sym: csym })
+}
+
+pub fn ExprArena.table(mut ea: ExprArena, w: u32, off: u64, stride: u32, len: u32, idx: u32) -> u32 {
+    ea.raw_node(w, ExprOp.Table { off: off, stride: stride, len: len, idx: idx })
+}
+
 // ---- cat / ext / zext / sext --------------------------------------------
 
 pub fn ExprArena.cat(mut ea: ExprArena, parts: Vec<u32>) -> u32 {
@@ -513,7 +527,7 @@ fn ExprArena.joined(mut ea: ExprArena, parts: Vec<u32>) -> u32 {
                         if lk == UNK_PLAIN && qk == UNK_PLAIN {
                             out[last_idx] = ea.unk(lw + qw)
                             merged = true
-                        } else if lk == UNK_UNWRITTEN && qk == UNK_UNWRITTEN && lp == qp && llo + lw == qlo {
+                        } else if lk == UNK_UNWRITTEN && qk == UNK_UNWRITTEN && lp == qp && llo.wrapping_add(lw) == qlo {
                             out[last_idx] = ea.unwritten(lw + qw, lp, llo)
                             merged = true
                         }

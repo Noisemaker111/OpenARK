@@ -13,6 +13,7 @@ pub struct PeImage {
     pub image_base: u64
     pub image_size: u64
     pub sections: Vec<PeSection>
+    pub imports: Map<u64, str>
     pub raw: Vec<u8>
 }
 
@@ -21,6 +22,7 @@ pub fn PeImage.empty() -> PeImage {
         image_base: 0u64
         image_size: 0u64
         sections: Vec.new<PeSection>()
+        imports: Map.new<u64, str>()
         raw: Vec.new<u8>()
     }
 }
@@ -85,12 +87,58 @@ pub fn PeImage.parse(move raw: Vec<u8>) -> PeImage fails { PeError } {
         })
         i += 1u64
     }
-    PeImage {
+    let pe_img = PeImage {
         image_base: image_base
         image_size: image_size
         sections: sections
+        imports: Map.new<u64, str>()
         raw: raw
     }
+    // Parse PE64 Import Directory (Data Directory #1 at opt + 120) -> map IAT slot RVA to symbol name.
+    if opt_size >= 128u64 && opt + 128u64 <= pe_img.raw.len() {
+        let bv = pe_img.raw.view_of()
+        let imp_rva = pe_u32(bv, opt + 120u64)
+        let imp_size = pe_u32(bv, opt + 124u64)
+        if imp_rva > 0u64 && imp_size >= 20u64 {
+            if pe_img.rva_to_offset(imp_rva) is .Some(desc_start) {
+                let d = 0u64
+                while d + 20u64 <= imp_size && desc_start + d + 20u64 <= bv.len() {
+                    let orig_ft = pe_u32(bv, desc_start + d)
+                    let name_rva = pe_u32(bv, desc_start + d + 12u64)
+                    let first_t = pe_u32(bv, desc_start + d + 16u64)
+                    if orig_ft == 0u64 && name_rva == 0u64 && first_t == 0u64 { break }
+                    let lookup_rva = if orig_ft != 0u64 { orig_ft } else { first_t }
+                    if lookup_rva > 0u64 && first_t > 0u64 {
+                        if pe_img.rva_to_offset(lookup_rva) is .Some(th_off) {
+                            let idx = 0u64
+                            while th_off + idx * 8u64 + 8u64 <= bv.len() {
+                                let thunk = pe_u64(bv, th_off + idx * 8u64)
+                                if thunk == 0u64 { break }
+                                // Skip ordinal imports (bit 63 set)
+                                if (thunk & 0x8000000000000000u64) == 0u64 {
+                                    let ibn_rva = thunk & 0x7fffffffu64
+                                    if pe_img.rva_to_offset(ibn_rva) is .Some(ibn_off) {
+                                        let ns = ibn_off + 2u64
+                                        let ne = ns
+                                        while ne < bv.len() && ne < ns + 256u64 && bv[ne] != 0u8 {
+                                            ne += 1u64
+                                        }
+                                        let fname = std.text.from_utf8_slice(bv[ns..ne]) catch { _ => "" }
+                                        if !fname.is_empty() {
+                                            pe_img.imports.insert(first_t + idx * 8u64, fname)
+                                        }
+                                    }
+                                }
+                                idx += 1u64
+                            }
+                        }
+                    }
+                    d += 20u64
+                }
+            }
+        }
+    }
+    pe_img
 }
 
 /// Maps a relative virtual address (RVA) to a file offset inside `raw`.
@@ -131,6 +179,20 @@ pub fn PeImage.read_rva(pe: PeImage, rva: u64, len: u64) -> Option<Vec<u8>> {
         i += 1u64
     }
     .None
+}
+
+/// Returns true if `[rva, rva + len)` lies inside a non-writable PE section (`.text`, `.rdata`, etc.).
+pub fn PeImage.is_readonly_rva(pe: PeImage, rva: u64, len: u64) -> bool {
+    let i = 0u64
+    while i < pe.sections.len() {
+        let s = pe.sections[i].clone()
+        let span = if s.vsize > s.raw_size { s.vsize } else { s.raw_size }
+        if rva >= s.vaddr && rva + len <= s.vaddr + span {
+            return (s.flags & 0x80000000u32) == 0u32
+        }
+        i += 1u64
+    }
+    false
 }
 
 /// Returns the `.text` section if present.

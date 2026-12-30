@@ -100,16 +100,35 @@ pub fn blood_kind_of(lf: LeafDef) -> str {
     lf.kind.clone()
 }
 
+fn normalize_ret_kind(rk: str) -> str {
+    if rk == "void" || rk == "bool" || rk == "f32" || rk == "f64"
+        || rk == "i8" || rk == "i16" || rk == "i32" || rk == "i64"
+        || rk == "u8" || rk == "u16" || rk == "u32" || rk == "u64" {
+        rk.clone()
+    } else {
+        "u64"
+    }
+}
+
+fn kind_bits(rk: str) -> u32 {
+    if rk == "bool" { 1u32 }
+    else if rk == "i8" || rk == "u8" { 8u32 }
+    else if rk == "i16" || rk == "u16" { 16u32 }
+    else if rk == "i32" || rk == "u32" || rk == "f32" { 32u32 }
+    else { 64u32 }
+}
+
 /// Emits a typed Blood method using resolved PDB `Places` leaves for `this` (`arg0`),
-/// registering touched struct fields into `mp`.
+/// MSVC signature return type (`sig`), and field writes, registering touched struct fields into `mp`.
 pub fn emit_typed_fn(
-    arena: ExprArena,
+    mut arena: ExprArena,
+    leaf_meta: Vec<LeafMeta>,
     lifted: LiftedFunction,
     this_kind: str,
     mut pl: Places,
     mut mp: MadePackage,
-    ret_kind: str
-) -> str fails { EmitError } {
+    sig: FnSig
+) -> (str, Vec<str>) fails { EmitError } {
     let w = ExprWriter.new()
     let bclass = if !this_kind.is_empty() { mp.register_type(this_kind.clone()) } else { "" }
     let existing = if !bclass.is_empty() { mp.fields.lookup(bclass.clone()) ?? Vec.new<FieldSpec>() } else { Vec.new<FieldSpec>() }
@@ -117,14 +136,90 @@ pub fn emit_typed_fn(
     let ei = 0u64
     while ei < existing.len() { let _ = seen_names.insert(existing[ei].name.clone()); ei += 1u64 }
 
+    let read_fields = Vec.new<(str, str, str)>() // (blood_name, blood_kind, cpp_path)
+    let read_seen = Set.new<str>()
+    let extra_params = Vec.new<(str, str)>() // (param_name, blood_type)
+    let extra_seen = Set.new<str>()
+    let loop_vars = Vec.new<str>()
+    let loop_var_seen = Set.new<str>()
+
     let i = 0u64
     while i < arena.nodes.len() {
-        if arena.nodes[i].op.clone() is .Leaf { leaf_id, .. } {
+        if arena.nodes[i].op.clone() is .Var { loop_id, slot } {
+            let lv = "round${loop_id}_${slot}"
+            if !loop_var_seen.contains(lv.clone()) {
+                let _ = loop_var_seen.insert(lv.clone())
+                loop_vars.push(lv)
+            }
+        }
+        if arena.nodes[i].op.clone() is .Elem { arr, leaf_id, .. } {
+            let ek = if leaf_id.to_u64() < leaf_meta.len() {
+                blood_kind_of(leaf_meta[leaf_id.to_u64()].def.clone())
+            } else if arena.nodes[i].w == 1u32 {
+                "bool"
+            } else {
+                "u${wide(arena.nodes[i].w)}"
+            }
+            let arr_name = "${snake(arena.sym_str(arr))}_${ek}"
+            if !w.leaf_kinds.contains(leaf_id) {
+                w.leaf_kinds.insert(leaf_id, ek.clone())
+            }
+            if !extra_seen.contains(arr_name.clone()) {
+                let _ = extra_seen.insert(arr_name.clone())
+                extra_params.push((arr_name, "Vec<${ek}>"))
+            }
+            i += 1u64
+            continue
+        }
+        let lid_opt: Option<u32> = match arena.nodes[i].op.clone() {
+            .Leaf { leaf_id, .. } => .Some(leaf_id)
+            _ => .None
+        }
+        if lid_opt is .Some(leaf_id) {
             if !w.leaf_names.contains(leaf_id) {
-                let byte_off = leaf_id
-                let bit_off = byte_off * 8u32
                 let resolved = false
-                if !this_kind.is_empty() {
+                if leaf_id.to_u64() < leaf_meta.len() {
+                    let lm = leaf_meta[leaf_id.to_u64()].clone()
+                    let lf = lm.def
+                    let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64((lf.at / 8u32).to_u64())}" }
+                    let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+                    let fkind = blood_kind_of(lf.clone())
+                    let obj_name = arena.sym_str(lm.obj_sym)
+                    let prefix = if obj_name == "arg0" { "this" } else { snake(obj_name) }
+                    w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
+                    w.leaf_kinds.insert(leaf_id, fkind.clone())
+                    if obj_name == "arg0" {
+                        if !seen_names.contains(fname.clone()) {
+                            let _ = seen_names.insert(fname.clone())
+                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                        }
+                        if !read_seen.contains(fname.clone()) {
+                            let _ = read_seen.insert(fname.clone())
+                            read_fields.push((fname, fkind, "this${raw_p}"))
+                        }
+                    } else if !lm.obj_class.is_empty() {
+                        let sub_bclass = mp.register_type(lm.obj_class.clone())
+                        let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
+                        let has_sf = false
+                        let sfi = 0u64
+                        while sfi < sub_fields.len() {
+                            if sub_fields[sfi].name == fname { has_sf = true; break }
+                            sfi += 1u64
+                        }
+                        if !has_sf {
+                            sub_fields.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                            mp.fields.insert(sub_bclass.clone(), sub_fields)
+                        }
+                        if !extra_seen.contains(prefix.clone()) {
+                            let _ = extra_seen.insert(prefix.clone())
+                            extra_params.push((prefix, sub_bclass))
+                        }
+                    }
+                    resolved = true
+                }
+                if !resolved && !this_kind.is_empty() {
+                    let byte_off = leaf_id
+                    let bit_off = byte_off * 8u32
                     let pcs = pl.pieces(this_kind.clone(), bit_off, arena.nodes[i].w) catch { _ => Vec.new<LeafDef>() }
                     if pcs.len() == 1u64 {
                         let lf = pcs[0u64].clone()
@@ -135,19 +230,23 @@ pub fn emit_typed_fn(
                         w.leaf_kinds.insert(leaf_id, fkind.clone())
                         if !seen_names.contains(fname.clone()) {
                             let _ = seen_names.insert(fname.clone())
-                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname, kind: fkind })
+                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                        }
+                        if !read_seen.contains(fname.clone()) {
+                            let _ = read_seen.insert(fname.clone())
+                            read_fields.push((fname, fkind, "this${raw_p}"))
                         }
                         resolved = true
                     }
                 }
                 if !resolved {
-                    let fname = "f_${format_hex_u64(byte_off.to_u64())}"
+                    let fname = "f_${format_hex_u64(leaf_id.to_u64())}"
                     let fkind = "u${wide(arena.nodes[i].w)}"
                     w.leaf_names.insert(leaf_id, "this.${fname}")
                     w.leaf_kinds.insert(leaf_id, fkind.clone())
                     if !bclass.is_empty() && !seen_names.contains(fname.clone()) {
                         let _ = seen_names.insert(fname.clone())
-                        existing.push(FieldSpec { off: byte_off.to_i64(), width: arena.nodes[i].w, name: fname, kind: fkind })
+                        existing.push(FieldSpec { off: leaf_id.to_i64(), width: arena.nodes[i].w, name: fname, kind: fkind })
                     }
                 }
             }
@@ -158,21 +257,53 @@ pub fn emit_typed_fn(
         mp.fields.insert(bclass.clone(), existing)
     }
 
-    let ret_node = if ret_kind == "f32" || ret_kind == "f64" { lifted.ret_xmm0 } else { lifted.ret_rax }
-    let is_void = arena.is_unk(ret_node)
-    let out = std.bytes.Bytes.with_capacity(512u64)
+    let ret_kind = normalize_ret_kind(sig.ret_kind.clone())
+    let raw_ret = if ret_kind == "f32" || ret_kind == "f64" { lifted.ret_xmm0 } else { lifted.ret_rax }
+    let rk_bits = kind_bits(ret_kind.clone())
+    let ret_node = if ret_kind != "void" && !arena.is_unk(raw_ret) && rk_bits < arena.width(raw_ret) {
+        arena.ext(raw_ret, 0u32, rk_bits)
+    } else {
+        raw_ret
+    }
+    let is_void = ret_kind == "void" || arena.is_unk(ret_node)
+
     let fn_name = snake(lifted.name)
-    let this_ty = if !bclass.is_empty() { bclass } else { "u64" }
+    let this_ty = if !bclass.is_empty() { bclass.clone() } else { "u64" }
+    let param_decls = Vec.new<str>()
+    param_decls.push("this: ${this_ty}")
+    param_decls.push("arg1: u64")
+    param_decls.push("arg2: u64")
+    param_decls.push("arg3: u64")
+    param_decls.push("xmm0: u64")
+    param_decls.push("xmm1: u64")
+    param_decls.push("xmm2: u64")
+    param_decls.push("xmm3: u64")
+    let epi = 0u64
+    while epi < extra_params.len() {
+        let (epn, ept) = extra_params[epi].clone()
+        param_decls.push("${epn}: ${ept}")
+        epi += 1u64
+    }
+    param_decls.push("heard: Heard")
+    let sig_params = std.text.join(param_decls, ", ")
+
+    let out = std.bytes.Bytes.with_capacity(512u64)
     out.push_str("/// @derived pure-blood ${lifted.name}\n")
     if is_void {
-        out.push_str("pub fn ${fn_name}(this: ${this_ty}, arg1: u64, arg2: u64, arg3: u64) {\n")
+        out.push_str("pub fn ${fn_name}(${sig_params}) {\n")
         out.push_str("}\n")
-        return out.to_str() catch { _ => "" }
+        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, extra_params)
+        return (out.to_str() catch { _ => "" }, bind)
     }
     let counts = Map.new<u32, u32>()
     let order = Vec.new<u32>()
     count_refs(arena, ret_node, mut counts, mut order)
-    out.push_str("pub fn ${fn_name}(this: ${this_ty}, arg1: u64, arg2: u64, arg3: u64) -> ${ret_kind} {\n")
+    out.push_str("pub fn ${fn_name}(${sig_params}) -> ${ret_kind} {\n")
+    let lvi = 0u64
+    while lvi < loop_vars.len() {
+        out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
+        lvi += 1u64
+    }
 
     let next_tmp = 1u32
     let oi = 0u64
@@ -210,34 +341,97 @@ pub fn emit_typed_fn(
     }
     out.push_str("    ${ret_s}\n")
     out.push_str("}\n")
-    out.to_str() catch { _ => "" }
+    let bind = emit_frame_binding_full(lifted.name, this_kind, false, ret_kind, read_fields, extra_params)
+    (out.to_str() catch { _ => "" }, bind)
 }
 
-/// Emits the `Frame` binding lines for a lifted function (used in `<family>_tied.blood`).
-pub fn emit_frame_binding(name: str, this_kind: str, is_void: bool, ret_kind: str) -> Vec<str> {
+fn frame_read_expr(kind: str, path: str) -> str {
+    if kind == "bool" { "f.bool([\"${path}\"])" }
+    else if kind == "f32" { "f.f32([\"${path}\"])" }
+    else if kind == "f64" { "f.f64([\"${path}\"])" }
+    else if kind == "u64" { "f.number([\"${path}\"])" }
+    else if kind == "i8" || kind == "i16" || kind == "i32" || kind == "i64" || kind == "u8" || kind == "u16" || kind == "u32" {
+        "f.number([\"${path}\"]).to_${kind}()"
+    } else {
+        "f.thing([\"${path}\"])"
+    }
+}
+
+/// Emits exact `Frame` binding lines matching `blood-ark-server/functions/frame.blood`.
+pub fn emit_frame_binding_full(
+    name: str,
+    this_kind: str,
+    is_void: bool,
+    ret_kind: str,
+    read_fields: Vec<(str, str, str)>,
+    extra_params: Vec<(str, str)>
+) -> Vec<str> {
     let lines = Vec.new<str>()
     let fn_name = snake(name)
     let bclass = if !this_kind.is_empty() { camel(this_kind) } else { "" }
     if !bclass.is_empty() {
-        lines.push("let this = ${bclass} {}")
+        let inits = Vec.new<str>()
+        let i = 0u64
+        while i < read_fields.len() {
+            let (fname, fkind, cpp_p) = read_fields[i].clone()
+            inits.push("${fname}: ${frame_read_expr(fkind, cpp_p)}")
+            i += 1u64
+        }
+        let body = std.text.join(inits, ", ")
+        lines.push("let this = ${bclass} { ${body} }")
     } else {
-        lines.push("let this = f.read_u64(\"this\")")
+        lines.push("let this = f.number([\"this\"])")
     }
-    lines.push("let arg1 = f.read_u64(\"arg1\")")
-    lines.push("let arg2 = f.read_u64(\"arg2\")")
-    lines.push("let arg3 = f.read_u64(\"arg3\")")
+    lines.push("let arg1 = f.number([\"arg1\"])")
+    lines.push("let arg2 = f.number([\"arg2\"])")
+    lines.push("let arg3 = f.number([\"arg3\"])")
+    lines.push("let xmm0 = f.number([\"xmm0\"])")
+    lines.push("let xmm1 = f.number([\"xmm1\"])")
+    lines.push("let xmm2 = f.number([\"xmm2\"])")
+    lines.push("let xmm3 = f.number([\"xmm3\"])")
+    let call_args = Vec.new<str>()
+    call_args.push("this")
+    call_args.push("arg1")
+    call_args.push("arg2")
+    call_args.push("arg3")
+    call_args.push("xmm0")
+    call_args.push("xmm1")
+    call_args.push("xmm2")
+    call_args.push("xmm3")
+    let ei = 0u64
+    while ei < extra_params.len() {
+        let (epn, ept) = extra_params[ei].clone()
+        if ept.starts_with("Vec<") {
+            lines.push("let ${epn}: ${ept} = []")
+        } else {
+            lines.push("let ${epn} = ${ept} {}")
+        }
+        call_args.push(epn)
+        ei += 1u64
+    }
+    call_args.push("f.heard")
+    let joined_args = std.text.join(call_args, ", ")
     if is_void {
-        lines.push("${fn_name}(this, arg1, arg2, arg3)")
-    } else if ret_kind == "f32" {
-        lines.push("f.write_f32(${fn_name}(this, arg1, arg2, arg3))")
-    } else if ret_kind == "f64" {
-        lines.push("f.write_f64(${fn_name}(this, arg1, arg2, arg3))")
-    } else if ret_kind == "bool" {
-        lines.push("f.write_bool(${fn_name}(this, arg1, arg2, arg3))")
+        lines.push("${fn_name}(${joined_args})")
+        lines.push("f.give(\"-\")")
     } else {
-        lines.push("f.write_u64(${fn_name}(this, arg1, arg2, arg3))")
+        lines.push("let given = ${fn_name}(${joined_args})")
+        if ret_kind == "f32" {
+            lines.push("f.give(f.heard.f32(given))")
+        } else if ret_kind == "f64" {
+            lines.push("f.give(f.heard.f64(given))")
+        } else if ret_kind == "bool" {
+            lines.push("f.give(if given { \"T\" } else { \"F\" })")
+        } else {
+            lines.push("f.give(\"$${given}\")")
+        }
     }
     lines
+}
+
+/// Convenience wrapper for `Frame` binding lines without explicit field list.
+pub fn emit_frame_binding(name: str, this_kind: str, is_void: bool, ret_kind: str) -> Vec<str> {
+    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str)>())
 }
 
 /// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),

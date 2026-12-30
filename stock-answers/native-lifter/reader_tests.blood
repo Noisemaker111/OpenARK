@@ -122,7 +122,8 @@ test "sym_reader handles FMemory Malloc/Realloc/Free prefix preservation" {
     let p1 = s.get_reg(mut r.arena, REG_RAX)
     let val = r.arena.named(32u32, "input")
     let p1_plus2 = r.arena.add(p1, r.arena.const_u64(2u64, 64u32))
-    r.store_mem(p1_plus2, val, mut s) catch { _ => assert(false) }
+    let empty_pl = Places.empty()
+    r.store_mem(mut empty_pl, p1_plus2, val, mut s) catch { _ => assert(false) }
 
     // Realloc to 4 bytes -> bytes [2..4) hold low 16 bits of `input`
     let c4 = r.arena.const_u64(4u64, 64u32)
@@ -131,7 +132,7 @@ test "sym_reader handles FMemory Malloc/Realloc/Free prefix preservation" {
     r.handle_allocator("Realloc", "FMemory::Realloc", mut s) catch { _ => assert(false) }
     let p2 = s.get_reg(mut r.arena, REG_RAX)
     let p2_plus2 = r.arena.add(p2, r.arena.const_u64(2u64, 64u32))
-    let got = r.fetch_mem(PeImage.empty(), p2_plus2, 2u32, s) catch { _ => 0u32 }
+    let got = r.fetch_mem(PeImage.empty(), SymbolTable.empty(), mut empty_pl, p2_plus2, 2u32, s) catch { _ => 0u32 }
     assert(got == r.arena.ext(val, 0u32, 16u32))
 }
 
@@ -146,6 +147,7 @@ test "symbol_table indexes primary vtables, skips interface vtables, and tracks 
 
 test "emit_frame_binding produces typed Frame dispatch lines" {
     let lines = emit_frame_binding("AActor::GetHealth", "AActor", false, "f32")
-    assert(lines[0u64] == "let this = AActor {}")
-    assert(lines[4u64] == "f.write_f32(a_actor_get_health(this, arg1, arg2, arg3))")
+    assert(lines[0u64] == "let this = AActor {  }")
+    assert(lines[8u64] == "let given = a_actor_get_health(this, arg1, arg2, arg3, xmm0, xmm1, xmm2, xmm3, f.heard)")
+    assert(lines[9u64] == "f.give(f.heard.f32(given))")
 }
