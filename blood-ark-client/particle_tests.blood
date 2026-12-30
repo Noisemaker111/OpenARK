@@ -508,3 +508,92 @@ test "Beam2 negative Sheets count clamps to 1 sheet" {
     assert(d.batches[0u64].kind == ParticleBatchKind.Trails)
     assert(d.batches[0u64].count > 0u64)
 }
+
+test "Beam2 unlocked FrequencyDistance overwrites NoiseScale with 1.0" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(0.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let e = made_up_effect()
+    e.emitters[0u64].lods[0u64].required.loops = 0i32
+    e.modules[1u64].val[0u64] = made_up_value([5.0f32])
+    // Speed = 1200, Distance = 200 -> unlocked on tick 1 (dt=0.0333 -> 40 < 200), locked by tick 6.
+    let td = made_up_module(ParticleModuleKind.TypeDataBeam2, [0.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1200.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32], [made_up_value([200.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])])
+    // BeamNoise: bLowFreq_Enabled=1, Frequency=8, FrequencyDistance=24, bApplyNoiseScale=1, NoiseScale=2.2
+    let noise = made_up_module(ParticleModuleKind.BeamNoise, [1.0f32, 8.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 24.0f32, 1.0f32], [made_up_value([0.0f32, 0.0f32, 0.0f32]), made_up_value([1.0f32]), made_up_value([0.0f32, 0.0f32, 0.0f32]), made_up_value([0.0f32]), made_up_value([2.2f32])])
+    e.modules.push(td)
+    e.modules.push(noise)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    e.emitters[0u64].lods[0u64].modules.push(4u64)
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active == 1u64)
+    let p = w.flows[0u64].nth(0u64)
+    let base = p + w.flows[0u64].type_data_at
+    let ns_at = w.flows[0u64].beam.noise_scale_at
+    assert(ns_at > 0u64)
+    // Unlocked: ShooterGame.exe 0x142f7b296..0x142f7b332 overwrites *NoiseScale with 1.0f.
+    assert(w.flows[0u64].data[base + ns_at] == 1.0f32)
+    for _ in 0u64..8u64 { w.tick(e, 0.033333335f32, PARTICLE_ZERO) }
+    assert(w.flows[0u64].active == 1u64)
+    // Locked: FrequencyDistance branch writes NoiseScale = 2.2f.
+    assert(std.f32.abs(w.flows[0u64].data[base + ns_at] - 2.2f32) < 0.001f32)
+}
+
+test "Ribbon ResolveSourcePoint round-trips ComponentToWorld rotation through Rotator" {
+    let q = ParticleTurn { x: 0.1825742f32, y: 0.3651484f32, z: 0.5477226f32, w: 0.7302967f32 }
+    let stand = ParticleStand { turn: q, at: particle_vec(100.0f32, -50.0f32, 20.0f32), size: particle_vec(1.5f32, 0.75f32, 1.25f32) }
+    let e = made_up_effect()
+    let td = made_up_module(ParticleModuleKind.TypeDataRibbon, [0.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32], [])
+    e.modules.push(td)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    let deg = q.degrees()
+    let expected = ParticleTurn.of_degrees(deg.x, deg.y, deg.z)
+    let got = w.flows[0u64].ribbon.cur_rot[0u64]
+    assert(std.f32.to_bits(got.x) == std.f32.to_bits(expected.x))
+    assert(std.f32.to_bits(got.y) == std.f32.to_bits(expected.y))
+    assert(std.f32.to_bits(got.z) == std.f32.to_bits(expected.z))
+    assert(std.f32.to_bits(got.w) == std.f32.to_bits(expected.w))
+}
+
+test "Ribbon PET2SRCM_Particle uses GetParticleDirect and marks DEADTRAIL when SourceTime exceeds 1.0" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(0.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let e = made_up_effect()
+    e.emitters[0u64].name = "Src"
+    // Source particle lives 0.05s and moves with velocity (1000, 0, 0).
+    e.modules[0u64].val[0u64] = made_up_value([100.0f32])
+    e.modules[1u64].val[0u64] = made_up_value([0.05f32])
+    let vel = made_up_module(ParticleModuleKind.Velocity, [0.0f32, 0.0f32], [made_up_value([1000.0f32, 0.0f32, 0.0f32]), made_up_value([0.0f32])])
+    vel.spawns = true
+    e.modules.push(vel)
+    e.emitters[0u64].lods[0u64].modules.push(3u64)
+    e.emitters[0u64].lods[0u64].at_spawn.push(2u64)
+
+    // Ribbon emitter tracking "Src" via TrailSource (PET2SRCM_Particle, Sequential).
+    let req2 = e.emitters[0u64].lods[0u64].required
+    req2.loops = 0i32
+    let spawn2 = made_up_module(ParticleModuleKind.Spawn, [0.0f32, 0.0f32], [made_up_value([0.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])])
+    spawn2.spawns = false
+    let life2 = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([5.0f32])])
+    life2.spawns = true
+    let td = made_up_module(ParticleModuleKind.TypeDataRibbon, [0.0f32, 1.0f32, 1.0f32, 50.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32], [])
+    let spu = made_up_module(ParticleModuleKind.SpawnPerUnit, [0.0f32, 0.0f32, 10.0f32, 0.0f32, 0.0f32, 1.0f32], [made_up_value([1.0f32])])
+    let ts = made_up_module(ParticleModuleKind.TrailSource, [1.0f32, 0.0f32, 0.0f32, 1.0f32], [made_up_value([0.0f32])])
+    ts.names = ["Src"]
+    e.modules.push(spawn2) // 4
+    e.modules.push(life2)  // 5
+    e.modules.push(td)     // 6
+    e.modules.push(spu)    // 7
+    e.modules.push(ts)     // 8
+    let lod2 = ParticleLod { on: true, peak: 50i32, required: req2, material: "", spawn: 4u64, type_data: .Some(6u64), events: .None, modules: [5u64, 7u64, 8u64], spawning: [1u64], at_spawn: [0u64], at_update: [], orbits: [], receivers: [] }
+    e.emitters.push(ParticleEmitter { name: "Trail", detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, render: 0u8, lods: [move lod2], card: .None })
+
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    // Tick 1: Src spawns particles; Trail binds trail 0 to Src slot 0.
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    assert(w.flows[1u64].ribbon.source_indices[0u64] != -1i32)
+    // Tick 2: Src particle 0 ages past 1.0 and dies in KillParticles, but GetParticleDirect still reads it;
+    // Spawn_Source spawns to it and then marks head DEADTRAIL and clears source_indices[0] = -1.
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    assert(w.flows[1u64].active > 0u64)
+    assert(w.flows[1u64].ribbon.source_indices[0u64] == -1i32)
+}

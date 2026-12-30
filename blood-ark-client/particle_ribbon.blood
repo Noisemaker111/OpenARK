@@ -198,80 +198,82 @@ priv fn ParticleFlow.ribbon_resolve_source(mut f: ParticleFlow, e: ParticleEffec
         let sm = e.modules[high.modules[f.ribbon.source_mod]]
         let method = sm.num[0u64].to_u8()
         if method == 1u8 {
-            // PET2SRCM_Particle
+            // PET2SRCM_Particle (ShooterGame.exe 0x14300a10a..0x14300a84f)
             let se_i = f.ribbon.source_emitter
             if se_i < 0i32 || se_i.to_u64() >= siblings.len() { return (false, pos, rot, up, tan, str_val) }
             let src_f = siblings[se_i.to_u64()]
-            if !src_f.runs || src_f.active == 0u64 {
-                f.ribbon.source_indices[trail_idx] = -1i32
+            if !src_f.runs {
                 return (false, pos, rot, up, tan, str_val)
             }
             let cur_si = f.ribbon.source_indices[trail_idx]
-            let found_p = RIBBON_NONE
-            if cur_si != -1i32 {
-                // Find active particle whose raw index == cur_si
-                for ai in 0u64..src_f.active {
-                    if src_f.order[ai].to_i32() == cur_si {
-                        found_p = src_f.nth(ai)
-                        break
-                    }
-                }
-                if found_p == RIBBON_NONE {
-                    f.ribbon.source_indices[trail_idx] = -1i32
-                    cur_si = -1i32
-                }
+            // GetParticleDirect (0x142f9e940): checks only index < MaxActiveParticles (src_f.room), not ActiveParticles!
+            if cur_si != -1i32 && (cur_si < 0i32 || cur_si.to_u64() >= src_f.room) {
+                f.ribbon.source_indices[trail_idx] = -1i32
+                cur_si = -1i32
             }
             if cur_si == -1i32 {
                 let sel = sm.num[3u64].to_u8()
                 let picked = -1i32
                 if sel == 0u8 {
                     let c = s.seed_c
-                    let idx = (src_f.active.to_f32() * particle_roll_c(mut c) * 0.00003051851f32).to_u64()
+                    picked = (src_f.active.to_f32() * (particle_roll_c(mut c) * 0.00003051851f32)).to_i32()
                     s.seed_c = c
-                    if idx < src_f.active { picked = src_f.order[idx].to_i32() }
-                } else {
+                } else if sel == 1u8 {
                     f.ribbon.last_selected += 1i32
                     let start = f.ribbon.last_selected
                     if start >= src_f.active.to_i32() { start = 0i32 }
                     let try_i = start
-                    let wrapped = false
-                    while !wrapped {
-                        let cand = src_f.order[try_i.to_u64()].to_i32()
-                        let used = false
-                        for ti in 0u64..f.ribbon.max_trails.to_u64() {
-                            if ti != trail_idx && f.ribbon.source_indices[ti] == cand { used = true; break }
+                    let done = false
+                    while !done {
+                        if try_i >= src_f.room.to_i32() {
+                            done = true
+                        } else {
+                            let cand = src_f.order[try_i.to_u64()].to_i32()
+                            let used = false
+                            for ti in 0u64..f.ribbon.max_trails.to_u64() {
+                                if ti != trail_idx && f.ribbon.source_indices[ti] == cand { used = true; break }
+                            }
+                            if !used {
+                                picked = cand
+                                done = true
+                            } else {
+                                try_i += 1i32
+                                if try_i >= src_f.active.to_i32() { try_i = 0i32 }
+                            }
                         }
-                        if !used {
-                            picked = cand
-                            f.ribbon.last_selected = try_i
-                            break
-                        }
-                        try_i += 1i32
-                        if try_i >= src_f.active.to_i32() { try_i = 0i32 }
-                        if try_i == start { wrapped = true }
+                        if try_i == start { done = true }
+                    }
+                    if picked != -1i32 {
+                        f.ribbon.last_selected = try_i
                     }
                 }
-                if picked == -1i32 { return (false, pos, rot, up, tan, str_val) }
                 f.ribbon.source_indices[trail_idx] = picked
-                for ai in 0u64..src_f.active {
-                    if src_f.order[ai].to_i32() == picked {
-                        found_p = src_f.nth(ai)
-                        break
-                    }
-                }
+                cur_si = picked
             }
-            if found_p == RIBBON_NONE { return (false, pos, rot, up, tan, str_val) }
-            pos = src_f.vec(found_p + PARTICLE_PLACE)
-            let src_req = e.emitters[src_f.emitter].lods[src_f.level].required
-            if src_req.local { pos = s.stand.frame_sized().place(pos) }
-            f.ribbon.source_times[trail_idx] = src_f.data[found_p + PARTICLE_AGE]
-            str_val = s.one(sm.val[0u64], f.time)
+            if cur_si != -1i32 && cur_si >= 0i32 && cur_si.to_u64() < src_f.room {
+                let found_p = cur_si.to_u64() * src_f.stride
+                let loc = src_f.vec(found_p + PARTICLE_PLACE)
+                let old_loc = src_f.vec(found_p + PARTICLE_OLD)
+                let src_req = e.emitters[src_f.emitter].lods[src_f.level].required
+                pos = if src_req.local { s.stand.at.plus(loc) } else { loc }
+                tan = loc.minus(old_loc)
+                f.ribbon.source_times[trail_idx] = src_f.data[found_p + PARTICLE_AGE]
+            } else {
+                pos = s.stand.at
+                tan = s.velocity
+                f.ribbon.source_times[trail_idx] = 0.0f32
+            }
+            str_val = tan.x * tan.x + tan.y * tan.y + tan.z * tan.z
+            up = stand_up(s.stand)
+            rot = ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }
             return (true, pos, rot, up, tan, str_val)
         }
     }
-    // Default: emitter/component itself (always world space for source tracking, 0x14300ac20)
+    // Default: emitter/component itself (always world space for source tracking, 0x14300a850..0x14300ac8f)
+    // ShooterGame.exe 0x14300ab1f..0x14300ab2e: OutRotation = Component->GetComponentRotation().Quaternion()
     pos = s.stand.at
-    rot = s.stand.turn
+    let deg = s.stand.turn.degrees()
+    rot = ParticleTurn.of_degrees(deg.x, deg.y, deg.z)
     up = stand_up(s.stand)
     f.ribbon.source_times[trail_idx] = f.age
     (true, pos, rot, up, tan, str_val)
@@ -287,12 +289,10 @@ priv fn ParticleFlow.ribbon_update_source(mut f: ParticleFlow, e: ParticleEffect
         if ok {
             if first || (prev_si == -1i32 && is_particle_src) {
                 f.ribbon.last_pos[ti] = pos
-                f.ribbon.last_rot[ti] = rot
                 f.ribbon.last_tan[ti] = PARTICLE_ZERO
                 f.ribbon.last_tan_str[ti] = str_val
                 f.ribbon.last_up[ti] = up
                 f.ribbon.last_spawn_time[ti] = f.ribbon.running_time
-                f.ribbon.last_source_times[ti] = f.ribbon.source_times[ti]
             }
             f.ribbon.cur_pos[ti] = pos
             f.ribbon.cur_rot[ti] = rot
@@ -304,6 +304,9 @@ priv fn ParticleFlow.ribbon_update_source(mut f: ParticleFlow, e: ParticleEffect
             } else {
                 let d = pos.minus(f.ribbon.last_pos[ti])
                 f.ribbon.cur_tan[ti] = d.times(1.0f32 / dt_src)
+            }
+            if first {
+                f.ribbon.last_rot[ti] = rot
             }
         }
     }
@@ -662,6 +665,10 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
                 let hp = head.to_u64() * f.stride
                 trail_set_flags(mut f, hp, trail_with_type(trail_flags(f, hp), TRAIL_TYPE_DEADTRAIL))
             }
+            f.ribbon.last_pos[tiu] = f.ribbon.cur_pos[tiu]
+            f.ribbon.last_rot[tiu] = f.ribbon.cur_rot[tiu]
+            f.ribbon.last_tan[tiu] = f.ribbon.cur_tan[tiu]
+            f.ribbon.last_up[tiu] = f.ribbon.cur_up[tiu]
             f.ribbon.last_source_times[tiu] = f.ribbon.source_times[tiu]
             f.ribbon.source_indices[tiu] = -1i32
             continue
@@ -721,14 +728,14 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
                                         let h11 = a3 - a2
                                         f.set(wp + PARTICLE_OLD, f.vec(wp + PARTICLE_PLACE))
                                         f.set(wp + PARTICLE_PLACE, particle_vec(
-                                            h01 * p1.x + t1.x * h11 + h00 * p0.x + h10 * t0.x,
-                                            h01 * p1.y + t1.y * h11 + h00 * p0.y + h10 * t0.y,
-                                            h01 * p1.z + t1.z * h11 + h00 * p0.z + h10 * t0.z
+                                            h01 * p1.x + (t1.x * h11 + (h00 * p0.x + h10 * t0.x)),
+                                            h01 * p1.y + (t1.y * h11 + (h00 * p0.y + h10 * t0.y)),
+                                            h01 * p1.z + (t1.z * h11 + (h00 * p0.z + h10 * t0.z))
                                         ))
                                         f.set(wp + f.type_data_at + 10u64, particle_vec(
-                                            inv_tess * (a * (p1.x * 6.0f32 + ((p0.x * (-6.0f32) - t0.x * 4.0f32) - t1.x * 2.0f32)) + a2 * ((t1.x * 3.0f32 + t0.x * 3.0f32 + p0.x * 6.0f32) - p1.x * 6.0f32) + t0.x),
-                                            inv_tess * (a * (p1.y * 6.0f32 + ((p0.y * (-6.0f32) - t0.y * 4.0f32) - t1.y * 2.0f32)) + a2 * ((t1.y * 3.0f32 + t0.y * 3.0f32 + p0.y * 6.0f32) - p1.y * 6.0f32) + t0.y),
-                                            inv_tess * (a * (((p0.z * (-6.0f32) - t0.z * 4.0f32) - t1.z * 2.0f32) + p1.z * 6.0f32) + a2 * ((t1.z * 3.0f32 + p0.z * 6.0f32 + t0.z * 3.0f32) - p1.z * 6.0f32) + t0.z)
+                                            inv_tess * ((a * (p1.x * 6.0f32 + ((p0.x * (-6.0f32) - t0.x * 4.0f32) - t1.x * 2.0f32)) + a2 * ((t1.x * 3.0f32 + (t0.x * 3.0f32 + p0.x * 6.0f32)) - p1.x * 6.0f32)) + t0.x),
+                                            inv_tess * ((a * (p1.y * 6.0f32 + ((p0.y * (-6.0f32) - t0.y * 4.0f32) - t1.y * 2.0f32)) + a2 * ((t1.y * 3.0f32 + (t0.y * 3.0f32 + p0.y * 6.0f32)) - p1.y * 6.0f32)) + t0.y),
+                                            inv_tess * ((a * (((p0.z * (-6.0f32) - t0.z * 4.0f32) - t1.z * 2.0f32) + p1.z * 6.0f32) + a2 * ((t1.z * 3.0f32 + (p0.z * 6.0f32 + t0.z * 3.0f32)) - p1.z * 6.0f32)) + t0.z)
                                         ))
                                         if step_i < tess {
                                             let next_w = trail_prev(trail_flags(f, wp))
@@ -745,11 +752,14 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
                 }
             }
             let dt_seg = f.ribbon.running_time - f.ribbon.last_spawn_time[tiu]
+            let dt_step = inv_cnt * dt
             let m0 = lst_t.times(dt_seg)
             let m1 = cur_t.times(dt_seg)
+            let raw_frac = inv_cnt
             for k in 0i32..count {
-                let frac = (k + 1i32).to_f32() * inv_cnt
-                let time_off = dt - (k.to_f32() * inv_cnt) * dt
+                let frac = std.f32.max(0.0f32, std.f32.min(raw_frac, 1.0f32))
+                raw_frac += inv_cnt
+                let time_off = dt - k.to_f32() * dt_step
                 let a2 = frac * frac
                 let a3 = a2 * frac
                 let h00 = (a3 * 2.0f32 - a2 * 3.0f32) + 1.0f32
@@ -782,6 +792,15 @@ priv fn ParticleFlow.ribbon_spawn(mut f: ParticleFlow, e: ParticleEffect, mut s:
             f.ribbon.last_tan[tiu] = f.ribbon.cur_tan[tiu]
             f.ribbon.last_tan_str[tiu] = f.ribbon.cur_tan_str[tiu]
             f.ribbon.last_source_times[tiu] = f.ribbon.source_times[tiu]
+            // ShooterGame.exe 0x143008a38..0x143008b07: after spawning for a particle source whose RelativeTime > 1.0,
+            // mark the trail head as DEADTRAIL and release the source index.
+            if f.ribbon.source_mod != RIBBON_NONE && e.modules[high.modules[f.ribbon.source_mod]].num[0u64].to_u8() == 1u8 && f.ribbon.source_times[tiu] > 1.0f32 {
+                if head != -1i32 {
+                    let hp = head.to_u64() * f.stride
+                    trail_set_flags(mut f, hp, trail_with_type(trail_flags(f, hp), TRAIL_TYPE_DEADTRAIL))
+                }
+                f.ribbon.source_indices[tiu] = -1i32
+            }
         }
     }
     if !allow_normal { return }

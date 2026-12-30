@@ -643,7 +643,10 @@ priv fn ParticleFlow.beam_td_update(mut f: ParticleFlow, e: ParticleEffect, lod:
                 let rem_den = if steps == eff { total_len - covered } else { step_sz }
                 f.data[base + 21u64] = (cur_len - covered) / rem_den
                 if bm.noise_scale_at > 0u64 {
-                    f.data[base + bm.noise_scale_at] = if freq_dist > 0.0f32 { s.one(nm.val[4u64], eff.to_f32() / num_noise.to_f32()) } else { 1.0f32 }
+                    // ShooterGame.exe 0x142f7b296..0x142f7b332: unlocked FrequencyDistance > 0 evaluates NoiseScale
+                    // then falls into the else-tail that unconditionally overwrites *NoiseScale with 1.0f.
+                    if freq_dist > 0.0f32 { let _ = s.one(nm.val[4u64], eff.to_f32() / num_noise.to_f32()) }
+                    f.data[base + bm.noise_scale_at] = 1.0f32
                 }
             }
         } else {
