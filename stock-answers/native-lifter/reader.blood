@@ -407,6 +407,40 @@ fn is_scaled_cat(arena: ExprArena, n: u32) -> bool {
     false
 }
 
+fn SymReader.register_ptr_class(mut r: SymReader, mut pl: Places, addr: u32, cls: str, allow_narrow: bool, depth: u32) {
+    if depth >= 4u32 || cls.is_empty() || cls == "void" || !r.has_places { return }
+    if r.split_ite_addr(addr) is .Some(sp) {
+        let (_, ta, fa, t_null, f_null) = sp
+        if ta != addr && fa != addr {
+            if !t_null { r.register_ptr_class(mut pl, ta, cls.clone(), allow_narrow, depth + 1u32) }
+            if !f_null { r.register_ptr_class(mut pl, fa, cls, allow_narrow, depth + 1u32) }
+            return
+        }
+    }
+    if r.resolve_ptr(addr) is .Some(tp) {
+        let (tsym, toff) = tp
+        if toff == 0i64 {
+            let prev = r.base_kinds.lookup(tsym) ?? ""
+            let do_set = if prev.is_empty() {
+                true
+            } else if !allow_narrow {
+                false
+            } else if prev == "UObject" && (cls.starts_with("U") || cls.starts_with("A")) {
+                true
+            } else if (prev.starts_with("A") && cls.starts_with("A")) || (prev.starts_with("U") && cls.starts_with("U")) {
+                let psz = pl.size_of(prev) catch { _ => 0u32 }
+                let csz = pl.size_of(cls.clone()) catch { _ => 0u32 }
+                psz > 0u32 && csz > psz
+            } else {
+                false
+            }
+            if do_set {
+                r.base_kinds.insert(tsym, cls.clone())
+            }
+        }
+    }
+}
+
 fn SymReader.is_ref_written(mut r: SymReader, addr: u32, s: SymState, depth: u32) -> bool {
     if depth >= 6u32 { return false }
     if r.split_ite_addr(addr) is .Some(sp) {
@@ -816,21 +850,18 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             return r.arena.elem(nbytes * 8u32, arr_sym, idx, 0xFFFFFFFFu32, false)
         }
     }
-    // If linear cancellation simplified `Sub(Ite, b) + b + off` down to a single `Ite` term,
-    // re-enter `fetch_mem` so `split_ite_addr` splits both arms cleanly.
+    // If linear cancellation simplified `Sub(a, b) + b + off` down to a single simpler term,
+    // re-enter `fetch_mem` so `split_ite_addr` / `resolve_ptr` handles it cleanly.
     if holder_count == 0u32 && rest_terms.len() == 1u64 && rest_ks[0u64] == 1i64 && r.ite_depth < 16u32 {
         let rt0 = rest_terms[0u64]
-        let is_ite_or_cat = match r.arena.nodes[rt0.to_u64()].op { .Ite { .. } | .Cat { .. } => true, _ => false }
-        if is_ite_or_cat {
-            let simplified = if lin.offset == 0i64 { rt0 } else { r.arena.add(rt0, r.arena.const_i64(lin.offset, 64u32)) }
-            if simplified != addr {
-                r.ite_depth += 1u32
-                let res = r.fetch_mem(pe, syms, mut pl, simplified, nbytes, s) catch {
-                    e => { r.ite_depth -= 1u32; fail e }
-                }
-                r.ite_depth -= 1u32
-                return res
+        let simplified = if lin.offset == 0i64 { rt0 } else { r.arena.add(rt0, r.arena.const_i64(lin.offset, 64u32)) }
+        if simplified != addr {
+            r.ite_depth += 1u32
+            let res = r.fetch_mem(pe, syms, mut pl, simplified, nbytes, s) catch {
+                e => { r.ite_depth -= 1u32; fail e }
             }
+            r.ite_depth -= 1u32
+            return res
         }
     }
     // Constant PE `.rdata` table lookup: `base_const + idx * stride`
@@ -2493,6 +2524,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FMessageLog::~FMessageLog"
         || cname.starts_with("FMessageLog::")
         || cname == "USkeletalMeshComponent::InitAnim"
+        || cname == "USkeletalMeshComponent::SetAnimInstanceClass"
+        || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
+        || cname == "USceneComponent::AttachTo"
+        || cname == "AActor::RegisterActorTickFunctions"
+        || cname == "AActor::Stasis"
+        || cname == "APlayerController::GetPlayerViewPoint"
+        || cname == "APawn::GetActorEyesViewPoint"
+        || cname == "APrimalStructureItemContainer::DrawHUD"
         || cname == "UUI_Hub::GetOrCreateSubMenu"
         || cname == "UPrimalUI::HighlightedWidgetPressed"
         || cname == "FActorIteratorBase::FActorIteratorBase"
@@ -2565,6 +2604,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USceneComponent::SetPhysicsVolume"
         || cname == "FPostConstructInitializeProperties::~FPostConstructInitializeProperties"
         || cname == "FTimerUnifiedDelegate::operator=="
+        || cname == "FTimerUnifiedDelegate::IsBoundToObject"
+        || cname == "USceneComponent::PostInterpChange"
+        || cname == "APrimalStructure::TickPlacingStructure"
         || cname == "APlayerCameraManager::AssignViewTarget"
         || cname.ends_with("::RemoveDelegateInstance") {
         let args = Vec.new<u32>()
@@ -2573,6 +2615,26 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord.simple(">${cname}", args))
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname.starts_with("TSparseArray<") && cname.ends_with("::TIterator") {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let neg1 = r.arena.const_i64(-1i64, 32u32)
+        let _ = try {
+            let off = 0u64
+            while off < 40u64 {
+                let p = if off == 0u64 { rcx } else { r.arena.add(rcx, r.arena.const_u64(off, 64u32)) }
+                r.store_mem(mut pl, p, z64, mut s)?
+                off += 8u64
+            }
+            let idx_p = r.arena.add(rcx, r.arena.const_u64(16u64, 64u32))
+            r.store_mem(mut pl, idx_p, neg1, mut s)?
+        } catch { _ => {} }
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
     }
     if cname == "FRemoteConfigAsyncTaskManager::IsFinished" {
@@ -3151,28 +3213,7 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
         let slot_base: u64 = if c_sig.is_member {
             let this_v = s.get_reg(mut r.arena, REG_RCX)
             let c_owner = owner_class(cname.clone())
-            if !c_owner.is_empty() && r.has_places {
-                if r.resolve_ptr(this_v) is .Some(tp) {
-                    let (tsym, toff) = tp
-                    if toff == 0i64 {
-                        let prev = r.base_kinds.lookup(tsym) ?? ""
-                        let do_set = if prev.is_empty() {
-                            true
-                        } else if prev == "UObject" && (c_owner.starts_with("U") || c_owner.starts_with("A")) {
-                            true
-                        } else if (prev.starts_with("A") && c_owner.starts_with("A")) || (prev.starts_with("U") && c_owner.starts_with("U")) {
-                            let psz = pl.size_of(prev) catch { _ => 0u32 }
-                            let csz = pl.size_of(c_owner.clone()) catch { _ => 0u32 }
-                            psz > 0u32 && csz > psz
-                        } else {
-                            false
-                        }
-                        if do_set {
-                            r.base_kinds.insert(tsym, c_owner)
-                        }
-                    }
-                }
-            }
+            r.register_ptr_class(mut pl, this_v, c_owner, true, 0u32)
             c_args.push(this_v)
             c_kinds.push("thing")
             1u64
@@ -3194,14 +3235,7 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
                     c_args.push(r.arena.ext(rv, 0u32, 1u32))
                     c_kinds.push("bool")
                 } else if is_ptr {
-                    if !pcls.is_empty() && pcls != "void" && r.has_places {
-                        if r.resolve_ptr(rv) is .Some(pp) {
-                            let (psym, poff) = pp
-                            if poff == 0i64 && !r.base_kinds.contains(psym) {
-                                r.base_kinds.insert(psym, pcls.clone())
-                            }
-                        }
-                    }
+                    r.register_ptr_class(mut pl, rv, pcls.clone(), false, 0u32)
                     c_args.push(rv)
                     c_kinds.push("thing")
                 } else if pcls == "FName" {
@@ -3252,12 +3286,7 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     callee_out.set_reg(mut r.arena, REG_RSP, saved_rsp)
     if !ret_ptr_cls.is_empty() && r.has_places {
         let ret_v = callee_out.get_reg(mut r.arena, REG_RAX)
-        if r.resolve_ptr(ret_v) is .Some(rp) {
-            let (rsym, roff) = rp
-            if roff == 0i64 && !r.base_kinds.contains(rsym) {
-                r.base_kinds.insert(rsym, ret_ptr_cls)
-            }
-        }
+        r.register_ptr_class(mut pl, ret_v, ret_ptr_cls, true, 0u32)
     }
     s = callee_out
 }

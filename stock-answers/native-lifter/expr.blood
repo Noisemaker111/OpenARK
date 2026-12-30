@@ -2021,6 +2021,7 @@ fn ExprArena.compute_linear(mut ea: ExprArena, n: u32) -> LinearForm {
             if nw > 32u32 && parts.len() >= 2u64 && ea.is_const_val(parts[0u64], 0u64) {
                 let is_aligned_mask = match ea.nodes[parts[1u64].to_u64()].op {
                     .Ext { lo, .. } => lo > 0u32
+                    .Binary { op: BOP_OR, .. } | .Binary { op: BOP_AND, .. } => true
                     .Ite { t, f, .. } => {
                         let ta = match ea.nodes[t.to_u64()].op { .Ext { lo, .. } => lo > 0u32, _ => false }
                         let fa = match ea.nodes[f.to_u64()].op { .Ext { lo, .. } => lo > 0u32, _ => false }
