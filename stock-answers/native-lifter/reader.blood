@@ -2373,8 +2373,13 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UAnimInstance::UpdateAnimation"
         || cname == "USkeletalMeshComponent::TickAnimation"
         || cname == "USkeletalMeshComponent::TickPose"
+        || cname == "USkeletalMeshComponent::RecalcRequiredBones"
+        || cname == "FindObjectWithOuter"
         || cname == "FBoneContainer::Initialize"
         || cname == "USceneComponent::UpdateComponentToWorldWithParent"
+        || cname == "UBlackboardComponent::NotifyObservers"
+        || cname == "AController::UnPossess"
+        || cname == "FTViewTarget::CheckViewTarget"
         || cname == "AGameSession::UnregisterPlayer"
         || (cname.starts_with("TOctree<") && (cname.ends_with("::PushChild") || cname.ends_with("::AddElement") || cname.ends_with("::RemoveElement")))
         || cname == "UActorComponent::UnregisterComponent"
@@ -2485,6 +2490,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FText::~FText"
         || cname == "FKeyboardEvent::~FKeyboardEvent"
         || cname == "FSlateColor::operator="
+        || cname == "TArray<unsigned short,TSizedDefaultAllocator<32> >::~TArray<unsigned short,TSizedDefaultAllocator<32> >"
         || cname == "ULandscapeHeightfieldCollisionComponent::~ULandscapeHeightfieldCollisionComponent" {
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
@@ -2661,7 +2667,10 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let _ = try { r.store_mem(mut pl, dst, inst, mut s)? } catch { _ => {} }
         return true
     }
-    if (cname.starts_with("TSet<TPair<FString,") || cname.starts_with("TSet<TPair<void *,TSharedRef<IHttpRequest,")) && cname.ends_with("::FindId") {
+    if (cname.starts_with("TSet<TPair<FString,")
+        || cname.starts_with("TSet<TPair<void *,TSharedRef<IHttpRequest,")
+        || cname.starts_with("TSet<TPair<UObjectBase const *")) && cname.ends_with("::FindId")
+        || cname == "TConstSetBitIterator<FDefaultBitArrayAllocator>::FindFirstSetBit" {
         let neg1 = r.arena.const_i64(-1i64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, neg1)
         return true

@@ -922,6 +922,10 @@ pub fn ExprArena.ite(mut ea: ExprArena, c: u32, a_in: u32, b_in: u32) -> u32 {
         _ => {}
     }
     let aw = ea.width(a)
+    let bw = ea.width(b)
+    if bw != aw {
+        b = if bw > aw { ea.ext(b, 0u32, aw) } else { ea.zext(b, aw) }
+    }
     if ea.is_unk(c) || (ea.is_unk(a) && ea.is_unk(b)) {
         return ea.unk(aw)
     }
@@ -2196,6 +2200,10 @@ fn ExprArena.same_inner(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
         }
     }
     let aw = ea.width(a)
+    let bw = ea.width(b)
+    if bw != aw {
+        b = if bw > aw { ea.ext(b, 0u32, aw) } else { ea.zext(b, aw) }
+    }
     if ea.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_ADD, a: aa, b: ab } {
         if ea.is_const_any(ab) && ea.is_const_any(b) {
             let diff = ea.const_u64(ea.const_val(b).wrapping_sub(ea.const_val(ab)), aw)
