@@ -33,19 +33,23 @@ pub fn lift_natural_loop(
         fail .NotPlain { reason: "missing loop exits" }
     }
     let exit_items = exits.items_view()
-    if exit_items.len() != 1u64 {
-        fail .NotPlain { reason: "loop with multiple exits" }
+    if exit_items.is_empty() {
+        fail .NotPlain { reason: "loop with no exit" }
     }
-    let exit_addr = exit_items[0u64]
+    // Primary continuation target for multi-exit loops: post-dominator `meet[head]` if present, else first exit.
+    let primary_exit = match cfg.meet.lookup(head) ?? .None {
+        .Some(m) => m
+        .None => exit_items[0u64]
+    }
 
-    // Fast path: unroll small constant-trip-count loops directly (up to 64 iterations).
-    // This gives exact zero-overhead constant folding for fixed small loops (e.g., FVector/FMatrix/4-lane).
+    // Fast path: unroll small constant-trip-count loops directly (up to 64 iterations),
+    // handling single-exit AND multi-exit loops (early return / break).
     let cur_s = entry_state.clone()
     let iters = 0u32
     while iters < 64u32 {
         iters += 1u32
-        let (next_addr, after_s) = run_loop_iteration(mut r, pe, syms, cfg, body, head, exit_addr, move cur_s, depth + 1u32)?
-        if next_addr == exit_addr {
+        let (next_addr, after_s) = run_loop_iteration(mut r, pe, syms, cfg, body, exits, head, primary_exit, move cur_s, depth + 1u32)?
+        if exits.contains(next_addr) || next_addr == primary_exit || !body.contains(next_addr) {
             let info = LoopInfo {
                 loop_id: r.next_loop_id
                 head: head
@@ -53,12 +57,9 @@ pub fn lift_natural_loop(
                 first: Map.new<u32, u32>()
                 next: Map.new<u32, u32>()
                 exit_conds: Vec.new<u32>()
-                exit_addr: exit_addr
+                exit_addr: next_addr
             }
             return (info, after_s)
-        }
-        if next_addr != head {
-            fail .NotPlain { reason: "loop jumped outside body" }
         }
         cur_s = after_s
     }
@@ -96,21 +97,22 @@ pub fn lift_natural_loop(
         first: first
         next: next_map
         exit_conds: Vec.new<u32>()
-        exit_addr: exit_addr
+        exit_addr: primary_exit
     }
     r.loops.push(info.clone())
     (info, sym_state)
 }
 
-/// Runs one iteration starting at `head` until control either returns to `head` or leaves to `exit_addr`.
+/// Runs one iteration starting at `head` until control returns to `head` or leaves the loop body.
 fn run_loop_iteration(
     mut r: SymReader,
     pe: PeImage,
     syms: SymbolTable,
     cfg: FunctionCfg,
     body: Set<u64>,
+    exits: Set<u64>,
     head: u64,
-    exit_addr: u64,
+    primary_exit: u64,
     move s: SymState,
     depth: u32
 ) -> (u64, SymState) fails { LiftError } {
@@ -119,13 +121,10 @@ fn run_loop_iteration(
     let steps = 0u32
     while steps < 256u32 {
         steps += 1u32
-        if !first_block && (at == head || at == exit_addr) {
+        if !first_block && (at == head || exits.contains(at) || !body.contains(at)) {
             return (at, s)
         }
         first_block = false
-        if !body.contains(at) {
-            return (at, s)
-        }
         let .Some(blk) = cfg.blocks.lookup(at) else {
             fail .NotPlain { reason: "missing loop block" }
         }
@@ -134,7 +133,7 @@ fn run_loop_iteration(
         while i < n {
             let ins = blk.insns[i].clone()
             let mnem = ins.mnem.clone()
-            if mnem == "ret" { return (exit_addr, s) }
+            if mnem == "ret" { return (primary_exit, s) }
             if mnem == "int3" { fail .NotPlain { reason: "hit int3 in loop" } }
             if mnem == "call" {
                 r.handle_call(pe, syms, ins, mut s, depth)?
@@ -143,8 +142,13 @@ fn run_loop_iteration(
             }
             if mnem == "jmp" {
                 if ins.op0.kind == OP_IMM {
-                    at = ins.op0.imm.to_u64()
-                    break
+                    let target = ins.op0.imm.to_u64()
+                    if cfg.blocks.contains(target) {
+                        at = target
+                        break
+                    }
+                    r.handle_call(pe, syms, ins, mut s, depth)?
+                    return (primary_exit, s)
                 }
                 fail .NotPlain { reason: "indirect jump in loop" }
             }
@@ -164,8 +168,8 @@ fn run_loop_iteration(
                     at = fall
                     break
                 }
-                // Symbolic branch inside loop: if one arm exits, return exit_addr to trigger symbolic loop summary
-                if taken == exit_addr || fall == exit_addr {
+                // Symbolic branch where one arm exits the loop -> return head to trigger symbolic loop summary
+                if !body.contains(taken) || !body.contains(fall) {
                     return (head, s)
                 }
                 let join_at = cfg.meet.lookup(at) ?? .None
@@ -179,7 +183,7 @@ fn run_loop_iteration(
                 s = join_states(mut r.arena, cond, out_t, out_f)
                 match join_at {
                     .Some(ja) => { at = ja; break }
-                    .None => return (exit_addr, s)
+                    .None => return (primary_exit, s)
                 }
             }
             r.step(pe, ins, mut s)?
@@ -189,7 +193,7 @@ fn run_loop_iteration(
             if blk.succs.len() == 1u64 {
                 at = blk.succs[0u64]
             } else {
-                return (exit_addr, s)
+                return (primary_exit, s)
             }
         }
     }

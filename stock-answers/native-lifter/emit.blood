@@ -213,6 +213,33 @@ pub fn emit_typed_fn(
     out.to_str() catch { _ => "" }
 }
 
+/// Emits the `Frame` binding lines for a lifted function (used in `<family>_tied.blood`).
+pub fn emit_frame_binding(name: str, this_kind: str, is_void: bool, ret_kind: str) -> Vec<str> {
+    let lines = Vec.new<str>()
+    let fn_name = snake(name)
+    let bclass = if !this_kind.is_empty() { camel(this_kind) } else { "" }
+    if !bclass.is_empty() {
+        lines.push("let this = ${bclass} {}")
+    } else {
+        lines.push("let this = f.read_u64(\"this\")")
+    }
+    lines.push("let arg1 = f.read_u64(\"arg1\")")
+    lines.push("let arg2 = f.read_u64(\"arg2\")")
+    lines.push("let arg3 = f.read_u64(\"arg3\")")
+    if is_void {
+        lines.push("${fn_name}(this, arg1, arg2, arg3)")
+    } else if ret_kind == "f32" {
+        lines.push("f.write_f32(${fn_name}(this, arg1, arg2, arg3))")
+    } else if ret_kind == "f64" {
+        lines.push("f.write_f64(${fn_name}(this, arg1, arg2, arg3))")
+    } else if ret_kind == "bool" {
+        lines.push("f.write_bool(${fn_name}(this, arg1, arg2, arg3))")
+    } else {
+        lines.push("f.write_u64(${fn_name}(this, arg1, arg2, arg3))")
+    }
+    lines
+}
+
 /// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),
 /// hoisting shared subexpressions with `let vN = ...` bindings.
 pub fn emit_lifted_fn(arena: ExprArena, lifted: LiftedFunction, ret_kind: str) -> str fails { EmitError } {

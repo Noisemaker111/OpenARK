@@ -182,10 +182,10 @@ pub fn main() -> u8 {
                         ok_cnt += 1u64
                         if use_cache { fc.put(name, code.view_of(), fn_src.clone()) }
                         mp.functions.push(EmittedFunction {
-                            name: name
+                            name: name.clone()
                             family: family
-                            text: fn_src
-                            binding: Vec.new<str>()
+                            text: fn_src.clone()
+                            binding: emit_frame_binding(name, owner, fn_src.contains(") {\n"), "u64")
                             row_types: Map.new<str, str>()
                         })
                     }

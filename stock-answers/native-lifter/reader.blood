@@ -16,6 +16,8 @@ pub struct SymReader {
     pub next_loop_id: u32
     pub loops: Vec<LoopInfo>
     pub call_depth: u32
+    pub this_class: str
+    pub gmalloc_rva: u64
     pub insns_executed: u64
     pub max_insns: u64
 }
@@ -28,6 +30,8 @@ pub fn SymReader.new() -> SymReader {
         next_loop_id: 0u32
         loops: Vec.new<LoopInfo>()
         call_depth: 0u32
+        this_class: ""
+        gmalloc_rva: 0u64
         insns_executed: 0u64
         max_insns: 50000u64
     }
@@ -94,17 +98,21 @@ pub fn SymReader.put_op(mut r: SymReader, insn: X86Insn, op: X86Op, mut s: SymSt
     fail .NotPlain { reason: "cannot write to immediate operand" }
 }
 
-/// Resolves a symbolic pointer address into `(base_sym, byte_offset)`, supporting both direct `Ptr`
-/// and pointer-chasing through loaded `Leaf` / `Cat(8x Leaf)` / `Add(base, const)` expressions.
+/// Resolves a symbolic pointer address into `(base_sym, byte_offset)`, supporting direct `Ptr`,
+/// pointer arguments (`arg1..arg3`), loop-carried `Var` pointers, and pointer-chasing through loaded `Leaf` / `Cat` / `Add(base, const)`.
 fn SymReader.resolve_ptr(mut r: SymReader, addr: u32) -> Option<(u32, i64)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Ptr { base_sym, off } => .Some((base_sym, off))
+        .Named { sym, .. } => .Some((sym, 0i64))
+        .Var { loop_id, slot } => {
+            let vsym = r.arena.intern_sym("lvar_${loop_id}_${slot}")
+            .Some((vsym, 0i64))
+        }
         .Leaf { obj, leaf_id, .. } => {
             let deref_sym = r.arena.intern_sym("*${obj}_${leaf_id}")
             .Some((deref_sym, 0i64))
         }
         .Cat { parts } => {
-            // 8-byte pointer loaded as 8 consecutive 1-byte leaves from same object
             if !parts.is_empty() {
                 if r.arena.nodes[parts[0u64].to_u64()].op.clone() is .Leaf { obj, leaf_id, .. } {
                     let deref_sym = r.arena.intern_sym("*${obj}_${leaf_id}")
@@ -140,6 +148,9 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, addr: u32, nbytes: u32
             }
             if pe.image_size > 0u64 && lo >= pe.image_base && lo < pe.image_base + pe.image_size {
                 let rva = lo - pe.image_base
+                if r.gmalloc_rva > 0u64 && rva == r.gmalloc_rva && nbytes == 8u32 {
+                    return r.arena.registered(REG_GMALLOC, "GMalloc")
+                }
                 if pe.read_rva(rva, nbytes.to_u64()) is .Some(raw) {
                     let c_lo = 0u64
                     let c_hi = 0u64
@@ -598,6 +609,114 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, insn: X86Insn, mut s: SymSt
         r.put_op(insn, op0, mut s, r.arena.const_u128(0u64, 0u64, 128u32))?
         return
     }
+    if eff_name == "andps" || eff_name == "andpd" || eff_name == "pand"
+        || eff_name == "orps" || eff_name == "orpd" || eff_name == "por"
+        || eff_name == "xorps" || eff_name == "xorpd" || eff_name == "pxor"
+        || eff_name == "andnps" || eff_name == "andnpd" || eff_name == "pandn" {
+        let a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let b = r.eval_op(pe, insn, op1, s, 128u32)?
+        let lw: u32 = if eff_name.ends_with("pd") { 64u32 } else { 32u32 }
+        let lanes = 128u32 / lw
+        let top = 1u64 << (lw - 1u32).to_u64()
+        let out = Vec.with_capacity<u32>(lanes.to_u64())
+        let li = 0u32
+        while li < lanes {
+            let x = r.arena.ext(a, li * lw, lw)
+            let y = r.arena.ext(b, li * lw, lw)
+            let is_andn = eff_name.contains("andn")
+            if !is_andn && (eff_name.starts_with("and") || eff_name == "pand") && r.arena.is_const_val(y, top - 1u64) && !r.arena.is_const_any(x) && !r.arena.is_unk(x) {
+                out.push(r.arena.f_unary(UOP_FABS, x))
+            } else if (eff_name.starts_with("xor") || eff_name == "pxor") && r.arena.is_const_val(y, top) && !r.arena.is_const_any(x) && !r.arena.is_unk(x) {
+                out.push(r.arena.f_unary(UOP_FNEG, x))
+            } else if is_andn {
+                let m1 = r.arena.const_i64(-1i64, lw)
+                let nx = r.arena.bitwise(BOP_XOR, x, m1)
+                out.push(r.arena.bitwise(BOP_AND, nx, y))
+            } else {
+                let bop = if eff_name.contains("and") { BOP_AND } else if eff_name.contains("xor") { BOP_XOR } else { BOP_OR }
+                out.push(r.arena.bitwise(bop, x, y))
+            }
+            li += 1u32
+        }
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
+        return
+    }
+    if eff_name == "unpcklps" || eff_name == "unpckhps" {
+        let a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let b = r.eval_op(pe, insn, op1, s, 128u32)?
+        let base_l: u32 = if eff_name == "unpcklps" { 0u32 } else { 2u32 }
+        let out = Vec.with_capacity<u32>(4u64)
+        out.push(r.arena.ext(a, base_l * 32u32, 32u32))
+        out.push(r.arena.ext(b, base_l * 32u32, 32u32))
+        out.push(r.arena.ext(a, (base_l + 1u32) * 32u32, 32u32))
+        out.push(r.arena.ext(b, (base_l + 1u32) * 32u32, 32u32))
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
+        return
+    }
+    if eff_name == "movhlps" || eff_name == "movlhps" || eff_name == "unpcklpd" || eff_name == "unpckhpd" {
+        let a = r.eval_op(pe, insn, op0, s, 128u32)?
+        let b = r.eval_op(pe, insn, op1, s, 128u32)?
+        let res = if eff_name == "movhlps" {
+            r.arena.cat2(r.arena.ext(b, 64u32, 64u32), r.arena.ext(a, 64u32, 64u32))
+        } else if eff_name == "unpckhpd" {
+            r.arena.cat2(r.arena.ext(a, 64u32, 64u32), r.arena.ext(b, 64u32, 64u32))
+        } else {
+            r.arena.cat2(r.arena.ext(a, 0u32, 64u32), r.arena.ext(b, 0u32, 64u32))
+        }
+        r.put_op(insn, op0, mut s, res)?
+        return
+    }
+    if eff_name == "shufps" || eff_name == "pshufd" {
+        let a = if eff_name == "shufps" { r.eval_op(pe, insn, op0, s, 128u32)? } else { r.eval_op(pe, insn, op1, s, 128u32)? }
+        let b = r.eval_op(pe, insn, op1, s, 128u32)?
+        let k = op2.imm.to_u64()
+        let out = Vec.with_capacity<u32>(4u64)
+        let i = 0u32
+        while i < 4u32 {
+            let src = if i < 2u32 { a } else { b }
+            let sel = ((k >> (2u32 * i).to_u64()) & 3u64).to_u32()
+            out.push(r.arena.ext(src, sel * 32u32, 32u32))
+            i += 1u32
+        }
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
+        return
+    }
+    if eff_name == "cvtpd2ps" || eff_name == "cvtps2pd" || eff_name == "cvtdq2ps" || eff_name == "cvttps2dq" {
+        let v = r.eval_op(pe, insn, op1, s, 128u32)?
+        let out = Vec.with_capacity<u32>(4u64)
+        if eff_name == "cvtpd2ps" {
+            let i = 0u32
+            while i < 2u32 {
+                let x = r.arena.ext(v, i * 64u32, 64u32)
+                out.push(if r.arena.is_unk(x) { r.arena.unk(32u32) } else { r.arena.raw_node(32u32, ExprOp.Unary { op: UOP_RESIZE, a: x }) })
+                i += 1u32
+            }
+            out.push(r.arena.const_u64(0u64, 64u32))
+        } else if eff_name == "cvtps2pd" {
+            let i = 0u32
+            while i < 2u32 {
+                let x = r.arena.ext(v, i * 32u32, 32u32)
+                out.push(if r.arena.is_unk(x) { r.arena.unk(64u32) } else { r.arena.raw_node(64u32, ExprOp.Unary { op: UOP_RESIZE, a: x }) })
+                i += 1u32
+            }
+        } else if eff_name == "cvtdq2ps" {
+            let i = 0u32
+            while i < 4u32 {
+                let x = r.arena.ext(v, i * 32u32, 32u32)
+                out.push(if r.arena.is_unk(x) { r.arena.unk(32u32) } else { r.arena.raw_node(32u32, ExprOp.Unary { op: UOP_FROM_INT, a: x }) })
+                i += 1u32
+            }
+        } else {
+            let i = 0u32
+            while i < 4u32 {
+                let x = r.arena.ext(v, i * 32u32, 32u32)
+                out.push(if r.arena.is_unk(x) { r.arena.unk(32u32) } else { r.arena.raw_node(32u32, ExprOp.Unary { op: UOP_TO_INT, a: x }) })
+                i += 1u32
+            }
+        }
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
+        return
+    }
     if eff_name == "ucomiss" || eff_name == "comiss" || eff_name == "ucomisd" || eff_name == "comisd" {
         let w: u32 = if eff_name.ends_with("ss") { 32u32 } else { 64u32 }
         let a = r.eval_op(pe, insn, op0, s, w)?
@@ -606,38 +725,72 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, insn: X86Insn, mut s: SymSt
         return
     }
     if eff_name == "addss" || eff_name == "subss" || eff_name == "mulss" || eff_name == "divss"
-        || eff_name == "addsd" || eff_name == "subsd" || eff_name == "mulsd" || eff_name == "divsd" {
-        let w: u32 = if eff_name.ends_with("ss") { 32u32 } else { 64u32 }
+        || eff_name == "addsd" || eff_name == "subsd" || eff_name == "mulsd" || eff_name == "divsd"
+        || eff_name == "addps" || eff_name == "subps" || eff_name == "mulps" || eff_name == "divps"
+        || eff_name == "addpd" || eff_name == "subpd" || eff_name == "mulpd" || eff_name == "divpd" {
+        let is_packed = eff_name.ends_with("ps") || eff_name.ends_with("pd")
+        let lw: u32 = if eff_name.ends_with("ss") || eff_name.ends_with("ps") { 32u32 } else { 64u32 }
+        let lanes: u32 = if is_packed { 128u32 / lw } else { 1u32 }
         let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
-        let a = r.arena.ext(full_a, 0u32, w)
-        let b = r.eval_op(pe, insn, op1, s, w)?
+        let full_b = r.eval_op(pe, insn, op1, s, if is_packed { 128u32 } else { lw })?
         let bop = if eff_name.starts_with("add") { BOP_FADD }
             else if eff_name.starts_with("sub") { BOP_FSUB }
             else if eff_name.starts_with("mul") { BOP_FMUL }
             else { BOP_FDIV }
-        let res = r.arena.f_binary(bop, a, b)
-        let hi = r.arena.ext(full_a, w, 128u32 - w)
-        r.put_op(insn, op0, mut s, r.arena.cat2(res, hi))?
+        let out = Vec.with_capacity<u32>(5u64)
+        let li = 0u32
+        while li < lanes {
+            let a = r.arena.ext(full_a, li * lw, lw)
+            let b = r.arena.ext(full_b, li * lw, lw)
+            out.push(r.arena.f_binary(bop, a, b))
+            li += 1u32
+        }
+        if lanes * lw < 128u32 {
+            out.push(r.arena.ext(full_a, lanes * lw, 128u32 - lanes * lw))
+        }
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
         return
     }
-    if eff_name == "minss" || eff_name == "maxss" || eff_name == "minsd" || eff_name == "maxsd" {
-        let w: u32 = if eff_name.ends_with("ss") { 32u32 } else { 64u32 }
+    if eff_name == "minss" || eff_name == "maxss" || eff_name == "minsd" || eff_name == "maxsd"
+        || eff_name == "minps" || eff_name == "maxps" || eff_name == "minpd" || eff_name == "maxpd" {
+        let is_packed = eff_name.ends_with("ps") || eff_name.ends_with("pd")
+        let lw: u32 = if eff_name.ends_with("ss") || eff_name.ends_with("ps") { 32u32 } else { 64u32 }
+        let lanes: u32 = if is_packed { 128u32 / lw } else { 1u32 }
         let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
-        let a = r.arena.ext(full_a, 0u32, w)
-        let b = r.eval_op(pe, insn, op1, s, w)?
-        let cmp = if eff_name.starts_with("min") { r.arena.fcmp(BOP_FLT, a, b) } else { r.arena.fcmp(BOP_FLT, b, a) }
-        let res = r.arena.ite(cmp, a, b)
-        let hi = r.arena.ext(full_a, w, 128u32 - w)
-        r.put_op(insn, op0, mut s, r.arena.cat2(res, hi))?
+        let full_b = r.eval_op(pe, insn, op1, s, if is_packed { 128u32 } else { lw })?
+        let is_min = eff_name.starts_with("min")
+        let out = Vec.with_capacity<u32>(5u64)
+        let li = 0u32
+        while li < lanes {
+            let a = r.arena.ext(full_a, li * lw, lw)
+            let b = r.arena.ext(full_b, li * lw, lw)
+            let cmp = if is_min { r.arena.fcmp(BOP_FLT, a, b) } else { r.arena.fcmp(BOP_FLT, b, a) }
+            out.push(r.arena.ite(cmp, a, b))
+            li += 1u32
+        }
+        if lanes * lw < 128u32 {
+            out.push(r.arena.ext(full_a, lanes * lw, 128u32 - lanes * lw))
+        }
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
         return
     }
-    if eff_name == "sqrtss" || eff_name == "sqrtsd" {
-        let w: u32 = if eff_name == "sqrtss" { 32u32 } else { 64u32 }
+    if eff_name == "sqrtss" || eff_name == "sqrtsd" || eff_name == "sqrtps" || eff_name == "sqrtpd" {
+        let is_packed = eff_name.ends_with("ps") || eff_name.ends_with("pd")
+        let lw: u32 = if eff_name.ends_with("ss") || eff_name.ends_with("ps") { 32u32 } else { 64u32 }
+        let lanes: u32 = if is_packed { 128u32 / lw } else { 1u32 }
         let full_a = r.eval_op(pe, insn, op0, s, 128u32)?
-        let b = r.eval_op(pe, insn, op1, s, w)?
-        let res = r.arena.f_unary(UOP_FSQRT, b)
-        let hi = r.arena.ext(full_a, w, 128u32 - w)
-        r.put_op(insn, op0, mut s, r.arena.cat2(res, hi))?
+        let full_b = r.eval_op(pe, insn, op1, s, if is_packed { 128u32 } else { lw })?
+        let out = Vec.with_capacity<u32>(5u64)
+        let li = 0u32
+        while li < lanes {
+            let b = r.arena.ext(full_b, li * lw, lw)
+            out.push(r.arena.f_unary(UOP_FSQRT, b))
+            li += 1u32
+        }
+        if lanes * lw < 128u32 {
+            out.push(r.arena.ext(full_a, lanes * lw, 128u32 - lanes * lw))
+        }
+        r.put_op(insn, op0, mut s, r.arena.cat(out))?
         return
     }
     if eff_name == "cvtsi2ss" || eff_name == "cvtsi2sd" {
@@ -756,16 +909,72 @@ pub fn SymReader.handle_allocator(mut r: SymReader, op: str, full_name: str, mut
     fail .NotPlain { reason: "unknown allocator op ${op}" }
 }
 
-/// Handles a direct `call` instruction: UE4/CRT math & allocator intrinsics, or recursive intra-binary inlining.
+/// Handles a direct or indirect `call` instruction:
+/// - `FMalloc` virtual calls (`GMalloc->Malloc/Realloc/Free/QuantizeSize`)
+/// - Class primary vtable slot dispatch (`[vtable + slot]` resolved directly from PE `.rdata`)
+/// - UE4/CRT math & allocator intrinsics
+/// - Recursive intra-binary inlining (depth <= 6)
 pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, insn: X86Insn, mut s: SymState, depth: u32) -> () fails { LiftError } {
     if insn.op0.kind != OP_IMM {
+        // Indirect call: check FMalloc virtual call or primary vtable dispatch on `this_class`!
+        let slot: i64 = if insn.op0.kind == OP_MEM && insn.op0.index == REG_NONE { insn.op0.disp } else { -1i64 }
+        // Case A: FMalloc virtual call (rcx == GMalloc)
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        if r.arena.nodes[rcx.to_u64()].op is .Registered { kind: REG_GMALLOC, .. } {
+            if slot == 0x10i64 {
+                // QuantizeSize(this, size, align) -> size (rdx)
+                let rdx = s.get_reg(mut r.arena, REG_RDX)
+                s.set_reg(mut r.arena, REG_RAX, rdx)
+                return
+            }
+            if slot == 0x18i64 || slot == 0x20i64 || slot == 0x28i64 {
+                // Shift virtual args down (rdx->rcx, r8->rdx) for handle_allocator
+                let a1 = s.get_reg(mut r.arena, REG_RDX)
+                let a2 = s.get_reg(mut r.arena, REG_R8)
+                s.set_reg(mut r.arena, REG_RCX, a1)
+                s.set_reg(mut r.arena, REG_RDX, a2)
+                if slot == 0x18i64 { r.handle_allocator("Malloc", "FMalloc::Malloc", mut s)?; return }
+                if slot == 0x20i64 { r.handle_allocator("Realloc", "FMalloc::Realloc", mut s)?; return }
+                r.handle_allocator("Free", "FMalloc::Free", mut s)?
+                return
+            }
+        }
+        // Case B: Primary vtable call on `this` (`arg0`) when `this_class` has a known primary vtable
+        if slot >= 0i64 && !r.this_class.is_empty() && pe.image_size > 0u64 {
+            let is_this = match r.arena.nodes[rcx.to_u64()].op.clone() {
+                .Ptr { base_sym, off: 0i64 } => r.arena.sym_str(base_sym) == "arg0"
+                _ => false
+            }
+            if is_this {
+                if syms.vtable_of(r.this_class.clone()) is .Some(vt_rva) {
+                    if pe.read_rva(vt_rva + slot.to_u64(), 8u64) is .Some(raw_ptr) {
+                        let target_va = raw_ptr[0u64].to_u64()
+                            | (raw_ptr[1u64].to_u64() << 8u64)
+                            | (raw_ptr[2u64].to_u64() << 16u64)
+                            | (raw_ptr[3u64].to_u64() << 24u64)
+                            | (raw_ptr[4u64].to_u64() << 32u64)
+                            | (raw_ptr[5u64].to_u64() << 40u64)
+                            | (raw_ptr[6u64].to_u64() << 48u64)
+                            | (raw_ptr[7u64].to_u64() << 56u64)
+                        if target_va >= pe.image_base && target_va < pe.image_base + pe.image_size {
+                            r.call_rva(pe, syms, target_va - pe.image_base, mut s, depth)?
+                            return
+                        }
+                    }
+                }
+            }
+        }
         fail .NotPlain { reason: "indirect call" }
     }
     let target_va = insn.op0.imm.to_u64()
     if pe.image_size == 0u64 || target_va < pe.image_base || target_va >= pe.image_base + pe.image_size {
         fail .NotPlain { reason: "calls external target" }
     }
-    let rva = target_va - pe.image_base
+    r.call_rva(pe, syms, target_va - pe.image_base, mut s, depth)?
+}
+
+fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, rva: u64, mut s: SymState, depth: u32) -> () fails { LiftError } {
+    let target_va = pe.image_base + rva
     let .Some(entry) = syms.lookup_rva(rva) else {
         fail .NotPlain { reason: "calls unnamed target ${format_hex_u64(rva)}" }
     }
@@ -966,6 +1175,8 @@ pub fn SymReader.lift_function(mut r: SymReader, pe: PeImage, name: str, code: [
 }
 
 pub fn SymReader.lift_function_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, name: str, code: [u8], start: u64) -> LiftedFunction fails { LiftError } {
+    r.this_class = owner_class(name.clone())
+    r.gmalloc_rva = syms.gmalloc_rva
     let cfg = build_cfg(code, start) catch {
         CfgError.DecodeFailed { addr } => fail .NotPlain { reason: "decode failed at ${format_hex_u64(addr)}" }
         CfgError.RunsOffEnd { addr } => fail .NotPlain { reason: "runs off end at ${format_hex_u64(addr)}" }
