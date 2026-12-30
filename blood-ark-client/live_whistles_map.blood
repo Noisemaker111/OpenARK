@@ -127,7 +127,7 @@ pub fn handle_live_whistles_and_map(
     mut umg_hud: UmgHudUi,
     mut prev_wm_mask: u32,
     mut inv_ui_dirty: bool,
-) needs { std.sys.Net, std.sys.Stdio } {
+) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
     let wm_bits = pst.key_mask & (WIN_KEY_T | WIN_KEY_J | WIN_KEY_U | WIN_KEY_SEMI | WIN_KEY_MINUS | WIN_KEY_M)
     let newly = wm_bits & (prev_wm_mask ^ 0xFFFF_FFFFu32)
     prev_wm_mask = wm_bits
@@ -147,6 +147,7 @@ pub fn handle_live_whistles_and_map(
             if picked is .Some(sl) {
                 whistle_rpc = whistle_radial_rpc(sl)
                 umg_hud.hud_state.radial.end_whistle()
+                let _ = ArkWin32Host.set_cursor_mode(0i32)
                 inv_ui_dirty = true
             }
         }

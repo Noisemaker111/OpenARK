@@ -816,3 +816,16 @@ pub fn movement_is_within_edge_tolerance(
     let pt = blood_ark_functions.FVector { x: test_x_uu, y: test_y_uu, z: 0.0f32 }
     cmc.is_within_edge_tolerance(cap, pt, capsule_radius_uu)
 }
+
+/// Packs UE 4.5 `ServerMove` compressed input flags (jump bit 0, crouch bit 1, prone bit 5)
+/// using the lifted `ShooterGame.exe` `FSavedMove_Character::GetCompressedFlags` function.
+/// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
+@budget(max_heap_allocs: 0)
+pub fn movement_compressed_flags(pressed_jump: bool, wants_crouch: bool, wants_prone: bool) -> u8 {
+    let sm = blood_ark_functions.FSavedMove_Character {
+        b_pressed_jump: pressed_jump,
+        b_wants_to_crouch: wants_crouch,
+        b_wants_to_prone: wants_prone,
+    }
+    sm.get_compressed_flags()
+}

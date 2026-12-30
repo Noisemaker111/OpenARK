@@ -280,3 +280,11 @@ test "airborne survivor steers gradually via lifted BoostAirControl instead of i
     assert s.vz > 0.05f32
     assert s.vz < s.walk_speed * 0.5f32
 }
+
+test "movement_compressed_flags matches lifted FSavedMove_Character::GetCompressedFlags" {
+    assert movement_compressed_flags(false, false, false) == 0u8
+    assert movement_compressed_flags(true, false, false) == 1u8
+    assert movement_compressed_flags(false, true, false) == 2u8
+    assert movement_compressed_flags(false, false, true) == 32u8
+    assert movement_compressed_flags(true, false, true) == 33u8
+}
