@@ -653,7 +653,8 @@ pub fn MountedFlyerController.step(
     let next_x = f.x + f.vx * dt
     let next_z = f.z + f.vz * dt
     if !f.airborne {
-        let (rx, rz) = resolve_horizontal_colliders(next_x, f.y, next_z, 0.85f32, 2.2f32, 0.75f32, colliders)
+        let (_, mrad, mht) = collision_shape_capsule(0.85f32, 0.85f32, 2.2f32)
+        let (rx, rz) = resolve_horizontal_colliders(next_x, f.y, next_z, mrad, mht, 0.75f32, colliders)
         f.x = rx
         f.z = rz
     } else {

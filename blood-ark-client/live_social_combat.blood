@@ -167,6 +167,8 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
         sl.off_right = 180.0f32; sl.off_bottom = 26.0f32
         sl.z_order = 26i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = 18i32
+        let (dr, dg, db, da) = umg_slate_color_specified(1.0f32, 0.28f32, 0.20f32, 1.0f32)
+        let (sha, shx, shy) = hud_canvas_text_shadow(0.0f32, 0.0f32, 0.0f32, 0.92f32, 1.0f32, 1.0f32)
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudDamageFlash", scope_path: "hud/damage_flash",
             class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
@@ -174,14 +176,14 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
             render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
             brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
             brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
-            color_and_opacity: UmgColor.rgba(1.0f32, 0.28f32, 0.20f32, 1.0f32), has_color_and_opacity: true,
+            color_and_opacity: UmgColor.rgba(dr, dg, db, da), has_color_and_opacity: true,
             child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
             pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
             is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
             is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
             text: "! TAKING DAMAGE !", hint_text: "", font: move fnt,
             justify: .Center, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32,
-            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.92f32),
+            shadow_off_x: shx, shadow_off_y: shy, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, sha),
             has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
             width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
             max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
