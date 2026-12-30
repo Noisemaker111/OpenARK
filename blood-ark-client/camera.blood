@@ -1850,6 +1850,27 @@ pub fn raw_index_buffer_view_count(byte_count: i32, is_32bit: bool) -> (i32, boo
     (v.num_indices, v.b32_bit)
 }
 
+/// Queries static mesh component lightmass, material count, shadow, and socket flags via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UStaticMeshComponent::GetDiffuseBoost
+@budget(max_heap_allocs: 0)
+pub fn static_mesh_component_info(diffuse_boost: f32, emissive_boost: f32, shadow_indirect: bool, mat_count: i32, sock_count: i32) -> (f32, f32, bool, i32, bool) {
+    let smc = blood_ark_functions.UStaticMeshComponent {
+        static_mesh: 1u64,
+        lightmass_settings_diffuse_boost: diffuse_boost,
+        lightmass_settings_emissive_boost: emissive_boost,
+        lightmass_settings_b_shadow_indirect_only: shadow_indirect,
+    }
+    let sm = blood_ark_functions.UStaticMesh { materials_count: mat_count, sockets_count: sock_count }
+    (smc.get_diffuse_boost(0i32), smc.get_emissive_boost(0i32), smc.get_shadow_indirect_only(), smc.get_num_materials(sm), smc.has_any_sockets(sm))
+}
+
+/// Checks text render scene proxy occlusion flag via lifted `ShooterGame.exe` `FTextRenderSceneProxy::CanBeOccluded`.
+/// @derived ShooterGame.exe FTextRenderSceneProxy::CanBeOccluded
+@budget(max_heap_allocs: 0)
+pub fn text_render_proxy_can_be_occluded(disable_depth_test: bool) -> bool {
+    blood_ark_functions.FTextRenderSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

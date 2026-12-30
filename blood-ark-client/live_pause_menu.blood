@@ -596,3 +596,27 @@ pub fn umg_widget_refs(btn: u64, preview: u64, opts: i32, active_item: u64, anch
 pub fn umg_controller_analog(val: f32) -> f32 {
     blood_ark_functions.FControllerEvent { analog_value: val }.get_analog_value()
 }
+
+/// Multiplies a linear color by parent tint and opacity via lifted `ShooterGame.exe` `UCustomCanvasWidget::TintColor`.
+/// @derived ShooterGame.exe UCustomCanvasWidget::TintColor
+@budget(max_heap_allocs: 0)
+pub fn umg_custom_canvas_tint_color(pr: f32, pg: f32, pb: f32, pa: f32, r: f32, g: f32, b: f32, a: f32, mul: f32) -> (f32, f32, f32, f32) {
+    let w = blood_ark_functions.UCustomCanvasWidget {
+        current_parent_tint_color_and_opacity_r: pr,
+        current_parent_tint_color_and_opacity_g: pg,
+        current_parent_tint_color_and_opacity_b: pb,
+        current_parent_tint_color_and_opacity_a: pa,
+    }
+    let c = w.tint_color(blood_ark_functions.FLinearColor { r, g, b, a }, mul)
+    (c.r, c.g, c.b, c.a)
+}
+
+/// Updates text block shadow color and offset via lifted `ShooterGame.exe` `FTextBlockStyle`.
+/// @derived ShooterGame.exe FTextBlockStyle::SetShadowOffset
+@budget(max_heap_allocs: 0)
+pub fn umg_text_style_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) -> (f32, f32, f32) {
+    let st = blood_ark_functions.FTextBlockStyle {}
+    let _ = st.set_shadow_color_and_opacity(blood_ark_functions.FLinearColor { r, g, b, a })
+    let _ = st.set_shadow_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
+    (st.shadow_color_and_opacity_a, st.shadow_offset_x, st.shadow_offset_y)
+}

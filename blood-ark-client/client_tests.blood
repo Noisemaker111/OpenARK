@@ -327,4 +327,11 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     let (wb, wp, wo, wa, wan) = umg_widget_refs(1u64, 2u64, 5i32, 3u64, 4u64)
     assert(wb == 1u64 && wp == 2u64 && wo == 5i32 && wa == 3u64 && wan == 4u64)
     assert(std.f32.abs(umg_controller_analog(0.625f32) - 0.625f32) < 1.0e-4f32)
+    let (db, eb, si, sm_mats, sm_sock) = static_mesh_component_info(1.25f32, 2.5f32, true, 3i32, 2i32)
+    assert(std.f32.abs(db - 1.25f32) < 1.0e-4f32 && std.f32.abs(eb - 2.5f32) < 1.0e-4f32 && si && sm_mats == 3i32 && sm_sock)
+    assert(text_render_proxy_can_be_occluded(false) && !text_render_proxy_can_be_occluded(true))
+    let (tr, tg, tb, ta) = umg_custom_canvas_tint_color(0.5f32, 1.0f32, 0.5f32, 0.8f32, 1.0f32, 0.5f32, 0.4f32, 0.5f32, 0.5f32)
+    assert(std.f32.abs(tr - 0.5f32) < 1.0e-4f32 && std.f32.abs(tg - 0.5f32) < 1.0e-4f32 && std.f32.abs(tb - 0.2f32) < 1.0e-4f32 && std.f32.abs(ta - 0.2f32) < 1.0e-4f32)
+    let (tsa, tsx, tsy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.75f32, 2.0f32, 3.0f32)
+    assert(std.f32.abs(tsa - 0.75f32) < 1.0e-4f32 && std.f32.abs(tsx - 2.0f32) < 1.0e-4f32 && std.f32.abs(tsy - 3.0f32) < 1.0e-4f32)
 }

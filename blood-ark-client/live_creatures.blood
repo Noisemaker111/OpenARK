@@ -778,6 +778,12 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     let (mb, cc, tgt, poi, mis) = world_actor_handles(1u64, 2u64, 3u64, 5u64)
     assert mb == 1u64 && cc == 2u64 && tgt == 3u64 && poi > 0u64 && mis == 5u64
     assert std.f32.abs(elevator_current_lifted_weight(350.0f32) - 350.0f32) < 1.0e-3f32
+    let (mx, my, mz) = skel_mesh_scale_multiplier(1u64, 1.2f32, 1.5f32, 0.8f32)
+    assert std.f32.abs(mx - 1.2f32) < 1.0e-4f32 && std.f32.abs(my - 1.5f32) < 1.0e-4f32 && std.f32.abs(mz - 0.8f32) < 1.0e-4f32
+    let (dx, dy, dz) = skel_mesh_scale_multiplier(0u64, 2.0f32, 2.0f32, 2.0f32)
+    assert std.f32.abs(dx - 1.0f32) < 1.0e-4f32 && std.f32.abs(dy - 1.0f32) < 1.0e-4f32 && std.f32.abs(dz - 1.0f32) < 1.0e-4f32
+    let (ai, ign, nm, pa, hs) = skel_mesh_metadata(7u64, 3i32, 9u64, 2i32)
+    assert ai == 7u64 && ign && nm == 3i32 && pa == 9u64 && hs
 }
 
 /// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
@@ -904,4 +910,26 @@ pub fn world_actor_handles(mv_base: u64, ctrl: u64, target: u64, mission: u64) -
 @budget(max_heap_allocs: 0)
 pub fn elevator_current_lifted_weight(weight: f32) -> f32 {
     blood_ark_functions.APrimalStructureElevatorPlatform { current_lifted_weight: weight }.get_current_lifted_weight()
+}
+
+/// Reads skeletal mesh scale multiplier via lifted `ShooterGame.exe` `USkeletalMeshComponent::GetMeshScaleMultiplier`.
+/// @derived ShooterGame.exe USkeletalMeshComponent::GetMeshScaleMultiplier
+@budget(max_heap_allocs: 0)
+pub fn skel_mesh_scale_multiplier(mesh_ptr: u64, sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
+    let comp = blood_ark_functions.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
+    let mesh = blood_ark_functions.USkeletalMesh { scale_multiplier_x: sx, scale_multiplier_y: sy, scale_multiplier_z: sz }
+    let v = comp.get_mesh_scale_multiplier(mesh)
+    (v.x, v.y, v.z)
+}
+
+/// Queries skeletal/skinned mesh metadata via lifted `ShooterGame.exe` `USkeletalMeshComponent` / `USkinnedMeshComponent`.
+/// @derived ShooterGame.exe USkeletalMeshComponent::GetAnimInstance
+@budget(max_heap_allocs: 0)
+pub fn skel_mesh_metadata(anim_inst: u64, num_mats: i32, phys_asset: u64, num_sockets: i32) -> (u64, bool, i32, u64, bool) {
+    let skel = blood_ark_functions.USkeletalMeshComponent { anim_script_instance: anim_inst }
+    skel.ignore_staggered_updates_on_next_tick()
+    let skin = blood_ark_functions.USkinnedMeshComponent { skeletal_mesh: 1u64 }
+    skin.set_physics_asset(phys_asset, false)
+    let sm = blood_ark_functions.USkeletalMesh { materials_count: num_mats, ref_skeleton_ref_bone_info_count: num_sockets }
+    (skel.get_anim_instance(), skel.ignore_staggered_updates_this_tick, skin.get_num_materials(sm), skin.get_physics_asset(sm), skin.has_any_sockets(sm))
 }
