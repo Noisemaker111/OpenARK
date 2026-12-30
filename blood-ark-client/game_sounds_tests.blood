@@ -54,3 +54,21 @@ test "a weapon's sounds are those its class or a parent of it names" {
         assert(g.missing.is_empty())
     }
 }
+
+test "FootstepSfxState fires crouch/walk/sprint cadence and heavy landing impact gains" {
+    let fs = FootstepSfxState.new()
+    // Idle produces no footsteps
+    let (t0, g0) = fs.step(0.5f32, 0.0f32, true, false, false, false, 0.0f32)
+    assert(!t0 && g0 == 0.0f32 && fs.steps_fired == 0u64)
+    // Walking at 4.8 m/s triggers a 0.55 gain step once distance >= 1.75 m
+    let (t1, g1) = fs.step(0.4f32, 4.8f32, true, false, false, false, 0.0f32)
+    assert(t1 && std.f32.abs(g1 - 0.55f32) < 1.0e-4f32 && fs.steps_fired == 1u64)
+    // Airborne produces no footsteps, landing at -7.0 m/s triggers scaled impact
+    let (t_air, _) = fs.step(0.2f32, 4.8f32, false, false, false, false, -7.0f32)
+    assert(!t_air)
+    let (t_land, g_land) = fs.step(0.016f32, 0.0f32, true, false, false, false, -7.0f32)
+    assert(t_land && std.f32.abs(g_land - 0.84f32) < 1.0e-3f32 && fs.steps_fired == 2u64)
+    // Swimming stays silent
+    let (t_swim, _) = fs.step(1.0f32, 5.0f32, false, true, false, false, 0.0f32)
+    assert(!t_swim)
+}

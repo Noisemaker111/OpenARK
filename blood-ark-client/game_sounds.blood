@@ -147,3 +147,57 @@ fn GameSounds.weapon_sound(mut g: GameSounds, bank: Option<MultiToolViewmodelBan
     let class_path = find_weapon_catalog_entry(b.active_weapon_name).desc.bp_rel.replace(".uasset", "")
     g.play_at(g.of_class("/Game/$class_path", name), g.ears.at)
 }
+
+/// Live survivor footstep cadence and landing-impact gain tracker (zero heap allocations).
+@derive(Copy, Eq, Show)
+pub struct FootstepSfxState {
+    pub stride_dist_m: f32 = 0.0f32
+    pub was_grounded: bool = true
+    pub last_gain: f32 = 0.0f32
+    pub steps_fired: u64 = 0u64
+}
+
+pub fn FootstepSfxState.new() -> FootstepSfxState {
+    FootstepSfxState {}
+}
+
+/// Advances footstep stride / landing impact detection for one frame.
+/// Returns `(triggered, gain_0_to_1)` for the caller's audio emitter.
+@budget(max_heap_allocs: 0)
+pub fn FootstepSfxState.step(
+    mut f: FootstepSfxState,
+    dt: f32,
+    horiz_speed_m: f32,
+    grounded: bool,
+    swimming: bool,
+    crouching: bool,
+    sprinting: bool,
+    prev_vy: f32,
+) -> (bool, f32) {
+    if dt <= 0.0f32 || swimming {
+        f.was_grounded = grounded
+        return (false, 0.0f32)
+    }
+    if !f.was_grounded && grounded && prev_vy < -3.0f32 {
+        f.was_grounded = true
+        f.stride_dist_m = 0.0f32
+        let gain = std.f32.clamp(-prev_vy * 0.12f32, 0.0f32, 1.0f32)
+        f.last_gain = gain
+        f.steps_fired += 1u64
+        return (true, gain)
+    }
+    f.was_grounded = grounded
+    if !grounded || horiz_speed_m <= 0.35f32 {
+        return (false, 0.0f32)
+    }
+    let stride_len = if crouching { 1.35f32 } else if sprinting { 2.15f32 } else { 1.75f32 }
+    f.stride_dist_m += horiz_speed_m * dt
+    if f.stride_dist_m >= stride_len {
+        f.stride_dist_m -= stride_len
+        let gain = if crouching { 0.28f32 } else if sprinting { 0.85f32 } else { 0.55f32 }
+        f.last_gain = gain
+        f.steps_fired += 1u64
+        return (true, gain)
+    }
+    (false, 0.0f32)
+}
