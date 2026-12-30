@@ -175,9 +175,13 @@ def run_generated_package(out_dir: Path, attempts: list[tuple[str, str]]) -> lis
     if not attempts:
         return []
     fn_dir = ROOT / "blood-ark-server" / "functions"
+    frame_dir = (ROOT / "blood-ark-frame").resolve()
     shutil.copy2(fn_dir / "frame.blood", out_dir / "frame.blood")
     shutil.copy2(fn_dir / "numbers.blood", out_dir / "numbers.blood")
-    (out_dir / "package.blood").write_text('Package { name: "blood_ark_server_functions" }\n', encoding="utf-8")
+    (out_dir / "package.blood").write_text(
+        f'Package {{\n    name: "blood_ark_server_functions"\n    deps: [\n        Dep {{ name: "blood_ark_frame", source: .Path {{ path: "{frame_dir}" }} }}\n    ]\n}}\n',
+        encoding="utf-8",
+    )
     in_path = out_dir / "_attempts.tsv"
     in_path.write_text("".join(f"{name}\t{frame}\n" for name, frame in attempts), encoding="utf-8")
     runner = out_dir / "_runner.blood"

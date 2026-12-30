@@ -1,0 +1,649 @@
+/// The general comparer's frame, shared by OpenARK's lifted client and server function packages:
+/// the frame's values by name, and the frame again with what a function has changed.
+/// How a frame is written: `docs/client-answers.md`.
+namespace blood_ark_frame
+
+/// A piece of the frame's text: a value under its name, or what stands between two of them.
+pub struct Piece {
+    pub path: str
+    pub text: str
+}
+
+/// One argument or one field of the frame.
+pub struct Part {
+    pub label: str
+    pub pieces: Vec<Piece>
+    pub was: str
+}
+
+pub fn Part.written(p: Part) -> str {
+    let out = p.label.clone()
+    for i in 0..p.pieces.len() { out.push(p.pieces[i].text) }
+    out
+}
+
+/// A place inside something the function was handed: 1 is `this`, 2 the result, 3 the program's own things, 5 a class, from 16 the arguments.
+pub fn ark_place(who: u64, off: i64) -> u64 { (who << 32u64).wrapping_add(off.to_u64()) }
+
+/// The places from here on are inside the things the frame names, in the order they were met.
+pub const FIRST_THING: u64 = 256u64
+
+pub fn hex(bits: u64, count: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..count {
+        let d = (bits >> (4u64 * (count - 1u64 - i))) & 15u64
+        out.push(digits[d..d + 1u64])
+    }
+    out
+}
+
+pub fn from_hex(text: str) -> u64 {
+    let out = 0u64
+    for i in 1..text.len() {
+        let c = text.byte(i)
+        out = (out << 4u64) | (if c >= 'a' { c - 'a' + 10u8 } else { c - '0' }).to_u64()
+    }
+    out
+}
+
+pub fn format_f32(v: f32) -> str { "f${hex(std.f32.to_bits(v).to_u64(), 8u64)}" }
+pub fn format_f64(v: f64) -> str { "d${hex(std.f64.to_bits(v), 16u64)}" }
+
+pub fn format_weak_ptr(kind: str, oi: i32, sn: i32) -> str {
+    if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
+}
+
+pub fn format_name_text(formatted_name: str) -> str {
+    if formatted_name.len() >= 2u64 { "s${formatted_name[1u64..formatted_name.len() - 1u64]};" } else { "s;" }
+}
+
+pub fn known(mut list: Vec<str>, text: str) -> u64 {
+    for i in 0..list.len() { if list[i] == text { return i } }
+    list.push(text.clone())
+    list.len() - 1u64
+}
+
+pub fn format_thing(things: [str], v: u64, symbols: [str], classes: [str]) -> str {
+    if v == 0u64 { return "@;" }
+    let who = (v + 0x80000000u64) >> 32u64
+    let off = v.to_i64() - (who << 32u64).to_i64()
+    if who >= FIRST_THING {
+        if who - FIRST_THING >= things.len() { return "@nobody's;" }
+        let thing = things[who - FIRST_THING].clone()
+        return if off == 0i64 { move thing } else { "${thing[0u64..thing.len() - 1u64]}+$off;" }
+    }
+    // An address of nothing here is a wrong answer of that function, never the end of all the others.
+    let listed = if who == 3u64 { symbols.len() } else if who == 5u64 { classes.len() } else { 0u64 }
+    if who == 0u64 || who > 6u64 && who < 16u64 || (who == 3u64 || who == 5u64) && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
+    if who == 3u64 { return "@symbol ${symbols[off.to_u64()]};" }
+    if who == 4u64 { return "@stack${65536i64 - off};" }
+    if who == 5u64 { return "@class ${classes[off.to_u64()]};" }
+    if who == 6u64 { return "@heap;" }
+    let name = if who == 1u64 { "this" } else if who == 2u64 { "result" } else { "arg${who - 16u64}" }
+    if off == 0i64 { "@$name;" } else { "@$name+$off;" }
+}
+
+pub fn is_class_a(class_label: str, kind: str, parents: Map<str, str>, parent_of: (str) -> str) -> bool {
+    if !class_label.starts_with("@class ") { return false }
+    let of = class_label[7u64..class_label.len() - 1u64].clone()
+    if parents.lookup(of) is .Some(base) { of = base.clone() }
+    while !of.is_empty() {
+        if of == kind { return true }
+        of = parent_of(of)
+    }
+    false
+}
+
+pub fn format_name(names: [str], v: u64, own_names: [str]) -> str {
+    let number = v >> 32u64
+    let at = v & 0xffffffffu64
+    let own = v & 0x80000000u64 != 0u64
+    let there = if own { v & 0x7fffffffu64 < own_names.len() } else { at <= names.len() }
+    // One nobody handed the function is a wrong answer of that function, never the end of all the others.
+    if !there { return "nnobody's $at;" }
+    let label = if at == 0u64 { "None" } else if own { own_names[v & 0x7fffffffu64].clone() } else { names[at - 1u64].clone() }
+    if number == 0u64 { "n$label;" } else { "n${label}_${number - 1u64};" }
+}
+
+pub fn lookup_held(thing_label: str, texts: Map<str, str>, fallback: str) -> str {
+    if thing_label.starts_with("@what ") && thing_label.ends_with(" holds;") {
+        let key = thing_label[6u64..thing_label.len() - 7u64].clone()
+        return texts.lookup(key) ?? fallback.clone()
+    }
+    fallback.clone()
+}
+
+/// How many things a list or a text holds. What they are the frame shows, where they lie it does not.
+pub fn record_held(mut values: Map<str, str>, path: str, n: u64) {
+    values.insert("$path#num", "$n")
+    if n > 0u64 { values.insert("$path#data", "@what $path holds;") }
+}
+
+/// Reads one value at `at` into pieces and gives the place behind it.
+pub fn read_value(
+    mut values: Map<str, str>,
+    mut texts: Map<str, str>,
+    mut odd: bool,
+    text: str,
+    at: u64,
+    path: str,
+    mut pieces: Vec<Piece>,
+    container_sugar: bool,
+) -> u64 {
+    read_member(mut values, mut texts, mut odd, text, at, path, mut pieces, container_sugar, false)
+}
+
+priv fn read_member(
+    mut values: Map<str, str>,
+    mut texts: Map<str, str>,
+    mut odd: bool,
+    text: str,
+    at: u64,
+    path: str,
+    mut pieces: Vec<Piece>,
+    container_sugar: bool,
+    trans: bool,
+) -> u64 {
+    let i = at
+    if i >= text.len() {
+        odd = true
+        return i
+    }
+    let c = text.byte(i)
+    if c == '(' {
+        // `(Kind Name=value,Name=value)`: the kind's own name may hold commas and spaces.
+        let first = text.find_from("=", i) catch { NotFound => { odd = true; return text.len() } }
+        let begin = first
+        while begin > i && text.byte(begin - 1u64) != ' ' { begin -= 1u64 }
+        pieces.push(Piece { path: "", text: text[i..begin].clone() })
+        i = begin
+        while i < text.len() && text.byte(i) != ')' {
+            let eq = text.find_from("=", i) catch { NotFound => { odd = true; return text.len() } }
+            let name = text[i..eq].clone()
+            pieces.push(Piece { path: "", text: "$name=" })
+            let member = if container_sugar && !trans && text[at..begin] == "(Container " {
+                match name {
+                    "Data" => path.clone()
+                    "Capacity" => "$path#max"
+                    "Storage" => "$path#data"
+                    _ => "$path.$name"
+                }
+            } else { "$path.$name" }
+            let items = container_sugar && text[at..begin] == "(TransArray " && name == "Items"
+            i = read_member(mut values, mut texts, mut odd, text, eq + 1u64, member, mut pieces, container_sugar, items)
+            if i < text.len() && text.byte(i) == ',' {
+                pieces.push(Piece { path: "", text: "," })
+                i += 1u64
+            }
+        }
+        pieces.push(Piece { path: "", text: ")" })
+        return i + 1u64
+    }
+    if c == '[' {
+        pieces.push(Piece { path: "$path[", text: "[" })
+        i += 1u64
+        let n = 0u64
+        while i < text.len() && text.byte(i) != ']' {
+            if n > 0u64 { pieces.push(Piece { path: "$path.$n,", text: "," }) }
+            i = read_value(mut values, mut texts, mut odd, text, i, "$path.$n", mut pieces, container_sugar)
+            n += 1u64
+            if i < text.len() && text.byte(i) == ',' { i += 1u64 }
+        }
+        pieces.push(Piece { path: "$path]", text: "]" })
+        texts.insert(path.clone(), text[at..i + 1u64].clone())
+        record_held(mut values, path, n)
+        return i + 1u64
+    }
+    let end = i
+    if c == '@' || c == 'n' || c == 's' {
+        end = text.find_from(";", i) catch { NotFound => { odd = true; return text.len() } }
+        end += 1u64
+    } else {
+        while end < text.len() && text.byte(end) != ',' && text.byte(end) != ')' && text.byte(end) != ']' { end += 1u64 }
+    }
+    let value = text[i..end].clone()
+    // A text counts the nothing it ends in. A character the frame spells `%2c` is one.
+    if c == 's' {
+        texts.insert(path.clone(), value.clone())
+        if end - i > 2u64 { record_held(mut values, path, end - i - 1u64 - 2u64 * (value.split("%").len() - 1u64)) }
+    }
+    pieces.push(Piece { path: path.clone(), text: value.clone() })
+    values.insert(path.clone(), move value)
+    end
+}
+
+priv fn has_str(items: [str], target: str) -> bool {
+    for i in 0..items.len() { if items[i] == target { return true } }
+    false
+}
+
+/// The value under the first of several names, looked for through a pointer to `this` where there is one.
+pub fn find_value(values: Map<str, str>, named: [str], paths: [str]) -> Option<str> {
+    for i in 0..paths.len() {
+        if values.lookup(paths[i]) is .Some(v) { return .Some(v) }
+        let p = paths[i].clone()
+        // `arg0*.X` is X of what the first argument points at. `this.Y.X` may be X of what `this.Y` points at.
+        let dot = p.len()
+        while dot > 0u64 {
+            dot -= 1u64
+            if p.byte(dot) != '.' { continue }
+            let holder = p[0u64..dot].clone().replace("*", "")
+            let held = values.lookup(holder) ?? continue
+            // A class the frame gives by name has that name, without the letter of its kind.
+            if held.starts_with("@class ") && p[dot..p.len()] == ".Name" { return .Some("n${held[8u64..held.len()]}") }
+            if held == "@this;" { return values.lookup("this${p[dot..p.len()]}") }
+            if held.len() > 2u64 && has_str(named, held[1u64..held.len() - 1u64].clone()) {
+                let target = ["this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}"]
+                return find_value(values, named, target)
+            }
+        }
+        if p.contains("*") {
+            if values.lookup(p.replace("*", "")) is .Some(v) { return .Some(v) }
+        }
+    }
+    .None
+}
+
+pub fn parse_number(values: Map<str, str>, named: [str], mut odd: bool, paths: [str]) -> u64 {
+    let text = find_value(values, named, paths) ?? return 0u64
+    if text.starts_with("-") {
+        return (std.num.parse_i64(text) catch { _ => { odd = true; 0i64 } }).to_u64()
+    }
+    std.num.parse_u64(text) catch { _ => { odd = true; 0u64 } }
+}
+
+/// Resolves pointer hops (`this.Outer.OwningWorld.X` -> `this.world.X`) to the key stored in the frame.
+pub fn resolve_hops(values: Map<str, str>, named: [str], p: str, depth: u64) -> Option<str> {
+    if values.contains(p) { return .Some(p.clone()) }
+    if depth == 0u64 { return .None }
+    let dot = p.len()
+    while dot > 0u64 {
+        dot -= 1u64
+        if p.byte(dot) != '.' { continue }
+        let holder = p[0u64..dot].clone().replace("*", "")
+        let held = values.lookup(holder) ?? continue
+        if held == "@this;" && dot > 4u64 {
+            let next = "this${p[dot..p.len()]}"
+            if next != p { return resolve_hops(values, named, next, depth - 1u64) }
+        }
+        if held.len() > 2u64 && has_str(named, held[1u64..held.len() - 1u64].clone()) {
+            let next = "this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}"
+            if next != p { return resolve_hops(values, named, next, depth - 1u64) }
+        }
+    }
+    if p.contains("*") {
+        let plain = p.replace("*", "")
+        if values.contains(plain) { return .Some(plain) }
+    }
+    .None
+}
+
+/// How many things a list holds.
+pub fn count_list(values: Map<str, str>, named: [str], path: str) -> u64 {
+    let key = resolve_hops(values, named, "$path#num", 8u64) ?? return 0u64
+    std.num.parse_u64(values.lookup(key) ?? "0") catch { _ => 0u64 }
+}
+
+/// The place an argument points at: `arg1`, or `arg1+8` inside it.
+pub fn parse_argument(mut odd: bool, text: str) -> u64 {
+    let parts = text[3u64..text.len()].clone().split("+")
+    let which = std.num.parse_u64(parts[0]) catch { _ => { odd = true; 0u64 } }
+    let off = if parts.len() > 1u64 { std.num.parse_i64(parts[1]) catch { _ => { odd = true; 0i64 } } } else { 0i64 }
+    ark_place(16u64 + which, off)
+}
+
+/// The things the frame shows the inside of, each by where its fields are found: `this`, `this.level`, `arg0`.
+pub fn list_holders(named: [str], parts: [Part]) -> Vec<str> {
+    let out: Vec<str> = ["this"]
+    for i in 0..named.len() { out.push("this.${named[i]}") }
+    for i in 0..parts.len() {
+        if parts[i].label.starts_with("arg") && parts[i].was.contains("=(@") { out.push(parts[i].label.replace("=", "")) }
+    }
+    out
+}
+
+pub fn resolve_thing(
+    values: Map<str, str>,
+    named: [str],
+    parts: [Part],
+    mut things: Vec<str>,
+    mut odd: bool,
+    paths: [str],
+    classes: [str],
+) -> u64 {
+    let text = find_value(values, named, paths) ?? {
+        // A struct handed by pointer has no address in the frame, only what it holds.
+        for i in 0..parts.len() { if parts[i].label == "${paths[0]}=" { return parse_argument(mut odd, paths[0]) } }
+        return 0u64
+    }
+    if text == "@;" { return 0u64 }
+    // What an argument points at is told in its place where that is a plain value.
+    if !text.starts_with("@") && paths[0].starts_with("arg") && !paths[0].contains(".") { return parse_argument(mut odd, paths[0]) }
+    if text.starts_with("@this;") { return ark_place(1u64, 0i64) }
+    if text.starts_with("@this+") {
+        return ark_place(1u64, std.num.parse_i64(text[6u64..text.len() - 1u64].clone()) catch { _ => { odd = true; 0i64 } })
+    }
+    if text.starts_with("@arg") { return parse_argument(mut odd, text[1u64..text.len() - 1u64].clone()) }
+    if text.starts_with("@class ") {
+        for i in 0..classes.len() { if text == "@class ${classes[i]};" { return ark_place(5u64, i.to_i64()) } }
+    }
+    ark_place(FIRST_THING + known(mut things, text), 0i64)
+}
+
+/// The number of a name the program makes itself. One name has one number, whoever says it first.
+priv fn find_own_name(label: str, own_names: [str]) -> Option<u64> {
+    for i in 0..own_names.len() { if own_names[i] == label { return .Some(0x80000000u64 | i) } }
+    .None
+}
+
+pub fn resolve_name(
+    values: Map<str, str>,
+    named: [str],
+    mut names: Vec<str>,
+    mut odd: bool,
+    paths: [str],
+    own_names: [str],
+) -> u64 {
+    let text = find_value(values, named, paths) ?? return 0u64
+    let label = text[1u64..text.len() - 1u64].clone()
+    // `Name_3` is the name `Name` with the number 4, unless the digits begin with a zero.
+    let i = label.len()
+    while i > 0u64 && label.byte(i - 1u64) >= '0' && label.byte(i - 1u64) <= '9' { i -= 1u64 }
+    let number = 0u64
+    if i > 1u64 && i < label.len() && label.byte(i - 1u64) == '_' && (label.byte(i) != '0' || i + 1u64 == label.len()) {
+        number = (std.num.parse_u64(label[i..label.len()].clone()) catch { _ => { odd = true; 0u64 } }) + 1u64
+        label = label[0u64..i - 1u64].clone()
+    }
+    let index = if label == "None" { 0u64 } else { find_own_name(label, own_names) ?? known(mut names, label) + 1u64 }
+    (number << 32u64) | index
+}
+
+/// Grows a scalar list in the frame to `want` elements before `put_others` fills the new slots.
+pub fn grow_frame_list(mut parts: Vec<Part>, mut values: Map<str, str>, named: [str], list: str, want: u64) {
+    let had = count_list(values, named, list)
+    if want <= had { return }
+    let close = "$list]"
+    for p in 0..parts.len() {
+        let close_at = parts[p].pieces.len()
+        for i in 0..parts[p].pieces.len() {
+            if parts[p].pieces[i].path == close { close_at = i; break }
+        }
+        if close_at < parts[p].pieces.len() {
+            let out: Vec<Piece> = Vec.with_capacity(parts[p].pieces.len() + (want - had) * 2u64)
+            for i in 0..close_at { out.push(parts[p].pieces[i].clone()) }
+            for idx in had..want {
+                if idx > 0u64 { out.push(Piece { path: "$list.$idx,", text: "," }) }
+                out.push(Piece { path: "$list.$idx", text: "" })
+            }
+            for i in close_at..parts[p].pieces.len() { out.push(parts[p].pieces[i].clone()) }
+            parts[p].pieces = move out
+            values.insert("$list#num", "$want")
+            return
+        }
+    }
+}
+
+/// Puts a value back. One the frame never named may only be what it was: nothing.
+pub fn put_frame_value(
+    mut parts: Vec<Part>,
+    mut values: Map<str, str>,
+    named: [str],
+    mut odd: bool,
+    paths: [str],
+    text: str,
+    live: bool,
+) {
+    let resolved = Vec.with_capacity<str>(paths.len())
+    for k in 0..paths.len() {
+        resolved.push(resolve_hops(values, named, paths[k], 8u64) ?? paths[k].clone())
+    }
+    let there = false
+    for p in 0..parts.len() {
+        for i in 0..parts[p].pieces.len() {
+            if has_str(paths, parts[p].pieces[i].path) || resolved.contains(parts[p].pieces[i].path) {
+                parts[p].pieces[i].text = text.clone()
+                there = true
+            }
+        }
+    }
+    if there { return }
+    for k in 0..resolved.len() {
+        if resolved[k].ends_with("#max") || resolved[k].ends_with("#data") {
+            return
+        }
+        if resolved[k].ends_with("#num") {
+            let list = resolved[k][0u64..resolved[k].len() - 4u64].clone()
+            let had = count_list(values, named, list)
+            let want = std.num.parse_u64(text) catch { _ => { odd = true; return } }
+            if want == had { return }
+            if want < had {
+                let open = "$list["
+                let close = "$list]"
+                let sep = "$list.$want,"
+                for p in 0..parts.len() {
+                    let open_at = parts[p].pieces.len()
+                    let close_at = parts[p].pieces.len()
+                    let cut_at = parts[p].pieces.len()
+                    for i in 0..parts[p].pieces.len() {
+                        if parts[p].pieces[i].path == open { open_at = i }
+                        if parts[p].pieces[i].path == close { close_at = i }
+                        if want > 0u64 && parts[p].pieces[i].path == sep { cut_at = i }
+                    }
+                    if open_at < close_at && close_at < parts[p].pieces.len() {
+                        let start_drop = if want == 0u64 { open_at + 1u64 } else { cut_at }
+                        if start_drop <= close_at {
+                            let kept: Vec<Piece> = []
+                            for i in 0..parts[p].pieces.len() {
+                                if i < start_drop || i >= close_at { kept.push(parts[p].pieces[i].clone()) }
+                            }
+                            parts[p].pieces = move kept
+                            values.insert(resolved[k].clone(), "$want")
+                            return
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if live && !paths.is_empty() {
+        let p = paths[0].clone()
+        let label = if p.starts_with("this.") { "${p[4u64..p.len()]}=" } else { "$p=" }
+        parts.push(Part { label, pieces: [Piece { path: p, text: text.clone() }].to_vec(), was: "" })
+        return
+    }
+    let was = find_value(values, named, paths) ?? ""
+    let nothing = text == "F" || text == "0" || text == "f00000000" || text == "d0000000000000000" || text == "@;" || text == "nNone;"
+    if text != was && !(was.is_empty() && nothing) { odd = true }
+}
+
+pub fn native_math(call: str) -> bool {
+    match call.split("(")[0] {
+        "MSVCR120%21acos" | "MSVCR120%21acosf" | "MSVCR120%21asin" | "MSVCR120%21asinf" | "MSVCR120%21atan" | "MSVCR120%21atan2" | "MSVCR120%21atan2f" | "MSVCR120%21atanf" | "MSVCR120%21ceil" | "MSVCR120%21cos" | "MSVCR120%21cosf" | "MSVCR120%21exp" | "MSVCR120%21expf" | "MSVCR120%21floor" | "MSVCR120%21floorf" | "MSVCR120%21fmod" | "MSVCR120%21fmodf" | "MSVCR120%21log" | "MSVCR120%21log10" | "MSVCR120%21log10f" | "MSVCR120%21logf" | "MSVCR120%21pow" | "MSVCR120%21powf" | "MSVCR120%21sin" | "MSVCR120%21sinf" | "MSVCR120%21sqrt" | "MSVCR120%21sqrtf" | "MSVCR120%21tan" | "MSVCR120%21tanf" => true
+        _ => false
+    }
+}
+
+/// Parses frame input parts (after splitting on `|`) into `values`, `texts`, `parts`, `named`, and optional expected math calls.
+pub fn populate_frame(
+    parts: [str],
+    picked: bool,
+    mut values: Map<str, str>,
+    mut texts: Map<str, str>,
+    mut out_parts: Vec<Part>,
+    mut named: Vec<str>,
+    mut odd: bool,
+    allow_native_math: bool,
+    container_sugar: bool,
+    mut maths: Vec<str>,
+) -> bool {
+    // Every question is asked in one level, whose engine and world the program has at hand.
+    values.insert("program.GEngine", "@engine;")
+    values.insert("program.GWorld.World", "@world;")
+    let n = 0u64
+    for i in 1..parts.len() {
+        // The frame answers for the world outside the program. What only repeats what is known here needs no telling: which
+        // thread it is on, and what the C library says of a number.
+        if parts[i].starts_with("!KERNEL32%21GetCurrentThreadId()=") || parts[i].starts_with("!MSVCR120%21_isnan(") || parts[i].starts_with("!MSVCR120%21_finite(") { continue }
+        if parts[i].starts_with("!") {
+            if !allow_native_math { return false }
+            let eq = parts[i].find(")=") catch { NotFound => return false }
+            let call = parts[i][1u64..eq + 1u64].clone()
+            if !native_math(call) { return false }
+            maths.push(">$call")
+            continue
+        }
+        if i == 1u64 && picked { continue }
+        let label = "arg$n="
+        let path = "arg$n"
+        let from = 0u64
+        if parts[i].starts_with(".") {
+            from = (parts[i].find("=") catch { NotFound => return false }) + 1u64
+            label = parts[i][0u64..from].clone()
+            path = "this${parts[i][0u64..from - 1u64]}"
+        } else {
+            n += 1u64
+        }
+        let pieces: Vec<Piece> = []
+        let _ = read_value(mut values, mut texts, mut odd, parts[i], from, path, mut pieces, container_sugar)
+        let part = Part { label: move label, pieces: move pieces, was: "" }
+        part.was = part.written()
+        out_parts.push(move part)
+    }
+    for i in 1..parts.len() {
+        if !parts[i].starts_with(".") { continue }
+        let who = parts[i].split("=")[0].split(".")
+        if who.len() < 3u64 || named.contains(who[1]) { continue }
+        // The engine and the world are at hand whether or not anything in the frame points at them.
+        if who[1] == "engine" || who[1] == "world" {
+            values.insert(who[1].clone(), "@${who[1]};")
+            named.push(who[1].clone())
+            continue
+        }
+        for k in 0..out_parts.len() {
+            // An array element can point to a named object just as a field can.
+            let refers = false
+            for j in 0..out_parts[k].pieces.len() {
+                if out_parts[k].pieces[j].text == "@${who[1]};" { refers = true; break }
+            }
+            if refers {
+                values.insert(who[1].clone(), "@${who[1]};")
+                named.push(who[1].clone())
+                break
+            }
+        }
+    }
+    true
+}
+
+pub fn check_native_math(maths: [str], said: [str]) -> bool {
+    if maths.is_empty() { return true }
+    let called = Vec.new<str>()
+    for k in 0..said.len() {
+        let call = said[k]
+        if call.starts_with(">MSVCR120%21") && native_math(call[1u64..call.len()].clone()) {
+            called.push(call.clone())
+        }
+    }
+    called == maths
+}
+
+pub fn format_output(given: str, parts: [Part], said: [str]) -> str {
+    let changed: Vec<str> = []
+    for i in 0..parts.len() {
+        let now = parts[i].written()
+        if now != parts[i].was { changed.push(move now) }
+    }
+    changed.sort()
+    let out = given.clone()
+    for i in 0..changed.len() { out.push("|${changed[i]}") }
+    for i in 0..said.len() { out.push("|${said[i]}") }
+    out
+}
+
+/// What a function tells while it runs: the functions it calls in turn. Off unless somebody compares.
+pub struct Heard {
+    pub on: bool = false
+    pub said: Vec<str> = []
+    pub names: Vec<str> = []
+    pub things: Vec<str> = []
+    pub parents: Map<str, str> = Map.new()
+    pub texts: Map<str, str> = Map.new()
+}
+
+pub fn Heard.call(mut h: Heard, what: str) {
+    if h.on { h.said.push(what.clone()) }
+}
+
+pub fn Heard.thing(h: Heard, v: u64, symbols: [str], classes: [str]) -> str {
+    format_thing(h.things, v, symbols, classes)
+}
+
+pub fn Heard.is_a(h: Heard, class: u64, kind: str, symbols: [str], classes: [str], parent_of: (str) -> str) -> bool {
+    is_class_a(h.thing(class, symbols, classes), kind, h.parents, parent_of)
+}
+
+pub fn Heard.name(h: Heard, v: u64, own_names: [str]) -> str {
+    format_name(h.names, v, own_names)
+}
+
+pub fn Heard.f32(_h: Heard, v: f32) -> str { format_f32(v) }
+pub fn Heard.f64(_h: Heard, v: f64) -> str { format_f64(v) }
+pub fn Heard.text(h: Heard, v: u64, symbols: [str], classes: [str]) -> str { lookup_held(h.thing(v, symbols, classes), h.texts, "s;") }
+pub fn Heard.list(h: Heard, v: u64, symbols: [str], classes: [str]) -> str { lookup_held(h.thing(v, symbols, classes), h.texts, "[]") }
+pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str { format_weak_ptr(kind, oi, sn) }
+pub fn Heard.name_text(h: Heard, v: u64, own_names: [str]) -> str { format_name_text(h.name(v, own_names)) }
+
+/// Standalone frame struct used by unit tests and callers that hold package tables externally.
+pub struct Frame {
+    pub heard: Heard
+    pub parts: Vec<Part>
+    pub values: Map<str, str>
+    pub given: str
+    /// The things beside `this` that the frame gives a name and says something of: `.Outer=@level;|.level.OwningWorld=@world;`.
+    pub named: Vec<str>
+    /// Something the frame has no words for: then there is no answer.
+    pub odd: bool
+    /// Live server execution records newly written fields instead of treating omitted fields as errors.
+    pub live: bool = false
+}
+
+pub fn Frame.new() -> Frame {
+    Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false, live: false }
+}
+
+pub fn Frame.held(mut f: Frame, path: str, n: u64) { record_held(mut f.values, path, n) }
+
+pub fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>) -> u64 {
+    read_value(mut f.values, mut f.heard.texts, mut f.odd, text, at, path, mut pieces, false)
+}
+
+pub fn Frame.read_server(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>) -> u64 {
+    read_value(mut f.values, mut f.heard.texts, mut f.odd, text, at, path, mut pieces, true)
+}
+
+pub fn Frame.find(f: Frame, paths: [str]) -> Option<str> { find_value(f.values, f.named, paths) }
+pub fn Frame.bool(f: Frame, paths: [str]) -> bool { (f.find(paths) ?? "F") == "T" }
+pub fn Frame.f32(f: Frame, paths: [str]) -> f32 { std.f32.from_bits(from_hex(f.find(paths) ?? "f0").to_u32()) }
+pub fn Frame.f64(f: Frame, paths: [str]) -> f64 { std.f64.from_bits(from_hex(f.find(paths) ?? "d0")) }
+pub fn Frame.number(mut f: Frame, paths: [str]) -> u64 { parse_number(f.values, f.named, mut f.odd, paths) }
+pub fn Frame.count(f: Frame, path: str) -> u64 { count_list(f.values, f.named, path) }
+pub fn Frame.argument(mut f: Frame, text: str) -> u64 { parse_argument(mut f.odd, text) }
+pub fn Frame.holders(f: Frame) -> Vec<str> { list_holders(f.named, f.parts) }
+pub fn Frame.resolve(f: Frame, p: str) -> Option<str> { resolve_hops(f.values, f.named, p, 8u64) }
+pub fn Frame.thing(mut f: Frame, paths: [str], classes: [str]) -> u64 {
+    resolve_thing(f.values, f.named, f.parts, mut f.heard.things, mut f.odd, paths, classes)
+}
+pub fn Frame.name(mut f: Frame, paths: [str], own_names: [str]) -> u64 {
+    resolve_name(f.values, f.named, mut f.heard.names, mut f.odd, paths, own_names)
+}
+pub fn Frame.grow_list(mut f: Frame, list: str, want: u64) { grow_frame_list(mut f.parts, mut f.values, f.named, list, want) }
+pub fn Frame.put(mut f: Frame, paths: [str], text: str) {
+    put_frame_value(mut f.parts, mut f.values, f.named, mut f.odd, paths, text, f.live)
+}
+pub fn Frame.give(mut f: Frame, text: str) { f.given = text.clone() }
+pub fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str { format_weak_ptr(kind, oi, sn) }
+pub fn Frame.empty(mut f: Frame, count: i32, text: str) -> str {
+    if count != 0i32 { f.odd = true }
+    text.clone()
+}

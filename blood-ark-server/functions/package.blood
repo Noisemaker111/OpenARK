@@ -1,3 +1,9 @@
 /// Functions of ARK's own server in Blood, made from the program's machine code by `stock-answers/server_blood.py`:
 /// RPCs, validators, timed callbacks and class methods on the typed fields they touch.
-Package { name: "blood_ark_server_functions", entry: "blood_ark_server_functions" }
+Package {
+    name: "blood_ark_server_functions"
+    entry: "blood_ark_server_functions"
+    deps: [
+        Dep { name: "blood_ark_frame", source: .Path { path: "../../blood-ark-frame" } }
+    ]
+}
