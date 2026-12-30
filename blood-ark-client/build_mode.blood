@@ -496,3 +496,38 @@ pub fn build_placer_last_placement(hx: f32, hy: f32, hz: f32, yaw: f32) -> (f32,
     placer.get_last_placement_properties(mut loc, mut hit_rot, mut view_rot)
     (loc.x, loc.y, loc.z, hit_rot.yaw)
 }
+
+/// Checks whether a candidate `BuildPose` overlaps an existing visible structure of the same height band.
+pub fn is_build_pose_obstructed(
+    structs: Map<u32, ReplicatedStructureState>,
+    kind: u16,
+    pose: BuildPose,
+    min_sep_cm: f32,
+) -> bool {
+    if kind == 0u16 || min_sep_cm <= 0.0f32 { return false }
+    let min_d2 = min_sep_cm * min_sep_cm
+    let is_door = kind >= STRUCT_KIND_THATCH_DOOR && kind <= STRUCT_KIND_STONE_DOOR
+    let keys = structs.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = structs.lookup(keys[i]) else { continue }
+        if st.hidden { continue }
+        if is_door && st.kind >= STRUCT_KIND_THATCH_DOORFRAME && st.kind <= STRUCT_KIND_STONE_DOORFRAME { continue }
+        let dz = std.f32.abs(st.pz - pose.z)
+        if dz >= 180.0f32 { continue }
+        let dx = st.px - pose.x
+        let dy = st.py - pose.y
+        if dx * dx + dy * dy < min_d2 { return true }
+    }
+    false
+}
+
+test "is_build_pose_obstructed detects overlaps, allows stacked ceilings, and ignores hidden/doorframes" {
+    let m: Map<u32, ReplicatedStructureState> = Map.new()
+    m.insert(1u32, ReplicatedStructureState { actor_guid: 1u32, inv_comp_guid: 0u32, structure_id: 1u32, kind: STRUCT_KIND_WOOD_FOUNDATION, class_name: "", px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false, owner_name: "", tribe_name: "" })
+    m.insert(2u32, ReplicatedStructureState { actor_guid: 2u32, inv_comp_guid: 0u32, structure_id: 2u32, kind: STRUCT_KIND_WOOD_FOUNDATION, class_name: "", px: 600.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: true, owner_name: "", tribe_name: "" })
+    m.insert(3u32, ReplicatedStructureState { actor_guid: 3u32, inv_comp_guid: 0u32, structure_id: 3u32, kind: STRUCT_KIND_WOOD_DOORFRAME, class_name: "", px: 300.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false, owner_name: "", tribe_name: "" })
+    assert is_build_pose_obstructed(m, STRUCT_KIND_WOOD_FOUNDATION, BuildPose { x: 10.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: false }, 120.0f32)
+    assert !is_build_pose_obstructed(m, STRUCT_KIND_WOOD_CEILING, BuildPose { x: 0.0f32, y: 0.0f32, z: 250.0f32, yaw_deg: 0.0f32, snapped: true }, 120.0f32)
+    assert !is_build_pose_obstructed(m, STRUCT_KIND_WOOD_FOUNDATION, BuildPose { x: 600.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: false }, 120.0f32)
+    assert !is_build_pose_obstructed(m, STRUCT_KIND_WOOD_DOOR, BuildPose { x: 300.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: true }, 120.0f32)
+}
