@@ -73,6 +73,146 @@ fn is_trivial_node(arena: ExprArena, id: u32) -> bool {
     }
 }
 
+/// Extracts the owning class name from a qualified C++ method name `Class::Method`.
+pub fn owner_class(name: str) -> str {
+    let b = std.bytes.of_str(name)
+    let v = b.view_of()
+    let depth = 0i32
+    let i = v.len()
+    while i > 1u64 {
+        i -= 1u64
+        let c = v[i]
+        if c == 62u8 { depth += 1i32 }
+        else if c == 60u8 { depth -= 1i32 }
+        else if depth == 0i32 && c == 58u8 && v[i - 1u64] == 58u8 {
+            return std.text.from_utf8_slice(v[0u64..i - 1u64]) catch { _ => "" }
+        }
+    }
+    ""
+}
+
+/// Maps a `LeafDef.kind` to its Blood type name (mirrors `native_blood.blood_kind`).
+pub fn blood_kind_of(lf: LeafDef) -> str {
+    if lf.kind.starts_with("Vec<") { return lf.kind.clone() }
+    if lf.kind == "obj" || lf.kind == "name" || lf.kind == "data" { return "u64" }
+    if lf.kind.starts_with("bits") { return "u${wide(lf.width)}" }
+    if lf.kind == "clash" { return "u${wide(lf.width)}" }
+    lf.kind.clone()
+}
+
+/// Emits a typed Blood method using resolved PDB `Places` leaves for `this` (`arg0`),
+/// registering touched struct fields into `mp`.
+pub fn emit_typed_fn(
+    arena: ExprArena,
+    lifted: LiftedFunction,
+    this_kind: str,
+    mut pl: Places,
+    mut mp: MadePackage,
+    ret_kind: str
+) -> str fails { EmitError } {
+    let w = ExprWriter.new()
+    let bclass = if !this_kind.is_empty() { mp.register_type(this_kind.clone()) } else { "" }
+    let existing = if !bclass.is_empty() { mp.fields.lookup(bclass.clone()) ?? Vec.new<FieldSpec>() } else { Vec.new<FieldSpec>() }
+    let seen_names = Set.new<str>()
+    let ei = 0u64
+    while ei < existing.len() { let _ = seen_names.insert(existing[ei].name.clone()); ei += 1u64 }
+
+    let i = 0u64
+    while i < arena.nodes.len() {
+        if arena.nodes[i].op.clone() is .Leaf { leaf_id, .. } {
+            if !w.leaf_names.contains(leaf_id) {
+                let byte_off = leaf_id
+                let bit_off = byte_off * 8u32
+                let resolved = false
+                if !this_kind.is_empty() {
+                    let pcs = pl.pieces(this_kind.clone(), bit_off, arena.nodes[i].w) catch { _ => Vec.new<LeafDef>() }
+                    if pcs.len() == 1u64 {
+                        let lf = pcs[0u64].clone()
+                        let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(byte_off.to_u64())}" }
+                        let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+                        let fkind = blood_kind_of(lf.clone())
+                        w.leaf_names.insert(leaf_id, "this.${fname}")
+                        w.leaf_kinds.insert(leaf_id, fkind.clone())
+                        if !seen_names.contains(fname.clone()) {
+                            let _ = seen_names.insert(fname.clone())
+                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname, kind: fkind })
+                        }
+                        resolved = true
+                    }
+                }
+                if !resolved {
+                    let fname = "f_${format_hex_u64(byte_off.to_u64())}"
+                    let fkind = "u${wide(arena.nodes[i].w)}"
+                    w.leaf_names.insert(leaf_id, "this.${fname}")
+                    w.leaf_kinds.insert(leaf_id, fkind.clone())
+                    if !bclass.is_empty() && !seen_names.contains(fname.clone()) {
+                        let _ = seen_names.insert(fname.clone())
+                        existing.push(FieldSpec { off: byte_off.to_i64(), width: arena.nodes[i].w, name: fname, kind: fkind })
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    if !bclass.is_empty() {
+        mp.fields.insert(bclass.clone(), existing)
+    }
+
+    let ret_node = if ret_kind == "f32" || ret_kind == "f64" { lifted.ret_xmm0 } else { lifted.ret_rax }
+    let is_void = arena.is_unk(ret_node)
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let fn_name = snake(lifted.name)
+    let this_ty = if !bclass.is_empty() { bclass } else { "u64" }
+    out.push_str("/// @derived pure-blood ${lifted.name}\n")
+    if is_void {
+        out.push_str("pub fn ${fn_name}(this: ${this_ty}, arg1: u64, arg2: u64, arg3: u64) {\n")
+        out.push_str("}\n")
+        return out.to_str() catch { _ => "" }
+    }
+    let counts = Map.new<u32, u32>()
+    let order = Vec.new<u32>()
+    count_refs(arena, ret_node, mut counts, mut order)
+    out.push_str("pub fn ${fn_name}(this: ${this_ty}, arg1: u64, arg2: u64, arg3: u64) -> ${ret_kind} {\n")
+
+    let next_tmp = 1u32
+    let oi = 0u64
+    while oi < order.len() {
+        let nid = order[oi]
+        oi += 1u64
+        if nid == ret_node { continue }
+        let c = counts.lookup(nid) ?? 0u32
+        if c >= 2u32 && !is_trivial_node(arena, nid) {
+            let nw = arena.width(nid)
+            if nw == 1u32 {
+                let expr_s = w.b(arena, nid)?
+                let vname = "b${next_tmp}"
+                next_tmp += 1u32
+                out.push_str("    let ${vname} = ${expr_s}\n")
+                w.named_b.insert(nid, vname)
+            } else if nw <= 64u32 {
+                let expr_s = w.u(arena, nid)?
+                let vname = "v${next_tmp}"
+                next_tmp += 1u32
+                out.push_str("    let ${vname} = ${expr_s}\n")
+                w.named_u.insert(nid, vname)
+            }
+        }
+    }
+
+    let ret_s = if ret_kind == "f32" || ret_kind == "f64" {
+        w.f(arena, ret_node)?
+    } else if ret_kind == "bool" {
+        w.b(arena, ret_node)?
+    } else if ret_kind.starts_with("i") {
+        w.s(arena, ret_node)?
+    } else {
+        w.u(arena, ret_node)?
+    }
+    out.push_str("    ${ret_s}\n")
+    out.push_str("}\n")
+    out.to_str() catch { _ => "" }
+}
+
 /// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),
 /// hoisting shared subexpressions with `let vN = ...` bindings.
 pub fn emit_lifted_fn(arena: ExprArena, lifted: LiftedFunction, ret_kind: str) -> str fails { EmitError } {

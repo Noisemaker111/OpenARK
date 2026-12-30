@@ -98,6 +98,116 @@ pub fn main() -> u8 {
             write_line("OK\t${name}\tinsns=${lifted.insns_executed}\twrites=${lifted.writes.len()}\tret=${ret_s}")
             return 0u8
         }
+        if cmd == "translate" && args.len() >= 6u64 {
+            let exe_path = args[1u64].clone()
+            let types_path = args[2u64].clone()
+            let syms_path = args[3u64].clone()
+            let targets_path = args[4u64].clone()
+            let out_dir = args[5u64].clone()
+            let use_cache = args.len() >= 7u64
+            let cache_dir = if use_cache { args[6u64].clone() } else { "" }
+            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-v1")
+
+            let raw_exe = std.sys.Fs.read(exe_path) catch {
+                _ => { write_line("error: cannot read executable"); return 2u8 }
+            }
+            let pe = PeImage.parse(move raw_exe) catch {
+                _ => { write_line("error: invalid PE64 image"); return 2u8 }
+            }
+            let raw_types = std.sys.Fs.read(types_path) catch {
+                _ => { write_line("error: cannot read types dump"); return 2u8 }
+            }
+            let pl = Places.new(PdbTypeIndex.from_bytes(move raw_types))
+            let syms_txt = std.sys.Fs.read_text(syms_path) catch {
+                _ => { write_line("error: cannot read symbols tsv"); return 2u8 }
+            }
+            let syms = SymbolTable.from_tsv(syms_txt)
+            let targets_txt = std.sys.Fs.read_text(targets_path) catch {
+                _ => { write_line("error: cannot read targets tsv"); return 2u8 }
+            }
+
+            let mp = MadePackage.new("server", "ShooterGameServer.pdb", "blood_ark_functions")
+            let ok_cnt = 0u64
+            let stop_cnt = 0u64
+            let hit_cnt = 0u64
+            let lines = targets_txt.lines()
+            let i = 0u64
+            while i < lines.len() {
+                let line = lines[i].trim()
+                i += 1u64
+                if line.is_empty() || line.starts_with("#") { continue }
+                let cols = line.split("\t")
+                if cols.len() < 3u64 { continue }
+                let name = cols[0u64].clone()
+                let rva = parse_hex_or_dec(cols[1u64])
+                let size = parse_hex_or_dec(cols[2u64])
+                let family = if cols.len() >= 4u64 { cols[3u64].clone() } else { "functions" }
+                let .Some(code) = pe.read_rva(rva, size) else {
+                    stop_cnt += 1u64
+                    continue
+                }
+                if use_cache {
+                    if fc.get(name, code.view_of()) is .Some(cached) {
+                        hit_cnt += 1u64
+                        if !cached.starts_with("STOP\t") {
+                            ok_cnt += 1u64
+                            mp.functions.push(EmittedFunction {
+                                name: name
+                                family: family
+                                text: cached
+                                binding: Vec.new<str>()
+                                row_types: Map.new<str, str>()
+                            })
+                        } else {
+                            stop_cnt += 1u64
+                        }
+                        continue
+                    }
+                }
+                let r = SymReader.new()
+                let start = pe.image_base + rva
+                let owner = owner_class(name.clone())
+                let res: Result<str, str> = try {
+                    let lifted = r.lift_function_with_syms(pe, syms, name.clone(), code.view_of(), start)?
+                    let fn_src = emit_typed_fn(r.arena, lifted, owner, mut pl, mut mp, "u64") catch {
+                        EmitError.NotPlain { reason } => fail LiftError.NotPlain { reason: reason }
+                    }
+                    .Ok(fn_src)
+                } catch {
+                    LiftError.NotPlain { reason } => .Err(reason)
+                    LiftError.NullRead { addr } => .Err("null read ${format_hex_u64(addr)}")
+                }
+                match res {
+                    .Ok(fn_src) => {
+                        ok_cnt += 1u64
+                        if use_cache { fc.put(name, code.view_of(), fn_src.clone()) }
+                        mp.functions.push(EmittedFunction {
+                            name: name
+                            family: family
+                            text: fn_src
+                            binding: Vec.new<str>()
+                            row_types: Map.new<str, str>()
+                        })
+                    }
+                    .Err(reason) => {
+                        stop_cnt += 1u64
+                        if use_cache { fc.put(name, code.view_of(), "STOP\t${reason}") }
+                    }
+                }
+            }
+            std.sys.Fs.make_dir_all(out_dir.clone()) catch { _ => {} }
+            let files = mp.emit_files(true)
+            let fks = files.keys_view()
+            let fi = 0u64
+            while fi < fks.len() {
+                let fname = fks[fi].clone()
+                let content = files.lookup(fname.clone()) ?? ""
+                std.sys.write_text("${out_dir}/${fname}", content) catch { _ => {} }
+                fi += 1u64
+            }
+            write_line("TRANSLATE\tok=${ok_cnt}\tstop=${stop_cnt}\tcache_hits=${hit_cnt}\tfiles=${fks.len()}")
+            return 0u8
+        }
         if cmd == "batch" && args.len() >= 3u64 {
             let exe_path = args[1u64].clone()
             let manifest_path = args[2u64].clone()

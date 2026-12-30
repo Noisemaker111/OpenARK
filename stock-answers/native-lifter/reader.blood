@@ -94,10 +94,46 @@ pub fn SymReader.put_op(mut r: SymReader, insn: X86Insn, op: X86Op, mut s: SymSt
     fail .NotPlain { reason: "cannot write to immediate operand" }
 }
 
-/// Loads `nbytes` from symbolic address `addr` (handling Ptr, Const in PE .rdata/.text, and Ite of addresses).
-pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, addr: u32, nbytes: u32, s: SymState) -> u32 fails { LiftError } {
+/// Resolves a symbolic pointer address into `(base_sym, byte_offset)`, supporting both direct `Ptr`
+/// and pointer-chasing through loaded `Leaf` / `Cat(8x Leaf)` / `Add(base, const)` expressions.
+fn SymReader.resolve_ptr(mut r: SymReader, addr: u32) -> Option<(u32, i64)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
-        .Ptr { base_sym, off } => s.load_bytes(mut r.arena, r.allocs, base_sym, off, nbytes)?
+        .Ptr { base_sym, off } => .Some((base_sym, off))
+        .Leaf { obj, leaf_id, .. } => {
+            let deref_sym = r.arena.intern_sym("*${obj}_${leaf_id}")
+            .Some((deref_sym, 0i64))
+        }
+        .Cat { parts } => {
+            // 8-byte pointer loaded as 8 consecutive 1-byte leaves from same object
+            if !parts.is_empty() {
+                if r.arena.nodes[parts[0u64].to_u64()].op.clone() is .Leaf { obj, leaf_id, .. } {
+                    let deref_sym = r.arena.intern_sym("*${obj}_${leaf_id}")
+                    return .Some((deref_sym, 0i64))
+                }
+            }
+            .None
+        }
+        .Binary { op: BOP_ADD, a, b } => {
+            if r.arena.is_const_any(b) {
+                let delta = r.arena.const_val(b).to_i64()
+                if r.resolve_ptr(a) is .Some(pair) {
+                    let (bsym, boff) = pair
+                    return .Some((bsym, boff.wrapping_add(delta)))
+                }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// Loads `nbytes` from symbolic address `addr` (handling Ptr, pointer-chasing, Const in PE .rdata/.text, and Ite).
+pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, addr: u32, nbytes: u32, s: SymState) -> u32 fails { LiftError } {
+    if r.resolve_ptr(addr) is .Some(pair) {
+        let (base_sym, off) = pair
+        return s.load_bytes(mut r.arena, r.allocs, base_sym, off, nbytes)?
+    }
+    match r.arena.nodes[addr.to_u64()].op.clone() {
         .Const { lo, .. } => {
             if lo < 0x1000u64 {
                 fail .NullRead { addr: lo }
@@ -132,11 +168,20 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, addr: u32, nbytes: u32
 
 /// Stores `val` at symbolic address `addr`.
 pub fn SymReader.store_mem(mut r: SymReader, addr: u32, val: u32, mut s: SymState) -> () fails { LiftError } {
+    if r.resolve_ptr(addr) is .Some(pair) {
+        let (base_sym, off) = pair
+        s.store_bytes(mut r.arena, r.allocs, base_sym, off, val)?
+        return
+    }
     match r.arena.nodes[addr.to_u64()].op.clone() {
-        .Ptr { base_sym, off } => s.store_bytes(mut r.arena, r.allocs, base_sym, off, val)?
         .Const { lo, .. } => {
             if lo < 0x1000u64 {
                 fail .NullRead { addr: lo }
+            }
+            if lo >= ARK_BASE && lo < ARK_TRAPS {
+                let prog_sym = r.arena.intern_sym("program")
+                s.store_bytes(mut r.arena, r.allocs, prog_sym, (lo - ARK_BASE).to_i64(), val)?
+                return
             }
             fail .NotPlain { reason: "writes constant address" }
         }
@@ -501,6 +546,31 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, insn: X86Insn, mut s: SymSt
         r.put_op(insn, op0, mut s, r.arena.raw_node(w, ExprOp.Unary { op: uop, a: src }))?
         return
     }
+    if eff_name == "bt" {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let by = r.eval_op(pe, insn, op1, s, 8u32)?
+        let aw = r.arena.width(a)
+        if r.arena.is_const_any(by) {
+            let k = (r.arena.const_val(by) % aw.to_u64()).to_u32()
+            let bit = r.arena.ext(a, k, 1u32)
+            let u8_unk = r.arena.unk(8u32)
+            s.flags = FlagsState { kind: FLAGS_CARRY, a: u8_unk, b: bit }
+            return
+        }
+        fail .NotPlain { reason: "variable bt" }
+    }
+    if (eff_name == "bts" || eff_name == "btr") && op1.kind == OP_IMM {
+        let a = r.eval_op(pe, insn, op0, s, 0u32)?
+        let aw = r.arena.width(a)
+        let k = (op1.imm.to_u64() % aw.to_u64()).to_u32()
+        let parts = Vec.new<u32>()
+        if k > 0u32 { parts.push(r.arena.ext(a, 0u32, k)) }
+        parts.push(r.arena.const_u64(if eff_name == "bts" { 1u64 } else { 0u64 }, 1u32))
+        if k + 1u32 < aw { parts.push(r.arena.ext(a, k + 1u32, aw - k - 1u32)) }
+        s.flags = flags_none()
+        r.put_op(insn, op0, mut s, r.arena.cat(parts))?
+        return
+    }
 
     // ---- SSE / SSE2 scalar & packed operations ------------------------------
     if eff_name == "movaps" || eff_name == "movups" || eff_name == "movapd" || eff_name == "movupd" || eff_name == "movdqa" || eff_name == "movdqu" {
@@ -701,6 +771,11 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, i
     }
     let cname = entry.name.clone()
 
+    // 0. MSVC CRT stack-cookie / probe helpers (no-ops in pure symbolic execution)
+    if cname.starts_with("__security_") || cname == "__report_gsfailure" || cname == "__chkstk" || cname == "_chkstk" {
+        return
+    }
+
     // 1. Allocator intrinsics
     if cname == "FMemory::Malloc" { r.handle_allocator("Malloc", cname, mut s)?; return }
     if cname == "FMemory::Realloc" { r.handle_allocator("Realloc", cname, mut s)?; return }
@@ -825,8 +900,14 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
             }
             if mnem == "jmp" {
                 if ins.op0.kind == OP_IMM {
-                    at = ins.op0.imm.to_u64()
-                    break
+                    let target = ins.op0.imm.to_u64()
+                    if cfg.blocks.contains(target) {
+                        at = target
+                        break
+                    }
+                    // Tail-call jump to another function in the binary
+                    r.handle_call(pe, syms, ins, mut s, depth)?
+                    return s
                 }
                 fail .NotPlain { reason: "indirect jump" }
             }

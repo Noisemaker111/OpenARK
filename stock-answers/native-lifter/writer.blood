@@ -268,6 +268,21 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
             }
         }
         .Named { sym, .. } => arena.sym_str(sym)
+        .Ptr { base_sym, off } => {
+            let bname = arena.sym_str(base_sym)
+            if bname == "arg0" { "ark_place(1, ${off})" }
+            else if bname == "stack" { "ark_place(4, ${off})" }
+            else if bname.starts_with("heap") { "ark_place(6, ${off})" }
+            else { "ark_place(16, ${off})" }
+        }
+        .Math { .. } => {
+            if nw == 32u32 || nw == 64u32 {
+                let fv = ew.f(arena, n)?
+                "std.f${nw}.to_bits(${fv})"
+            } else {
+                fail .NotPlain { reason: "no Blood for math op" }
+            }
+        }
         .Ite { cond, t: tv, f: fv } => {
             let cs = ew.b(arena, cond)?
             let ts = ew.u(arena, tv)?
@@ -537,6 +552,22 @@ pub fn ExprWriter.f(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
             }
             let uv = ew.u(arena, n)?
             "std.${t}.from_bits(${uv})"
+        }
+        .Math { name_sym, a, b, has_b } => {
+            let mname = arena.sym_str(name_sym)
+            if mname == "fmod" && has_b {
+                let fa = ew.f(arena, a)?
+                let fb = ew.f(arena, b)?
+                return "(${fa} % ${fb})"
+            }
+            let bfn = if mname == "log" { "ln" } else { mname }
+            let fa = ew.f(arena, a)?
+            if has_b {
+                let fb = ew.f(arena, b)?
+                "std.${t}.${bfn}(${fa}, ${fb})"
+            } else {
+                "std.${t}.${bfn}(${fa})"
+            }
         }
         _ => {
             let uv = ew.u(arena, n)?
