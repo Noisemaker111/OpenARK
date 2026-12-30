@@ -20,5 +20,61 @@ test "wave137 widget_layout_get_viewport_size_returns_vector2d" {
     let out = host.call_native(.None, .Some("WidgetLayoutLibrary"), "GetViewportSize", mut args) catch { _ => .None }
     let v = out ?? .None
     assert v.get_struct_field("X") == .Float(0.0f32)
-    assert v.get_struct_field("Y") == .Float(0.0f32)
+    assert v.get_struct_field("Y") == .Float(1.0f32)
+}
+
+test "wave137 get_explorer_note_description_falls_back_to_game_data" {
+    let host = ArkNativeHost.new()
+    host.keep(host.singleton_game_data, "ExplorerNoteEntries", .Array([
+        .Struct { type_name: "ExplorerNoteEntry", fields: [StructFieldEntry { name: "ExplorerNoteDescription", val: .Str("Dilophosaur Dossier") }] },
+    ]))
+    let chest = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.Some(chest), .Some("PrimalGameData"), "GetExplorerNoteDescription", mut args) catch { _ => .None }) == .Some(.Str("Dilophosaur Dossier"))
+}
+
+test "wave137 spawn_new_ai_controller_raises_on_possess" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("BossAIController_C", .Some("AIController")))
+    let fn_def = CompiledFunction {
+        name: "OnPossess",
+        owner_class: "BossAIController_C",
+        function_flags: 0u32,
+        params: [],
+        locals: [],
+        memory_size: 2u32,
+        slot_names: [],
+        slot_defaults: [],
+        nodes: [
+            ExprNode {
+                token: OP_RETURN,
+                mem_offset: 0u32,
+                child0: -1i32,
+                child1: -1i32,
+                child2: -1i32,
+                list_start: 0u32,
+                list_len: 0u32,
+                args_start: 0u32,
+                args_len: 0u32,
+                fast_i32: -1i32,
+                fast_u32: 0u32,
+                fast_u64: 0u64,
+                fast_u16: 0u16,
+                fast_u8: 0u8,
+            },
+        ],
+        child_ids: [],
+        extra_args: [],
+        stmts: [0u32],
+        offset_to_stmt: Map.new(),
+    }
+    let _ = host.memory.add_blueprint_function("BossAIController_C", move fn_def)
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Class(.Some("BossAIController_C"))]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "SpawnNewAIController", mut args) catch { _ => .None }
+    let ctrl = host.held(dino, "Controller").as_object()
+    assert ctrl is .Some(_)
+    if ctrl is .Some(ai) {
+        assert host.held(ai, "Pawn").as_object() == .Some(dino)
+    }
 }

@@ -683,17 +683,18 @@ pub fn route_actor(
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APlayerController::GetViewportSize: 0x0 on dedicated server / without ULocalPlayer
-        // @derived ShooterGameServer.pdb APlayerController::GetViewportSize (2 out-params), UWidgetLayoutLibrary::GetViewportSize (1 arg -> FVector2D)
+        // @derived ShooterGameServer.pdb APlayerController::GetViewportSize (2 out-params -> 0,0 without ULocalPlayer), UWidgetLayoutLibrary::GetViewportSize (1 arg -> FVector2D(0, 1) without GameViewport)
         "getviewportsize" => {
             let sx = match target { .Some(id) => match host_get_prop_opt(host, id, "ViewportSizeX") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
             let sy = match target { .Some(id) => match host_get_prop_opt(host, id, "ViewportSizeY") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
             if args.len() == 1u64 {
+                let rx = sx.to_f32()
+                let ry = if sx == 0i32 && sy == 0i32 { 1.0f32 } else { sy.to_f32() }
                 .Some(Value.Struct {
                     type_name: "Vector2D",
                     fields: [
-                        StructFieldEntry { name: "X", val: .Float(sx.to_f32()) },
-                        StructFieldEntry { name: "Y", val: .Float(sy.to_f32()) },
+                        StructFieldEntry { name: "X", val: .Float(rx) },
+                        StructFieldEntry { name: "Y", val: .Float(ry) },
                     ],
                 })
             } else {

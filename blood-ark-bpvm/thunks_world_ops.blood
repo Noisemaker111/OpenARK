@@ -1101,9 +1101,12 @@ pub fn route_world_ops(
         "getexplorernotedescription" => {
             let idx = arg_at(args, 0).as_i32()
             let out = if idx >= 0i32 {
-                let entries = match target {
-                    .Some(id) => host.held(id, "ExplorerNoteEntries")
-                    .None => host.held(host.singleton_world, "ExplorerNoteEntries")
+                let entries: Value = match target {
+                    .Some(id) => match host.held(id, "ExplorerNoteEntries") {
+                        .Array(arr) => Value.Array(arr)
+                        _ => host.held(host.singleton_game_data, "ExplorerNoteEntries")
+                    }
+                    .None => host.held(host.singleton_game_data, "ExplorerNoteEntries")
                 }
                 match entries {
                     .Array(arr) => if idx.to_u64() < arr.len() {

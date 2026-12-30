@@ -1224,6 +1224,7 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnNewAIController Controller, AIControllerClass
+        // @runs APawn::ReceivePossessed APrimalCharacter::BPLocalPossessedBy APrimalDinoCharacter::BPIsValidUnStasisCaster APrimalBuff::BPIsValidUnStasisCaster AShooterWeapon::BPIsValidUnStasisCaster AAIController::OnPossess
         "spawnnewaicontroller" => {
             if host.held(id, "Controller").as_object().is_some() { return .Some(.None) }
             let cls = class_arg_name(first)
@@ -1232,7 +1233,17 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             let ai = host.spawn_actor_at(cls, host.get_actor_location(id), .None)
             let _ = host.begin_life(ai)
             host.possess(ai, id)
+            host.keep(ai, "Pawn", .Object(.Some(id)))
             host.keep(id, "Controller", .Object(.Some(ai)))
+            let _ = host.raise(id, "ReceivePossessed", [.Object(.Some(ai))])
+            if host.is_a(id, "PrimalCharacter") { let _ = host.raise(id, "BPLocalPossessedBy", [.Object(.Some(ai))]) }
+            if !host.held_flag(id, "bForceValidUnstasisCaster") {
+                let _ = host.raise_if(id, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", [])
+                let buffs = host.active_buff_actors(id)
+                for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPIsValidUnStasisCaster", []) }
+                if host.held(id, "CurrentWeapon").as_object() is .Some(w) { let _ = host.raise(w, "BPIsValidUnStasisCaster", []) }
+            }
+            if host.is_a(ai, "AIController") { let _ = host.raise(ai, "OnPossess", [.Object(.Some(id))]) }
             .None
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::InitGrappleBuff_Implementation (0x469300)
