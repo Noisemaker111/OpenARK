@@ -39,6 +39,31 @@ fn to_ascii_upper(b: u8) -> u8 {
     if is_ascii_lower(b) { b - 32u8 } else { b }
 }
 
+fn cap_blood_ident(s: str) -> str {
+    if s.len() <= 116u64 { return s.clone() }
+    // Deterministic 32-bit FNV-1a suffix so long C++ mangled names stay under Blood's 128-byte identifier limit
+    let h: u64 = 0xcbf29ce484222325u64
+    let b = std.bytes.of_str(s)
+    let v = b.view_of()
+    let i = 0u64
+    while i < v.len() {
+        h = (h ^ v[i].to_u64()).wrapping_mul(0x100000001b3u64)
+        i += 1u64
+    }
+    let hex_digits = "0123456789abcdef"
+    let suf = std.bytes.Bytes.with_capacity(8u64)
+    let sh = 28u64
+    while true {
+        let nib = (h >> sh) & 0xfu64
+        suf.push_byte(hex_digits.byte(nib))
+        if sh == 0u64 { break }
+        sh -= 4u64
+    }
+    let suf_s = suf.to_str() catch { _ => "00000000" }
+    let pre = std.text.from_utf8_slice(v[0u64..107u64]) catch { _ => "ident" }
+    "${pre}_${suf_s}"
+}
+
 /// Exact port of `native_blood.py`'s `snake(text)`.
 pub fn snake(text: str) -> str {
     let n = text.len()
@@ -111,10 +136,11 @@ pub fn snake(text: str) -> str {
         p += 1u64
     }
     let res = final_b.to_str() catch { _ => "value" }
-    if is_reserved_ident(res) {
-        "${res}_"
+    let capped = cap_blood_ident(res)
+    if is_reserved_ident(capped) {
+        "${capped}_"
     } else {
-        res
+        capped
     }
 }
 

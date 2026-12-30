@@ -2089,7 +2089,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, o)
         return true
     }
-    if cname == "FName::ToString" || cname == "FName::GetPlainNameString" || cname == "FName::AppendString" {
+    if cname == "FName::ToString" || cname == "FName::GetPlainNameString" || cname == "FName::AppendString"
+        || cname == "AShooterPlayerController::GetUniqueNetIdAsString" {
         // Out FString is in RDX (both `FString ToString() const` via sret and `void ToString(FString& Out) const`)
         let out_str = s.get_reg(mut r.arena, REG_RDX)
         let z64 = r.arena.const_u64(0u64, 64u32)
