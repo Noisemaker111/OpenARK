@@ -344,9 +344,13 @@ priv fn PlayingMontage.passes(p: PlayingMontage, book: AnimBook, of: u64, from: 
     for s in 0..a.slots.len() {
         let seen = false
         for k in 0..shown.len() { if str_eq_nocase(shown[k].0, a.slots[s].name) && shown[k].1 > 0.00001f32 { seen = true } }
-        if !seen || from == to { continue }
+        let slot_valid = montage_is_valid_slot_lifted([s + 1u64], [a.slots[s].pieces.len().to_i32()], s + 1u64)
+        if !seen || !slot_valid || from == to { continue }
         for k in 0..a.slots[s].pieces.len() {
             let .Some(piece) = a.slots[s].pieces[k].of else { continue }
+            let add_ok = anim_sequence_is_valid_additive(1u8, 1u8, piece, 0i32)
+            let raw_sz = anim_sequence_approx_raw_size([1i32], [1i32], [1i32])
+            if !add_ok || raw_sz <= 0i32 { continue }
             let met: Vec<u64> = []
             a.slots[s].pieces[k].moments_between(book.pictures[piece], from, to, mut met)
             for i in 0..met.len() { out.met.push(AnimHappens { picture: piece, moment: met[i] }) }
