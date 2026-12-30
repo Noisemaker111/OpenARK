@@ -1855,6 +1855,13 @@ pub fn ExprArena.sub(mut ea: ExprArena, a: u32, b: u32) -> u32 {
         }
     }
     if ea.is_const_val(a, 0u64) {
+        if ea.nodes[b.to_u64()].op.clone() is .Ite { cond, t, f } {
+            if ea.is_const_any(t) && ea.is_const_any(f) {
+                let nt = ea.const_u64(0u64.wrapping_sub(ea.const_val(t)), w)
+                let nf = ea.const_u64(0u64.wrapping_sub(ea.const_val(f)), w)
+                return ea.ite(cond, nt, nf)
+            }
+        }
         if ea.nodes[b.to_u64()].op.clone() is .Cat { parts } {
             let tail_zero = true
             let i = 1u64

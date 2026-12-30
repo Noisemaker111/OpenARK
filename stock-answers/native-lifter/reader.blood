@@ -831,11 +831,10 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                     fail .NullRead { addr: lin.offset.to_u64() }
                 }
             }
-            .Unk { .. } => {
+            _ => {
                 let ptr_sym = r.arena.intern_sym("ptr_${rt}")
                 return s.load_bytes(mut r.arena, r.allocs, ptr_sym, lin.offset, nbytes)?
             }
-            _ => {}
         }
     }
     let op_tag = match r.arena.nodes[addr.to_u64()].op {
@@ -1012,12 +1011,11 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
                     fail .NullRead { addr: lin.offset.to_u64() }
                 }
             }
-            .Unk { .. } => {
-                let arr_sym = r.arena.intern_sym("arr_${rt}")
-                s.store_bytes(mut r.arena, r.allocs, arr_sym, lin.offset, val)?
+            _ => {
+                let ptr_sym = r.arena.intern_sym("ptr_${rt}")
+                s.store_bytes(mut r.arena, r.allocs, ptr_sym, lin.offset, val)?
                 return
             }
-            _ => {}
         }
     }
     fail .NotPlain { reason: "writes computed pointer (h=${holders.len()}, r=${rest_terms.len()})" }
@@ -2174,7 +2172,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         r.handle_allocator("Free", cname, mut s)?
         return true
     }
-    if cname.ends_with("::ForAnyElementType::ResizeAllocation") && !cname.starts_with("TInlineAllocator<") {
+    if cname.ends_with("::ForAnyElementType::ResizeAllocation") && !cname.contains("InlineAllocator<") {
         let alloc_this = s.get_reg(mut r.arena, REG_RCX)
         let num_el = r.arena.zext(r.arena.ext(s.get_reg(mut r.arena, REG_R8), 0u32, 32u32), 64u32)
         let elem_sz = s.get_reg(mut r.arena, REG_R9)
@@ -2286,8 +2284,15 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname.starts_with("GeomOverlapMulti_PhysX")
         || cname.starts_with("GeomSweepSingle_PhysX")
         || cname.starts_with("GeomSweepMulti_PhysX")
+        || cname == "GeomSweepSingle"
+        || cname == "GeomSweepMulti"
+        || cname == "GeomOverlapMulti"
+        || cname == "AActor::ForceNetUpdate"
+        || cname == "AActor::FlushNetDormancy"
+        || cname == "AActor::SetNetDormancy"
         || cname.starts_with("FTimerManager::SetTimer")
         || cname.starts_with("FTimerManager::InternalSetTimer")
+        || cname.starts_with("FTimerManager::InternalClearTimer")
         || cname.starts_with("FTimerManager::ClearTimer")
         || cname.starts_with("FTimerManager::ClearAllTimersForObject")
         || cname == "FTimerManager::RemoveActiveTimer"
@@ -2311,8 +2316,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UWidget::SetVisibility"
         || cname == "UWidget::UpdateRenderTransform"
         || cname == "UUserWidget::RemoveFromViewport"
+        || cname == "UUserWidget::AddToViewport"
+        || cname == "UUserWidget::AddToPlayerScreen"
+        || cname == "UUMGSequencePlayer::InitSequencePlayer"
+        || cname == "UUMGSequencePlayer::Play"
+        || cname == "UScrollBox::GetVisibleChildrenCount"
+        || cname == "UObject::LocalizeProperty"
         || cname == "FSlotBase::AttachWidget"
+        || cname == "UWidgetSwitcher::GetActiveWidgetIndex"
         || cname == "UShooterGameViewportClient::HideLoadingScreen"
+        || cname == "UShooterGameViewportClient::RefreshTopUI"
         || cname == "UNetConnection::FlushDormancyForObject"
         || cname == "FTickTaskManager::FTickTaskManager"
         || cname == "UPlayerInput::IsPressed"
