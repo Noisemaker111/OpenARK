@@ -655,3 +655,26 @@ test "Remote container UI state builds real cooked meat/fuel items and dispatche
     let (_, a3) = ui.hit_test_pointer(940.0f32, 720.0f32, 1i32)
     assert a3 == .ToggleRemoteContainer
 }
+
+test "PrimalInventoryRules, PrimalItemRules, and force-craft delegate to lifted ShooterGame.exe" {
+    let inv = PrimalInventoryRules.new(300i32, 14i32, 4i32, true, true, false)
+    assert inv.can_equip_items() && inv.can_inventory_items() && !inv.allow_tribute()
+    assert inv.current_item_count() == 10i32
+    assert inv.max_item_count(false) == 304i32
+    assert inv.updated_frame() == 0i32
+    assert inv.is_custom_folder(1i32) && !inv.is_custom_folder(16i32)
+
+    let it = PrimalItemRules.new(42u32, 99u32, 25i32, 6u32)
+    assert it.matches_id(42i32, 99i32) && !it.matches_id(42i32, 100i32)
+    assert it.quantity() == 25i32 && it.clip_ammo() == 6i32
+    it.set_stat_value(0i32, 120i32)
+    assert it.stat_value(0i32) == 120i32
+    assert !it.uses_color_region(0i32) && it.color_id(0i32) == 0i32
+    it.clear_icon()
+    assert it.raw.item_icon_material == 0u64 && it.raw.hud_icon_material == 0u64
+    it.mark_engram_blueprint()
+    assert it.raw.b_is_engram && it.raw.b_is_blueprint && !it.raw.b_can_slot && it.raw.b_hide_from_remote_inventory_display
+
+    assert controller_force_craft_state(true)
+    assert !controller_force_craft_state(false)
+}
