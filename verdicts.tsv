@@ -34,7 +34,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPSentKilledNotification	exact	10	10	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPTimerServer	exact	19	19	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BP_OnSetDeath	exact	30	30	4		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	78	93	7	Array_Length: still going when its time was up	
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	87	93	8	its own CallFunc_UpdateElementPoolTargetZ_success is never true	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintAnimNotifyCustomEvent	exact	28	28	8		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintCanAttack	exact	124	124	25		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	CanRockwellAttack	exact	15	15	3		
@@ -59,7 +59,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	IsTentacleValid	exact	25	25	6		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	KillAllMinions	exact	42	42	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	KillAllTentacles	exact	25	25	2		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	Multi_EmergeFromElement	partly	45	118	4	EqualEqual_IntInt: more steps than are followed	
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	Multi_EmergeFromElement	partly	70	118	9	EqualEqual_IntInt: more steps than are followed	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	Multi_ForceStopBigReveal	exact	19	19	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	Multi_PlayDamageHitFX	exact	36	36	7		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	Multi_PlayRockwellVO	exact	71	71	13		
@@ -1917,7 +1917,7 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	PlacementInitialization	differs	31	31	3	BPRTransform	PlacementInitialization:369: at Yaw ours is Value.Float { 0: -90.00001 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b40000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.00001, roll: 0.0 } }
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveBeginPlay	exact	42	42	7		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveDestroyed	exact	7	7	1		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	17		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	18		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Light Mode	exact	42	42	8		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ShouldLanternDeactivate	exact	16	16	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	StartPlacement_Multicast	exact	27	27	5		
@@ -3867,7 +3867,7 @@
 /Game/EndGame/CoreBlueprints/DroppedItemGeneric_MinionElement	BPPostInitializeComponents	exact	12	12	1	GetMaterial: read of asset StaticMesh'/Game/EndGame/Environment/Element_Crate/SM_Element_Crate.SM_Element_Crate'.0x58, which nothing filled, by UStaticMeshComponent::GetMaterial+0x2b	
 /Game/EndGame/CoreBlueprints/EndBoss_FunctionObject	Decrement Character Material Param	exact	48	48	7		
 /Game/EndGame/CoreBlueprints/EndBoss_FunctionObject	Get EndBoss Difficulty	exact	26	26	7	GetScalarParameterValue: access of 0x0 by UKismetMaterialLibrary::GetScalarParameterValue+0x1b	
-/Game/EndGame/CoreBlueprints/EndBoss_FunctionObject	GetEndBossColor	exact	32	32	8	GetScalarParameterValue: access of 0x0 by UKismetMaterialLibrary::GetScalarParameterValue+0x1b	
+/Game/EndGame/CoreBlueprints/EndBoss_FunctionObject	GetEndBossColor	differs	32	32	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_Damaged2	Scale Point Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_Damaged2	Scale Spot Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_Damaged2	UserConstructionScript	differs	82	82	4	GetTransform	UserConstructionScript:2000: Rotation.at X ours is Value.Float { 0: -0.67234236 }; ARK (Transform Rotation=(Quat X=f3f2c1ea3,Y=fbefdf664,Z=f3ee2634d,W=f3ea70481),Translation=(Vector X=f44960000,Y=fc5548000,Z=f440c0000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: -0.67234236, y: 0.49602026, z: -0.44216385, w: -0.32620624 }, translation: Vec3 { x: 1200.0, y: -3400.0, z: 560.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
@@ -3881,7 +3881,7 @@
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Point Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Spot Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	UserConstructionScript	differs	72	72	5	GetTransform	UserConstructionScript:1614: Rotation.at X ours is Value.Float { 0: -0.87252694 }; ARK (Transform Rotation=(Quat X=f3f5f5dee,Y=fbe64de59,Z=fbed77a87,W=fbddcc935),Translation=(Vector X=f44960000,Y=fc5548000,Z=f440c0000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: -0.87252694, y: 0.22350441, z: 0.4208565, w: 0.1078055 }, translation: Vec3 { x: 1200.0, y: -3400.0, z: 560.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
-/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	exact	91	91	16		
+/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	partly	67	91	11	Subtract_IntInt: more steps than are followed	
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_383_ComponentEndOverlapSignature__DelegateSignature	partly	18	30	4	Conv_IntToString: more steps than are followed	
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	CheckHelmet	exact	67	67	12		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	ConstructionProcess	unasked	0	71	0	Convert To Base: more steps than are followed	
@@ -3895,12 +3895,12 @@
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	SplitEveryOtherLine	exact	90	90	8		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	Translation	exact	29	29	2		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	UserConstructionScript	unasked	0	7	0	EqualEqual_IntInt: more steps than are followed	
-/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_AscensionLevel	ReceiveBeginPlay	exact	41	41	8		
-/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_AscensionLevel	SetColors	exact	36	36	7		
-/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_AscensionLevel	UserConstructionScript	exact	30	30	7		
-/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_Difficulty	ReceiveBeginPlay	exact	41	41	8		
-/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_Difficulty	SetColors	exact	36	36	7		
-/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_Difficulty	UserConstructionScript	exact	30	30	7		
+/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_AscensionLevel	ReceiveBeginPlay	differs	41	41	5	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_AscensionLevel:140: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3eae147b,G=f3f800000,B=f3ec6f6d7,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_AscensionLevel	SetColors	differs	36	36	1	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_AscensionLevel:140: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3eae147b,G=f3f800000,B=f3ec6f6d7,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_AscensionLevel	UserConstructionScript	differs	30	30	1	GetVectorParameterValue	UserConstructionScript:575: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3eae147b,G=f3f800000,B=f3ec6f6d7,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_Difficulty	ReceiveBeginPlay	differs	41	41	5	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_Difficulty:738: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_Difficulty	SetColors	differs	36	36	1	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_Difficulty:738: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/CoreBlueprints/Enviroment/BP_PointLight_Difficulty	UserConstructionScript	differs	30	30	1	GetVectorParameterValue	UserConstructionScript:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/CoreBlueprints/Enviroment/BP_RecordRoom	ReceiveBeginPlay	exact	14	14	5		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_RecordRoom	RotateRings	exact	13	13	3		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_RecordRoom	UserConstructionScript	exact	25	25	4		
@@ -3920,13 +3920,13 @@
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Multi_DeathUpdateParticles	exact	14	14	4		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Multi_UpdateDamage	exact	14	14	5		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	OnDied_Event	exact	25	25	5		
-/Game/EndGame/Dinos/Drone/EndDrone_Character_BP	ReceiveBeginPlay	partly	29	37	3	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/EndGame/Dinos/Drone/EndDrone_Character_BP	ReceiveBeginPlay	differs	29	37	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Update Turn Anims And Rate	exact	50	50	7		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	Update Visual Roll and Pitch	exact	38	38	4		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	UpdateAccel	exact	11	11	4		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP	UpdateDamageEffect	exact	8	8	2		
 /Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned	BP_OnSetDeath	exact	8	8	1		
-/Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned	ReceiveBeginPlay	partly	17	23	1	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned	ReceiveBeginPlay	differs	17	23	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Drone/ProjEndDrone	UserConstructionScript	exact	3	3	1		
 /Game/EndGame/Dinos/Endboss/AI/EndBoss_HasReachedDestination	IsBossStuck	exact	35	35	5		
 /Game/EndGame/Dinos/Endboss/AI/EndBoss_HasReachedDestination	ReceiveActivation	exact	3	3	3		
@@ -3957,7 +3957,7 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBoss Get Arena Difficulty	exact	26	26	7		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBoss Movement Push	exact	41	41	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBossSetDissolvePercent	exact	23	23	6		
-/Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBoss_GetDifficultyColor	exact	32	32	5		
+/Game/EndGame/Dinos/Endboss/EndBoss_Character	EndBoss_GetDifficultyColor	differs	32	32	1	GetVectorParameterValue	EndBoss_GetDifficultyColor:592: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3eae147b,G=f3f800000,B=f3ec6f6d7,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	FindMinionSpawnLoc	exact	61	61	7		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	FireBeamAroundCircle	exact	56	56	7	GetForwardVector: more steps than are followed	
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	FireBeamNum	exact	82	82	5		
@@ -3978,13 +3978,13 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	Multi_SpawnThroneParticle	exact	14	14	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	OnDied_Event	exact	15	15	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	PlayBossSound	exact	20	20	4		
-/Game/EndGame/Dinos/Endboss/EndBoss_Character	ReceiveBeginPlay	exact	35	35	6		
+/Game/EndGame/Dinos/Endboss/EndBoss_Character	ReceiveBeginPlay	differs	35	35	1	GetVectorParameterValue	EndBoss_GetDifficultyColor:592: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3eae147b,G=f3f800000,B=f3ec6f6d7,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	ReceiveDestroyed	exact	7	7	1		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	Remove Bad Minions from List	exact	23	23	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	ServerPlayTransitionSound	exact	16	16	5		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	Set Core Values	exact	33	33	5		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	Set Damage Surface/Speed by Cloud	exact	15	15	4		
-/Game/EndGame/Dinos/Endboss/EndBoss_Character	Set Static Mesh Materials	exact	85	85	12		
+/Game/EndGame/Dinos/Endboss/EndBoss_Character	Set Static Mesh Materials	differs	85	85	1	GetVectorParameterValue	EndBoss_GetDifficultyColor:592: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3eae147b,G=f3f800000,B=f3ec6f6d7,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	SetCloudForm	exact	17	17	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	SpawnFloatingWakeEffects	exact	38	38	7		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	SpawnMinionDinoFromAttackInfo	differs	49	49	2	handed to SpawnDino	SpawnMinionDinoFromAttackInfo:1362 argument 2: ARK @class /Game/EndGame/Dinos/Drone/EndDrone_Character_BP;, ours Value.None
@@ -4018,20 +4018,20 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam_PreFire	UserConstructionScript	exact	7	7	2		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	BPAdjustDamage	exact	12	12	4		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	OnDied_Event	exact	13	13	4		
-/Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	ReceiveBeginPlay	partly	32	45	5	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	ReceiveBeginPlay	differs	32	45	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	ReceiveTick	exact	11	11	4		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	StartPulse	exact	14	14	5		
 /Game/EndGame/Dinos/Endboss/EndbossDragon/EndBossDragon_Character_BP	StartRipple	exact	33	33	7		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	BPAdjustDamage	exact	12	12	4		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	BlueprintAnimNotifyCustomEvent	exact	15	15	4		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	OnDied_Event	exact	13	13	4		
-/Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	ReceiveBeginPlay	partly	32	45	5	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	ReceiveBeginPlay	differs	32	45	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	StartPulse	exact	14	14	5		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	StartRipple	exact	33	33	7		
 /Game/EndGame/Dinos/Endboss/EndbossGorilla/EndBossGorilla_Character_BP	UserConstructionScript	exact	7	7	2		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	BPAdjustDamage	exact	12	12	4		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	OnDied_Event	exact	13	13	4		
-/Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	ReceiveBeginPlay	partly	32	45	5	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	ReceiveBeginPlay	differs	32	45	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	StartPulse	exact	17	17	6		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/EndBossSpiderL_Character_BP	StartRipple	exact	33	33	7		
 /Game/EndGame/Dinos/Endboss/EndbossSpider/ProjSpiderAcid_EndSpider	UserConstructionScript	exact	3	3	1		
@@ -4049,7 +4049,7 @@
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	Multi_UpdateDamageEffects	exact	14	14	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	OnDied_Event	exact	29	29	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	OnRep_IsRolled	exact	9	9	3		
-/Game/EndGame/Dinos/Tank/EndTank_Character_BP	ReceiveBeginPlay	differs	84	84	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.1168 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.1168 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.522682 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.971954 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/EndGame/Dinos/Tank/EndTank_Character_BP	ReceiveBeginPlay	exact	84	84	10		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	RollUp	exact	22	22	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	SetRolledSettings	exact	57	57	5		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	SetUnrolledSettings	exact	62	62	5		
@@ -4057,7 +4057,7 @@
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	UpdateDamageFX	exact	8	8	2		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP	UpdateNoTargetRollState	exact	15	15	2		
 /Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned	BP_OnSetDeath	exact	8	8	1		
-/Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned	ReceiveBeginPlay	partly	17	23	1	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned	ReceiveBeginPlay	differs	17	23	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/EndGame/Dinos/Tank/Tank_AnimBP		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName_DynamicAnimOverride	GroundBones
 /Game/EndGame/Effects/Blueprints/BP_AscensionLightRig	BndEvt__TargetMatinee_K2Node_ComponentBoundEvent_25_ActorMatineeUpdated__DelegateSignature	exact	15	15	4		
 /Game/EndGame/Effects/Blueprints/BP_AscensionLightRig	UserConstructionScript	exact	12	12	4		
@@ -4623,7 +4623,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/BossArenaManager_Snow	SpawnedBoss	exact	12	12	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BPClientHandleNetExecCommand	exact	36	36	7		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BndEvt__TitanInfoVolume_K2Node_ComponentBoundEvent_349_ComponentBeginOverlapSignature__DelegateSignature	exact	32	32	6		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	8		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	7		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CallEvent_PlayKaijuSecondPhaseMusic	exact	16	16	4		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CheckForActivePlayers	exact	40	40	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	DidTeleport	exact	10	10	5		
@@ -4636,7 +4636,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	KillMinions	exact	50	50	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	PlayStartingAscensionMatinee	exact	6	6	1		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveBeginPlay	exact	26	26	7		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	9		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	10		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SFXBack to Home	exact	30	30	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscension	exact	29	29	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscensionPreload	exact	23	23	3		
@@ -4927,7 +4927,7 @@
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	IsTamedAndPassive	exact	17	17	6		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	MaybeSummonFlocks	exact	28	28	8		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveActivation	exact	37	37	6		
-/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	21		
+/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	20		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SetFlockTargets	exact	147	147	10		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SummonLightningGroundTargets	exact	68	68	7		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuFlock_CheckIfTargetStillValid	ReceiveActivation	exact	23	23	5		
@@ -6205,7 +6205,7 @@
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuTurnToFace	TraceForChargeLocation	exact	43	43	5		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveAbort	exact	13	13	4		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveExecute	exact	58	58	7		
-/Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveTick	partly	102	115	9	its own PlayedFirstWipeout is never true	
+/Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveTick	partly	102	115	10	its own PlayedFirstWipeout is never true	
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaiju_ChooseFireballAnim	ReceiveExecute	exact	39	39	5		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_PlayAnim	ReceiveExecute	exact	34	34	6		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_PlayKingKaijuIntro	ReceiveExecute	exact	50	50	8		
@@ -7106,7 +7106,7 @@
 /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment	UserConstructionScript	exact	3	3	1		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_Shields/Meteor_Shield_Base	UserConstructionScript	exact	7	7	2		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveBeginPlay	exact	89	89	14		
-/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	172	179	15	its own Temp_bool_Whether_the_gate_is_currently_open_or_close_Variable is never true	
+/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	176	179	17	its own None is never false	
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	Shoot	exact	44	44	4		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	UserConstructionScript	exact	46	46	4		
 /Game/Extinction/Environment/Greybox/TMP_BP/River/River_Spline	UserConstructionScript	differs	38	38	1	SetStaticMesh	UserConstructionScript:170: ARK T, ours Value.Bool { 0: false }
@@ -8520,10 +8520,10 @@
 /Game/Genesis/CoreBlueprints/DinoCharacterStatusComponent_BP_EscortDino_GroupWater	BPAdjustStatusValueModification	exact	9	9	4		
 /Game/Genesis/CoreBlueprints/DinoCharacterStatusComponent_BP_Lantern_EscortDino	BPAdjustStatusValueModification	exact	9	9	4		
 /Game/Genesis/CoreBlueprints/Environment/BP_GEN_PointLight_Difficulty	ReceiveBeginPlay	exact	11	11	1		
-/Game/Genesis/CoreBlueprints/Environment/BP_GEN_PointLight_Difficulty	UpdateColor	exact	49	49	11		
+/Game/Genesis/CoreBlueprints/Environment/BP_GEN_PointLight_Difficulty	UpdateColor	differs	49	49	3	GetVectorParameterValue	UpdateColor:538: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/CoreBlueprints/Environment/BP_GEN_PointLight_Difficulty	UserConstructionScript	exact	5	5	1		
 /Game/Genesis/CoreBlueprints/Environment/BP_GEN_Spotlight_Difficulty	ReceiveBeginPlay	exact	11	11	1		
-/Game/Genesis/CoreBlueprints/Environment/BP_GEN_Spotlight_Difficulty	Update Color	exact	49	49	11		
+/Game/Genesis/CoreBlueprints/Environment/BP_GEN_Spotlight_Difficulty	Update Color	differs	49	49	3	GetVectorParameterValue	Update Color:538: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/CoreBlueprints/Environment/BP_GEN_Spotlight_Difficulty	UserConstructionScript	exact	5	5	1		
 /Game/Genesis/CoreBlueprints/Environment/DayCycleManager_Genesis	BPAdjustTemperature	exact	20	20	6		
 /Game/Genesis/CoreBlueprints/Environment/DayCycleManager_Genesis	CompareWeatherLocation	exact	17	17	4		
@@ -8625,7 +8625,7 @@
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Kill All Occupants	exact	63	63	6		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	ReceiveBeginPlay	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Teleport Back to Home	exact	65	65	5		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	70	123	7	Array_Length: still going when its time was up	
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	53	123	6	Array_Length: still going when its time was up	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Awaiting Set Of Initial Spawn Intro Anim Timer	exact	3	3	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPAnimNotifyCustomEvent	partly	14	18	4	AsyncLoadAssetFromPath: read of global LastLoadRequest, which nothing set, by TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation+0x14	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPClientDoMultiUse	partly	137	260	23	SaveSettings: read of an address, which nothing filled, by FConfigCacheIni::Flush+0x99	
@@ -10170,7 +10170,7 @@
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerLeftRightInputDuringSequentialJump	exact	37	37	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestJumpOffWallWithAnticipation	exact	38	38	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestSequentialJump	exact	23	23	5		
-/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	6		
+/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetLastTimeReleaseJumpWhileFalling	exact	36	36	5		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceAnticipationIdle	exact	22	22	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceTarget	exact	22	22	4		
@@ -10882,17 +10882,17 @@
 /Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_278_ActorMatineeUpdated__DelegateSignature	exact	11	11	1		
 /Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	ReceiveBeginPlay	exact	19	19	5		
 /Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	RefreshTick	exact	11	11	1		
-/Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	UpdateColorAndIntensity	exact	52	52	9		
+/Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	UpdateColorAndIntensity	differs	52	52	6	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	UserConstructionScript	exact	38	38	6	SetLightFalloffExponent: read of an address, which nothing filled, by UPointLightComponent::SetLightFalloffExponent+0x2c	
-/Game/Genesis/Environment/Bog/VFX/BP_FogSphere	ReceiveBeginPlay	exact	81	81	7		
-/Game/Genesis/Environment/Bog/VFX/BP_FogSphere	RefreshTick	exact	14	14	2		
+/Game/Genesis/Environment/Bog/VFX/BP_FogSphere	ReceiveBeginPlay	differs	81	81	5	GetVectorParameterValue	ExecuteUbergraph_BP_FogSphere:2114: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Bog/VFX/BP_FogSphere	RefreshTick	differs	14	14	1	GetVectorParameterValue	ExecuteUbergraph_BP_FogSphere:2185: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Bog/VFX/BP_FogSphere	Set Fog Light Values	exact	28	28	4		
-/Game/Genesis/Environment/Bog/VFX/BP_FogSphere	Update Lights	exact	81	81	7		
+/Game/Genesis/Environment/Bog/VFX/BP_FogSphere	Update Lights	differs	81	81	5	GetVectorParameterValue	ExecuteUbergraph_BP_FogSphere:2114: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Bog/VFX/BP_FogSphere	UserConstructionScript	exact	21	21	5		
-/Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	ReceiveBeginPlay	exact	82	82	9		
-/Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	RefreshTick	exact	13	13	2		
+/Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	ReceiveBeginPlay	differs	82	82	5	GetVectorParameterValue	ExecuteUbergraph_BP_VFXFogNear:2301: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	RefreshTick	differs	13	13	1	GetVectorParameterValue	ExecuteUbergraph_BP_VFXFogNear:136: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	Set Fog Light Values	exact	28	28	4		
-/Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	Update Lights	exact	82	82	9		
+/Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	Update Lights	differs	82	82	5	GetVectorParameterValue	ExecuteUbergraph_BP_VFXFogNear:2301: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Bog/VFX/BP_VFXFogNear	UserConstructionScript	exact	20	20	4		
 /Game/Genesis/Environment/Bog/Vegetation/Foliage/PoisonPlant/BP_HeroPoisonPlant	BPGetAggroDinoOnDamageSettings	exact	6	6	4		
 /Game/Genesis/Environment/Bog/Vegetation/Foliage/PoisonPlant/BP_HeroPoisonPlant	BPGetMultiUseEntries	exact	51	51	3		
@@ -10919,27 +10919,27 @@
 /Game/Genesis/Environment/Landscape/Volcano/MattePainting/BP/BP_CloudHole	UserConstructionScript	exact	45	45	3		
 /Game/Genesis/Environment/Landscape/Volcano/MattePainting/BP/BP_MattePaintDayLightMaskVolcano	UserConstructionScript	exact	69	69	2		
 /Game/Genesis/Environment/Landscape/Volcano/MattePainting/BP/BP_MattePaintSmoke2	UserConstructionScript	exact	35	35	2		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	exact	11	11	1		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	ReceiveBeginPlay	exact	19	19	5		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	Refresh	exact	11	11	1		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	UpdateColorAndIntensity	exact	16	16	2		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	UserConstructionScript	exact	39	39	6		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	exact	11	11	1		
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	differs	11	11	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	ReceiveBeginPlay	differs	19	19	5	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	Refresh	differs	11	11	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	UpdateColorAndIntensity	differs	16	16	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_PointLight_Volcanic	UserConstructionScript	differs	39	39	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	differs	11	11	1	GetVectorParameterValue	UpdateColorAndIntensity:81: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	ConfigureIBL	exact	44	44	7	GetSphereCaptureComponent: read of UReflectionCaptureComponent.Class, which nothing filled, by ASphereReflectionCapture::execGetSphereCaptureComponent+0x4b	
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	ReceiveBeginPlay	exact	21	21	4		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	Refresh	exact	11	11	1		
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	ReceiveBeginPlay	differs	21	21	1	GetVectorParameterValue	UpdateColorAndIntensity:81: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	Refresh	differs	11	11	1	GetVectorParameterValue	UpdateColorAndIntensity:81: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	RefreshTick	exact	9	9	1		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	UpdateColorAndIntensity	exact	41	41	4		
-/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	UserConstructionScript	exact	41	41	6		
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	UpdateColorAndIntensity	differs	41	41	1	GetVectorParameterValue	UpdateColorAndIntensity:81: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lights/Volcano/BP_DayTime_SpotLight_Volcanic	UserConstructionScript	differs	41	41	1	GetVectorParameterValue	UpdateColorAndIntensity:81: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Lunar/Fog/BP_AmbientPointLightLunar	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_278_ActorMatineeUpdated__DelegateSignature	exact	11	11	1		
 /Game/Genesis/Environment/Lunar/Fog/BP_AmbientPointLightLunar	ReceiveBeginPlay	exact	19	19	5		
 /Game/Genesis/Environment/Lunar/Fog/BP_AmbientPointLightLunar	RefreshTick	exact	11	11	1		
-/Game/Genesis/Environment/Lunar/Fog/BP_AmbientPointLightLunar	UpdateColorAndIntensity	exact	52	52	9		
+/Game/Genesis/Environment/Lunar/Fog/BP_AmbientPointLightLunar	UpdateColorAndIntensity	differs	52	52	6	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Lunar/Fog/BP_AmbientPointLightLunar	UserConstructionScript	exact	38	38	6	SetLightFalloffExponent: read of an address, which nothing filled, by UPointLightComponent::SetLightFalloffExponent+0x2c	
-/Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	ReceiveBeginPlay	exact	82	82	9		
-/Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	RefreshTick	exact	13	13	2		
+/Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	ReceiveBeginPlay	differs	82	82	5	GetVectorParameterValue	ExecuteUbergraph_BP_VFXFogNearLunar:136: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	RefreshTick	differs	13	13	1	GetVectorParameterValue	ExecuteUbergraph_BP_VFXFogNearLunar:2131: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	Set Fog Light Values	exact	28	28	4		
-/Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	Update Lights	exact	82	82	9		
+/Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	Update Lights	differs	82	82	5	GetVectorParameterValue	ExecuteUbergraph_BP_VFXFogNearLunar:136: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3ef33333,G=f3ef33333,B=f3ef33333,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis/Environment/Lunar/Fog/BP_VFXFogNearLunar	UserConstructionScript	exact	18	18	4		
 /Game/Genesis/Environment/Lunar/Rocks/GlowRocks/BP_LunarRock_D	UserConstructionScript	exact	36	36	4		
 /Game/Genesis/Environment/Lunar/Rocks/GlowRocks/BP_LunarRock_E	UserConstructionScript	exact	13	13	2		
@@ -11141,7 +11141,7 @@
 /Game/Genesis/Missions/Escort/MissionType_Escort_Arctic_Procop	TryIncrementCheckpoint	exact	12	12	5		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPGetExtraLocalMissionIndicators	exact	136	136	8		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPIsPhaseComplete	exact	23	23	4		
-/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	9		
+/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	10		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionDeactivated	exact	15	15	1		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionPlayerRespawned	exact	5	5	4		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionServerSetup	exact	61	61	5		
@@ -11953,7 +11953,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	GetSingleServerSidePoint	exact	13	13	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	GetTeleporter	exact	17	17	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Init AIAttack Coordinator	exact	28	28	3		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Init Main Boss	differs	54	54	6	SpawnNewAIController	Spawn Boss Character: ARK runs OnPossess, ours goes to 1317
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Init Main Boss	exact	54	54	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	KillLeftoverCharacters	exact	89	89	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	MissionCompleted	partly	117	118	8	its own bIsDead is never true	
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Num Code Keys Required to Activate Kiosk	exact	12	12	4		
@@ -11968,7 +11968,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnPrepPhaseStarted	exact	40	40	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnReadyToSpawn_Event	exact	16	16	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnRep_MainBossCharacter	exact	8	8	1		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	7		
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseStarted	exact	33	33	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnThrottledServerTick	exact	91	91	16		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	PlayCompanionReactionForAllPlayers	exact	8	8	3		
@@ -11982,7 +11982,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	ServerTick_TeleportingPhase	exact	20	20	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Set Current Wave Data	exact	27	27	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	SetupPhaseCallbacks	exact	32	32	1		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Spawn Boss Character	differs	44	44	1	SpawnNewAIController	Spawn Boss Character: ARK runs OnPossess, ours goes to 1317
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Spawn Boss Character	exact	44	44	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Spawn Burst At Portal	partly	77	235	9	Array_Length: read of asset VRBattleGroupDataAsset'/Game/Genesis/Missions/VRBattle/Groups/Single_Spear.Single_Spear'.0x30, which nothing filled, by UKismetArrayLibrary::execArray_Length+0x129	
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Start Companion Hacking	exact	31	31	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	StartTeleporting Everybody	exact	91	91	12		
@@ -11999,12 +11999,12 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnMissionServerSetup	exact	13	13	1		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnPlayerRemovedFromMission	exact	13	13	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	FireBeamAtBoss	exact	35	35	8		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	ForceSucceedMission	differs	15	15	1	SpawnNewAIController	Spawn Boss Character: ARK runs OnPossess, ours goes to 1317
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	ForceSucceedMission	exact	15	15	3		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	GeneratePhaseRequirements	exact	53	53	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Get Difficulty Index As Int	exact	38	38	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	GetCurrentWorldIndicators	exact	41	41	1		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	HaveAllPlayersAscended?	exact	41	41	6		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Init Main Boss	differs	58	58	1	SpawnNewAIController	Spawn Boss Character: ARK runs OnPossess, ours goes to 1317
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Init Main Boss	exact	58	58	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	IsMissionComplete	exact	5	5	4		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Num Code Keys Required to Activate Kiosk	exact	10	10	4		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	On Player Begin Overlap Code Key Kiosk	exact	94	94	11		
@@ -12411,7 +12411,7 @@
 /Game/Genesis/Weapons/FishingNet/FishingNetHelperFunction	Update Rope	exact	17	17	6		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BPProjectileBounced	exact	25	25	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh2_K2Node_ComponentBoundEvent_313_ComponentBeginOverlapSignature__DelegateSignature	exact	22	22	5		
-/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	7		
+/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Check For Fish Incrementally	exact	19	19	7		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Launch a little faster initially	exact	11	11	2		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	ReceiveActorBeginOverlap	exact	57	57	7		
@@ -15848,17 +15848,17 @@
 /Game/Genesis2/Effects/Blueprints/BP_SkyMeshes	FindSkyMeshes	exact	30	30	4		
 /Game/Genesis2/Effects/Blueprints/BP_SkyMeshes	ReceiveBeginPlay	exact	23	23	5		
 /Game/Genesis2/Effects/Blueprints/BP_SkyMeshes	UserConstructionScript	exact	13	13	3		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_278_ActorMatineeUpdated__DelegateSignature	exact	11	11	1		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	ReceiveBeginPlay	exact	19	19	5		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	RefreshTick	exact	11	11	1		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	UpdateColorAndIntensity	exact	17	17	2		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	UserConstructionScript	exact	26	26	5		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	exact	15	15	3		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	ReceiveBeginPlay	exact	23	23	6		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	RefreshTick	exact	15	15	3		
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_278_ActorMatineeUpdated__DelegateSignature	differs	11	11	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	ReceiveBeginPlay	differs	19	19	5	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	RefreshTick	differs	11	11	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	UpdateColorAndIntensity	differs	17	17	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_PointLight_Base	UserConstructionScript	differs	26	26	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	differs	15	15	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	ReceiveBeginPlay	differs	23	23	5	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	RefreshTick	differs	15	15	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	Update Shadow Visibility	exact	18	18	5		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	UpdateColorAndIntensity	exact	17	17	2		
-/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	UserConstructionScript	exact	38	38	6		
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	UpdateColorAndIntensity	differs	17	17	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Environment/Corruption/Lighting/BP_GEN2_DayTime_SpotLight_Base	UserConstructionScript	differs	38	38	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	BndEvt__BrushComponent_K2Node_ComponentBoundEvent_246_ComponentBeginOverlapSignature__DelegateSignature	exact	23	23	4		
 /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	BndEvt__BrushComponent_K2Node_ComponentBoundEvent_249_ComponentEndOverlapSignature__DelegateSignature	exact	22	22	4		
 /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	DebugWaterLevels	exact	69	69	6		
@@ -17305,7 +17305,7 @@
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base	MC_SetShowTimer	exact	19	19	4		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base	OnThrottledServerTick	exact	59	59	6		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Submodule_TeleportPlayers	HandleMissionModuleBegin	exact	92	92	10		
-/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	BndEvt__Collision_K2Node_ComponentBoundEvent_258_ComponentBeginOverlapSignature__DelegateSignature	exact	81	81	11		
+/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	BndEvt__Collision_K2Node_ComponentBoundEvent_258_ComponentBeginOverlapSignature__DelegateSignature	exact	81	81	12		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	MC_PlayVFXOnPickup	exact	27	27	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	ReceiveBeginPlay	exact	13	13	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	SetupVisuals	exact	76	76	8		
@@ -18500,7 +18500,7 @@
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveDestroyed	exact	38	38	5		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveTick	exact	50	50	8	GetCameraStyle: access of 0x4b8 by AController::IsInState	
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SecondaryAction	exact	15	15	1		
-/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	6		
+/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	7		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetAnimIsFiring	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetTPVFireAnim	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	StartReload	exact	25	25	4		
@@ -19478,7 +19478,7 @@
 /Game/Maps/Abyss/Aquatica	LoadRiftWeather	exact	19	19	4		
 /Game/Maps/Abyss/Aquatica	OnRep_bIsRaining	exact	5	5	3		
 /Game/Maps/Abyss/Aquatica	ReceiveBeginPlay	exact	57	57	8		
-/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	20		
+/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	21		
 /Game/Maps/Abyss/Aquatica	TrueskyVis	exact	44	44	4		
 /Game/Maps/Abyss/Aquatica	UnloadRiftWeather	exact	404	404	6		
 /Game/Maps/Abyss/BossArena_Angler	Ascend1	exact	9	9	1		
@@ -19660,8 +19660,8 @@
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	EndBossDied	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	EndBossDoorClose	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	EndBossDoorOpen	exact	16	16	4		
-/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	GetEndBossColor	exact	32	32	4		
-/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	ReceiveBeginPlay	exact	30	30	6		
+/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	GetEndBossColor	differs	32	32	1	GetVectorParameterValue	GetEndBossColor:81: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	ReceiveBeginPlay	differs	30	30	6	GetEndBossColor	ExecuteUbergraph_BossArena_FinalBoss:2097: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	ReceiveEndPlay	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	ReceiveTick	exact	29	29	6		
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	ResetDeath	exact	16	16	4		
@@ -19671,8 +19671,8 @@
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	StartBoss	exact	12	12	4		
 /Game/Maps/TheIslandSubMaps/BossArena_FinalBoss	StartIntro	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/BossArena_Gorilla	ReceiveBeginPlay	exact	17	17	4		
-/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend1	differs	34	123	5	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_AscensionLevel:140: at R ours is Value.Float { 0: 0.34 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.34 } }, StructFieldEntry { name: G, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.388602 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
-/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend2	differs	34	123	5	GetVectorParameterValue	ExecuteUbergraph_BP_PointLight_AscensionLevel:140: at R ours is Value.Float { 0: 0.34 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.34 } }, StructFieldEntry { name: G, val: Value.Float { 0: 1.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.388602 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend1	partly	34	123	5	SetSkeletalMesh: read of asset SkeletalMesh'/Game/PrimalEarth/Human/Male/Human_Male_Gamma_FPV.Human_Male_Gamma_FPV'.0x100, which nothing filled, by USkeletalMeshComponent::SetSkeletalMesh+0x5a	
+/Game/Maps/TheIslandSubMaps/EndGame_Ascension	Ascend2	partly	34	123	5	SetSkeletalMesh: read of asset SkeletalMesh'/Game/PrimalEarth/Human/Male/Human_Male_Gamma_FPV.Human_Male_Gamma_FPV'.0x100, which nothing filled, by USkeletalMeshComponent::SetSkeletalMesh+0x5a	
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	BndEvt__MatineeActor_0_K2Node_ActorBoundEvent_2592_ActorMatineeUpdated__DelegateSignature	exact	24	24	1		
 /Game/Maps/TheIslandSubMaps/LandscapeSublevel	HideLandscape	exact	11	11	1	SetActorHiddenInGame: read of asset Landscape_0 (Landscape).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
 /Game/Maps/TheIslandSubMaps/LandscapeSublevel	ShowLandscape	exact	11	11	1	SetActorHiddenInGame: read of asset Landscape_0 (Landscape).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
@@ -19846,12 +19846,12 @@
 /Game/Mods/CrystalIsles/Assets/Environment/Bugs2/Honey/HoneyVol	BndEvt__HoneyVol_K2Node_ComponentBoundEvent_195_ComponentEndOverlapSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/CrystalIsles/Assets/Environment/Bugs2/Honey/HoneyVol	RemoveBuff	exact	17	17	4		
 /Game/Mods/CrystalIsles/Assets/Environment/Bugs2/Honey/HoneyVol	UserConstructionScript	exact	3	3	1		
-/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	CreateMaterials	exact	11	11	3		
-/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	GetDCM	exact	27	27	6		
-/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	ReceiveBeginPlay	exact	22	22	6		
-/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	SetMaterialParams	exact	23	23	2		
-/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	UpdateDCM	exact	11	11	1		
-/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	UpdateFromDaycycle	exact	12	12	1		
+/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	CreateMaterials	differs	11	11	1	GetVectorParameterValue	SetMaterialParams:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	GetDCM	differs	27	27	5	GetVectorParameterValue	SetMaterialParams:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	ReceiveBeginPlay	differs	22	22	5	GetVectorParameterValue	UpdateFromDaycycle:29: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	SetMaterialParams	differs	23	23	1	GetVectorParameterValue	SetMaterialParams:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	UpdateDCM	differs	11	11	1	GetVectorParameterValue	UpdateFromDaycycle:29: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	UpdateFromDaycycle	differs	12	12	1	GetVectorParameterValue	UpdateFromDaycycle:29: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/CrystalIsles/Blueprints/BP_GodRay_TOD	UserConstructionScript	exact	5	5	1		
 /Game/Mods/CrystalIsles/Blueprints/Crystal_Lava_spline	SetupMID	exact	9	9	2		
 /Game/Mods/CrystalIsles/Blueprints/Crystal_Lava_spline	UserConstructionScript	exact	150	150	6		
@@ -24372,23 +24372,23 @@
 /Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions	SP_LineTraceFromPlayer	exact	61	61	7		
 /Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions	SP_LineTraceFromWeapon	exact	67	67	8		
 /Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions	SP_SortArrayASC	exact	17	17	2		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	ReceiveBeginPlay	exact	51	51	4		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	RefreshTick	exact	11	11	1		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	Update_rotation	exact	15	15	1		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	UserConstructionScript	exact	9	9	3		
+/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	ReceiveBeginPlay	differs	51	51	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	RefreshTick	differs	11	11	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	Update_rotation	differs	15	15	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_CenterGodRays	UserConstructionScript	differs	9	9	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/TheCenter/Assets/Blueprint/BP_CenterWaterPlane	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_12_ActorMatineeUpdated__DelegateSignature	exact	16	16	1		
 /Game/Mods/TheCenter/Assets/Blueprint/BP_CenterWaterPlane	ReceiveBeginPlay	exact	13	13	4		
 /Game/Mods/TheCenter/Assets/Blueprint/BP_CenterWaterPlane	SetFoamIntensity	exact	15	15	5		
 /Game/Mods/TheCenter/Assets/Blueprint/BP_CenterWaterPlane	UpdateSun	exact	26	26	3		
 /Game/Mods/TheCenter/Assets/Blueprint/BP_CenterWaterPlane	UserConstructionScript	exact	33	33	4		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	ReceiveBeginPlay	exact	15	15	1		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	RefreshTick	exact	11	11	1		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	Update Light	exact	20	20	5		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	UserConstructionScript	exact	13	13	4		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	ReceiveBeginPlay	exact	16	16	4		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	RefreshTick	exact	11	11	1		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	Update Light	exact	20	20	5		
-/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	UserConstructionScript	exact	19	19	5		
+/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	ReceiveBeginPlay	differs	15	15	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	RefreshTick	differs	11	11	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	Update Light	differs	20	20	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_Light	UserConstructionScript	differs	13	13	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	ReceiveBeginPlay	differs	16	16	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	RefreshTick	differs	11	11	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	Update Light	differs	20	20	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/TheCenter/Assets/Blueprint/BP_LightRedwood	UserConstructionScript	differs	19	19	1	GetVectorParameterValue	Update Light:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/TheCenter/TheCenter	BndEvt__DayCycleManager3_K2Node_ActorBoundEvent_1538_ActorMatineeUpdated__DelegateSignature	exact	17	17	5		
 /Game/Mods/TheCenter/TheCenter	BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_803_ActorMatineeUpdated__DelegateSignature	exact	16	16	5		
 /Game/Mods/TheCenter/TheCenter	OnRep_bInCave	exact	3	3	1		
@@ -26334,7 +26334,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	KillMinions	exact	50	50	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ManageArenaEnableBuffsForCharacter	exact	25	25	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ReceiveBeginPlay	exact	21	21	6		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ReceiveTick	exact	88	88	12		
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ReceiveTick	exact	88	88	11		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	SFXBack to Home	exact	30	30	3		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	SFXTeleportToHome	exact	11	11	1		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	SpawnedBoss	exact	3	3	1		
@@ -26442,7 +26442,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Bola	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	BuffAdjustDamage	exact	13	13	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	MultiSetDamageEffect	exact	21	21	4		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	ReceiveBeginPlay	partly	51	65	3	GetScalarParameterValue: access of 0x30 by UMaterialParameterCollectionInstance::GetScalarParameterValue+0xf	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_BossActiveVisual	ReceiveBeginPlay	differs	51	65	1	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3def34d7,G=f3f05ce7d,B=f3f78d1fa,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Carcha_Attacked	ReceiveBeginPlay	exact	23	23	3		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Carcha_Attacked	StartWatch	exact	25	25	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Carcha_Attacked	UserConstructionScript	exact	3	3	1		
@@ -26544,7 +26544,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	BuffAdjustDamage	exact	6	6	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	Disable Boss Visuals	exact	32	32	7		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	PlayTauntAnims	exact	35	35	2		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	ReceiveBeginPlay	differs	32	32	5	GetVectorParameterValue	GetEndBossColor:212: at R ours is Value.Float { 0: 0.1168 }; ARK (LinearColor R=f00000000,G=f00000000,B=f00000000,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.1168 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.522682 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.971954 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	ReceiveBeginPlay	exact	32	32	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	UpdateAdditionalParameters	exact	48	48	7		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm	UserConstructionScript	exact	7	7	2		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossMorph_Dissolve_In_BossForm_Intro	Additional Set Dissolve	exact	3	3	4		
@@ -28010,22 +28010,22 @@
 /Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_PointLight_Base	RefreshTick	exact	11	11	1		
 /Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_PointLight_Base	UpdateColorAndIntensity	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_PointLight_Base	UserConstructionScript	exact	26	26	5		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	exact	11	11	1		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	ReceiveBeginPlay	exact	19	19	5		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	RefreshTick	exact	11	11	1		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	Update Color and Intensity	exact	17	17	2		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	UserConstructionScript	exact	26	26	5		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	exact	15	15	3		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	ReceiveBeginPlay	exact	23	23	6		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	RefreshTick	exact	15	15	3		
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	differs	11	11	1	GetVectorParameterValue	Update Color and Intensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	ReceiveBeginPlay	differs	19	19	5	GetVectorParameterValue	Update Color and Intensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	RefreshTick	differs	11	11	1	GetVectorParameterValue	Update Color and Intensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	Update Color and Intensity	differs	17	17	1	GetVectorParameterValue	Update Color and Intensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	UserConstructionScript	differs	26	26	1	GetVectorParameterValue	Update Color and Intensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature	differs	15	15	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	ReceiveBeginPlay	differs	23	23	5	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	RefreshTick	differs	15	15	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	Update Shadow Visibility	exact	18	18	5		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	UpdateColorAndIntensity	exact	17	17	2		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	UserConstructionScript	exact	38	38	6		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	ReceiveBeginPlay	exact	23	23	6		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	RefreshTick	exact	15	15	3		
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	UpdateColorAndIntensity	differs	17	17	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Base	UserConstructionScript	differs	38	38	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	ReceiveBeginPlay	differs	23	23	5	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	RefreshTick	differs	15	15	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	Update Shadow Visibility	exact	18	18	5		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	UpdateColorAndIntensity	exact	16	16	2		
-/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	UserConstructionScript	exact	17	17	5		
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	UpdateColorAndIntensity	differs	16	16	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SpotLight_Boss	UserConstructionScript	differs	17	17	1	GetVectorParameterValue	UpdateColorAndIntensity:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/CoreBlueprints/MainMenuGameMode	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/CoreBlueprints/Overheat_DayCycleManager	Is SuperheatActive	exact	5	5	3		
 /Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP	BPModifyMaxExperiencePoints	differs	173	173	1	GetLevelMax	BPModifyMaxExperiencePoints:2267: ARK 220, ours Value.Int { 0: 105 }
@@ -28148,7 +28148,7 @@
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	BPPreSpawnedDino	exact	149	149	19		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	OnShooterCharacterSpawned_Event	exact	13	13	4		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveBeginPlay	exact	26	26	5		
-/Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveTick	partly	225	226	21	PrintMessageInShippingBuild: read of an address, which nothing filled, by FOutputDevice::Logf__VA+0x121	
+/Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveTick	differs	225	226	11	K2_GetActorRotation	SpawnNewYearGift:1476: at Yaw ours is Value.Float { 0: 28.202763 }; ARK (Rotator Pitch=f00000000,Yaw=f41e19f43,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 28.202763, roll: -0.0 } }
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	SetNewYearLocation	exact	38	38	4		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	SpawnNewYearGift	differs	77	77	3	K2_GetActorRotation	SpawnNewYearGift:1476: at Yaw ours is Value.Float { 0: 123.78672 }; ARK (Rotator Pitch=f00000000,Yaw=f42f792cf,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 123.78672, roll: -0.0 } }
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	StartNewYear	exact	28	28	5		
@@ -29592,7 +29592,7 @@
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	OnJumped	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayCombinedHolding	partly	53	58	9	its own CallFunc_BPIsTamed_ReturnValue2 is never true	
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingForTime	exact	30	30	6		
-/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1000.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1000.0, yaw: -500.0, roll: 250.5 } }
+/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1.0, yaw: 2.0, roll: 3.0 } }
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PostAttackActions	exact	54	54	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ProcessUsedItem	exact	57	57	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ReceiveAnyDamage	exact	54	54	12		
@@ -29800,7 +29800,7 @@
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	InterpSantaSpeed	exact	23	23	4		
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveBeginPlay	differs	207	207	6	FindLookAtRotation	ExecuteUbergraph_SantaRaptor_Blueprint:3363: at Yaw ours is Value.Float { 0: -100.97408 }; ARK (Rotator Pitch=f00000000,Yaw=fc2c9f2ba,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -100.97408, roll: 0.0 } }
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveDestroyed	exact	31	31	6		
-/Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveTick	exact	79	79	9		
+/Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveTick	exact	79	79	10		
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Buff_Uberraptor_Bleed	BPAdjustStatusValueModification	exact	65	65	18		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Buff_Uberraptor_Bleed	BPCustomAllowAddBuff	exact	35	35	7		
@@ -30994,13 +30994,13 @@
 /Game/PrimalEarth/Effects/Blueprints/BP_ElementalDisturbance	UserConstructionScript	exact	8	8	1		
 /Game/PrimalEarth/Effects/Blueprints/BP_ElementalDisturbance	checkEnablers	exact	56	56	6		
 /Game/PrimalEarth/Effects/Blueprints/BP_ElementalDisturbance_NoEnablingActor	UserConstructionScript	exact	8	8	1		
-/Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	ReceiveBeginPlay	exact	50	50	4		
-/Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	RefreshTick	exact	11	11	1		
-/Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	Update_rotation	exact	15	15	1		
+/Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	ReceiveBeginPlay	differs	50	50	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	RefreshTick	differs	11	11	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	Update_rotation	differs	15	15	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/Effects/Blueprints/BP_GodRaysCave_03	UserConstructionScript	exact	3	3	1		
-/Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	ReceiveBeginPlay	exact	52	52	4		
-/Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	RefreshTick	exact	11	11	1		
-/Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	Update_rotation	exact	15	15	1		
+/Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	ReceiveBeginPlay	differs	52	52	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	RefreshTick	differs	11	11	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	Update_rotation	differs	15	15	1	GetVectorParameterValue	Update_rotation:10: at B ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f00000000,G=f00000000,B=f3f800000,A=f00000000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/Effects/Blueprints/BP_GodRays_02	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Effects/Blueprints/BP_Lava_FireSplash01	ReceiveBeginPlay	exact	35	35	6		
 /Game/PrimalEarth/Effects/Blueprints/BP_Lava_FireSplash01	UserConstructionScript	exact	3	3	1		
@@ -31022,9 +31022,9 @@
 /Game/PrimalEarth/Environment/Element/ElementHeart/BP_ElementHeart	NetSetTekCaveDifficulty	exact	50	50	7		
 /Game/PrimalEarth/Environment/Element/ElementHeart/BP_ElementHeart	ReceiveBeginPlay	exact	48	48	7		
 /Game/PrimalEarth/Environment/Element/ElementHeart/BP_ElementHeart	UserConstructionScript	exact	35	35	6		
-/Game/PrimalEarth/Environment/Element/platform/BP_PlatformLights	NetSetTekCaveDifficulty	exact	58	58	7		
-/Game/PrimalEarth/Environment/Element/platform/BP_PlatformLights	ReceiveBeginPlay	exact	56	56	7		
-/Game/PrimalEarth/Environment/Element/platform/BP_PlatformLights	UserConstructionScript	exact	44	44	6		
+/Game/PrimalEarth/Environment/Element/platform/BP_PlatformLights	NetSetTekCaveDifficulty	differs	58	58	5	GetVectorParameterValue	ExecuteUbergraph_BP_PlatformLights:385: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3e178d50,B=f3db22d0e,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/Environment/Element/platform/BP_PlatformLights	ReceiveBeginPlay	differs	56	56	5	GetVectorParameterValue	ExecuteUbergraph_BP_PlatformLights:385: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3e178d50,B=f3db22d0e,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/PrimalEarth/Environment/Element/platform/BP_PlatformLights	UserConstructionScript	differs	44	44	1	GetVectorParameterValue	UserConstructionScript:10: at R ours is Value.Float { 0: 0.0 }; ARK (LinearColor R=f3f800000,G=f3e178d50,B=f3db22d0e,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
 /Game/PrimalEarth/Environment/Ruins/TekRuins/HologramBase/BP_HologramBase	UserConstructionScript	exact	17	17	5		
 /Game/PrimalEarth/Environment/Sky/BP_Sky_Sphere_ARK	BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_147_ActorMatineeUpdated__DelegateSignature	partly	35	65	5	GetLinearColorValue: read of asset CurveLinearColor'/Engine/EngineSky/C_Sky_Zenith_Color.C_Sky_Zenith_Color'.0xa0, which nothing filled, by FRichCurve::Eval+0x4	
 /Game/PrimalEarth/Environment/Sky/BP_Sky_Sphere_ARK	ColorFilter	exact	12	12	1		
@@ -32362,7 +32362,7 @@
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	PhoenixRise_MeshVisuals	exact	19	19	5		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveBeginPlay	exact	61	61	11		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveHit	differs	14	14	5	a step without a call	OnRep_isCharging:1054: ARK f44fa0000, ours Value.None
-/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	7		
+/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	8		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	RiseFailsafe	exact	34	34	7		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AllEffects	exact	19	19	4		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AshFireParticles	exact	19	19	4		
