@@ -59,3 +59,38 @@ test "empty hands lower while walking, sprint, and show the implant with the inv
     h.step(clips, HandsMotion { inventory_open: true }, 0.5f32)
     assert near(h.pose(clips, bones)[0].pos_z, 4.0f32)
 }
+
+test "lifted UAnimMontage, UAnimSequence, UBlendSpace, and FCompressedOffsetData helpers match stock rules" {
+    let pic = AnimPicture {
+        montage: true,
+        long: 2.0f32,
+        rate: 1.5f32,
+        sections: [AnimSection { name: "Intro", at: 0.0f32 }, AnimSection { name: "Loop", at: 0.5f32 }, AnimSection { name: "Outro", at: 1.5f32 }],
+    }
+    assert pic.is_valid_section_index_lifted(0i32)
+    assert pic.is_valid_section_index_lifted(2i32)
+    assert !pic.is_valid_section_index_lifted(-1i32)
+    assert !pic.is_valid_section_index_lifted(3i32)
+    assert near(pic.section_length_lifted(1i32), 1.0f32)
+    let (s, e) = pic.section_span_lifted(2i32)
+    assert near(s, 1.5f32) && near(e, 2.0f32)
+    assert pic.is_within_pos_lifted(1i32, 2i32, 0.75f32)
+    assert !pic.is_within_pos_lifted(1i32, 2i32, 1.75f32)
+    assert montage_is_valid_slot_lifted([10u64, 20u64], [0i32, 2i32], 20u64)
+    assert !montage_is_valid_slot_lifted([10u64, 20u64], [0i32, 2i32], 10u64)
+    assert !montage_is_valid_slot_lifted([10u64, 20u64], [0i32, 2i32], 99u64)
+    assert anim_sequence_is_valid_to_play(1.0f32, 4i32, 2i32)
+    assert !anim_sequence_is_valid_to_play(0.0f32, 4i32, 2i32)
+    assert !anim_sequence_is_valid_to_play(1.0f32, 0i32, 2i32)
+    assert anim_sequence_is_valid_additive(1u8, 1u8, 0u64, 0i32)
+    assert anim_sequence_is_valid_additive(1u8, 2u8, 42u64, 0i32)
+    assert !anim_sequence_is_valid_additive(1u8, 2u8, 0u64, 0i32)
+    assert !anim_sequence_is_valid_additive(0u8, 1u8, 0u64, 0i32)
+    assert anim_sequence_approx_raw_size([1i32], [1i32], [1i32]) == 88i32
+    assert anim_compressed_offset_is_valid(1i32)
+    assert !anim_compressed_offset_is_valid(0i32)
+    assert AnimSpace { line: true }.axis_to_scale_lifted(1u8) == 1u32
+    assert AnimSpace { line: true }.axis_to_scale_lifted(0u8) == 0u32
+    assert AnimSpace { line: false }.axis_to_scale_lifted(2u8) == 2u32
+    assert near(PlayingMontage { rate: 1.25f32 }.play_rate_lifted(), 1.25f32)
+}

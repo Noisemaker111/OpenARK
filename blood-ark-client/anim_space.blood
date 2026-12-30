@@ -121,6 +121,16 @@ pub fn AnimAxis.on_grid(a: AnimAxis, v: f32) -> f32 {
     (held - a.low) / ((a.high - a.low) / a.parts.to_f32())
 }
 
+/// Lifted `ShooterGame.exe UBlendSpace1D::GetAxisToScale` / `UBlendSpace::GetAxisToScale`.
+@budget(max_heap_allocs: 0)
+pub fn AnimSpace.axis_to_scale_lifted(s: AnimSpace, axis_index: u8) -> u32 {
+    if s.line {
+        blood_ark_functions.UBlendSpace1D { b_scale_animation: axis_index != 0u8 }.get_axis_to_scale()
+    } else {
+        blood_ark_functions.UBlendSpace { axis_to_scale_animation: axis_index }.get_axis_to_scale()
+    }
+}
+
 /// Which animations are seen at a place, the most seen first.
 /// @derived ShooterGame.pdb UBlendSpaceBase::GetSamplesFromBlendInput, UBlendSpace::GetGridSamplesFromBlendInput, UBlendSpace1D::GetRawSamplesFromBlendInput
 pub fn AnimSpace.near(s: AnimSpace, x: f32, y: f32) -> Vec<AnimShare> {

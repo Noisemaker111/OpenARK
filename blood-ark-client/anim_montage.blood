@@ -148,9 +148,108 @@ pub fn PlayingMontage.step(mut p: PlayingMontage, book: AnimBook, dt: f32, shown
     out
 }
 
+/// @derived ShooterGame.exe FAnimMontageInstance::GetPlayRate
+@budget(max_heap_allocs: 0)
+pub fn PlayingMontage.play_rate_lifted(p: PlayingMontage) -> f32 {
+    blood_ark_functions.FAnimMontageInstance { play_rate: p.rate }.get_play_rate()
+}
+
+/// Converts an `AnimPicture`'s section table into the lifted `UAnimMontage` layout.
+pub fn AnimPicture.to_lifted_montage(p: AnimPicture) -> blood_ark_functions.UAnimMontage {
+    let sections: Vec<blood_ark_functions.FCompositeSection> = []
+    for i in 0..p.sections.len() {
+        sections.push(blood_ark_functions.FCompositeSection { start_time: p.sections[i].at })
+    }
+    blood_ark_functions.UAnimMontage {
+        sequence_length: p.long,
+        rate_scale: p.rate,
+        composite_sections_count: sections.len().to_i32(),
+        composite_sections___: sections,
+    }
+}
+
+/// Lifted `ShooterGame.exe UAnimMontage::GetSectionLength`.
+pub fn AnimPicture.section_length_lifted(p: AnimPicture, index: i32) -> f32 {
+    p.to_lifted_montage().get_section_length(index)
+}
+
+/// Lifted `ShooterGame.exe UAnimMontage::GetSectionStartAndEndTime`.
+pub fn AnimPicture.section_span_lifted(p: AnimPicture, index: i32) -> (f32, f32) {
+    let start = 0.0f32
+    let end = 0.0f32
+    p.to_lifted_montage().get_section_start_and_end_time(index, mut start, mut end)
+    (start, end)
+}
+
+/// Lifted `ShooterGame.exe UAnimMontage::IsValidSectionIndex`.
+@budget(max_heap_allocs: 0)
+pub fn AnimPicture.is_valid_section_index_lifted(p: AnimPicture, index: i32) -> bool {
+    blood_ark_functions.UAnimMontage { composite_sections_count: p.sections.len().to_i32() }.is_valid_section_index(index)
+}
+
+/// Lifted `ShooterGame.exe UAnimMontage::IsWithinPos`.
+pub fn AnimPicture.is_within_pos_lifted(p: AnimPicture, start_idx: i32, end_idx: i32, pos: f32) -> bool {
+    p.to_lifted_montage().is_within_pos(start_idx, end_idx, pos)
+}
+
+/// Lifted `ShooterGame.exe UAnimMontage::IsValidSlot`.
+pub fn montage_is_valid_slot_lifted(slot_names: [u64], segment_counts: [i32], target_slot: u64) -> bool {
+    let tracks: Vec<blood_ark_functions.FSlotAnimationTrack> = []
+    let n = if slot_names.len() < segment_counts.len() { slot_names.len() } else { segment_counts.len() }
+    for i in 0..n {
+        tracks.push(blood_ark_functions.FSlotAnimationTrack { slot_name: slot_names[i], anim_track_anim_segments_count: segment_counts[i] })
+    }
+    blood_ark_functions.UAnimMontage {
+        slot_anim_tracks_count: tracks.len().to_i32(),
+        slot_anim_tracks: tracks.clone(),
+        slot_anim_tracks_: tracks,
+    }.is_valid_slot(target_slot)
+}
+
+/// Lifted `ShooterGame.exe UAnimSequence::IsValidToPlay`.
+@budget(max_heap_allocs: 0)
+pub fn anim_sequence_is_valid_to_play(sequence_length: f32, raw_track_count: i32, compressed_offset_count: i32) -> bool {
+    blood_ark_functions.UAnimSequence {
+        sequence_length,
+        raw_animation_data_count: raw_track_count,
+        compressed_track_offsets_count: compressed_offset_count,
+    }.is_valid_to_play()
+}
+
+/// Lifted `ShooterGame.exe UAnimSequence::IsValidAdditive`.
+@budget(max_heap_allocs: 0)
+pub fn anim_sequence_is_valid_additive(additive_anim_type: u8, ref_pose_type: u8, ref_pose_seq: u64, ref_frame_index: i32) -> bool {
+    blood_ark_functions.UAnimSequence {
+        additive_anim_type,
+        ref_pose_type,
+        ref_pose_seq,
+        ref_frame_index,
+    }.is_valid_additive()
+}
+
+/// Lifted `ShooterGame.exe UAnimSequence::GetApproxRawSize`.
+pub fn anim_sequence_approx_raw_size(pos_counts: [i32], rot_counts: [i32], scale_counts: [i32]) -> i32 {
+    let tracks: Vec<blood_ark_functions.FRawAnimSequenceTrack> = []
+    let n = pos_counts.len()
+    for i in 0..n {
+        tracks.push(blood_ark_functions.FRawAnimSequenceTrack {
+            pos_keys_count: pos_counts[i],
+            rot_keys_count: if i < rot_counts.len() { rot_counts[i] } else { 0i32 },
+            scale_keys_count: if i < scale_counts.len() { scale_counts[i] } else { 0i32 },
+        })
+    }
+    blood_ark_functions.UAnimSequence { raw_animation_data_count: tracks.len().to_i32(), raw_animation_data: tracks }.get_approx_raw_size()
+}
+
+/// Lifted `ShooterGame.exe FCompressedOffsetData::IsValid`.
+@budget(max_heap_allocs: 0)
+pub fn anim_compressed_offset_is_valid(offset_count: i32) -> bool {
+    blood_ark_functions.FCompressedOffsetData { offset_data_count: offset_count }.is_valid()
+}
+
 priv fn PlayingMontage.advance(mut p: PlayingMontage, book: AnimBook, of: u64, dt: f32, shown: Vec<(str, f32)>, mut out: MontageStep) {
     let a = book.pictures[of]
-    let speed = a.rate * p.rate
+    let speed = a.rate * p.play_rate_lifted()
     let back = speed <= 0.0f32
     let wanted = speed * dt
     let left = wanted
