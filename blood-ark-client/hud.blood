@@ -453,7 +453,8 @@ priv fn hud_append_hotbar_tile(
     p_brush.image_w = 128.0f32
     p_brush.image_h = 128.0f32
 
-    let top_qty = if entry.quantity > 1u32 { "x${entry.quantity}" } else { "" }
+    let badge = format_hotbar_badge(entry.quantity, entry.durability_pct)
+    let top_qty = if badge.is_empty() { "" } else if entry.quantity > 1u32 { "x$badge" } else { badge }
 
     doc.nodes.push(UmgWidgetNode {
         id: nid

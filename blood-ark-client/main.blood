@@ -1898,7 +1898,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
-        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let last_outcome_guid = 0u32; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
+        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let last_outcome_guid = 0u32; let eye_ev = 0.0f32; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -2275,6 +2275,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             let (t_rain, t_fog) = if live_sess_opt is .Some(ls_w) { (ls_w.rpc_events.weather_rain, ls_w.rpc_events.weather_fog) } else { (0.0f32, 0.0f32) }
             weather_fx.step(t_rain, t_fog, dt)
             let fsky = weather_fx.apply_to_sky(base_fsky)
+            let (day_amb, night_amb) = compute_time_of_day_ambient_mix(fsky.time_of_day_hours)
+            let target_ev = if day_amb >= 0.5f32 { 0.0f32 } else { -0.45f32 * night_amb }
+            eye_ev = step_eye_adaptation(eye_ev, target_ev, dt)
             let view_ue = camera_ue_position(cam, terrain)
             sounds.listen(cam.head(view_ue), dt)
             sounds.frame(mixer, to_read, dt, false)

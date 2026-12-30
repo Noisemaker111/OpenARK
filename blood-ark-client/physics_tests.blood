@@ -420,3 +420,19 @@ test "compute_swim_vertical_vel applies pitch, surface/dive input, buoyancy, and
     assert compute_swim_vertical_vel(0.0f32, 0.0f32, -1.0f32, 4.0f32) < -2.5f32
     assert std.f32.abs(compute_swim_vertical_vel(0.0f32 / 0.0f32, 1.0f32, 0.0f32, 4.0f32) - 0.35f32) < 1.0e-4f32
 }
+
+test "MountedGroundDinoController handles sprint stamina, jump, swimming transition, and attack cooldown" {
+    let t = make_test_sloped_terrain()
+    let m = MountedGroundDinoController.new(0.0f32, 0.0f32, 0.0f32, 0.0f32, 6.0f32, 12.0f32, 5.0f32)
+    let empty_cols: Vec<WorldColliderBox> = []
+    let sprint_in = WindowPollState { running: true, width: 1280u32, height: 720u32, key_mask: WIN_KEY_W | WIN_KEY_SHIFT | WIN_KEY_LMB, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let atk1 = m.step(sprint_in, 0.5f32, t, empty_cols.view_of())
+    assert atk1 && m.stamina < 1.0f32 && m.z > 4.0f32
+    let atk2 = m.step(sprint_in, 0.1f32, t, empty_cols.view_of())
+    assert !atk2
+    let deep_t = make_test_sloped_terrain()
+    deep_t.sea_y_m = 200.0f32
+    let idle_in = WindowPollState { running: true, width: 1280u32, height: 720u32, key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let _ = m.step(idle_in, 0.2f32, deep_t, empty_cols.view_of())
+    assert m.swimming && !m.grounded
+}

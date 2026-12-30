@@ -1604,3 +1604,12 @@ test "apply_search_key_edit supports typing, backspace, clear, and empty guards"
     assert apply_search_key_edit("", "", true, false).is_empty()
     assert apply_search_key_edit(s2, "", false, true).is_empty()
 }
+
+/// Applies one keyboard search edit to `InventoryUiState`, resetting recipe selection when the query changes.
+pub fn InventoryUiState.apply_search_edit(mut st: InventoryUiState, ch: str, is_backspace: bool, is_clear: bool) -> bool {
+    let next = apply_search_key_edit(st.search_text, ch, is_backspace, is_clear)
+    if next == st.search_text { return false }
+    st.search_text = next
+    st.selected_recipe_idx = 0u64
+    true
+}

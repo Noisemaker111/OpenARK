@@ -269,9 +269,10 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     let tag = if t.is_knocked_out {
         format_taming_hud_tag(t.torpor, t.max_torpor, t.tame_pct, t.health, t.max_health)
     } else if t.is_tamed && t.is_rideable_species {
-        if t.has_saddle { "  [TAMED | E Ride]" } else { "  [TAMED | Needs Saddle]" }
+        let sline = format_dino_stats_line(t.health, t.max_health, t.torpor, t.max_torpor, 1.0f32)
+        if t.has_saddle { "  [TAMED | E Ride | $sline]" } else { "  [TAMED | Needs Saddle | $sline]" }
     } else if t.is_tamed {
-        "  [TAMED]"
+        "  [TAMED | ${format_dino_stats_line(t.health, t.max_health, t.torpor, t.max_torpor, 1.0f32)}]"
     } else if t.is_hurt {
         "  [HIT]"
     } else {

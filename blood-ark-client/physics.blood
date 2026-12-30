@@ -548,6 +548,125 @@ pub fn SurvivorController.to_camera(s: SurvivorController, width: u32, height: u
     Camera.look_at(eye, target, width, height, fov_y, z_far)
 }
 
+/// Interactive Mounted Ground/Aquatic Dino controller (WASD, Shift sprint, Space jump/swim up, LMB attack cooldown).
+@derive(Copy, Eq, Show)
+pub struct MountedGroundDinoController {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub vx: f32
+    pub vy: f32
+    pub vz: f32
+    pub yaw_rad: f32
+    pub stamina: f32
+    pub walk_speed: f32
+    pub sprint_speed: f32
+    pub swim_speed: f32
+    pub radius: f32
+    pub height: f32
+    pub step_height: f32
+    pub grounded: bool
+    pub swimming: bool
+    pub attack_cd_s: f32
+}
+
+pub fn MountedGroundDinoController.new(
+    x: f32,
+    y: f32,
+    z: f32,
+    yaw_rad: f32,
+    walk_speed: f32,
+    sprint_speed: f32,
+    swim_speed: f32,
+) -> MountedGroundDinoController {
+    MountedGroundDinoController {
+        x, y, z, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_rad,
+        stamina: 1.0f32, walk_speed, sprint_speed, swim_speed,
+        radius: 0.9f32, height: 2.0f32, step_height: 1.1f32,
+        grounded: true, swimming: false, attack_cd_s: 0.0f32,
+    }
+}
+
+/// Steps ground/aquatic mount physics, sprint stamina, jump/swim transitions, and attack cooldown.
+/// Returns `true` on frames where a fresh melee attack triggers.
+@budget(max_heap_allocs: 0)
+pub fn MountedGroundDinoController.step(
+    mut m: MountedGroundDinoController,
+    input: WindowPollState,
+    dt: f32,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+) -> bool {
+    if !std.f32.is_finite(dt) || dt <= 0.0f32 { return false }
+    if m.attack_cd_s > 0.0f32 {
+        m.attack_cd_s = std.f32.max(0.0f32, m.attack_cd_s - dt)
+    }
+    m.yaw_rad -= input.mouse_dx.to_f32() * 0.0042f32
+    let f_in = (if (input.key_mask & WIN_KEY_W) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_S) != 0u32 { 0.6f32 } else { 0.0f32 })
+    let r_in = (if (input.key_mask & WIN_KEY_D) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_A) != 0u32 { 1.0f32 } else { 0.0f32 })
+    let moving = f_in != 0.0f32 || r_in != 0.0f32
+    let want_sprint = moving && f_in > 0.0f32 && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && m.stamina > 0.04f32
+    m.stamina = if want_sprint {
+        std.f32.clamp(m.stamina - 0.10f32 * dt, 0.0f32, 1.0f32)
+    } else {
+        std.f32.clamp(m.stamina + 0.18f32 * dt, 0.0f32, 1.0f32)
+    }
+    let sy = std.f32.sin(m.yaw_rad)
+    let cy = std.f32.cos(m.yaw_rad)
+    let spd = if m.swimming {
+        if want_sprint { m.swim_speed * 1.45f32 } else { m.swim_speed }
+    } else if want_sprint {
+        m.sprint_speed
+    } else {
+        m.walk_speed
+    }
+    let len = std.f32.sqrt(f_in * f_in + r_in * r_in)
+    let nf = if len > 1.0e-4f32 { f_in / len } else { 0.0f32 }
+    let nr = if len > 1.0e-4f32 { r_in / len } else { 0.0f32 }
+    m.vx = (sy * nf + cy * nr) * spd
+    m.vz = (cy * nf - sy * nr) * spd
+    let (nx, nz) = resolve_horizontal_colliders(m.x + m.vx * dt, m.y, m.z + m.vz * dt, m.radius, m.height, m.step_height, colliders)
+    m.x = nx
+    m.z = nz
+    let support = sample_support_y(terrain, colliders, m.x, m.z, m.y, m.step_height, m.radius)
+    let swim_y = terrain.sea_y_m - 1.1f32
+    if support < swim_y {
+        m.swimming = true
+        m.grounded = false
+        let up_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
+            - (if (input.key_mask & (WIN_KEY_DOWN | WIN_KEY_C)) != 0u32 { 1.0f32 } else { 0.0f32 })
+        m.vy = compute_swim_vertical_vel(0.0f32, nf, up_in, m.swim_speed)
+        m.y += m.vy * dt
+        if m.y < support { m.y = support; m.vy = 0.0f32 }
+        if m.y > swim_y + 0.1f32 { m.y = swim_y + 0.1f32; m.vy = 0.0f32 }
+    } else {
+        m.swimming = false
+        if m.grounded && (input.key_mask & WIN_KEY_UP) != 0u32 {
+            m.vy = 7.5f32
+            m.grounded = false
+        }
+        if !m.grounded {
+            m.vy -= 18.0f32 * dt
+            m.y += m.vy * dt
+            if m.y <= support {
+                m.y = support
+                m.vy = 0.0f32
+                m.grounded = true
+            }
+        } else {
+            m.y = support
+            m.vy = 0.0f32
+        }
+    }
+    if (input.key_mask & WIN_KEY_LMB) != 0u32 && m.attack_cd_s <= 0.0f32 {
+        m.attack_cd_s = 0.65f32
+        return true
+    }
+    false
+}
+
 /// Interactive Mounted Flyer (`Argentavis`) 3D flight controller with terrain clearance and
 /// guaranteed safe dismount onto terrain/collider support (never falling through terrain!).
 @derive(Copy, Eq, Show)
