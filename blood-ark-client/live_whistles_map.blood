@@ -229,10 +229,13 @@ pub fn handle_live_whistles_and_map(
         }
         let (plat, plon) = ue_xy_to_theisland_lat_lon(px, py)
         markers.push(HudMapMarker { norm_x: plon * 0.01f32, norm_y: plat * 0.01f32, label: "ME", is_player: true, bed_id: 0i32 })
+        let moved = std.f32.abs(plat - umg_hud.hud_state.map_state.player_lat) >= 0.05f32
+            || std.f32.abs(plon - umg_hud.hud_state.map_state.player_lon) >= 0.05f32
+            || markers.len() != umg_hud.hud_state.map_state.markers.len()
         umg_hud.hud_state.map_state.player_lat = plat
         umg_hud.hud_state.map_state.player_lon = plon
         umg_hud.hud_state.map_state.markers = move markers
-        inv_ui_dirty = true
+        if moved { inv_ui_dirty = true }
     }
 }
 

@@ -65,7 +65,7 @@ pub fn handle_live_chat(
 ) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
     let changed = false
     let enter_down = (pst.key_mask & WIN_KEY_ENTER) != 0u32
-    if !chat.open && !inv_ui_on && enter_down && !chat.prev_enter {
+    if !chat.open && !inv_ui_on && !umg_hud.hud_state.pause_open && !umg_hud.hud_state.radial.is_open() && enter_down && !chat.prev_enter {
         chat.open = true
         chat.draft.clear()
         let _ = ArkWin32Host.set_chat_mode(1i32)
