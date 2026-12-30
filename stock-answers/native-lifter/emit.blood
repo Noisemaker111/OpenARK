@@ -169,7 +169,8 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
         let args_ok = true
         while ai < rec.args.len() {
             let aid = rec.args[ai]
-            let ak = if ai < rec.arg_kinds.len() { rec.arg_kinds[ai].clone() } else { "u64" }
+            let is_ptr_node = arena.nodes[aid.to_u64()].op is .Ptr { .. }
+            let ak = if is_ptr_node { "thing" } else if ai < rec.arg_kinds.len() { rec.arg_kinds[ai].clone() } else { "u64" }
             let a_opt: Option<str> = try {
                 let s = if ak == "thing" {
                     let u = w.u(arena, aid)?
@@ -396,15 +397,27 @@ pub fn emit_typed_fn(
                         let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(byte_off.to_u64())}" }
                         let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
                         let fkind = blood_kind_of(lf.clone())
-                        w.leaf_names.insert(leaf_id, "this.${fname}")
-                        w.leaf_kinds.insert(leaf_id, fkind.clone())
+                        let frkind = frame_kind_of(lf.clone())
+                        let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                        let canon_frk = if frkind == "thing" && canon_k == "u64" { "thing" } else { canon_k.clone() }
+                        let bit_shift = if bit_off > lf.at { bit_off - lf.at } else { 0u32 }
+                        if bit_shift > 0u32 {
+                            let fw = wide(lf.width)
+                            let base_u = turned("this.${fname}", canon_k.clone(), "u${fw}")
+                            w.leaf_names.insert(leaf_id, "(${base_u} >> ${bit_shift}u${fw})")
+                            w.leaf_kinds.insert(leaf_id, "u${fw}")
+                        } else {
+                            w.leaf_names.insert(leaf_id, "this.${fname}")
+                            w.leaf_kinds.insert(leaf_id, canon_k.clone())
+                        }
                         if !seen_names.contains(fname.clone()) {
                             let _ = seen_names.insert(fname.clone())
-                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                            existing_kinds.insert(fname.clone(), canon_k.clone())
+                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: canon_k })
                         }
                         if !read_seen.contains(fname.clone()) {
                             let _ = read_seen.insert(fname.clone())
-                            read_fields.push((fname, fkind, "this${raw_p}"))
+                            read_fields.push((fname, canon_frk, "this${raw_p}"))
                         }
                         resolved = true
                     }
@@ -567,7 +580,18 @@ pub fn emit_typed_fn(
     }
 
     let fn_name = snake(lifted.name)
-    let this_ty = if !bclass.is_empty() { bclass.clone() } else { "u64" }
+    let has_this_leaf = !read_fields.is_empty() || !written_fields.is_empty()
+    if !has_this_leaf {
+        let lks = w.leaf_names.keys_view()
+        let lki = 0u64
+        while lki < lks.len() {
+            let lv = w.leaf_names.lookup(lks[lki]) ?? ""
+            if lv.starts_with("this.") { has_this_leaf = true; break }
+            lki += 1u64
+        }
+    }
+    let use_this_struct = !bclass.is_empty() && (sig.is_member || has_this_leaf)
+    let this_ty = if use_this_struct { bclass.clone() } else { "u64" }
     let param_decls = Vec.new<str>()
     if this_mut {
         param_decls.push("mut this: ${this_ty}")
@@ -707,7 +731,7 @@ pub fn emit_typed_fn(
     }
     if is_void {
         out.push_str("}\n")
-        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
+        let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, true, "void", read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
         return (out.to_str() catch { _ => "" }, bind)
     }
     w.size = 0u64
@@ -723,7 +747,7 @@ pub fn emit_typed_fn(
     }
     out.push_str("    ${ret_s}\n")
     out.push_str("}\n")
-    let bind = emit_frame_binding_full(lifted.name, this_kind, false, ret_kind, read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
+    let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, false, ret_kind, read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
     (out.to_str() catch { _ => "" }, bind)
 }
 
@@ -752,6 +776,7 @@ fn frame_reg_arg_expr(sig: FnSig, cpp_idx: u64, is_xmm: bool) -> str {
             if pk == "f64" { return "std.f64.to_bits(f.f64([\"${fname}\"]))" }
             return "f.number([\"xmm${cpp_idx + 1u64}\"])"
         }
+        if pk == "f32" || pk == "f64" { return "0u64" }
         if pk == "bool" { return "(if f.bool([\"${fname}\"]) { 1u64 } else { 0u64 })" }
         if is_ptr { return "f.thing([\"${fname}\"])" }
         if pcls == "FName" { return "f.name([\"${fname}\"])" }
@@ -787,6 +812,8 @@ pub fn emit_frame_binding_full(
         }
         let body = std.text.join(inits, ", ")
         lines.push("let this = ${bclass} { ${body} }")
+    } else if !sig.is_member {
+        lines.push("let this = ${frame_reg_arg_expr(sig, 0u64, false)}")
     } else {
         lines.push("let this = f.number([\"this\"])")
     }
@@ -834,7 +861,16 @@ pub fn emit_frame_binding_full(
                 else { .None }
             } else { .None }
             match cpp_idx_opt {
-                .Some(ci) => lines.push("let ${epn} = ${frame_reg_arg_expr(sig, ci, false)}")
+                .Some(ci) => {
+                    let pk = if ci < sig.param_kinds.len() { sig.param_kinds[ci].clone() } else { "" }
+                    if pk == "f32" {
+                        lines.push("let ${epn} = std.f32.to_bits(f.f32([\"arg${ci}\"])).to_u64()")
+                    } else if pk == "f64" {
+                        lines.push("let ${epn} = std.f64.to_bits(f.f64([\"arg${ci}\"]))")
+                    } else {
+                        lines.push("let ${epn} = ${frame_reg_arg_expr(sig, ci, false)}")
+                    }
+                }
                 .None => lines.push("let ${epn} = f.number([\"${epn}\"])")
             }
         } else {

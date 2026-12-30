@@ -285,7 +285,29 @@ fn SymReader.load_typed(
                 if syms.vtable_of(cls.clone()) is .Some(vt_rva) {
                     return .Some(r.arena.const_u64(pe.image_base + vt_rva, 64u32))
                 }
+                let bases0 = pl.all_bases(cls.clone())
+                let bi0 = 0u64
+                while bi0 < bases0.len() {
+                    let (boff, bname) = bases0[bi0].clone()
+                    if boff == 0u32 {
+                        if syms.vtable_of_base(cls.clone(), bname) is .Some(svt_rva) {
+                            return .Some(r.arena.const_u64(pe.image_base + svt_rva, 64u32))
+                        }
+                    }
+                    bi0 += 1u64
+                }
             } else if off > 0i64 {
+                let bases = pl.all_bases(cls.clone())
+                let bi = 0u64
+                while bi < bases.len() {
+                    let (boff, bname) = bases[bi].clone()
+                    if boff == off.to_u32() {
+                        if syms.vtable_of_base(cls.clone(), bname.clone()) is .Some(svt_rva) {
+                            return .Some(r.arena.const_u64(pe.image_base + svt_rva, 64u32))
+                        }
+                    }
+                    bi += 1u64
+                }
                 if pl.base_at_offset(cls.clone(), off.to_u32()) is .Some(base_cls) {
                     if syms.vtable_of_base(cls.clone(), base_cls.clone()) is .Some(svt_rva) {
                         return .Some(r.arena.const_u64(pe.image_base + svt_rva, 64u32))
@@ -2234,8 +2256,137 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "InitializeCriticalSection" || cname == "EnterCriticalSection"
         || cname == "LeaveCriticalSection" || cname == "DeleteCriticalSection"
         || cname == "InitializeCriticalSectionAndSpinCount" || cname == "SetCriticalSectionSpinCount"
-        || cname == "_lock" || cname == "_unlock"
-        || cname == "?_Orphan_all@_Container_base0@std@@QEAAXXZ" {
+        || cname == "_lock" || cname == "_unlock" {
+        return true
+    }
+    if cname == "?_Orphan_all@_Container_base0@std@@QEAAXXZ"
+        || cname == "?_Orphan_all@_Container_base12@std@@QEAAXXZ"
+        || cname == "??1_Container_base12@std@@QEAAXXZ" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        let ak = Vec.new<str>()
+        ak.push("thing")
+        let esc = cname.replace("@", "%40")
+        s.calls.push(CallRecord { name: ">MSVCP120%21${esc}", args: args, arg_kinds: ak, cond: NODE_ONE })
+        return true
+    }
+    // 0b. Cold exception-throwing STL / CRT helpers (unreachable on valid inputs)
+    if cname == "?_Xbad_alloc@std@@YAXXZ" || cname == "?_Xlength_error@std@@YAXPEBD@Z"
+        || cname == "?_Xout_of_range@std@@YAXPEBD@Z" {
+        s.aborted = true
+        return true
+    }
+    // 0c. Simul DLL pure value/math/accessor imports (derived 1:1 from SimulMath_MD / SimulBase_MD / SimulSky_MD / SimulCrossPlatform_MD machine code)
+    if cname == "?GetGpuProfilingInterface@base@simul@@YAPEAVGpuProfilingInterface@12@PEAX@Z"
+        || cname == "?GetProfilingInterface@base@simul@@YAPEAVProfilingInterface@12@XZ" {
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "_errno" {
+        let args = Vec.new<u32>()
+        s.calls.push(CallRecord.simple(">MSVCR120!_errno", args))
+        let esym = r.arena.intern_sym("errno_slot")
+        let eptr = r.arena.ptr_sym(esym, 0i64)
+        let z32 = r.arena.const_u64(0u64, 32u32)
+        let _ = try { r.store_mem(mut pl, eptr, z32, mut s)? } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, eptr)
+        return true
+    }
+    if cname == "??0Vector3@math@simul@@QEAA@XZ" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let c12 = r.arena.const_u64(12u64, 64u32)
+        let dst12 = r.arena.add(dst, c12)
+        let tag = r.arena.const_u64(0x58635fa9u64, 32u32)
+        r.store_mem(mut pl, dst12, tag, mut s)?
+        s.set_reg(mut r.arena, REG_RAX, dst)
+        return true
+    }
+    if cname == "??0Vector3@math@simul@@QEAA@AEBV012@@Z" || cname == "??4Vector3@math@simul@@QEAAXAEBV012@@Z" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let src = s.get_reg(mut r.arena, REG_RDX)
+        let k = 0u64
+        while k < 16u64 {
+            let ck = r.arena.const_u64(k, 64u32)
+            let sa = if k == 0u64 { src } else { r.arena.add(src, ck) }
+            let da = if k == 0u64 { dst } else { r.arena.add(dst, ck) }
+            let v = r.fetch_mem(pe, syms, mut pl, sa, 4u32, s)?
+            r.store_mem(mut pl, da, v, mut s)?
+            k += 4u64
+        }
+        if cname == "??0Vector3@math@simul@@QEAA@AEBV012@@Z" {
+            s.set_reg(mut r.arena, REG_RAX, dst)
+        }
+        return true
+    }
+    if cname == "?Define@Vector3@math@simul@@QEAAXMMM@Z" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let x = r.arena.ext(s.get_reg(mut r.arena, REG_XMM0 + 1u8), 0u32, 32u32)
+        let y = r.arena.ext(s.get_reg(mut r.arena, REG_XMM0 + 2u8), 0u32, 32u32)
+        let z = r.arena.ext(s.get_reg(mut r.arena, REG_XMM0 + 3u8), 0u32, 32u32)
+        r.store_mem(mut pl, dst, x, mut s)?
+        r.store_mem(mut pl, r.arena.add(dst, r.arena.const_u64(4u64, 64u32)), y, mut s)?
+        r.store_mem(mut pl, r.arena.add(dst, r.arena.const_u64(8u64, 64u32)), z, mut s)?
+        return true
+    }
+    if cname == "??BMatrix4x4@math@simul@@QEAAPEAMXZ" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        s.set_reg(mut r.arena, REG_RAX, dst)
+        return true
+    }
+    if cname == "??0Matrix4x4@math@simul@@QEAA@PEBM@Z" || cname == "??0Matrix4x4@math@simul@@QEAA@AEBV012@@Z" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let src = s.get_reg(mut r.arena, REG_RDX)
+        let k = 0u64
+        while k < 64u64 {
+            let ck = r.arena.const_u64(k, 64u32)
+            let sa = if k == 0u64 { src } else { r.arena.add(src, ck) }
+            let da = if k == 0u64 { dst } else { r.arena.add(dst, ck) }
+            let v = r.fetch_mem(pe, syms, mut pl, sa, 4u32, s)?
+            r.store_mem(mut pl, da, v, mut s)?
+            k += 4u64
+        }
+        s.set_reg(mut r.arena, REG_RAX, dst)
+        return true
+    }
+    if cname == "??Gmath@simul@@YA?AVVector3@01@AEBV201@0@Z" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let a = s.get_reg(mut r.arena, REG_RDX)
+        let b = s.get_reg(mut r.arena, REG_R8)
+        let k = 0u64
+        while k < 12u64 {
+            let ck = r.arena.const_u64(k, 64u32)
+            let aa = if k == 0u64 { a } else { r.arena.add(a, ck) }
+            let ba = if k == 0u64 { b } else { r.arena.add(b, ck) }
+            let da = if k == 0u64 { dst } else { r.arena.add(dst, ck) }
+            let va = r.fetch_mem(pe, syms, mut pl, aa, 4u32, s)?
+            let vb = r.fetch_mem(pe, syms, mut pl, ba, 4u32, s)?
+            let diff = r.arena.f_binary(BOP_FSUB, va, vb)
+            r.store_mem(mut pl, da, diff, mut s)?
+            k += 4u64
+        }
+        let tag = r.arena.const_u64(0x58635fa9u64, 32u32)
+        r.store_mem(mut pl, r.arena.add(dst, r.arena.const_u64(12u64, 64u32)), tag, mut s)?
+        s.set_reg(mut r.arena, REG_RAX, dst)
+        return true
+    }
+    if cname == "?Set@float4@sky@simul@@QEAAXMMMM@Z" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let x = r.arena.ext(s.get_reg(mut r.arena, REG_XMM0 + 1u8), 0u32, 32u32)
+        let y = r.arena.ext(s.get_reg(mut r.arena, REG_XMM0 + 2u8), 0u32, 32u32)
+        let z = r.arena.ext(s.get_reg(mut r.arena, REG_XMM0 + 3u8), 0u32, 32u32)
+        let rsp = s.get_reg(mut r.arena, REG_RSP)
+        let w = r.fetch_mem(pe, syms, mut pl, r.arena.add(rsp, r.arena.const_u64(0x28u64, 64u32)), 4u32, s)?
+        r.store_mem(mut pl, dst, x, mut s)?
+        r.store_mem(mut pl, r.arena.add(dst, r.arena.const_u64(4u64, 64u32)), y, mut s)?
+        r.store_mem(mut pl, r.arena.add(dst, r.arena.const_u64(8u64, 64u32)), z, mut s)?
+        r.store_mem(mut pl, r.arena.add(dst, r.arena.const_u64(12u64, 64u32)), w, mut s)?
+        return true
+    }
+    if cname == "?GetImmediateContext@RenderPlatform@crossplatform@simul@@QEAAAEAUDeviceContext@23@XZ" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let ctx = r.arena.add(dst, r.arena.const_u64(0x80u64, 64u32))
+        s.set_reg(mut r.arena, REG_RAX, ctx)
         return true
     }
     if cname == "VirtualProtect" {
@@ -3810,6 +3961,63 @@ pub fn SymReader.lift_function_with_syms(mut r: SymReader, pe: PeImage, syms: Sy
     r.lift_function_full(pe, syms, mut empty_pl, false, FnSig.unknown(true), name, code, start)?
 }
 
+fn vtable_contains_rva(pe: PeImage, vt_rva: u64, fn_rva: u64) -> bool {
+    let slot = 0u64
+    while slot < 128u64 {
+        let .Some(raw_ptr) = pe.read_rva(vt_rva + slot * 8u64, 8u64) else { break }
+        let va = raw_ptr[0u64].to_u64()
+            | (raw_ptr[1u64].to_u64() << 8u64)
+            | (raw_ptr[2u64].to_u64() << 16u64)
+            | (raw_ptr[3u64].to_u64() << 24u64)
+            | (raw_ptr[4u64].to_u64() << 32u64)
+            | (raw_ptr[5u64].to_u64() << 40u64)
+            | (raw_ptr[6u64].to_u64() << 48u64)
+            | (raw_ptr[7u64].to_u64() << 56u64)
+        if va <= pe.image_base || va >= pe.image_base + pe.image_size { break }
+        let r = va - pe.image_base
+        if pe.read_rva(r, 5u64) is .Some(jb) {
+            if jb.len() == 5u64 && jb[0u64] == 0xE9u8 {
+                let d32 = (jb[1u64].to_u32()
+                    | (jb[2u64].to_u32() << 8u32)
+                    | (jb[3u64].to_u32() << 16u32)
+                    | (jb[4u64].to_u32() << 24u32)).to_i32().to_i64()
+                r = (r.to_i64() + 5i64 + d32).to_u64()
+            }
+        }
+        if r == fn_rva { return true }
+        slot += 1u64
+    }
+    false
+}
+
+fn SymReader.receiver_offset(r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cls: str, fn_rva: u64) -> u32 {
+    if syms.vtable_of(cls.clone()) is .Some(vt_rva) {
+        if vtable_contains_rva(pe, vt_rva, fn_rva) { return 0u32 }
+    }
+    let bases = pl.all_bases(cls.clone())
+    let bi = 0u64
+    while bi < bases.len() {
+        let (boff, bname) = bases[bi].clone()
+        if boff == 0u32 {
+            if syms.vtable_of_base(cls.clone(), bname) is .Some(svt_rva) {
+                if vtable_contains_rva(pe, svt_rva, fn_rva) { return 0u32 }
+            }
+        }
+        bi += 1u64
+    }
+    let bj = 0u64
+    while bj < bases.len() {
+        let (boff, bname) = bases[bj].clone()
+        if boff > 0u32 {
+            if syms.vtable_of_base(cls.clone(), bname) is .Some(svt_rva) {
+                if vtable_contains_rva(pe, svt_rva, fn_rva) { return boff }
+            }
+        }
+        bj += 1u64
+    }
+    0u32
+}
+
 pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, use_places: bool, sig: FnSig, name: str, code: [u8], start: u64) -> LiftedFunction fails { LiftError } {
     r.this_class = strip_cv(owner_class(name.clone()))
     r.gmalloc_rva = syms.gmalloc_rva
@@ -3861,9 +4069,14 @@ pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolT
         CfgError.IrreducibleLoop { head } => fail .NotPlain { reason: "irreducible loop at ${format_hex_u64(head)}" }
     }
     let s = SymState.new()
+    let recv_off = if use_places && sig.is_member && !r.this_class.is_empty() && pe.image_size > 0u64 && start >= pe.image_base {
+        r.receiver_offset(pe, syms, mut pl, r.this_class.clone(), start - pe.image_base)
+    } else {
+        0u32
+    }
     // Standard Windows x64 ABI entry state
     let p_sp = r.arena.ptr("stack", 0i64)
-    let p_a0 = r.arena.ptr("arg0", 0i64)
+    let p_a0 = r.arena.ptr("arg0", recv_off.to_i64())
     let n_a1 = r.arena.named(64u32, "arg1")
     let n_a2 = r.arena.named(64u32, "arg2")
     let n_a3 = r.arena.named(64u32, "arg3")

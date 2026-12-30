@@ -36,6 +36,69 @@ pub fn SymbolTable.empty() -> SymbolTable {
     }
 }
 
+fn split_msvc_qual(s: str, refs: Vec<str>) -> str {
+    let parts = Vec.new<str>()
+    let b = std.bytes.of_str(s)
+    let v = b.view_of()
+    let i = 0u64
+    while i < v.len() {
+        let c = v[i]
+        if c == 64u8 {
+            i += 1u64
+            continue
+        }
+        if c >= 48u8 && c <= 57u8 {
+            let idx = (c - 48u8).to_u64()
+            if idx < refs.len() {
+                parts.push(refs[idx].clone())
+            }
+            i += 1u64
+            continue
+        }
+        let start = i
+        while i < v.len() && v[i] != 64u8 {
+            i += 1u64
+        }
+        let tok = std.text.from_utf8_slice(v[start..i]) catch { _ => "" }
+        if !tok.is_empty() {
+            parts.push(tok)
+        }
+    }
+    if parts.is_empty() { return "" }
+    let rev = Vec.with_capacity<str>(parts.len())
+    let k = parts.len()
+    while k > 0u64 {
+        k -= 1u64
+        rev.push(parts[k].clone())
+    }
+    std.text.join(rev, "::")
+}
+
+fn split_msvc_class_parts(raw_cls: str) -> Vec<str> {
+    let parts = Vec.new<str>()
+    let raw_parts = raw_cls.split("@")
+    let i = 0u64
+    while i < raw_parts.len() {
+        if !raw_parts[i].is_empty() {
+            parts.push(raw_parts[i].clone())
+        }
+        i += 1u64
+    }
+    parts
+}
+
+fn demangle_vtable_class(raw_cls: str) -> str {
+    let parts = split_msvc_class_parts(raw_cls)
+    if parts.is_empty() { return "" }
+    let rev = Vec.with_capacity<str>(parts.len())
+    let k = parts.len()
+    while k > 0u64 {
+        k -= 1u64
+        rev.push(parts[k].clone())
+    }
+    std.text.join(rev, "::")
+}
+
 fn extract_vtable_class_and_rank(mangled: str) -> Option<(str, u8)> {
     // Matches MSVC vtable mangling: ??_7ClassName@@6B@ or ??_7ClassName@@6BBase@@@
     // Priority: 3 = primary UObject/AActor base (@@6BU... / @@6BA...), 2 = single-inheritance (@@6B@),
@@ -43,7 +106,9 @@ fn extract_vtable_class_and_rank(mangled: str) -> Option<(str, u8)> {
     if !mangled.starts_with("??_7") { return .None }
     let at = mangled.find("@@6B") catch { _ => return .None }
     let b = std.bytes.of_str(mangled)
-    let cls = std.text.from_utf8_slice(b.view_of()[4u64..at]) catch { _ => return .None }
+    let raw_cls = std.text.from_utf8_slice(b.view_of()[4u64..at]) catch { _ => return .None }
+    if raw_cls.is_empty() { return .None }
+    let cls = demangle_vtable_class(raw_cls)
     if cls.is_empty() { return .None }
     let tail = std.text.from_utf8_slice(b.view_of()[at + 4u64..b.len()]) catch { _ => "" }
     if tail == "@" {
@@ -79,16 +144,20 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
             st.vtable_ranks.insert(cls, rank)
         }
     }
-    // Also index secondary vtables (`??_7Class@@6BBase@@@`) by `Class::Base` for multiple-inheritance dispatch
+    // Also index secondary vtables (`??_7Class@@6BBase@@@` and `??_7Class@ns@@6BBase@ns2@1@@`) by `Class::Base`
     if mangled.starts_with("??_7") {
         let at_opt = mangled.find("@@6B") catch { _ => 0u64 }
         if at_opt > 4u64 {
             let mb = std.bytes.of_str(mangled)
-            let cls = std.text.from_utf8_slice(mb.view_of()[4u64..at_opt]) catch { _ => "" }
+            let raw_cls = std.text.from_utf8_slice(mb.view_of()[4u64..at_opt]) catch { _ => "" }
             let tail = std.text.from_utf8_slice(mb.view_of()[at_opt + 4u64..mb.len()]) catch { _ => "" }
-            if !cls.is_empty() && tail.len() > 3u64 && tail.ends_with("@@@") {
+            let cls_parts = split_msvc_class_parts(raw_cls.clone())
+            let cls = demangle_vtable_class(raw_cls)
+            if !cls.is_empty() && tail.len() > 2u64 && tail.ends_with("@@") {
+                let trim_len = if tail.ends_with("@@@") { 3u64 } else { 2u64 }
                 let tb = std.bytes.of_str(tail)
-                let base_cls = std.text.from_utf8_slice(tb.view_of()[0u64..tb.len() - 3u64]) catch { _ => "" }
+                let raw_base = std.text.from_utf8_slice(tb.view_of()[0u64..tb.len() - trim_len]) catch { _ => "" }
+                let base_cls = split_msvc_qual(raw_base, cls_parts)
                 if !base_cls.is_empty() {
                     let key = "${cls}::${base_cls}"
                     if !st.secondary_vtables.contains(key.clone()) {
@@ -103,11 +172,19 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
         st.by_rva.insert(rva, entry.clone())
     }
     let rn = st.rva_names.lookup(rva) ?? Vec.new<str>()
+    let canon_name = name.replace(" __ptr64", "")
     if rn.is_empty() {
         rn.push(name.clone())
         st.rva_names.insert(rva, rn)
     } else if rn.len() == 1u64 {
-        if rn[0u64] != name {
+        let canon0 = rn[0u64].replace(" __ptr64", "")
+        if canon0 == canon_name {
+            // Same function listed with and without `__ptr64` in PDB: prefer the `__ptr64` spelling (matches MSVC/native_calls).
+            if name.contains(" __ptr64") && !rn[0u64].contains(" __ptr64") {
+                rn[0u64] = name.clone()
+                st.rva_names.insert(rva, rn)
+            }
+        } else if rn[0u64] != name {
             if name < rn[0u64] {
                 let old = rn[0u64].clone()
                 rn[0u64] = name.clone()

@@ -855,3 +855,23 @@ pub fn PdbTypeIndex.base_at_offset(mut idx: PdbTypeIndex, cls: str, target_off: 
 pub fn Places.base_at_offset(mut pl: Places, cls: str, target_off: u32) -> Option<str> {
     pl.layouts.base_at_offset(cls, target_off, 0u32)
 }
+
+fn PdbTypeIndex.collect_bases(mut idx: PdbTypeIndex, cls: str, base_off: u32, depth: u32, mut out: Vec<(u32, str)>) {
+    if depth > 16u32 { return }
+    let lay = idx.layout_of(cls) catch { _ => return }
+    let i = 0u64
+    while i < lay.bases.len() {
+        let b = lay.bases[i].clone()
+        let total = base_off + b.off
+        out.push((total, b.name.clone()))
+        idx.collect_bases(b.name, total, depth + 1u32, mut out)
+        i += 1u64
+    }
+}
+
+/// Returns all direct and transitive `(byte_offset, base_class_name)` pairs for `cls` (including offset 0).
+pub fn Places.all_bases(mut pl: Places, cls: str) -> Vec<(u32, str)> {
+    let out = Vec.new<(u32, str)>()
+    pl.layouts.collect_bases(cls, 0u32, 0u32, mut out)
+    out
+}
