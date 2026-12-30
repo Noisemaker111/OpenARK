@@ -236,19 +236,37 @@ priv fn ts_cloud_advance(mut f: TsFrame, day: f32) -> bool needs { WgpuFfi } {
     true
 }
 
+/// Safely normalizes a sun direction vector for TrueSKY cloud lighting so a zero/uninitialized
+/// vector never produces NaN voxels across the cloud volume.
+@budget(max_heap_allocs: 0)
+pub fn ts_normalize_sun_dir(sun: (f32, f32, f32)) -> (f32, f32, f32) {
+    let len2 = sun.0 * sun.0 + sun.1 * sun.1 + sun.2 * sun.2
+    if !std.f32.is_finite(len2) || len2 <= 1.0e-8f32 {
+        return (0.0f32, 0.0f32, 1.0f32)
+    }
+    let inv = 1.0f32 / std.f32.sqrt(len2)
+    (sun.0 * inv, sun.1 * inv, sun.2 * inv)
+}
+
+/// Computes the clamped `[0.0, 1.0]` blend factor between two TrueSKY cloud keyframe times with midnight wraparound.
+@budget(max_heap_allocs: 0)
+pub fn ts_cloud_blend_factor(t0: f32, t1: f32, day: f32) -> f32 {
+    let span = std.f32.rem_euclid(t1 - t0, 1.0f32)
+    if span <= 0.0f32 { return 0.0f32 }
+    std.f32.clamp(std.f32.rem_euclid(day - t0, 1.0f32) / span, 0.0f32, 1.0f32)
+}
+
 /// The blend of the two cloud volumes around `day`, each lit from where the sun is now.
 /// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GPUTransferDataToTexture, clouds/mix_clouds
 priv fn ts_cloud_blend(mut f: TsFrame, day: f32, sun: (f32, f32, f32), enc: u64) -> bool needs { WgpuFfi } {
-    let length = std.f32.sqrt(sun.0 * sun.0 + sun.1 * sun.1 + sun.2 * sun.2)
-    let toward = (sun.0 / length, sun.1 / length, sun.2 / length)
+    let toward = ts_normalize_sun_dir(sun)
     for n in 0u64..2u64 {
         let own = WgpuFfi.begin_encoder()
         let ran = ts_cloud_retransform(mut f.passes, f.grid, f.clouds[n].key, f.clouds[n].density, toward, f.clouds[n].lit, own)
         let _ = WgpuFfi.submit_encoder(own)
         if !ran { return false }
     }
-    let span = std.f32.rem_euclid(f.clouds[1u64].time - f.clouds[0u64].time, 1.0f32)
-    let part = if span > 0.0f32 { std.f32.rem_euclid(day - f.clouds[0u64].time, 1.0f32) / span } else { 0.0f32 }
+    let part = ts_cloud_blend_factor(f.clouds[0u64].time, f.clouds[1u64].time, day)
     let _ = ts_set_floats(mut f.mix.program, "cloud_interp", [part])
     let io: Vec<TsView> = [
         TsView { name: "cloudDensity1", view: f.clouds[0u64].lit.view },

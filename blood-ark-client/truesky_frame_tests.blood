@@ -154,3 +154,13 @@ test "the frame uniforms give the same camera as the client's" {
         assert(std.f32.abs(got.proj[i] - want.proj[i]) < 0.01f32)
     }
 }
+
+test "ts_normalize_sun_dir avoids NaN on zero sun and ts_cloud_blend_factor wraps midnight cleanly" {
+    let z = ts_normalize_sun_dir((0.0f32, 0.0f32, 0.0f32))
+    assert(z.0 == 0.0f32 && z.1 == 0.0f32 && z.2 == 1.0f32)
+    let n = ts_normalize_sun_dir((3.0f32, 4.0f32, 0.0f32))
+    assert(std.f32.abs(n.0 - 0.6f32) < 1.0e-4f32 && std.f32.abs(n.1 - 0.8f32) < 1.0e-4f32)
+    assert(std.f32.abs(ts_cloud_blend_factor(0.25f32, 0.75f32, 0.50f32) - 0.5f32) < 1.0e-4f32)
+    assert(std.f32.abs(ts_cloud_blend_factor(0.90f32, 0.10f32, 0.00f32) - 0.5f32) < 1.0e-4f32)
+    assert(ts_cloud_blend_factor(0.50f32, 0.50f32, 0.50f32) == 0.0f32)
+}
