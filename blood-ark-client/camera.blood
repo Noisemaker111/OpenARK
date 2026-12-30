@@ -1945,6 +1945,30 @@ pub fn mesh_component_body_and_data_type(body_setup: u64) -> (u64, u64, u64) {
     (smc.get_body_setup(sm), spc.get_body_setup(bs), smc.get_component_instance_data_type())
 }
 
+/// Compares two camera views for equality via lifted `ShooterGame.exe` `FMinimalViewInfo::Equals`.
+/// @derived ShooterGame.exe FMinimalViewInfo::Equals
+@budget(max_heap_allocs: 0)
+pub fn camera_view_info_equals(ax: f32, ay: f32, az: f32, afov: f32, bx: f32, by: f32, bz: f32, bfov: f32) -> bool {
+    let va = blood_ark_functions.FMinimalViewInfo { location_x: ax, location_y: ay, location_z: az, fov: afov }
+    let vb = blood_ark_functions.FMinimalViewInfo { location_x: bx, location_y: by, location_z: bz, fov: bfov }
+    va.equals(vb)
+}
+
+/// Computes camera shake location and rotation oscillation magnitudes via lifted `ShooterGame.exe` `UCameraShake`.
+/// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
+@budget(max_heap_allocs: 0)
+pub fn camera_shake_magnitudes(lx: f32, ly: f32, lz: f32, rp: f32, ry: f32, rr: f32) -> (f32, f32) {
+    let cs = blood_ark_functions.UCameraShake {
+        loc_oscillation_x_amplitude: lx,
+        loc_oscillation_y_amplitude: ly,
+        loc_oscillation_z_amplitude: lz,
+        rot_oscillation_pitch_amplitude: rp,
+        rot_oscillation_yaw_amplitude: ry,
+        rot_oscillation_roll_amplitude: rr,
+    }
+    (cs.get_loc_oscillation_magnitude(), cs.get_rot_oscillation_magnitude())
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

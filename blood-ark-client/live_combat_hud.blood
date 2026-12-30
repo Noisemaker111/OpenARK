@@ -613,6 +613,49 @@ test "HudRadialState delegates to lifted AShooterHUD radial selector state machi
     assert !hud_try_create_chat_widget(0u64)
     let (pc, pawn) = hud_owning_handles(11u64, 22u64)
     assert pc == 11u64 && pawn == 22u64
+    let (using_before, using_after, div_sc, sel_idx, sel_act) = hud_radial_selector_ops(2i32, 8i32, 42i32)
+    assert using_before && !using_after && std.f32.abs(div_sc - 1.0f32) < 1.0e-4f32 && sel_idx == 2i32 && sel_act == 42i32
+    let (cw, sw, cv, cx, cy, po) = hud_widget_handles_and_crosshair(10u64, 20u64, true, 960.0f32, 540.0f32, 30u64)
+    assert cw == 10u64 && sw == 20u64 && cv && std.f32.abs(cx - 960.0f32) < 1.0e-3f32 && std.f32.abs(cy - 540.0f32) < 1.0e-3f32 && po == 30u64
+    assert hud_color_with_alpha(1u8, 2u8, 3u8, 128u8) == (1u8, 2u8, 3u8, 128u8)
+}
+
+/// Reads chat/subtitles widgets, chat visibility, crosshair screen position, and owner via lifted `ShooterGame.exe` `AShooterHUD`.
+/// @derived ShooterGame.exe AShooterHUD::GetChatBoxWidget
+@budget(max_heap_allocs: 0)
+pub fn hud_widget_handles_and_crosshair(chat_ptr: u64, sub_ptr: u64, chat_vis: bool, cx: f32, cy: f32, owner_ptr: u64) -> (u64, u64, bool, f32, f32, u64) {
+    let h = blood_ark_functions.AShooterHUD {
+        chat_box_ui: chat_ptr,
+        my_subtitles_hud: sub_ptr,
+        b_chat_visible: chat_vis,
+        current_crosshair_screen_location_x: cx,
+        current_crosshair_screen_location_y: cy,
+        player_owner: owner_ptr,
+    }
+    let ch = h.get_current_crosshair_screen_location()
+    (h.get_chat_box_widget(), h.get_subtitles_widget(), h.is_chat_box_visible(), ch.x, ch.y, h.get_player_owner())
+}
+
+/// Exercises radial selector end/query and division scalar helpers via lifted `ShooterGame.exe` `AShooterHUD` / `URadialSelectorHUD`.
+/// @derived ShooterGame.exe AShooterHUD::IsUsingRadialSelector
+pub fn hud_radial_selector_ops(sel: i32, num_div: i32, action_binding: i32) -> (bool, bool, f32, i32, i32) {
+    let h = blood_ark_functions.AShooterHUD {
+        current_radial_selector: 1u64,
+        emote_radial_selector: 2u64,
+        inventory_radial_selector: 3u64,
+        player_action_radial_selector: 4u64,
+        whistle_radial_selector: 1u64,
+    }
+    let before = h.is_using_radial_selector()
+    h.end_emote_radial_selector()
+    h.end_inventory_radial_selector()
+    h.end_player_action_radial_selector()
+    h.end_whistle_radial_selector()
+    let after = h.is_using_radial_selector()
+    let rad = blood_ark_functions.URadialSelectorHUD { current_selection: sel, num_divisions: num_div }
+    let binds: Vec<i32> = [0i32, 0i32, action_binding]
+    let pa = blood_ark_functions.URadialSelectorHUD_PlayerAction { current_selection: sel, int_action_bindings_count: 3i32, int_action_bindings_: binds }
+    (before, after, rad.get_num_division_scalar(), rad.get_current_selection_index(), pa.get_selected_action())
 }
 
 /// Checks whether the chat widget can be created via lifted `ShooterGame.exe` `AShooterHUD::TryCreateChatWidget`.
@@ -666,8 +709,9 @@ pub fn hud_canvas_make_icon(tex: u64, u: f32, v: f32, ul: f32, vl: f32) -> (u64,
 @budget(max_heap_allocs: 0)
 pub fn hud_canvas_draw_color(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
     let c = blood_ark_functions.UCanvas {}
+    let col = hud_color_with_alpha(r, g, b, a)
     c.set_draw_color_1(0u8, 0u8, 0u8, 0u8)
-    c.set_draw_color_2(blood_ark_functions.FColor { r, g, b, a })
+    c.set_draw_color_2(blood_ark_functions.FColor { r: col.0, g: col.1, b: col.2, a: col.3 })
     (c.draw_color_r, c.draw_color_g, c.draw_color_b, c.draw_color_a)
 }
 

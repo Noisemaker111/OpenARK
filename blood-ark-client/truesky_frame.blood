@@ -362,7 +362,9 @@ pub fn ts_camera_from_frame(uf: [f32], origin_ue: (f32, f32, f32)) -> TsCamera {
 /// @derived FTrueSkyPlugin::RenderFrame (ShooterGame.pdb), UE4PluginRenderInterface copy_2d, copy_2d_colorMult (TrueSkyPluginRender_MD.dll)
 pub fn ts_external_tables(f: TsFrame, hours: f32) -> (u64, u64, f32) {
     let (_day, brightness) = ts_day(f.weather, hours)
-    (f.faded[0u64].view, f.faded[1u64].view, brightness)
+    let loss_rt = ts_render_target_resource(f.faded[0u64].view, f.faded[0u64].view != 0u64)
+    let insc_rt = ts_render_target_resource(f.faded[1u64].view, f.faded[1u64].view != 0u64)
+    (loss_rt, insc_rt, brightness)
 }
 
 /// Configures TrueSKY rendering enabled state and cloud shadow render target via lifted
@@ -395,4 +397,25 @@ pub fn ts_sky_type_metadata() -> (u64, u64, u64, u32, u32) {
         blood_ark_functions.FCullObjectsForShadowCS_1 {}.get_type_size(),
         blood_ark_functions.FShader {}.get_type_size(),
     )
+}
+
+/// Evaluates day-cycle insulation, temperature, and matinee play-rate hooks via lifted `ShooterGame.exe` `ADayCycleManager`.
+/// @derived ShooterGame.exe ADayCycleManager::AdjustStructureItemInsulation_Implementation
+@budget(max_heap_allocs: 0)
+pub fn ts_day_cycle_adjust_hooks(insulation: f32, temp: f32, play_rate: f32) -> (f32, f32, f32) {
+    let dcm = blood_ark_functions.ADayCycleManager {}
+    (
+        dcm.adjust_structure_item_insulation_implementation(0u64, 0u64, 0u32, insulation),
+        dcm.bp_adjust_temperature_implementation(temp, 0u64, blood_ark_functions.FVector {}, 0u64),
+        dcm.bp_override_game_state_matinee_play_rate_implementation(0u64, play_rate),
+    )
+}
+
+/// Returns the render target resource handle only when initialized via lifted `ShooterGame.exe` `UTextureRenderTarget::GetRenderTargetResource`.
+/// @derived ShooterGame.exe UTextureRenderTarget::GetRenderTargetResource
+@budget(max_heap_allocs: 0)
+pub fn ts_render_target_resource(res_ptr: u64, initialized: bool) -> u64 {
+    let rt = blood_ark_functions.UTextureRenderTarget { resource: res_ptr }
+    let res = blood_ark_functions.FTextureResource { b_initialized: initialized }
+    rt.get_render_target_resource(res)
 }
