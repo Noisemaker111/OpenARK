@@ -580,3 +580,51 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_primitive_can_step_up(1u8) == .Some(true)
     assert native_primitive_can_step_up(0u8) == .Some(false)
 }
+
+test "step_charges stops on sharp turn and applies knock-back impulse on ram" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("ChargePhysTest", "TheIsland", 17777u16, spawn_dino_herd(2u64))
+    srv.gameplay.rider_actor_idx[0] = 99i32
+    srv.gameplay.is_dead[0] = 0u8
+    srv.gameplay.unconscious[0] = 0u8
+    srv.actors.stamina[0] = 100.0f32
+    srv.actors.px[0] = 0.0f32
+    srv.actors.py[0] = 0.0f32
+    srv.actors.pz[0] = 100.0f32
+    srv.actors.vx[0] = 500.0f32
+    srv.actors.vy[0] = 0.0f32
+    srv.gameplay.targeting_team[0] = 1i32
+
+    srv.actors.px[1] = 20.0f32
+    srv.actors.py[1] = 0.0f32
+    srv.actors.pz[1] = 100.0f32
+    srv.actors.vx[1] = 0.0f32
+    srv.actors.vy[1] = 0.0f32
+    srv.gameplay.targeting_team[1] = 2i32
+    srv.gameplay.is_dead[1] = 0u8
+
+    let facts = ChargeFacts {
+        drain_per_sec: 1.0f32,
+        bump_damage: 25.0f32,
+        torpor_mult: 0.0f32,
+        armor_applies: false,
+        hits_structures: false,
+        stop_dot: 0.4f32,
+        prev_dir_x: 0.0f32,
+        prev_dir_y: 0.0f32,
+    }
+    srv.charges.active.insert(0u64, facts)
+    srv.charges.rams.insert(0u64, WeaponDamage { amount: 25.0f32, type_package: "", type_ancestry: ["DmgType_Ram"], no_friendly: false, impulse: 400.0f32, target_scalers: Vec.new<(str, f32)>(), spares_riders: false, spares_ridden: false })
+
+    // First tick records heading (+X) and applies knock-back along +X to actor 1.
+    srv.step_charges(1.0f32 / 30.0f32)
+    assert srv.charges.active.contains(0u64)
+    assert srv.actors.vx[1] > 100.0f32
+
+    // Sharp 90-degree turn (dot = 0.0 < 0.4) stops the charge.
+    srv.actors.vx[0] = 0.0f32
+    srv.actors.vy[0] = 500.0f32
+    srv.step_charges(1.0f32 / 30.0f32)
+    assert !srv.charges.active.contains(0u64)
+    }
+}
