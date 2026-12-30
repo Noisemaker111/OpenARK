@@ -53,6 +53,10 @@ fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order:
         stack.push((nid, true))
         match arena.nodes[nid.to_u64()].op.clone() {
             .Unary { a, .. } => stack.push((a, false))
+            .Math { a, b, .. } => {
+                if b != 0u32 { stack.push((b, false)) }
+                stack.push((a, false))
+            }
             .Binary { a, b, .. } => {
                 stack.push((b, false))
                 stack.push((a, false))
@@ -241,8 +245,13 @@ pub fn emit_typed_fn(
     let bclass = if !this_kind.is_empty() { mp.register_type(this_kind.clone()) } else { "" }
     let existing = if !bclass.is_empty() { mp.fields.lookup(bclass.clone()) ?? Vec.new<FieldSpec>() } else { Vec.new<FieldSpec>() }
     let seen_names = Set.new<str>()
+    let existing_kinds = Map.new<str, str>()
     let ei = 0u64
-    while ei < existing.len() { let _ = seen_names.insert(existing[ei].name.clone()); ei += 1u64 }
+    while ei < existing.len() {
+        let _ = seen_names.insert(existing[ei].name.clone())
+        existing_kinds.insert(existing[ei].name.clone(), existing[ei].kind.clone())
+        ei += 1u64
+    }
 
     let read_fields = Vec.new<(str, str, str)>() // (blood_name, blood_kind, cpp_path)
     let read_seen = Set.new<str>()
@@ -300,15 +309,18 @@ pub fn emit_typed_fn(
                         snake(obj_name)
                     }
                     if obj_name == "arg0" {
+                        let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                        let canon_frk = if frkind == "thing" && canon_k == "u64" { "thing" } else { canon_k.clone() }
                         w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
-                        w.leaf_kinds.insert(leaf_id, fkind.clone())
+                        w.leaf_kinds.insert(leaf_id, canon_k.clone())
                         if !seen_names.contains(fname.clone()) {
                             let _ = seen_names.insert(fname.clone())
-                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                            existing_kinds.insert(fname.clone(), canon_k.clone())
+                            existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: canon_k })
                         }
                         if !read_seen.contains(fname.clone()) {
                             let _ = read_seen.insert(fname.clone())
-                            read_fields.push((fname, frkind, "this${raw_p}"))
+                            read_fields.push((fname, canon_frk, "this${raw_p}"))
                         }
                     } else if !lm.obj_class.is_empty() {
                         let sub_bclass = mp.register_type(lm.obj_class.clone())
@@ -603,6 +615,11 @@ pub fn emit_typed_fn(
         if !is_void && nid == ret_node { continue }
         let d: u32 = match arena.nodes[nid.to_u64()].op.clone() {
             .Unary { a, .. } => (ast_depth.lookup(a) ?? 0u32) + 1u32
+            .Math { a, b, .. } => {
+                let da = ast_depth.lookup(a) ?? 0u32
+                let db = if b != 0u32 { ast_depth.lookup(b) ?? 0u32 } else { 0u32 }
+                (if da > db { da } else { db }) + 1u32
+            }
             .Binary { a, b, .. } => {
                 let da = ast_depth.lookup(a) ?? 0u32
                 let db = ast_depth.lookup(b) ?? 0u32

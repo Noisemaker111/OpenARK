@@ -131,6 +131,7 @@ pub fn main() -> u8 {
             let ok_cnt = 0u64
             let stop_cnt = 0u64
             let hit_cnt = 0u64
+            let seen_snakes = Map.new<str, u32>()
             let lines = targets_txt.lines()
             let i = 0u64
             while i < lines.len() {
@@ -168,13 +169,17 @@ pub fn main() -> u8 {
                 let r = SymReader.new()
                 let start = pe.image_base + rva
                 let owner = owner_class(name.clone())
+                let base_sn = snake(name.clone())
+                let prev_ov = seen_snakes.lookup(base_sn.clone()) ?? 0u32
+                seen_snakes.insert(base_sn, prev_ov + 1u32)
+                let emit_name = if prev_ov == 0u32 { name.clone() } else { "${name}_ov${prev_ov + 1u32}" }
                 let mangled = match syms.lookup_rva(rva) {
                     .Some(e) => e.mangled.clone()
                     .None => ""
                 }
                 let sig = parse_msvc_sig(mangled, !owner.is_empty())
                 let res: Result<(str, Vec<str>), str> = try {
-                    let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), name.clone(), code.view_of(), start)?
+                    let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code.view_of(), start)?
                     let (fn_src, bind_lines) = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, owner, mut pl, mut mp, sig) catch {
                         EmitError.NotPlain { reason } => fail LiftError.NotPlain { reason: reason }
                     }
@@ -186,9 +191,9 @@ pub fn main() -> u8 {
                 match res {
                     .Ok((fn_src, bind_lines)) => {
                         ok_cnt += 1u64
-                        if use_cache { fc.put(name, code.view_of(), fn_src.clone()) }
+                        if use_cache { fc.put(emit_name.clone(), code.view_of(), fn_src.clone()) }
                         mp.functions.push(EmittedFunction {
-                            name: name.clone()
+                            name: emit_name
                             family: family
                             text: fn_src.clone()
                             binding: bind_lines
