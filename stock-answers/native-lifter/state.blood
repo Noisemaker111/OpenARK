@@ -288,11 +288,11 @@ pub fn SymState.load_bytes(s: SymState, mut arena: ExprArena, allocs: Map<u32, A
     }
     if allocs.lookup(base_sym) is .Some(info) {
         if off < 0i64 {
-            fail .NotPlain { reason: "heap read out of bounds" }
+            fail .NotPlain { reason: "heap read out of bounds (neg off=${off}, n=${nbytes})" }
         }
         if info.exact_size is .Some(sz) {
             if off + nbytes.to_i64() > sz.to_i64() {
-                fail .NotPlain { reason: "heap read out of bounds" }
+                fail .NotPlain { reason: "heap read out of bounds (off=${off}, n=${nbytes}, sz=${sz})" }
             }
         }
         let blk = s.heap.lookup(base_sym) ?? HeapBlock { bytes: Map.new<i64, u32>() }

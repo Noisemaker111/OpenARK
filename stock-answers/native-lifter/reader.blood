@@ -126,7 +126,12 @@ pub fn SymReader.eval_op(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut p
         let addr = r.eval_addr(insn, op, s)
         return r.fetch_mem(pe, syms, mut pl, addr, nbytes, s) catch {
             LiftError.NullRead { addr: na } => fail .NotPlain { reason: "null read ${format_hex_u64(na)} at ${format_hex_u64(insn.addr)}" }
-            e => fail e
+            LiftError.NotPlain { reason } => {
+                if reason.starts_with("heap read") {
+                    fail .NotPlain { reason: "${reason} at ${format_hex_u64(insn.addr)}" }
+                }
+                fail .NotPlain { reason: reason }
+            }
         }
     }
     fail .NotPlain { reason: "empty operand" }
@@ -1913,7 +1918,7 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             .Table { .. } => "table"
             _ => "other"
         }
-        fail .NotPlain { reason: "indirect call (${fn_tag}, slot=${format_hex_u64(slot.to_u64())})" }
+        fail .NotPlain { reason: "indirect call (${fn_tag}, slot=${format_hex_u64(slot.to_u64())}) at ${format_hex_u64(insn.addr)}" }
     }
     let target_va = insn.op0.imm.to_u64()
     if pe.image_size == 0u64 || target_va < pe.image_base || target_va >= pe.image_base + pe.image_size {
@@ -2048,9 +2053,22 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     if cname == "FName::FName" || cname == "FName::Init" {
         let dst = s.get_reg(mut r.arena, REG_RCX)
-        let name_val = r.arena.const_u64(0x80000000u64, 64u32)
+        let name_val = r.arena.const_u64(0x100000000u64, 64u32)
         r.store_mem(mut pl, dst, name_val, mut s)?
         s.set_reg(mut r.arena, REG_RAX, dst)
+        return true
+    }
+    if cname == "FName::ToString" || cname == "FName::GetPlainNameString" || cname == "FName::AppendString" {
+        // Out FString is in RDX (both `FString ToString() const` via sret and `void ToString(FString& Out) const`)
+        let out_str = s.get_reg(mut r.arena, REG_RDX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, out_str, z64, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let out8 = r.arena.add(out_str, c8)
+            r.store_mem(mut pl, out8, z64, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, out_str)
         return true
     }
     if cname == "StaticFailDebug" || cname == "FError::LowLevelFatal" || cname == "_purecall" {
@@ -2083,13 +2101,134 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
-    if cname == "AShooterGameMode::FlushPrimalStats" || cname == "RaycastSingle" {
+    if cname == "AShooterGameMode::FlushPrimalStats" || cname == "RaycastSingle"
+        || cname.starts_with("GeomOverlapMulti_PhysX")
+        || cname.starts_with("GeomSweepSingle_PhysX")
+        || cname.starts_with("GeomSweepMulti_PhysX")
+        || cname.starts_with("FTimerManager::SetTimer")
+        || cname.starts_with("FTimerManager::InternalSetTimer")
+        || cname.starts_with("FTimerManager::ClearTimer")
+        || cname.starts_with("FTimerManager::ClearAllTimersForObject")
+        || cname == "FTimerManager::RemoveActiveTimer"
+        || cname == "FTimerManager::PauseTimer"
+        || cname == "FTimerManager::UnPauseTimer"
+        || cname == "FLatentActionManager::ProcessLatentActions"
+        || cname == "FLatentActionManager::TickLatentActionForObject"
+        || cname == "UPrimitiveComponent::UnWeldFromParent"
+        || cname == "UAnimInstance::UpdateAnimation"
+        || cname == "AActor::SendExecCommand"
+        || cname == "UShooterGameViewportClient::GetUISceneFromClass"
+        || cname == "IOnlineSubsystem::Get"
+        || cname == "FBodyInstance::UpdateInstanceSimulatePhysics"
+        || cname == "FBodyInstance::GetAllShapes"
+        || cname == "USkeletalMeshComponent::PutAllRigidBodiesToSleep"
+        || cname == "USceneComponent::SetVisibility"
+        || cname == "APlayerCameraManager::AssignViewTarget"
+        || cname.ends_with("::RemoveDelegateInstance") {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
         s.calls.push(CallRecord.simple(">${cname}", args))
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "UWorld::DestroyActor" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let o = r.arena.const_u64(1u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "TlsSetValue" {
+        let o = r.arena.const_u64(1u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "CoCreateGuid" {
+        let dst = s.get_reg(mut r.arena, REG_RCX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, dst, z64, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let dst8 = r.arena.add(dst, c8)
+            r.store_mem(mut pl, dst8, z64, mut s)?
+        } catch { _ => {} }
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "UScriptStruct::PrepareCppStructOps"
+        || cname == "UStruct::Link"
+        || cname == "UStruct::StaticLink"
+        || cname == "UPackage::SetDirtyFlag"
+        || cname == "FTaskGraphInterface::WaitUntilTaskCompletes"
+        || cname == "SaveToTransactionBuffer"
+        || cname == "HashObject"
+        || cname == "UnhashObject" {
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "UClass::CreateDefaultObject" || cname == "UClass::GetDefaultObject" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let cls = match r.arena.nodes[rcx.to_u64()].op.clone() {
+            .Registered { kind: REG_CLASS, sym } => r.arena.sym_str(sym)
+            _ => "UObject"
+        }
+        let cdo_sym = r.arena.intern_sym("cdo_${cls}")
+        if !r.base_kinds.contains(cdo_sym) { r.base_kinds.insert(cdo_sym, cls) }
+        let cp = r.arena.ptr_sym(cdo_sym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, cp)
+        return true
+    }
+    if cname == "StaticConstructObject" || cname == "StaticConstructObject_Internal" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let cls = match r.arena.nodes[rcx.to_u64()].op.clone() {
+            .Registered { kind: REG_CLASS, sym } => r.arena.sym_str(sym)
+            _ => "UObject"
+        }
+        let oid = r.next_heap_id
+        r.next_heap_id += 1u32
+        let osym = r.arena.intern_sym("obj_${oid}")
+        r.base_kinds.insert(osym, cls)
+        let op = r.arena.ptr_sym(osym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, op)
+        return true
+    }
+    if cname == "GetFileAttributesW" || cname == "GetFileAttributesA" {
+        let inv = r.arena.const_u64(0xffffffffu64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, inv)
+        return true
+    }
+    if cname == "TlsGetValue" {
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "SetCurrentDirectoryW" || cname == "SetCurrentDirectoryA" {
+        let o = r.arena.const_u64(1u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "IOnlineSubsystem::GetAsShared" {
+        // Returns TSharedRef<IOnlineSubsystem> (16B) via hidden sret pointer in RDX
+        let sret = s.get_reg(mut r.arena, REG_RDX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, sret, z64, mut s)?
+            let c8 = r.arena.const_u64(8u64, 64u32)
+            let sret8 = r.arena.add(sret, c8)
+            r.store_mem(mut pl, sret8, z64, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, sret)
         return true
     }
     if cname == "UActorComponent::GetOwner" {
@@ -2313,7 +2452,7 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
 
     // 3. Recursive inter-procedural inlining for intra-binary callees
     let is_recursive = r.active_calls.contains(rva)
-    if !is_recursive && (r.call_depth >= 12u32 || entry.size == 0u64 || entry.size > 16384u64) {
+    if !is_recursive && (r.call_depth >= 20u32 || entry.size == 0u64 || entry.size > 16384u64) {
         fail .NotPlain { reason: "calls ${cname}" }
     }
     // Record side-effecting call trace (matching Python `Reader` / `native-actions.tsv`)
