@@ -107,7 +107,7 @@ pub fn handle_pause_and_craft_progress(
     if !chat_open {
         let tbuf = Vec.filled(32u64, 0u8)
         let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 32u64))
-        let saw_esc = false; let saw_k = false; let saw_x = false; let saw_h = false; let h_up = false; let saw_z = false; let saw_f3 = false; let saw_wheel = false; let saw_v = false; let saw_l = false; let saw_tab = false
+        let saw_esc = false; let saw_k = false; let saw_x = false; let saw_h = false; let h_up = false; let saw_z = false; let saw_f3 = false; let saw_wheel = false; let saw_v = false; let saw_l = false; let saw_tab = false; let saw_enter = false
         for i in 0..n {
             let b = tbuf[i.to_u64()]
             if b == 27u8 { saw_esc = true }
@@ -121,6 +121,7 @@ pub fn handle_pause_and_craft_progress(
             if b == 86u8 { saw_v = true }
             if b == 76u8 { saw_l = true }
             if b == 9u8 { saw_tab = true }
+            if b == 13u8 { saw_enter = true }
         }
         if saw_v && !inv_ui_on && !pause.open {
             if umg_hud.hud_state.submenu.active_tab == 1u8 { umg_hud.hud_state.submenu.close(); let _ = ArkWin32Host.set_cursor_mode(0i32) }
@@ -135,6 +136,29 @@ pub fn handle_pause_and_craft_progress(
         if saw_tab && umg_hud.hud_state.submenu.is_open() {
             umg_hud.hud_state.submenu.cycle_tab()
             if !umg_hud.hud_state.submenu.is_open() { let _ = ArkWin32Host.set_cursor_mode(0i32) }
+            inv_ui_dirty = true
+        }
+        if saw_enter && umg_hud.hud_state.submenu.is_open() {
+            let tab = umg_hud.hud_state.submenu.active_tab
+            if tab == 1u8 {
+                if engram_class_path_for_item_kind(umg_hud.hud_state.submenu.selected_engram_kind()) is .Some(cls_path) {
+                    if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
+                        let sent = sess.send_learn_engram_rpc(cls_path)
+                        write_line("submenu_engram: path=$cls_path rpc_sent=$sent")
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                }
+            } else if tab == 2u8 {
+                if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
+                    let sent = sess.send_create_tribe_rpc("Survivor Tribe")
+                    write_line("submenu_tribe: create_rpc_sent=$sent")
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+            } else if tab == 3u8 {
+                write_line("submenu_mission: tracking row=${umg_hud.hud_state.submenu.selected_idx}")
+            } else if tab == 4u8 && umg_hud.hud_state.submenu.selected_idx == 0i32 {
+                pause.want_disconnect = true
+            }
             inv_ui_dirty = true
         }
         if saw_wheel && !inv_ui_on && !pause.open {
@@ -936,6 +960,18 @@ pub fn LiveSubMenuState.select_next(mut s: LiveSubMenuState) {
 pub fn LiveSubMenuState.select_prev(mut s: LiveSubMenuState) {
     if s.entry_count <= 0i32 { return }
     s.selected_idx = if s.selected_idx <= 0i32 { s.entry_count - 1i32 } else { s.selected_idx - 1i32 }
+}
+
+/// Maps the selected Engram row index (`0..5`) to a real cooked `recipe_item_kind`.
+@budget(max_heap_allocs: 0)
+pub fn LiveSubMenuState.selected_engram_kind(s: LiveSubMenuState) -> u16 {
+    let idx = if s.selected_idx < 0i32 { 0i32 } else { s.selected_idx % 6i32 }
+    if idx == 0i32 { CLIENT_ITEM_STONE_PICK }
+    else if idx == 1i32 { CLIENT_ITEM_STONE_HATCHET }
+    else if idx == 2i32 { CLIENT_ITEM_CAMPFIRE }
+    else if idx == 3i32 { CLIENT_ITEM_TORCH }
+    else if idx == 4i32 { CLIENT_ITEM_BOW }
+    else { CLIENT_ITEM_TEK_RIFLE }
 }
 
 /// Returns the panel header string for the active submenu tab backed by lifted UMG widgets.

@@ -456,3 +456,14 @@ test "LiveCameraShake.trigger_at_distance attenuates smoothly and ignores out-of
     assert(shake.trigger_at_distance(0.0f32, 18.0f32, 0.4f32, 0.1f32, 0.3f32, 14.0f32))
     assert(std.f32.abs(shake.loc_amp_y - 0.40f32) < 1.0e-4f32)
 }
+
+test "LiveSubMenuState.selected_engram_kind maps all 6 rows to real cooked engram class paths" {
+    let sub = LiveSubMenuState.new()
+    sub.open_tab(1u8)
+    for r in 0i32..6i32 {
+        sub.selected_idx = r
+        let kind = sub.selected_engram_kind()
+        let cls = engram_class_path_for_item_kind(kind)
+        assert(cls is .Some(p) && p.contains("/Game/PrimalEarth/CoreBlueprints/"))
+    }
+}
