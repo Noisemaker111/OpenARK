@@ -265,12 +265,14 @@ pub fn handle_pause_and_craft_progress(
     let banner = ""
     if live_sess_opt is .Some(ls) {
         if ls.rpc_events.craft_rpcs_sent > pause.prev_craft_count {
+            let delta = (ls.rpc_events.craft_rpcs_sent - pause.prev_craft_count).to_u32()
             pause.prev_craft_count = ls.rpc_events.craft_rpcs_sent
-            pause.craft_end_t = sim_t + 2.5f32
+            umg_hud.hud_state.craft_queue.enqueue(delta, 2.5f32)
         }
-        if sim_t < pause.craft_end_t {
-            let pct = std.f32.round((1.0f32 - (pause.craft_end_t - sim_t) / 2.5f32) * 100.0f32).to_i32()
-            banner = "CRAFTING ITEM... ${pct}%"
+        let _done_n = umg_hud.hud_state.craft_queue.step(dt)
+        let q_banner = umg_hud.hud_state.craft_queue.banner_text()
+        if !q_banner.is_empty() {
+            banner = q_banner
         } else if inv_ui_on && active_remote_struct_guid != 0u32 {
             if ls.structures.lookup(active_remote_struct_guid) is .Some(st) {
                 if st.is_activated { banner = "[FIRE LIT — COOKING / SMELTING ACTIVE]" }
