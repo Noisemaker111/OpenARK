@@ -2279,7 +2279,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "FName::ToString" || cname == "FName::GetPlainNameString" || cname == "FName::AppendString"
-        || cname == "AShooterPlayerController::GetUniqueNetIdAsString" {
+        || cname == "AShooterPlayerController::GetUniqueNetIdAsString"
+        || cname == "UStaticMeshComponent::GetDetailedInfoInternal" {
         // Out FString is in RDX (both `FString ToString() const` via sret and `void ToString(FString& Out) const`)
         let out_str = s.get_reg(mut r.arena, REG_RDX)
         let z64 = r.arena.const_u64(0u64, 64u32)
@@ -2368,6 +2369,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UPrimitiveComponent::UnWeldFromParent"
         || cname == "USphereComponent::SetSphereRadius"
         || cname == "UAnimInstance::UpdateAnimation"
+        || cname == "USkeletalMeshComponent::TickAnimation"
+        || cname == "UActorComponent::UnregisterComponent"
+        || cname == "UChannel::ReceivedNak"
+        || cname == "TMulticastScriptDelegate<FWeakObjectPtr>::CompactInvocationList"
+        || cname == "TScriptDelegate<FWeakObjectPtr>::ProcessDelegate<UObject>"
         || cname == "AActor::SendExecCommand"
         || cname == "UShooterGameViewportClient::GetUISceneFromClass"
         || cname == "UUserWidget::RebuildWidget"
@@ -2648,7 +2654,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let _ = try { r.store_mem(mut pl, dst, inst, mut s)? } catch { _ => {} }
         return true
     }
-    if cname.starts_with("TSet<TPair<FString,") && cname.ends_with("::FindId") {
+    if (cname.starts_with("TSet<TPair<FString,") || cname.starts_with("TSet<TPair<void *,TSharedRef<IHttpRequest,")) && cname.ends_with("::FindId") {
         let neg1 = r.arena.const_i64(-1i64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, neg1)
         return true
@@ -3038,22 +3044,134 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
     r.run_cfg_with_syms(pe, SymbolTable.empty(), mut empty_pl, cfg, at_in, stop, move s, depth)?
 }
 
-fn flush_deferred_joins(mut arena: ExprArena, mut deferred: Vec<(u64, u32, SymState)>, move s_in: SymState) -> SymState {
-    let s = s_in
-    while !deferred.is_empty() {
-        let (_, dcond, dstate) = deferred.pop() catch { _ => break }
-        s = join_states(mut arena, dcond, dstate, s)
+fn dag_node_succs(cfg: FunctionCfg, node: u64, stop: Option<u64>, active_loops: Set<u64>) -> Vec<u64> {
+    let succs = Vec.new<u64>()
+    let is_stop = match stop {
+        .Some(st) => node == st
+        .None => false
     }
-    s
+    if !is_stop && !active_loops.contains(node) {
+        if cfg.loop_bodies.contains(node) {
+            if cfg.loop_exits.lookup(node) is .Some(exits) {
+                let eitems = exits.items_view()
+                let ei = 0u64
+                while ei < eitems.len() {
+                    let ex = eitems[ei]
+                    if cfg.blocks.contains(ex) {
+                        succs.push(ex)
+                    }
+                    ei += 1u64
+                }
+            }
+        } else if cfg.blocks.lookup(node) is .Some(blk) {
+            let si = 0u64
+            while si < blk.succs.len() {
+                let sc = blk.succs[si]
+                if cfg.blocks.contains(sc) {
+                    succs.push(sc)
+                }
+                si += 1u64
+            }
+        }
+    }
+    succs
 }
 
-pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s: SymState, depth: u32) -> SymState fails { LiftError } {
-    let at = at_in
-    if depth > 128u32 { fail .NotPlain { reason: "branch depth exceeded at ${format_hex_u64(at)} cd=${r.call_depth}" } }
-    let deferred = Vec.new<(u64, u32, SymState)>()
-    let steps = 0u32
-    while steps < 2048u32 {
-        steps += 1u32
+fn compute_dag_rpo(cfg: FunctionCfg, at_in: u64, stop: Option<u64>, active_loops: Set<u64>) -> (Vec<u64>, Map<u64, u64>) {
+    let visited = Set.new<u64>()
+    let post = Vec.new<u64>()
+    let stack = Vec.new<(u64, Vec<u64>, u64)>()
+    if cfg.blocks.contains(at_in) {
+        let _ = visited.insert(at_in)
+        stack.push((at_in, dag_node_succs(cfg.clone(), at_in, stop, active_loops.clone()), 0u64))
+    }
+    while !stack.is_empty() {
+        let top_idx = stack.len() - 1u64
+        let (node, succs, idx) = stack[top_idx].clone()
+        if idx < succs.len() {
+            stack[top_idx] = (node, succs.clone(), idx + 1u64)
+            let sc = succs[idx]
+            if !visited.contains(sc) {
+                let _ = visited.insert(sc)
+                stack.push((sc, dag_node_succs(cfg.clone(), sc, stop, active_loops.clone()), 0u64))
+            }
+        } else {
+            let _ = stack.pop() catch { _ => (0u64, Vec.new<u64>(), 0u64) }
+            post.push(node)
+        }
+    }
+    let rpo = Vec.with_capacity<u64>(post.len())
+    let rpo_pos = Map.new<u64, u64>()
+    let pi = post.len()
+    while pi > 0u64 {
+        pi -= 1u64
+        let b = post[pi]
+        rpo_pos.insert(b, rpo.len())
+        rpo.push(b)
+    }
+    (rpo, rpo_pos)
+}
+
+fn merge_opt_state(mut arena: ExprArena, cur: Option<(u32, SymState)>, pcond: u32, move st: SymState) -> (u32, SymState) {
+    match cur {
+        .None => (pcond, st)
+        .Some((old_c, old_s)) => {
+            if st.aborted && !old_s.aborted {
+                return (old_c, old_s.clone())
+            }
+            if old_s.aborted && !st.aborted {
+                return (pcond, st)
+            }
+            // Extract minimal discriminating selector when `old_c` and `pcond` share a common prefix
+            let sel = pcond
+            let merged_c = NODE_ZERO
+            let o_op = arena.nodes[old_c.to_u64()].op.clone()
+            let p_op = arena.nodes[pcond.to_u64()].op.clone()
+            if o_op is .Binary { op: BOP_BOTH, a: oa, b: ob } {
+                if p_op is .Binary { op: BOP_BOTH, a: pa, b: pb } {
+                    let nob = arena.no(ob)
+                    let noa = arena.no(oa)
+                    if oa == pa && pb == nob { sel = pb; merged_c = oa }
+                    else if oa == pb && pa == nob { sel = pa; merged_c = oa }
+                    else if ob == pa && pb == noa { sel = pb; merged_c = ob }
+                    else if ob == pb && pa == noa { sel = pa; merged_c = ob }
+                }
+            }
+            if merged_c == NODE_ZERO {
+                merged_c = arena.either(old_c, pcond)
+            }
+            let merged_s = join_states(mut arena, sel, st, old_s)
+            (merged_c, merged_s)
+        }
+    }
+}
+
+/// Runs symbolic execution on `cfg` in linear `O(|V|)` reverse-post-order with state merging at every join block.
+pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s_in: SymState, depth: u32) -> SymState fails { LiftError } {
+    if depth > 128u32 { fail .NotPlain { reason: "branch depth exceeded at ${format_hex_u64(at_in)} cd=${r.call_depth}" } }
+    let (rpo, rpo_pos) = compute_dag_rpo(cfg.clone(), at_in, stop, r.active_loops.clone())
+    if rpo.is_empty() {
+        fail .NotPlain { reason: "missing basic block" }
+    }
+    let n_blocks = rpo.len()
+    let pending = Vec.with_capacity<Option<(u32, SymState)>>(n_blocks)
+    let init_i = 0u64
+    while init_i < n_blocks {
+        pending.push(.None)
+        init_i += 1u64
+    }
+    pending[0u64] = .Some((NODE_ONE, s_in))
+    let done: Option<(u32, SymState)> = .None
+
+    let ri = 0u64
+    while ri < n_blocks {
+        let at = rpo[ri]
+        let slot = pending[ri].clone()
+        pending[ri] = .None
+        let .Some((pcond, s)) = slot else {
+            ri += 1u64
+            continue
+        }
         r.insns_executed += 1u64
         if r.insns_executed > r.max_insns {
             fail .NotPlain { reason: "instruction budget exceeded" }
@@ -3061,26 +3179,32 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
         if r.arena.nodes.len() > 262144u64 {
             fail .NotPlain { reason: "arena node budget exceeded" }
         }
-        while !deferred.is_empty() && deferred[deferred.len() - 1u64].0 == at {
-            let (_, dcond, dstate) = deferred.pop() catch { _ => break }
-            s = join_states(mut r.arena, dcond, dstate, s)
-        }
         if stop is .Some(st) {
             if at == st {
-                return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                done = .Some(merge_opt_state(mut r.arena, done, pcond, move s))
+                ri += 1u64
+                continue
             }
         }
         // Natural loop head detection (never re-enter an already-active loop head!)
         if cfg.loop_bodies.contains(at) {
             if r.active_loops.contains(at) {
-                return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                done = .Some(merge_opt_state(mut r.arena, done, pcond, move s))
+                ri += 1u64
+                continue
             }
             let (linfo, after_s) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth)?
-            s = after_s
             if linfo.exit_addr == 0u64 {
-                return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                done = .Some(merge_opt_state(mut r.arena, done, pcond, move after_s))
+            } else if rpo_pos.lookup(linfo.exit_addr) is .Some(eidx) {
+                if eidx <= ri {
+                    fail .NotPlain { reason: "irreducible loop" }
+                }
+                pending[eidx] = .Some(merge_opt_state(mut r.arena, pending[eidx].clone(), pcond, move after_s))
+            } else {
+                done = .Some(merge_opt_state(mut r.arena, done, pcond, move after_s))
             }
-            at = linfo.exit_addr
+            ri += 1u64
             continue
         }
         let .Some(blk) = cfg.blocks.lookup(at) else {
@@ -3088,18 +3212,25 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
         }
         let n = blk.insns.len()
         let i = 0u64
+        let terminated = false
         while i < n {
             let ins = blk.insns[i].clone()
             let mnem = ins.mnem.clone()
             if mnem == "ret" {
-                return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                terminated = true
+                break
             }
             if mnem == "int3" {
                 fail .NotPlain { reason: "hit int3" }
             }
             if mnem == "call" {
                 r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                if s.aborted { return flush_deferred_joins(mut r.arena, mut deferred, move s) }
+                if s.aborted {
+                    done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                    terminated = true
+                    break
+                }
                 i += 1u64
                 continue
             }
@@ -3108,14 +3239,20 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                     let target = ins.op0.imm.to_u64()
                     if target == ins.addr {
                         s.aborted = true
-                        return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                        done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                        terminated = true
+                        break
                     }
-                    if cfg.blocks.contains(target) {
-                        at = target
+                    if rpo_pos.lookup(target) is .Some(tidx) {
+                        if tidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                        pending[tidx] = .Some(merge_opt_state(mut r.arena, pending[tidx].clone(), pcond, s.clone()))
+                        terminated = true
                         break
                     }
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                    return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                    done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                    terminated = true
+                    break
                 }
                 // Indirect jump: intra-function switch jump table OR indirect tail-call
                 if ins.op0.kind == OP_MEM || ins.op0.kind == OP_REG {
@@ -3124,21 +3261,27 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                     let j_ptr = r.arena.given_facts(raw_t, s.facts.clone(), 0u32, false, mut tb)
                     if r.arena.is_const_any(j_ptr) {
                         let target = r.arena.const_val(j_ptr)
-                        if target != cfg.start && cfg.blocks.contains(target) {
-                            at = target
-                            break
+                        if target != cfg.start {
+                            if rpo_pos.lookup(target) is .Some(tidx) {
+                                if tidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                                pending[tidx] = .Some(merge_opt_state(mut r.arena, pending[tidx].clone(), pcond, s.clone()))
+                                terminated = true
+                                break
+                            }
                         }
                         if target > cfg.start && target < cfg.end && pe.image_size > 0u64 && cfg.start >= pe.image_base {
                             if pe.read_rva(cfg.start - pe.image_base, cfg.end - cfg.start) is .Some(fn_code) {
                                 let sub_cfg = build_cfg_at(fn_code.view_of(), cfg.start, target) catch {
                                     _ => fail .NotPlain { reason: "cannot decode switch target ${format_hex_u64(target)}" }
                                 }
-                                let sub_out = r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, target, stop, move s, depth + 1u32)?
-                                return flush_deferred_joins(mut r.arena, mut deferred, move sub_out)
+                                let sub_out = r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, target, stop, s.clone(), depth + 1u32)?
+                                done = .Some(merge_opt_state(mut r.arena, done, pcond, move sub_out))
+                                terminated = true
+                                break
                             }
                         }
                     }
-                    // Symbolic switch jump table: `base + Table(tbl_va, 4, idx)` (e.g. MSVC x64 `mov eax, [rcx+rax*4+rva]; add rax, rcx; jmp rax`)
+                    // Symbolic switch jump table: `base + Table(tbl_va, 4, idx)`
                     if pe.image_size > 0u64 && cfg.start >= pe.image_base {
                         let sw_base = 0u64
                         let sw_tbl = 0u64
@@ -3168,7 +3311,6 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                                 }
                             }
                             if pe.read_rva(cfg.start - pe.image_base, fn_end - cfg.start) is .Some(fn_code) {
-                                // Scan valid contiguous jump-table entries lying inside `[cfg.start, fn_end)`
                                 let cases = Vec.new<u64>()
                                 let k = 0u64
                                 while k < 64u64 {
@@ -3212,13 +3354,17 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                                         let keq = r.arena.same(sw_idx, kv)
                                         acc = join_states(mut r.arena, keq, c_st, acc)
                                     }
-                                    return flush_deferred_joins(mut r.arena, mut deferred, move acc)
+                                    done = .Some(merge_opt_state(mut r.arena, done, pcond, move acc))
+                                    terminated = true
+                                    break
                                 }
                             }
                         }
                     }
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                    return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                    done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                    terminated = true
+                    break
                 }
                 fail .NotPlain { reason: "indirect jump" }
             }
@@ -3231,100 +3377,75 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 let taken_addr = ins.op0.imm.to_u64()
                 let fall_addr = ins.addr + ins.len.to_u64()
                 if r.arena.is_const_val(cond, 1u64) {
-                    if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
+                    if rpo_pos.lookup(taken_addr) is .Some(tidx) {
+                        if tidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                        pending[tidx] = .Some(merge_opt_state(mut r.arena, pending[tidx].clone(), pcond, s.clone()))
+                    } else if pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
                         r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s, depth + 1u32)?
-                        return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                        done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                    } else {
+                        fail .NotPlain { reason: "missing basic block" }
                     }
-                    at = taken_addr
+                    terminated = true
                     break
                 }
                 if r.arena.is_const_val(cond, 0u64) {
-                    at = fall_addr
+                    if rpo_pos.lookup(fall_addr) is .Some(fidx) {
+                        if fidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                        pending[fidx] = .Some(merge_opt_state(mut r.arena, pending[fidx].clone(), pcond, s.clone()))
+                    } else {
+                        fail .NotPlain { reason: "missing basic block" }
+                    }
+                    terminated = true
                     break
                 }
-                let join_at = cfg.meet.lookup(at) ?? .None
                 let s_taken = s.clone()
                 s_taken.facts = r.arena.add_fact(s_taken.facts.clone(), cond)
+                let t_cond = r.arena.both(pcond, cond)
                 let ncond = r.arena.no(cond)
                 let s_fall = s.clone()
                 s_fall.facts = r.arena.add_fact(s_fall.facts.clone(), ncond)
-                // General continuation stack for BOTH `join_at == .Some(ja)` AND `join_at == .None`:
-                // evaluate the shorter arm recursively and continue ITERATIVELY on the longer arm
-                // at the SAME recursion depth — eliminates O(N) stack frames on long early-exit chains!
-                let ja_key: u64 = match join_at {
-                    .Some(ja) => ja
-                    .None => 0u64
-                }
-                if ja_key != 0u64 {
-                    if taken_addr == ja_key && cfg.blocks.contains(fall_addr) {
-                        deferred.push((ja_key, cond, move s_taken))
-                        s = s_fall
-                        at = fall_addr
-                        break
-                    }
-                    if fall_addr == ja_key && cfg.blocks.contains(taken_addr) {
-                        deferred.push((ja_key, ncond, move s_fall))
-                        s = s_taken
-                        at = taken_addr
-                        break
-                    }
-                }
-                let taken_is_short = !cfg.blocks.contains(taken_addr)
-                    || match cfg.blocks.lookup(taken_addr) {
-                        .Some(tb) => tb.succs.is_empty() || (ja_key != 0u64 && tb.succs.len() == 1u64 && tb.succs[0u64] == ja_key)
-                        .None => true
-                    }
-                let fall_is_short = match cfg.blocks.lookup(fall_addr) {
-                    .Some(fb) => fb.succs.is_empty() || (ja_key != 0u64 && fb.succs.len() == 1u64 && fb.succs[0u64] == ja_key)
-                    .None => false
-                }
-                if !taken_is_short && fall_is_short && cfg.blocks.contains(taken_addr) {
-                    let out_f = r.run_cfg_with_syms(pe, syms, mut pl, cfg, fall_addr, join_at, move s_fall, depth + 1u32)?
-                    deferred.push((ja_key, ncond, move out_f))
-                    s = s_taken
-                    at = taken_addr
-                    break
-                }
-                if cfg.blocks.contains(fall_addr) {
-                    let out_t = if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
-                        r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s_taken, depth + 1u32)?
-                        s_taken
-                    } else {
-                        r.run_cfg_with_syms(pe, syms, mut pl, cfg, taken_addr, join_at, move s_taken, depth + 1u32)?
-                    }
-                    deferred.push((ja_key, cond, move out_t))
-                    s = s_fall
-                    at = fall_addr
-                    break
-                }
-                let out_t = if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
+                let f_cond = r.arena.both(pcond, ncond)
+                if rpo_pos.lookup(taken_addr) is .Some(tidx) {
+                    if tidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                    pending[tidx] = .Some(merge_opt_state(mut r.arena, pending[tidx].clone(), t_cond, move s_taken))
+                } else if pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
                     r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s_taken, depth + 1u32)?
-                    s_taken
+                    done = .Some(merge_opt_state(mut r.arena, done, t_cond, move s_taken))
                 } else {
-                    r.run_cfg_with_syms(pe, syms, mut pl, cfg, taken_addr, join_at, move s_taken, depth + 1u32)?
+                    fail .NotPlain { reason: "missing basic block" }
                 }
-                let out_f = r.run_cfg_with_syms(pe, syms, mut pl, cfg, fall_addr, join_at, move s_fall, depth + 1u32)?
-                s = join_states(mut r.arena, cond, out_t, out_f)
-                match join_at {
-                    .Some(ja) => {
-                        at = ja
-                        break
-                    }
-                    .None => return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                if rpo_pos.lookup(fall_addr) is .Some(fidx) {
+                    if fidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                    pending[fidx] = .Some(merge_opt_state(mut r.arena, pending[fidx].clone(), f_cond, move s_fall))
+                } else {
+                    fail .NotPlain { reason: "missing basic block" }
                 }
+                terminated = true
+                break
             }
             r.step(pe, syms, mut pl, ins, mut s)?
             i += 1u64
         }
-        if i == n {
+        if !terminated {
             if blk.succs.len() == 1u64 {
-                at = blk.succs[0u64]
+                let next_a = blk.succs[0u64]
+                if rpo_pos.lookup(next_a) is .Some(nidx) {
+                    if nidx <= ri { fail .NotPlain { reason: "irreducible loop" } }
+                    pending[nidx] = .Some(merge_opt_state(mut r.arena, pending[nidx].clone(), pcond, s.clone()))
+                } else {
+                    done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
+                }
             } else {
-                return flush_deferred_joins(mut r.arena, mut deferred, move s)
+                done = .Some(merge_opt_state(mut r.arena, done, pcond, s.clone()))
             }
         }
+        ri += 1u64
     }
-    fail .NotPlain { reason: "CFG step limit exceeded" }
+    match done {
+        .Some((_, final_s)) => final_s
+        .None => fail .NotPlain { reason: "CFG produced no exit state" }
+    }
 }
 
 /// Lifts a complete x86-64 function from raw machine code bytes into symbolic return values & writes.

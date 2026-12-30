@@ -53,6 +53,7 @@ fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order:
         stack.push((nid, true))
         match arena.nodes[nid.to_u64()].op.clone() {
             .Unary { a, .. } => stack.push((a, false))
+            .Isa { obj, .. } => stack.push((obj, false))
             .Math { a, b, .. } => {
                 if b != 0u32 { stack.push((b, false)) }
                 stack.push((a, false))
@@ -615,6 +616,7 @@ pub fn emit_typed_fn(
         if !is_void && nid == ret_node { continue }
         let d: u32 = match arena.nodes[nid.to_u64()].op.clone() {
             .Unary { a, .. } => (ast_depth.lookup(a) ?? 0u32) + 1u32
+            .Isa { obj, .. } => (ast_depth.lookup(obj) ?? 0u32) + 1u32
             .Math { a, b, .. } => {
                 let da = ast_depth.lookup(a) ?? 0u32
                 let db = if b != 0u32 { ast_depth.lookup(b) ?? 0u32 } else { 0u32 }
@@ -648,7 +650,7 @@ pub fn emit_typed_fn(
             _ => 0u32
         }
         let c = counts.lookup(nid) ?? 0u32
-        if next_tmp <= 220u32 && c >= 2u32 && !is_trivial_node(arena, nid) {
+        if (c >= 2u32 || d >= 4u32) && !is_trivial_node(arena, nid) {
             let nw = arena.width(nid)
             if nw == 1u32 {
                 let expr_opt: Option<str> = try { .Some(w.b(arena, nid)?) } catch { _ => .None }

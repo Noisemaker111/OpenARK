@@ -1177,6 +1177,29 @@ pub fn ExprArena.either(mut ea: ExprArena, a: u32, b: u32) -> u32 {
             }
         }
     }
+    // Boolean absorption & factoring: `(x && y) || x == x`, `(x && y) || (x && !y) == x`, `x || (!x && y) == x || y`
+    let a_op = ea.nodes[a.to_u64()].op.clone()
+    let b_op = ea.nodes[b.to_u64()].op.clone()
+    if a_op is .Binary { op: BOP_BOTH, a: aa, b: ab } {
+        if aa == b || ab == b { return b }
+        if b_op is .Binary { op: BOP_BOTH, a: ba, b: bb } {
+            let nab = ea.no(ab)
+            let naa = ea.no(aa)
+            if aa == ba && bb == nab { return aa }
+            if aa == bb && ba == nab { return aa }
+            if ab == ba && bb == naa { return ab }
+            if ab == bb && ba == naa { return ab }
+        }
+        let nb = ea.no(b)
+        if aa == nb { return ea.either(ab, b) }
+        if ab == nb { return ea.either(aa, b) }
+    }
+    if b_op is .Binary { op: BOP_BOTH, a: ba, b: bb } {
+        if ba == a || bb == a { return a }
+        let na = ea.no(a)
+        if ba == na { return ea.either(a, bb) }
+        if bb == na { return ea.either(a, ba) }
+    }
     ea.raw_node(1u32, ExprOp.Binary { op: BOP_EITHER, a: a, b: b })
 }
 
