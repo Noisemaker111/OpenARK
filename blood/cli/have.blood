@@ -90,7 +90,8 @@ pub fn load_have_map(root: str) -> Option<HaveMap> needs { std.sys.Fs } {
     let .Some(raw) = read_opt_text(root, HAVE_MAP_FILE) else { return .None }
     let c = std.json.Cursor.new(raw)
     let domains: Vec<HaveDomain> = []
-    if (c.opt_field("domains") catch { std.json.Bad { .. } => .None }) is .Some(dc) {
+    if (c.opt_field("domains") catch { std.json.Bad { .. } => .None }) is .Some(dc_ref) {
+        let dc = dc_ref
         while true {
             let elem_opt = dc.next_elem() catch { std.json.Bad { .. } => break }
             let .Some(d) = elem_opt else { break }
@@ -107,7 +108,8 @@ pub fn load_have_map(root: str) -> Option<HaveMap> needs { std.sys.Fs } {
         }
     }
     let overlaps: Vec<HaveOverlap> = []
-    if (c.opt_field("overlaps") catch { std.json.Bad { .. } => .None }) is .Some(oc) {
+    if (c.opt_field("overlaps") catch { std.json.Bad { .. } => .None }) is .Some(oc_ref) {
+        let oc = oc_ref
         while true {
             let elem_opt = oc.next_elem() catch { std.json.Bad { .. } => break }
             let .Some(o) = elem_opt else { break }
@@ -122,7 +124,8 @@ pub fn load_have_map(root: str) -> Option<HaveMap> needs { std.sys.Fs } {
         }
     }
     let siblings: Vec<HaveSibling> = []
-    if (c.opt_field("siblings") catch { std.json.Bad { .. } => .None }) is .Some(sc) {
+    if (c.opt_field("siblings") catch { std.json.Bad { .. } => .None }) is .Some(sc_ref) {
+        let sc = sc_ref
         while true {
             let elem_opt = sc.next_elem() catch { std.json.Bad { .. } => break }
             let .Some(s) = elem_opt else { break }

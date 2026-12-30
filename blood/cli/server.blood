@@ -92,7 +92,8 @@ pub fn parse_server_table(raw: str) -> Result<ServerTable, str> {
             .None => false,
         }
         let specs: Vec<ServerArgSpec> = []
-        if (c.opt_field("args") catch { std.json.Bad { .. } => .None }) is .Some(ac) {
+        if (c.opt_field("args") catch { std.json.Bad { .. } => .None }) is .Some(ac_ref) {
+            let ac = ac_ref
             while true {
                 let a_opt = ac.next_elem() catch { std.json.Bad { .. } => break }
                 let .Some(a) = a_opt else { break }

@@ -265,7 +265,10 @@ priv fn ArkServer.hand_over_sleeper(mut srv: ArkServer, ai: u64, guid: NetworkGu
                 continue
             }
             let gone = srv.peers[q].view.sleepers.remove(k) catch { std.NotFound { .. } => return }
-            if gone.weapon_ch is .Some(weapon) { srv.close_sleeper_channel(q, mut weapon) }
+            if gone.weapon_ch is .Some(weapon) {
+                let w = weapon
+                srv.close_sleeper_channel(q, mut w)
+            }
             srv.peers[q].view.remains.push(SeenRemains { guid, ch: move gone.ch, seen: srv.tick_count })
             srv.send_corpse_delta(q, srv.peers[q].view.remains.len() - 1u64)
         }

@@ -43,8 +43,8 @@ jobs:
         name: Blood, once a check's first build with what is kept has become slow
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.21
           export PATH="$HOME/.blood/bin:$PATH"
           blood pkg fetch
           # In each package's own folder, as checks.yml does: from the root Blood keeps no incremental checking state.
@@ -85,8 +85,8 @@ jobs:
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           if [ ! -x ~/.blood/bin/blood ]; then
-            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+            sh "$RUNNER_TEMP/blood.sh" --version 0.0.21
           fi
           export PATH="$HOME/.blood/bin:$PATH"
           # truth/score.ts builds through `compute --here`, our own machines' job runner: here the machine is this one.
@@ -192,8 +192,8 @@ jobs:
         run: |
           bash tools/gpu-setup.sh
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.21
           export PATH="$HOME/.blood/bin:$PATH"
           cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client"
           blood test --skip-tag game-files . || echo "A test fails on trunk; what compiled is kept all the same."

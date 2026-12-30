@@ -618,8 +618,9 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
                 let k = idx_d.to_i64()
                 if k >= 0i64 && k < 12i64 {
                     if srv.player_levels is .Some(rules) {
-                        rules.stat_mult[k.to_u64()] = fv
-                        srv.player_levels = .Some(move rules)
+                        let r = rules
+                        r.stat_mult[k.to_u64()] = fv
+                        srv.player_levels = .Some(move r)
                         applied += 1u64
                     }
                 }

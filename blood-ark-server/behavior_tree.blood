@@ -633,8 +633,9 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
             let s = tree.nodes[step.composite].services[k]
             if !tree.nodes[s].ticks { continue }
             if host.take_reset(s) is .Some(draw) && run.timers.lookup(s) is .Some(timer) {
-                timer.remaining = bt_service_interval(tree.nodes[s].value, tree.nodes[s].spread, draw)
-                run.timers.insert(s, timer)
+                let t = timer
+                t.remaining = bt_service_interval(tree.nodes[s].value, tree.nodes[s].spread, draw)
+                run.timers.insert(s, t)
             }
             let since = run.advance_timer(s, dt) ?? continue
             run.service_tick(tree, mut host, s, since)
