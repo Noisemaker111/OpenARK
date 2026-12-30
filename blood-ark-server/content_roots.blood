@@ -133,6 +133,17 @@ fn path_any_case(base: str, rel: str) -> Option<str> needs { std.sys.Fs } {
 
 /// @derived UE4.5 cooked package import/export tables and class default object (ShooterGame/Content cooked packages)
 priv fn read_cooked_class(roots: ArkMapRoots, package_path: str) -> Option<CookedClass> needs { std.sys.Fs } {
+    if roots.seen != 0u64 {
+        if !roots.ensure_seen_file(package_path) { return .None }
+        return std.hot.try_with_box<SeenPackages, Option<CookedClass>>(roots.seen) { all =>
+            let .Some(entry) = all.files.get_view(package_path) else { return .None }
+            let .Some(raw) = entry else { return .None }
+            let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+            let defaults = default_object_props(pkg, raw.view_of())
+            let parent = parent_blueprint_package(pkg)
+            .Some(CookedClass { pkg: move pkg, defaults: move defaults, parent: move parent })
+        } ?? .None
+    }
     let .Some(raw) = read_cooked_package(roots, package_path) else { return .None }
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
     let defaults = default_object_props(pkg, raw.view_of())
@@ -238,6 +249,85 @@ fn ArkMapRoots.with_seen_class(roots: ArkMapRoots, package_path: str, use_it: (C
     use_it(class)
     let _ = std.hot.try_with_box_mut<SeenPackages, ()>(roots.seen) { mut all => all.classes.insert(package_path.clone(), move class) }
     true
+}
+
+/// Ensures `package_path`'s raw bytes are cached in `SeenPackages.files` without cloning them.
+priv fn ArkMapRoots.ensure_seen_file(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
+    let have: Option<bool> = std.hot.try_with_box<SeenPackages, Option<bool>>(roots.seen) { all =>
+        if all.files.get_view(package_path) is .Some(entry) { .Some(entry.is_some()) } else { .None }
+    } ?? .None
+    if have is .Some(ok) { return ok }
+    let bytes: Option<Vec<u8>> = if resolve_game_uasset_path(roots, package_path) is .Some(disk) {
+        try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+    } else { .None }
+    let ok = bytes.is_some()
+    let _ = std.hot.try_with_box_mut<SeenPackages, ()>(roots.seen) { mut all => all.files.insert(package_path.clone(), move bytes) }
+    ok
+}
+
+/// Whether the cooked `.uasset` for `package_path` exists on disk, without cloning cached bytes.
+fn ArkMapRoots.has_package(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
+    if roots.classes.contains(package_path) { return true }
+    if roots.seen != 0u64 {
+        let cached: Option<bool> = std.hot.try_with_box<SeenPackages, Option<bool>>(roots.seen) { all =>
+            if all.classes.contains(package_path) { return .Some(true) }
+            if all.files.get_view(package_path) is .Some(entry) { return .Some(entry.is_some()) }
+            .None
+        } ?? .None
+        if cached is .Some(found) { return found }
+        return roots.ensure_seen_file(package_path)
+    }
+    resolve_game_uasset_path(roots, package_path).is_some()
+}
+
+/// Borrows a cooked package's bytes and parsed tables without cloning while `roots` remember.
+/// @derived UE4.5 cooked package import/export tables (ShooterGame/Content cooked packages)
+fn ArkMapRoots.with_open_package(roots: ArkMapRoots, package_path: str, use_it: ([u8], blood_ark_core.UassetPackage) -> ()) -> bool needs { std.sys.Fs } {
+    if roots.seen == 0u64 {
+        let .Some((raw, pkg)) = open_cooked_package(roots, package_path) else { return false }
+        use_it(raw.view_of(), pkg)
+        return true
+    }
+    if !roots.ensure_seen_file(package_path) { return false }
+    if roots.classes.get_view(package_path) is .Some(class) {
+        return std.hot.try_with_box<SeenPackages, bool>(roots.seen) { all =>
+            let .Some(entry) = all.files.get_view(package_path) else { return false }
+            let .Some(raw) = entry else { return false }
+            use_it(raw.view_of(), class.pkg)
+            true
+        } ?? false
+    }
+    let hit: Option<bool> = std.hot.try_with_box<SeenPackages, Option<bool>>(roots.seen) { all =>
+        let .Some(entry) = all.files.get_view(package_path) else { return .Some(false) }
+        let .Some(raw) = entry else { return .Some(false) }
+        if all.classes.get_view(package_path) is .Some(class) {
+            use_it(raw.view_of(), class.pkg)
+            return .Some(true)
+        }
+        if all.tables.get_view(package_path) is .Some(t_entry) {
+            let .Some(pkg) = t_entry else { return .Some(false) }
+            use_it(raw.view_of(), pkg)
+            return .Some(true)
+        }
+        .None
+    } ?? .None
+    if hit is .Some(ok) { return ok }
+    let fresh: Option<blood_ark_core.UassetPackage> = std.hot.try_with_box<SeenPackages, Option<blood_ark_core.UassetPackage>>(roots.seen) { all =>
+        let .Some(entry) = all.files.get_view(package_path) else { return .None }
+        let .Some(raw) = entry else { return .None }
+        parse_cooked_package(raw.view_of())
+    } ?? .None
+    let ok = fresh.is_some()
+    let _ = std.hot.try_with_box_mut<SeenPackages, ()>(roots.seen) { mut all => all.tables.insert(package_path.clone(), move fresh) }
+    if !ok { return false }
+    std.hot.try_with_box<SeenPackages, bool>(roots.seen) { all =>
+        let .Some(entry) = all.files.get_view(package_path) else { return false }
+        let .Some(raw) = entry else { return false }
+        let .Some(t_entry) = all.tables.get_view(package_path) else { return false }
+        let .Some(pkg) = t_entry else { return false }
+        use_it(raw.view_of(), pkg)
+        true
+    } ?? false
 }
 
 /// A cooked package's bytes and its tables, read and parsed once while `roots` remember.

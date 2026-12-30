@@ -394,19 +394,24 @@ fn cooked_export_props(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> 
 /// @derived UE4.5 cooked class default subobject inheritance (CollisionCylinder, CharMoveComp)
 pub fn read_cooked_subobject_property(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<blood_ark_core.TaggedProperty> needs { std.sys.Fs } {
     let cur = package_path.clone()
+    let found: Option<blood_ark_core.TaggedProperty> = .None
     for _ in 0..12 {
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return .None }
-        for i in 0..pkg.exports.len() {
-            if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
-            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
-                for j in 0..props.props.len() {
-                    let p = props.props[j]
-                    if pkg.name_is(p.name, prop) { return .Some(p.clone()) }
+        let next = ""
+        let ok = roots.with_open_package(cur) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
+                if cooked_export_props(pkg, raw, i) is .Some(props) {
+                    for j in 0..props.props.len() {
+                        let p = props.props[j]
+                        if pkg.name_is(p.name, prop) { found = .Some(p.clone()); return }
+                    }
                 }
             }
+            next = parent_blueprint_package(pkg)
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        if found is .Some(_) { return found }
+        if !ok || next.is_empty() { break }
+        cur = move next
     }
     .None
 }
@@ -419,21 +424,26 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
 /// @derived UE4.5 cooked class default subobject inheritance (CharMoveComp DefaultLandMovementMode)
 pub fn read_cooked_subobject_enum_name(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<str> needs { std.sys.Fs } {
     let cur = package_path.clone()
+    let found: Option<str> = .None
     for _ in 0..12 {
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return .None }
-        for i in 0..pkg.exports.len() {
-            if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
-            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
-                for j in 0..props.props.len() {
-                    let p = props.props[j]
-                    if !pkg.name_is(p.name, prop) { continue }
-                    if p.value is .Enum { v } { return .Some(pkg.name(v)) }
-                    if p.value is .Name { v } { return .Some(pkg.name(v)) }
+        let next = ""
+        let ok = roots.with_open_package(cur) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
+                if cooked_export_props(pkg, raw, i) is .Some(props) {
+                    for j in 0..props.props.len() {
+                        let p = props.props[j]
+                        if !pkg.name_is(p.name, prop) { continue }
+                        if p.value is .Enum { v } { found = .Some(pkg.name(v)); return }
+                        if p.value is .Name { v } { found = .Some(pkg.name(v)); return }
+                    }
                 }
             }
+            next = parent_blueprint_package(pkg)
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        if found is .Some(_) { return found }
+        if !ok || next.is_empty() { break }
+        cur = move next
     }
     .None
 }
@@ -443,21 +453,27 @@ pub fn read_cooked_subobject_enum_name(roots: ArkMapRoots, package_path: str, ob
 /// @derived UE4.5 cooked USimpleConstructionScript / USCS_Node::VariableName
 pub fn cooked_has_scs_variable(roots: ArkMapRoots, package_path: str, var_name: str) -> bool needs { std.sys.Fs } {
     let cur = package_of_class_path(package_path)
+    let matched = false
     for _ in 0..12 {
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return false }
-        for i in 0..pkg.exports.len() {
-            if !pkg.name(pkg.exports[i].object_name).starts_with("SCS_Node") { continue }
-            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
-                for j in 0..props.props.len() {
-                    let p = props.props[j]
-                    if pkg.name_is(p.name, "VariableName") && p.value is .Name { v } && pkg.name_is(v, var_name) {
-                        return true
+        let next = ""
+        let ok = roots.with_open_package(cur) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                if !pkg.name(pkg.exports[i].object_name).starts_with("SCS_Node") { continue }
+                if cooked_export_props(pkg, raw, i) is .Some(props) {
+                    for j in 0..props.props.len() {
+                        let p = props.props[j]
+                        if pkg.name_is(p.name, "VariableName") && p.value is .Name { v } && pkg.name_is(v, var_name) {
+                            matched = true
+                            return
+                        }
                     }
                 }
             }
+            next = parent_blueprint_package(pkg)
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        if matched { return true }
+        if !ok || next.is_empty() { break }
+        cur = move next
     }
     false
 }
@@ -592,7 +608,8 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
 /// The same for a class outside the catalog, by its path.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
 pub fn read_cooked_recipe_of(roots: ArkMapRoots, mut book: ClassBook, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
-    let s = read_class_settings(roots, package_of_class_path(class_path))
+    let at = book.find(roots, package_of_class_path(class_path))
+    let s = book.classes[at].clone()
     if s.native.is_empty() { return .None }
     let priced = book.worn_on(roots, s.package.clone(), "").priced_by(s)
     let r = CookedRecipe.of(kind, asked_items(roots, mut book, priced, "BaseCraftingResourceRequirements"))
@@ -613,8 +630,13 @@ pub fn read_cooked_recipe_of(roots: ArkMapRoots, mut book: ClassBook, kind: u16,
 /// Loads the recipe of every catalog item that has one.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
 pub fn load_recipe_book(roots: ArkMapRoots) -> RecipeBook needs { std.sys.Fs } {
-    let book = RecipeBook.empty()
     let classes = ClassBook.new()
+    load_recipe_book_into(roots, mut classes)
+}
+
+/// Loads the recipe of every catalog item, sharing `classes` so later passes reuse parsed `ClassSettings`.
+pub fn load_recipe_book_into(roots: ArkMapRoots, mut classes: ClassBook) -> RecipeBook needs { std.sys.Fs } {
+    let book = RecipeBook.empty()
     for k in 1u16..=MAX_ITEM_KIND {
         if read_cooked_recipe_of(roots, mut classes, k, item_spec(k).blueprint_path) is .Some(r) {
             if !r.ingredients.is_empty() { book.recipes.push(move r) }
@@ -632,12 +654,10 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
     for _ in 0..12 {
         if cur.is_empty() { break }
         out.push(ascii_lower_str(cur))
-        if roots.classes.get_view(cur) is .Some(class) {
-            cur = class.parent.clone()
-            continue
-        }
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-        cur = parent_blueprint_package(pkg)
+        let next = ""
+        let ok = roots.with_seen_class(cur) { class => next = class.parent.clone() }
+        if !ok { break }
+        cur = move next
     }
     out
 }
@@ -676,15 +696,7 @@ fn read_item_multipliers(roots: ArkMapRoots, class_path: str, prop: str) -> Vec<
 /// @derived UE4.5 UStruct::SerializeTaggedProperties over the parent's default object
 fn read_component_multipliers(roots: ArkMapRoots, package: str, prop: str) -> Vec<SpoilMultiplier> needs { std.sys.Fs } {
     let out = Vec.new<SpoilMultiplier>()
-    let cur = package.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let .Some((raw, cdo)) = open_cooked_package(roots, cur) else { break }
-        if default_object_props(cdo, raw.view_of()) is .Some(props) {
-            if push_item_multipliers(cdo, props, prop, mut out) { break }
-        }
-        cur = parent_blueprint_package(cdo)
-    }
+    let _ = walk_class_defaults(roots, package) { pkg, props => push_item_multipliers(pkg, props, prop, mut out) }
     out
 }
 

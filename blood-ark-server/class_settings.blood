@@ -347,14 +347,14 @@ fn read_part_of_kind(roots: ArkMapRoots, package: str, part: str, native: str) -
     let links = blueprint_line(roots, package)
     for k in 0..links.len() {
         let from = links[links.len() - 1u64 - k]
-        let .Some(raw) = read_cooked_package(roots, from) else { continue }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
-        for i in 0..pkg.exports.len() {
-            if !pkg.name_is(pkg.exports[i].object_name, part) { continue }
-            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
-            for n in 0..props.props.len() {
-                let p = props.props[n]
-                s.write(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+        let _ = roots.with_open_package(from) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                if !pkg.name_is(pkg.exports[i].object_name, part) { continue }
+                let .Some(props) = cooked_export_props(pkg, raw, i) else { continue }
+                for n in 0..props.props.len() {
+                    let p = props.props[n]
+                    s.write(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+                }
             }
         }
     }

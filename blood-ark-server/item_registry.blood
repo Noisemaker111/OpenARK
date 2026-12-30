@@ -75,7 +75,7 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
         let path = item_spec(k).blueprint_path
         if path.is_empty() { continue }
         let package = package_of_class_path(path)
-        if read_cooked_package(roots, package.clone()).is_none() {
+        if !roots.has_package(package) {
             unread += 1u64
             continue
         }
