@@ -186,6 +186,22 @@ pub fn sync_hud_combat_target(
         }
         move chosen
     } else {
+        if live_sess_opt is .Some(ls_c) && umg_hud.hud_state.corpse.active {
+            let (px, py) = if ls_c.player_status.has_spawn_pos {
+                (ls_c.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32, ls_c.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32)
+            } else {
+                (surv.x * 100.0f32, surv.z * 100.0f32)
+            }
+            let (c_on, c_dist, c_dir) = umg_hud.hud_state.corpse.update_and_query(px, py, surv.yaw_rad)
+            if c_on && !umg_hud.hud_state.target.active {
+                let d_i = std.f32.round(c_dist).to_i32()
+                umg_hud.hud_state.target = HudTargetInfo {
+                    active: true, species_label: "CORPSE ${d_i}m $c_dir",
+                    health: 0.0f32, max_health: 0.0f32, is_hurt: false, is_knocked_out: false, dist_m: c_dist,
+                }
+                inv_ui_dirty = true
+            }
+        }
         HudTargetInfo.none()
     }
     if next.active && umg_hud.hud_state.target.active && next.struct_guid == umg_hud.hud_state.target.struct_guid && next.species_label == umg_hud.hud_state.target.species_label {
@@ -355,6 +371,16 @@ pub fn step_live_death_respawn(
             if !st.hidden && st.bed_id > 0i32 { beds.push(st.bed_id.to_u32()) }
         }
         umg_hud.hud_state.respawn.open_with_beds(beds.view_of(), 0.0f32)
+        let (dx, dy, dz) = if sess.player_status.has_spawn_pos {
+            (
+                sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32,
+                sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32,
+                sess.player_status.spawn_ue_z + (surv.y - eye.y) * 100.0f32,
+            )
+        } else {
+            (surv.x * 100.0f32, surv.z * 100.0f32, surv.y * 100.0f32)
+        }
+        umg_hud.hud_state.corpse.record_death(dx, dy, dz)
         write_line("player_death: hp=${sess.player_status.current_health} max_hp=${sess.player_status.max_health} is_dead=${sess.player_status.is_dead} beds=${beds.len()}")
         umg_hud.hud_state.target = HudTargetInfo {
             active: true, species_label: "YOU DIED — Press 1-6 for Zone or Wait to Respawn",

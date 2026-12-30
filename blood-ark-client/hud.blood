@@ -123,6 +123,8 @@ pub struct HudUiState {
     pub radial_sel: i32
     pub submenu: LiveSubMenuState = LiveSubMenuState.new()
     pub respawn: RespawnScreenState = RespawnScreenState.closed()
+    pub corpse: CorpseBeaconState = CorpseBeaconState.none()
+    pub craft_queue: CraftQueueState = CraftQueueState.empty()
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
