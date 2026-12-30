@@ -522,10 +522,11 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
             // Cooked MM_Foliage_Leaves / MM_Foliage_GroundClutter_MIC (c3_near_wip.umap 46568567):
             // cb3[0]=emissive(0), cb3[1]=UV scale(1,1), cb3[2]=(desat, world_off, world_scale, pigment_contrib),
             // cb3[3]=(spec, rough_max, rough_min, 0), cb3[4]=(1, 1, 0, 0)
+            let (sway_x, sway_z) = compute_foliage_wind_sway(idx.to_f32() * 0.17f32, ms.roughness, ms.spec_strength, 0.0f32)
             let c3: Vec<f32> = [
                 0.0f32, 0.0f32, 0.0f32, 0.0f32,
                 1.0f32, 1.0f32, 0.0f32, 0.0f32,
-                0.25f32, 0.0f32, 1.0f32, 1.0f32,
+                0.25f32, sway_x, 1.0f32 + sway_z * 0.05f32, 1.0f32,
                 spec, rough, rough, 0.0f32,
                 1.0f32, 1.0f32, 0.0f32, 0.0f32,
             ]

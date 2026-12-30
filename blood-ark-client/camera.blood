@@ -1701,9 +1701,10 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 284u64, amb_mult)
     // water_params (sea_y_m, underwater_factor, caustic_strength, fire_light_count)
     let uw = compute_underwater_factor(cam.position.y, fx.sea_y_m)
+    let caustic_live = compute_caustic_pulse(sky.time_sec, fx.caustic_strength, uw)
     write_f32_le(mut out, 288u64, fx.sea_y_m)
     write_f32_le(mut out, 292u64, uw)
-    write_f32_le(mut out, 296u64, fx.caustic_strength)
+    write_f32_le(mut out, 296u64, caustic_live)
     write_f32_le(mut out, 300u64, fx.fire_light_count.to_f32())
     // fire_lights[0..3] (wx, wy, wz, intensity)
     write_f32_le(mut out, 304u64, fx.fire0.x); write_f32_le(mut out, 308u64, fx.fire0.y); write_f32_le(mut out, 312u64, fx.fire0.z); write_f32_le(mut out, 316u64, fx.fire0.intensity)
@@ -2283,4 +2284,22 @@ pub fn compute_firelight_flicker(sim_t: f32, base_intensity: f32) -> f32 {
     let w2 = std.f32.sin(sim_t * 17.9f32 + 1.4f32) * 0.05f32
     let w3 = std.f32.cos(sim_t * 31.1f32 + 0.7f32) * 0.02f32
     base_intensity * (1.0f32 + w1 + w2 + w3)
+}
+
+/// Computes gentle spatial foliage wind sway `(dx, dz)` scaled by storm intensity (zero heap allocations).
+@budget(max_heap_allocs: 0)
+pub fn compute_foliage_wind_sway(sim_t: f32, world_x: f32, world_z: f32, storm_0_to_1: f32) -> (f32, f32) {
+    let storm = std.f32.clamp(storm_0_to_1, 0.0f32, 1.0f32)
+    let amp = 0.06f32 + storm * 0.22f32
+    let phase = sim_t * (1.4f32 + storm * 2.2f32) + world_x * 0.13f32 + world_z * 0.09f32
+    (std.f32.sin(phase) * amp, std.f32.cos(phase * 0.77f32) * amp * 0.65f32)
+}
+
+/// Modulates underwater caustic strength with time and submersion depth (zero heap allocations).
+@budget(max_heap_allocs: 0)
+pub fn compute_caustic_pulse(sim_t: f32, base_strength: f32, underwater_factor: f32) -> f32 {
+    if base_strength <= 0.0f32 { return 0.0f32 }
+    let uw = std.f32.clamp(underwater_factor, 0.0f32, 1.0f32)
+    let pulse = 1.0f32 + std.f32.sin(sim_t * 2.1f32) * 0.12f32
+    base_strength * pulse * (1.0f32 + uw * 0.35f32)
 }

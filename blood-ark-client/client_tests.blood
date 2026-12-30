@@ -500,3 +500,15 @@ test "CraftQueueState enqueues, ticks completions, formats HUD banner, and cance
     assert(q.step(3.2f32) == 2u32 && q.queued == 1u32 && q.completed == 2u32)
     assert(q.cancel_one() && q.queued == 0u32 && q.banner_text().is_empty())
 }
+
+test "compute_foliage_wind_sway scales with storm and compute_caustic_pulse boosts underwater" {
+    let (calm_x, calm_z) = compute_foliage_wind_sway(1.0f32, 5.0f32, 3.0f32, 0.0f32)
+    let (storm_x, storm_z) = compute_foliage_wind_sway(1.0f32, 5.0f32, 3.0f32, 1.0f32)
+    let calm_mag = calm_x * calm_x + calm_z * calm_z
+    let storm_mag = storm_x * storm_x + storm_z * storm_z
+    assert(storm_mag > calm_mag)
+    assert(compute_caustic_pulse(1.0f32, 0.0f32, 1.0f32) == 0.0f32)
+    let c_dry = compute_caustic_pulse(0.0f32, 1.0f32, 0.0f32)
+    let c_sub = compute_caustic_pulse(0.0f32, 1.0f32, 1.0f32)
+    assert(c_sub > c_dry && std.f32.abs(c_sub - 1.35f32) < 1.0e-4f32)
+}
