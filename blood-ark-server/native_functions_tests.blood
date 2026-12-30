@@ -490,3 +490,29 @@ test "shooter movement, day cycle, projectile, targetable, stinger ship, and eng
     assert (native_shooter_default_max_speed(4u8, false, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(900.0f32))
     assert (native_shooter_default_max_speed(5u8, false, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(200.0f32))
 }
+
+test "character, pawn, melee lock, movement, actor component, and shape queries dispatch on wired paths" {
+    assert is_server_wired_native("ACharacter::GetJumpMaxHoldTime")
+    assert is_server_wired_native("APawn::ShouldTakeDamage")
+    assert is_server_wired_native("AShooterWeapon_MeleeLock::GetWeaponAttackPlayRate")
+    assert is_server_wired_native("UActorComponent::GetIsReplicated")
+    assert is_server_wired_native("UBoxComponent::IsZeroExtent")
+    assert is_server_wired_native("UCapsuleComponent::IsZeroExtent")
+    assert is_server_wired_native("UMovementComponent::IsExceedingMaxSpeed")
+    assert is_server_wired_native("USphereComponent::IsZeroExtent")
+
+    assert native_movement_exceeds_max_speed(300.0f32, 400.0f32, 0.0f32, 450.0f32) == .Some(true)
+    assert native_movement_exceeds_max_speed(300.0f32, 400.0f32, 0.0f32, 600.0f32) == .Some(false)
+
+    assert native_component_is_replicated(true) == .Some(true)
+    assert native_component_is_replicated(false) == .Some(false)
+
+    assert native_box_is_zero_extent(0.0f32, 0.0f32, 0.0f32) == .Some(true)
+    assert native_box_is_zero_extent(10.0f32, 0.0f32, 0.0f32) == .Some(false)
+
+    assert native_capsule_is_zero_extent(0.0f32, 0.0f32) == .Some(true)
+    assert native_capsule_is_zero_extent(42.0f32, 10.0f32) == .Some(false)
+
+    assert native_sphere_is_zero_extent(0.0f32) == .Some(true)
+    assert native_sphere_is_zero_extent(25.0f32) == .Some(false)
+}

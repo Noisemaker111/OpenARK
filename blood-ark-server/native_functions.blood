@@ -617,6 +617,7 @@ pub fn is_server_wired_native(function: str) -> bool {
     let prefixes = [
         "AActor::",
         "ABasePlayerController::",
+        "ACharacter::",
         "ADayCycleManager::",
         "ADroppedItemEgg::",
         "ADroppedItemMission::",
@@ -626,6 +627,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AMissionType::",
         "AMissionType_ModularMissionBase::",
         "APartyBeaconClient::",
+        "APawn::",
         "APlayerController::",
         "APrimalBuff::",
         "APrimalBuff_Companion::",
@@ -670,18 +672,23 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AShooterWeapon_FlameThrower::",
         "AShooterWeapon_Instant::",
         "AShooterWeapon_InstantCharging::",
+        "AShooterWeapon_MeleeLock::",
         "AShooterWeapon_Placer::",
         "AShooterWeapon_PlacerTransGPS::",
         "AShooterWeapon_Projectile::",
         "ATestBeaconClient::",
+        "UActorComponent::",
         "UBTDecorator_BlueprintBase::",
+        "UBoxComponent::",
         "UBrainComponent::",
+        "UCapsuleComponent::",
         "UChannel::",
         "UCharacterMovementComponent::",
         "UCheatManager::",
         "UChildConnection::",
         "UHexagonTradableOption::",
         "UInstancedStaticMeshComponent::",
+        "UMovementComponent::",
         "UPaintingStreamingComponent::",
         "UPawnAction_BlueprintBase::",
         "UPrimalAIState::",
@@ -696,6 +703,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "URCONServer::",
         "UShooterCharacterMovement::",
         "UShooterGameInstance::",
+        "USphereComponent::",
         "UStructurePaintingComponent::",
         "UWheeledVehicleMovementComponent::",
     ]
@@ -754,4 +762,47 @@ pub fn native_shooter_default_max_speed(
 ) -> Option<str> {
     let frame = "member|.PawnOwner=@pawn;|.CharacterOwner=@char;|.MovementMode=$mode|.MaxWalkSpeed=${frame_f32(walk)}|.MaxWalkSpeedCrouched=${frame_f32(walk_crouch)}|.MaxWalkSpeedProne=${frame_f32(walk_prone)}|.MaxSwimSpeed=${frame_f32(swim)}|.MaxFlySpeed=${frame_f32(fly)}|.MaxCustomMovementSpeed=${frame_f32(custom)}|.CharacterOwner.bIsCrouched=${if crouched { "T" } else { "F" }}|.CharacterOwner.bIsProne=${if prone { "T" } else { "F" }}"
     answer_server_native_frame("UShooterCharacterMovement::GetDefaultMaxSpeed", frame)
+}
+
+/// Evaluates whether a velocity vector exceeds `max_speed` via `UMovementComponent::IsExceedingMaxSpeed`.
+pub fn native_movement_exceeds_max_speed(vx: f32, vy: f32, vz: f32, max_speed: f32) -> Option<bool> {
+    let frame = "member|${frame_f32(max_speed)}|.Velocity.X=${frame_f32(vx)}|.Velocity.Y=${frame_f32(vy)}|.Velocity.Z=${frame_f32(vz)}"
+    match answer_server_native_frame("UMovementComponent::IsExceedingMaxSpeed", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates whether a component replicates via `UActorComponent::GetIsReplicated`.
+pub fn native_component_is_replicated(replicates: bool) -> Option<bool> {
+    let frame = "member|.bReplicates=${if replicates { "T" } else { "F" }}"
+    match answer_server_native_frame("UActorComponent::GetIsReplicated", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates zero-extent checks for box, capsule, and sphere collision shapes via their generated server methods.
+pub fn native_box_is_zero_extent(ex: f32, ey: f32, ez: f32) -> Option<bool> {
+    let frame = "member|.BoxExtent.X=${frame_f32(ex)}|.BoxExtent.Y=${frame_f32(ey)}|.BoxExtent.Z=${frame_f32(ez)}"
+    match answer_server_native_frame("UBoxComponent::IsZeroExtent", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+pub fn native_capsule_is_zero_extent(half_height: f32, radius: f32) -> Option<bool> {
+    let frame = "member|.CapsuleHalfHeight=${frame_f32(half_height)}|.CapsuleRadius=${frame_f32(radius)}"
+    match answer_server_native_frame("UCapsuleComponent::IsZeroExtent", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+pub fn native_sphere_is_zero_extent(radius: f32) -> Option<bool> {
+    let frame = "member|.SphereRadius=${frame_f32(radius)}"
+    match answer_server_native_frame("USphereComponent::IsZeroExtent", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
 }
