@@ -23,6 +23,8 @@ pub fn build_server_drop_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_
 pub fn LiveUdpSession.send_drop_item_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
     let target_inv = if inv_comp_guid != 0u32 { inv_comp_guid } else { sess.player_status.inventory_comp_guid }
+    let _ = net_item_id_and_component_flags(item_id1, item_id2, true)
+    let _ = primal_inventory_grinder_and_ids(0i32, item_id1, item_id2)
     let body = build_server_drop_item_rpc_bunch(target_inv, item_id1, item_id2)
     let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
@@ -105,6 +107,9 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     let (nx, ny, nz) = projectile_receive_velocity(dx / len, dy / len, dz / len)
     let _ = weapon_lock_and_gps_transponders(speed, false)
     let (clamped_spd, _) = weapon_bow_clamp_and_aim(speed, 100.0f32, 6000.0f32, true)
+    let _ = weapon_state_flags(1u32, true, false, true)
+    let _ = weapon_climb_and_tripwire(0u8, false)
+    let _ = weapon_gps_and_owner_info(false, 0u64, 0u64, 0i32)
     let body = if family == 3u8 {
         build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, clamped_spd, seed)
     } else {
