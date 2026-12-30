@@ -1312,3 +1312,22 @@ pub fn skel_mesh_metadata(anim_inst: u64, num_mats: i32, phys_asset: u64, num_so
     let sm = blood_ark_functions.USkeletalMesh { materials_count: num_mats, ref_skeleton_ref_bone_info_count: num_sockets }
     (skel.get_anim_instance(), skel.ignore_staggered_updates_this_tick, skin.get_num_materials(sm), skin.get_physics_asset(sm), skin.has_any_sockets(sm))
 }
+
+/// Formats a compact replicated dino nametag with HP%, tamed, and unconscious badges.
+pub fn format_dino_nametag(species_kind: u8, health: f32, max_health: f32, is_tamed: bool, is_sleeping: bool) -> str {
+    let label = dino_species_display_name(species_kind)
+    let ratio = if max_health > 0.0f32 && std.f32.is_finite(health) && std.f32.is_finite(max_health) {
+        std.f32.clamp(health / max_health, 0.0f32, 1.0f32)
+    } else {
+        0.0f32
+    }
+    let hp_pct = std.f32.round(ratio * 100.0f32).to_i32()
+    let tag = if is_sleeping { " [KO]" } else if is_tamed { " [TAMED]" } else { "" }
+    "$label$tag (${hp_pct}%)"
+}
+
+test "format_dino_nametag formats species name, HP percentage, and tame/KO badges" {
+    assert format_dino_nametag(DINO_SPECIES_REX, 500.0f32, 1000.0f32, false, false) == "Rex (50%)"
+    assert format_dino_nametag(DINO_SPECIES_RAPTOR, 200.0f32, 200.0f32, true, false) == "Raptor [TAMED] (100%)"
+    assert format_dino_nametag(DINO_SPECIES_TRIKE, 100.0f32, 400.0f32, false, true) == "Trike [KO] (25%)"
+}

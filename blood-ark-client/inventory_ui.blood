@@ -1544,3 +1544,23 @@ test "format_item_tooltip formats name, stack count, durability, and equipped ba
     let pick = format_item_tooltip("WeapStonePick_C", 1u32, 0.82f32, true)
     assert pick.contains("82% dur") && pick.contains("[EQUIPPED]")
 }
+
+/// Returns indices of recipe names matching `query` case-insensitively (all indices when `query` is empty).
+pub fn filter_recipe_indices(names: [str], query: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let q = umg_ascii_lower(query)
+    for i in 0..names.len() {
+        if q.is_empty() || umg_ascii_lower(names[i]).contains(q) {
+            out.push(i)
+        }
+    }
+    out
+}
+
+test "filter_recipe_indices matches case-insensitively and returns all when query is empty" {
+    let names: Vec<str> = ["Stone Pick", "Wood Foundation", "Campfire", "Stone Hatchet"]
+    assert filter_recipe_indices(names.view_of(), "").len() == 4u64
+    let stone = filter_recipe_indices(names.view_of(), "stone")
+    assert stone.len() == 2u64 && stone[0u64] == 0u64 && stone[1u64] == 3u64
+    assert filter_recipe_indices(names.view_of(), "TEK").is_empty()
+}
