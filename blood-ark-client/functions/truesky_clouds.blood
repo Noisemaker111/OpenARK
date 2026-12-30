@@ -1,0 +1,3048 @@
+// Read from ARK's server machine code by native-lifter: the functions of the part "clouds".
+namespace blood_ark_functions
+
+/// @derived SimulClouds_MD.dll Base2DCloudRenderer::CreateNoiseTexture
+pub fn simul_clouds_base2_d_cloud_renderer_create_noise_texture(this: Simul_clouds_Base2DCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll Base2DCloudRenderer::EnsureCorrectIlluminationTextureSizes
+pub fn simul_clouds_base2_d_cloud_renderer_ensure_correct_illumination_texture_sizes(this: Simul_clouds_Base2DCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll Base2DCloudRenderer::EnsureIlluminationTexturesAreUpToDate
+pub fn simul_clouds_base2_d_cloud_renderer_ensure_illumination_textures_are_up_to_date(this: Simul_clouds_Base2DCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll Base2DCloudRenderer::RenderAuxiliaryTextures
+pub fn simul_clouds_base2_d_cloud_renderer_render_auxiliary_textures(this: Simul_clouds_Base2DCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::ClearIterators
+pub fn simul_clouds_base_cloud_renderer_clear_iterators(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.seq_texture_iterator_0_texture_index = 0i32
+    this.seq_texture_iterator_0_texel_index = 0i32
+    this.seq_texture_iterator_1_texture_index = 1i32
+    this.seq_texture_iterator_1_texel_index = 0i32
+    this.seq_texture_iterator_2_texture_index = 2i32
+    this.seq_texture_iterator_2_texel_index = 0i32
+    this.seq_illum_texture_iterator_0_texture_index = 0i32
+    this.seq_illum_texture_iterator_0_texel_index = 0i32
+    this.seq_illum_texture_iterator_1_texture_index = 1i32
+    this.seq_illum_texture_iterator_1_texel_index = 0i32
+    this.seq_illum_texture_iterator_2_texture_index = 2i32
+    this.seq_illum_texture_iterator_2_texel_index = 0i32
+    this.seq_illum_texture_iterator_3_texture_index = 3i32
+    this.seq_illum_texture_iterator_3_texel_index = 0i32
+    this.cloud_tex_width_x = 0i32
+    this.cloud_tex_length_y = 0i32
+    this.cloud_tex_depth_z = 0i32
+    this.illum_tex_width_x = 0i32
+    this.illum_tex_length_y = 0i32
+    this.illum_tex_depth_z = 0i32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::EnsureCorrectIlluminationTextureSizes
+pub fn simul_clouds_base_cloud_renderer_ensure_correct_illumination_texture_sizes(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::EnsureIlluminationTexturesAreUpToDate
+pub fn simul_clouds_base_cloud_renderer_ensure_illumination_textures_are_up_to_date(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetBaseGpuCloudGenerator
+pub fn simul_clouds_base_cloud_renderer_get_base_gpu_cloud_generator(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.gpu_cloud_generator
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetCloudKeyframer
+pub fn simul_clouds_base_cloud_renderer_get_cloud_keyframer(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_keyframer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetInfraRed
+pub fn simul_clouds_base_cloud_renderer_get_infra_red(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.infra_red
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetOrdinalOfInfraRed
+pub fn simul_clouds_base_cloud_renderer_get_ordinal_of_infra_red(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    522u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetOrdinalOfRaytrace
+pub fn simul_clouds_base_cloud_renderer_get_ordinal_of_raytrace(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    515u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetOrdinalOfShouldRenderCloudShadowTexture
+pub fn simul_clouds_base_cloud_renderer_get_ordinal_of_should_render_cloud_shadow_texture(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    508u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetOrdinalOfUseSimulationTime
+pub fn simul_clouds_base_cloud_renderer_get_ordinal_of_use_simulation_time(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    529u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetOvercastCallback#1
+pub fn simul_clouds_base_cloud_renderer_get_overcast_callback_1(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_keyframer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetOvercastCallback#2
+pub fn simul_clouds_base_cloud_renderer_get_overcast_callback_2(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_keyframer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetRandomTexture3D
+pub fn simul_clouds_base_cloud_renderer_get_random_texture3_d(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.noise_texture_3_d
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetRaytrace
+pub fn simul_clouds_base_cloud_renderer_get_raytrace(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.raytrace
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetShouldRenderCloudShadowTexture
+pub fn simul_clouds_base_cloud_renderer_get_should_render_cloud_shadow_texture(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.should_render_cloud_shadow_texture
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::GetUseSimulationTime
+pub fn simul_clouds_base_cloud_renderer_get_use_simulation_time(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.use_simulation_time
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::InitShouldRenderCloudShadowTexture
+pub fn simul_clouds_base_cloud_renderer_init_should_render_cloud_shadow_texture(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.should_render_cloud_shadow_texture = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::InitUseSimulationTime
+pub fn simul_clouds_base_cloud_renderer_init_use_simulation_time(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_simulation_time = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::InitializePropertiesDefinition
+pub fn simul_clouds_base_cloud_renderer_initialize_properties_definition(this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<530%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<523%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<516%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<509%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<502%3e(${heard.thing(ark_place(1, 0))})") }
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::RecompileShaders
+pub fn simul_clouds_base_cloud_renderer_recompile_shaders(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.recompile_shaders = true
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetAtmosphereDensityInterface
+pub fn simul_clouds_base_cloud_renderer_set_atmosphere_density_interface(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.atmosphere_density_interface = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetEnableStorms
+pub fn simul_clouds_base_cloud_renderer_set_enable_storms(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.enable_lightning = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetIlluminationTexture
+pub fn simul_clouds_base_cloud_renderer_set_illumination_texture(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.illumination_texture = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetLightTableTexture
+pub fn simul_clouds_base_cloud_renderer_set_light_table_texture(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.light_table_texture = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetLossAndInscatterTextures
+pub fn simul_clouds_base_cloud_renderer_set_loss_and_inscatter_textures(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.sky_loss_texture = arg1
+    this.sky_inscatter_texture = arg2
+    this.overc_insc_texture = arg4
+    this.skylight_texture = arg3
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetShouldRenderCloudShadowTexture
+pub fn simul_clouds_base_cloud_renderer_set_should_render_cloud_shadow_texture(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.should_render_cloud_shadow_texture = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetSkyInterface
+pub fn simul_clouds_base_cloud_renderer_set_sky_interface(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.sky_interface = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetUseSimulationTime
+pub fn simul_clouds_base_cloud_renderer_set_use_simulation_time(mut this: Simul_clouds_BaseCloudRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_simulation_time = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::CanPerformGPULighting
+pub fn simul_clouds_base_gpu_cloud_generator_can_perform_gpu_lighting(this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    (this.enabled && (this.render_platform != 0u64))
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GetEnabled
+pub fn simul_clouds_base_gpu_cloud_generator_get_enabled(this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.enabled
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GetFillState
+pub fn simul_clouds_base_gpu_cloud_generator_get_fill_state(this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 532).wrapping_add(arg1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(20u64))
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GetOpticalPathLength
+pub fn simul_clouds_base_gpu_cloud_generator_get_optical_path_length(this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GetOrdinalOfEnabled
+pub fn simul_clouds_base_gpu_cloud_generator_get_ordinal_of_enabled(this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    362u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::InitEnabled
+pub fn simul_clouds_base_gpu_cloud_generator_init_enabled(mut this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.enabled = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::InitializePropertiesDefinition
+pub fn simul_clouds_base_gpu_cloud_generator_initialize_properties_definition(this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::BaseGpuCloudGenerator::Templ_AccumulateSetInitialDefinition<363%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::BaseGpuCloudGenerator::Templ_AccumulateSetInitialDefinition<356%3e(${heard.thing(ark_place(1, 0))})") }
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::ResetChecksums
+pub fn simul_clouds_base_gpu_cloud_generator_reset_checksums(mut this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.fill_states_0_checksum = 0u32
+    this.fill_states_1_checksum = 0u32
+    this.fill_states_2_checksum = 0u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::SetEnabled
+pub fn simul_clouds_base_gpu_cloud_generator_set_enabled(mut this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.enabled = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::SetLightingMethod
+pub fn simul_clouds_base_gpu_cloud_generator_set_lighting_method(mut this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.lighting_method = arg1.to_u32()
+}
+
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::SetTextureCycle
+pub fn simul_clouds_base_gpu_cloud_generator_set_texture_cycle(mut this: Simul_clouds_BaseGpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.texture_cycle = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll BaseLightningRenderer::InitializePropertiesState
+pub fn simul_clouds_base_lightning_renderer_initialize_properties_state(this: Simul_clouds_BaseLightningRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::BaseLightningRenderer::Templ_AccumulateSetInitialState<478%3e(${heard.thing(ark_place(1, 0))})") }
+}
+
+
+/// @derived SimulClouds_MD.dll BaseLightningRenderer::StreamInAutoPropertiesState
+pub fn simul_clouds_base_lightning_renderer_stream_in_auto_properties_state(this: Simul_clouds_BaseLightningRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::BaseLightningRenderer::Templ_AccumulateStreamInState<482%3e(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})") }
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetAspect
+pub fn simul_clouds_base_precipitation_renderer_get_aspect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.aspect
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetFallSpeed
+pub fn simul_clouds_base_precipitation_renderer_get_fall_speed(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.fall_speed
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetIntensity
+pub fn simul_clouds_base_precipitation_renderer_get_intensity(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.intensity
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfAspect
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_aspect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x447a0000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfFallSpeed
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_fall_speed(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x42c80000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfIntensity
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_intensity(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfPhase
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_phase(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfRainToSnow
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_rain_to_snow(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfRainWindEffect
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_rain_wind_effect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMaximumOfWaver
+pub fn simul_clouds_base_precipitation_renderer_get_maximum_of_waver(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x41200000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfAspect
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_aspect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3c23d70au32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfFallSpeed
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_fall_speed(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfIntensity
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_intensity(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfPhase
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_phase(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfRainToSnow
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_rain_to_snow(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfRainWindEffect
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_rain_wind_effect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetMinimumOfWaver
+pub fn simul_clouds_base_precipitation_renderer_get_minimum_of_waver(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfAspect
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_aspect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    21u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfFallSpeed
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_fall_speed(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    0u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfIntensity
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_intensity(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    56u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfPhase
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_phase(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    14u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfRainTextureRepeat
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_rain_texture_repeat(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    28u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfRainToSnow
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_rain_to_snow(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    63u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfRainWindEffect
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_rain_wind_effect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    7u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfReverseDepth
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_reverse_depth(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    42u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfUseSimulationTime
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_use_simulation_time(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    49u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetOrdinalOfWaver
+pub fn simul_clouds_base_precipitation_renderer_get_ordinal_of_waver(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    35u32
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetPhase
+pub fn simul_clouds_base_precipitation_renderer_get_phase(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.phase
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetRainTextureRepeat
+pub fn simul_clouds_base_precipitation_renderer_get_rain_texture_repeat(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.rain_texture_repeat
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetRainToSnow
+pub fn simul_clouds_base_precipitation_renderer_get_rain_to_snow(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.rain_to_snow
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetRainWindEffect
+pub fn simul_clouds_base_precipitation_renderer_get_rain_wind_effect(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.rain_wind_effect
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetReverseDepth
+pub fn simul_clouds_base_precipitation_renderer_get_reverse_depth(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.reverse_depth
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetUseSimulationTime
+pub fn simul_clouds_base_precipitation_renderer_get_use_simulation_time(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.use_simulation_time
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::GetWaver
+pub fn simul_clouds_base_precipitation_renderer_get_waver(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.waver
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::InitReverseDepth
+pub fn simul_clouds_base_precipitation_renderer_init_reverse_depth(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.reverse_depth = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::InitUseSimulationTime
+pub fn simul_clouds_base_precipitation_renderer_init_use_simulation_time(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_simulation_time = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::MakeMesh
+pub fn simul_clouds_base_precipitation_renderer_make_mesh(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::SetBaseSkyInterface
+pub fn simul_clouds_base_precipitation_renderer_set_base_sky_interface(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.base_sky_interface = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::SetCubemapTexture
+pub fn simul_clouds_base_precipitation_renderer_set_cubemap_texture(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.cubemap_texture = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::SetRandomTexture3D
+pub fn simul_clouds_base_precipitation_renderer_set_random_texture3_d(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.random_texture3_d = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::SetReverseDepth
+pub fn simul_clouds_base_precipitation_renderer_set_reverse_depth(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.reverse_depth = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::SetUseSimulationTime
+pub fn simul_clouds_base_precipitation_renderer_set_use_simulation_time(mut this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_simulation_time = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BasePrecipitationRenderer::TextureRepeatChanged
+pub fn simul_clouds_base_precipitation_renderer_texture_repeat_changed(this: Simul_clouds_BasePrecipitationRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::CreatePrecipitationRenderer
+pub fn simul_clouds_base_weather_renderer_create_precipitation_renderer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    0u64
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::EnableSky
+pub fn simul_clouds_base_weather_renderer_enable_sky(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_sky = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetBase2DCloudRenderer
+pub fn simul_clouds_base_weather_renderer_get_base2_d_cloud_renderer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.base2_d_cloud_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetBaseAtmosphericsRenderer
+pub fn simul_clouds_base_weather_renderer_get_base_atmospherics_renderer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.base_atmospherics_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetBaseCloudRenderer
+pub fn simul_clouds_base_weather_renderer_get_base_cloud_renderer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.base_cloud_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetBasePrecipitationRenderer
+pub fn simul_clouds_base_weather_renderer_get_base_precipitation_renderer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.base_precipitation_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetBaseSkyRenderer
+pub fn simul_clouds_base_weather_renderer_get_base_sky_renderer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.base_sky_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetCelestialDisplay
+pub fn simul_clouds_base_weather_renderer_get_celestial_display(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.celestial_display
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetDownscale
+pub fn simul_clouds_base_weather_renderer_get_downscale(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.downscale
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetEnvironment
+pub fn simul_clouds_base_weather_renderer_get_environment(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.environment
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetFogAmbientBrightness
+pub fn simul_clouds_base_weather_renderer_get_fog_ambient_brightness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.fog_ambient_brightness
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetFogLightBrightness
+pub fn simul_clouds_base_weather_renderer_get_fog_light_brightness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.fog_light_brightness
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetInfraRed
+pub fn simul_clouds_base_weather_renderer_get_infra_red(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.infra_red
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMaxSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_max_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.max_simple_cloud_shadowing
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMaxSimpleCloudShadowingDistance
+pub fn simul_clouds_base_weather_renderer_get_max_simple_cloud_shadowing_distance(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.max_simple_cloud_shadowing_distance
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMaximumOfDownscale
+pub fn simul_clouds_base_weather_renderer_get_maximum_of_downscale(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    16i32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMaximumOfMaxSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_maximum_of_max_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMaximumOfMinSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_maximum_of_min_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMaximumOfSimpleCloudShadowSharpness
+pub fn simul_clouds_base_weather_renderer_get_maximum_of_simple_cloud_shadow_sharpness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMinSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_min_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.min_simple_cloud_shadowing
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMinSimpleCloudShadowingDistance
+pub fn simul_clouds_base_weather_renderer_get_min_simple_cloud_shadowing_distance(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.min_simple_cloud_shadowing_distance
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMinimumOfDownscale
+pub fn simul_clouds_base_weather_renderer_get_minimum_of_downscale(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1i32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMinimumOfMaxSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_minimum_of_max_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMinimumOfMinSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_minimum_of_min_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetMinimumOfSimpleCloudShadowSharpness
+pub fn simul_clouds_base_weather_renderer_get_minimum_of_simple_cloud_shadow_sharpness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfCelestialDisplay
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_celestial_display(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    944u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfDownscale
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_downscale(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    909u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfFogAmbientBrightness
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_fog_ambient_brightness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    825u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfFogLightBrightness
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_fog_light_brightness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    832u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfInfraRed
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_infra_red(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    958u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfMaxSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_max_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    846u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfMaxSimpleCloudShadowingDistance
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_max_simple_cloud_shadowing_distance(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    860u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfMinSimpleCloudShadowing
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_min_simple_cloud_shadowing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    839u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfMinSimpleCloudShadowingDistance
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_min_simple_cloud_shadowing_distance(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    853u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShow2DCloudTextures
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show2_d_cloud_textures(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    923u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowAtmospherics
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_atmospherics(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    902u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowCloudCrossSections
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_cloud_cross_sections(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    916u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowCompositing
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_compositing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    888u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowFades
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_fades(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    930u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowPlanets
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_planets(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    874u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowQueries
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_queries(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    951u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowRain
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_rain(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    895u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowRainTextures
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_rain_textures(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    937u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfShowSky
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_show_sky(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    881u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfSimpleCloudShadowSharpness
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_simple_cloud_shadow_sharpness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    867u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetOrdinalOfUseSimulationTime
+pub fn simul_clouds_base_weather_renderer_get_ordinal_of_use_simulation_time(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    965u32
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShow2DCloudTextures
+pub fn simul_clouds_base_weather_renderer_get_show2_d_cloud_textures(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show2_d_cloud_textures
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowAtmospherics
+pub fn simul_clouds_base_weather_renderer_get_show_atmospherics(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_atmospherics
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowCloudCrossSections
+pub fn simul_clouds_base_weather_renderer_get_show_cloud_cross_sections(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_cloud_cross_sections
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowCompositing
+pub fn simul_clouds_base_weather_renderer_get_show_compositing(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_compositing
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowFades
+pub fn simul_clouds_base_weather_renderer_get_show_fades(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_fades
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowPlanets
+pub fn simul_clouds_base_weather_renderer_get_show_planets(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_planets
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowQueries
+pub fn simul_clouds_base_weather_renderer_get_show_queries(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_queries
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowRain
+pub fn simul_clouds_base_weather_renderer_get_show_rain(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_rain
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowRainTextures
+pub fn simul_clouds_base_weather_renderer_get_show_rain_textures(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_rain_textures
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetShowSky
+pub fn simul_clouds_base_weather_renderer_get_show_sky(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_sky
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetSimpleCloudShadowSharpness
+pub fn simul_clouds_base_weather_renderer_get_simple_cloud_shadow_sharpness(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.simple_cloud_shadow_sharpness
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetSkyKeyframer
+pub fn simul_clouds_base_weather_renderer_get_sky_keyframer(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, n1_1: Simul_clouds_Environment, heard: Heard) -> u64 {
+    (if (this.base_sky_renderer == 0u64) { 0u64 } else { n1_1.sky_keyframer })
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::GetUseSimulationTime
+pub fn simul_clouds_base_weather_renderer_get_use_simulation_time(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.use_simulation_time
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitCelestialDisplay
+pub fn simul_clouds_base_weather_renderer_init_celestial_display(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.celestial_display = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitDownscale
+pub fn simul_clouds_base_weather_renderer_init_downscale(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.downscale = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShow2DCloudTextures
+pub fn simul_clouds_base_weather_renderer_init_show2_d_cloud_textures(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show2_d_cloud_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowAtmospherics
+pub fn simul_clouds_base_weather_renderer_init_show_atmospherics(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_atmospherics = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowCloudCrossSections
+pub fn simul_clouds_base_weather_renderer_init_show_cloud_cross_sections(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_cloud_cross_sections = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowCompositing
+pub fn simul_clouds_base_weather_renderer_init_show_compositing(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_compositing = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowFades
+pub fn simul_clouds_base_weather_renderer_init_show_fades(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_fades = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowPlanets
+pub fn simul_clouds_base_weather_renderer_init_show_planets(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_planets = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowQueries
+pub fn simul_clouds_base_weather_renderer_init_show_queries(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_queries = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowRain
+pub fn simul_clouds_base_weather_renderer_init_show_rain(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_rain = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowRainTextures
+pub fn simul_clouds_base_weather_renderer_init_show_rain_textures(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_rain_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitShowSky
+pub fn simul_clouds_base_weather_renderer_init_show_sky(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_sky = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::InitUseSimulationTime
+pub fn simul_clouds_base_weather_renderer_init_use_simulation_time(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::BaseWeatherRenderer::UseSimulationTimeChanged(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && ((this.base_precipitation_renderer != 0u64)) {
+        heard.call(">simul::clouds::BasePrecipitationRenderer::SetUseSimulationTime(${heard.thing(this.base_precipitation_renderer)},${if ((arg1 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((this.base_cloud_renderer != 0u64)) {
+        heard.call(">simul::clouds::BaseCloudRenderer::SetUseSimulationTime(${heard.thing(this.base_cloud_renderer)},${if ((arg1 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    this.use_simulation_time = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetCelestialDisplay
+pub fn simul_clouds_base_weather_renderer_set_celestial_display(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.celestial_display = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetCubemapTexture
+pub fn simul_clouds_base_weather_renderer_set_cubemap_texture(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on && ((this.base_precipitation_renderer != 0u64)) {
+        heard.call(">simul::clouds::BasePrecipitationRenderer::SetCubemapTexture(${heard.thing(this.base_precipitation_renderer)},${heard.thing(arg1)})")
+    }
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShow2DCloudTextures
+pub fn simul_clouds_base_weather_renderer_set_show2_d_cloud_textures(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show2_d_cloud_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowAtmospherics
+pub fn simul_clouds_base_weather_renderer_set_show_atmospherics(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_atmospherics = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowCloudCrossSections
+pub fn simul_clouds_base_weather_renderer_set_show_cloud_cross_sections(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_cloud_cross_sections = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowCompositing
+pub fn simul_clouds_base_weather_renderer_set_show_compositing(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_compositing = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowFades
+pub fn simul_clouds_base_weather_renderer_set_show_fades(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_fades = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowPlanets
+pub fn simul_clouds_base_weather_renderer_set_show_planets(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_planets = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowQueries
+pub fn simul_clouds_base_weather_renderer_set_show_queries(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_queries = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowRain
+pub fn simul_clouds_base_weather_renderer_set_show_rain(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_rain = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowRainTextures
+pub fn simul_clouds_base_weather_renderer_set_show_rain_textures(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_rain_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetShowSky
+pub fn simul_clouds_base_weather_renderer_set_show_sky(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_sky = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::SetUseSimulationTime
+pub fn simul_clouds_base_weather_renderer_set_use_simulation_time(mut this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    let b1 = ((this.use_simulation_time != ((arg1 & 0x1u64) != 0u64)) || (((arg1 >> 1u64).to_u8() & 0x7fu8) != 0u8))
+    if heard.on && (b1) {
+        heard.call(">simul::clouds::BaseWeatherRenderer::UseSimulationTimeChanged(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b1 && (this.base_precipitation_renderer != 0u64))) {
+        heard.call(">simul::clouds::BasePrecipitationRenderer::SetUseSimulationTime(${heard.thing(this.base_precipitation_renderer)},${if ((arg1 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((b1 && (this.base_cloud_renderer != 0u64))) {
+        heard.call(">simul::clouds::BaseCloudRenderer::SetUseSimulationTime(${heard.thing(this.base_cloud_renderer)},${if ((arg1 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    this.use_simulation_time = (if b1 { ((arg1 & 0x1u64) != 0u64) } else { (((if this.use_simulation_time { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) })
+}
+
+
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::UseSimulationTimeChanged
+pub fn simul_clouds_base_weather_renderer_use_simulation_time_changed(this: Simul_clouds_BaseWeatherRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on && ((this.base_precipitation_renderer != 0u64)) {
+        heard.call(">simul::clouds::BasePrecipitationRenderer::SetUseSimulationTime(${heard.thing(this.base_precipitation_renderer)},${if this.use_simulation_time { "T" } else { "F" }})")
+    }
+    if heard.on && ((this.base_cloud_renderer != 0u64)) {
+        heard.call(">simul::clouds::BaseCloudRenderer::SetUseSimulationTime(${heard.thing(this.base_cloud_renderer)},${if this.use_simulation_time { "T" } else { "F" }})")
+    }
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::BeginOrdinalOfCategoryDetail
+pub fn simul_clouds_cellular_cloud_grid_begin_ordinal_of_category_detail(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    24u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::BeginOrdinalOfCategoryGeneration
+pub fn simul_clouds_cellular_cloud_grid_begin_ordinal_of_category_generation(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    59u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::EndOrdinalOfCategoryDetail
+pub fn simul_clouds_cellular_cloud_grid_end_ordinal_of_category_detail(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    52u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::EndOrdinalOfCategoryGeneration
+pub fn simul_clouds_cellular_cloud_grid_end_ordinal_of_category_generation(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    115u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetDistributionBaseLayer
+pub fn simul_clouds_cellular_cloud_grid_get_distribution_base_layer(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.distribution_base_layer
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetDistributionTransition
+pub fn simul_clouds_cellular_cloud_grid_get_distribution_transition(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.distribution_transition
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfDistributionBaseLayer
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_distribution_base_layer(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfDistributionTransition
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_distribution_transition(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfGridHeight
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_grid_height(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    64i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfGridLength
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_grid_length(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1024i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfGridWidth
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_grid_width(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1024i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfNoiseOctaves
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_noise_octaves(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    12i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfNoiseResolution
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_noise_resolution(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    128i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfRandomSeed
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_random_seed(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1000u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMaximumOfUpperDensity
+pub fn simul_clouds_cellular_cloud_grid_get_maximum_of_upper_density(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMemoryUsage
+pub fn simul_clouds_cellular_cloud_grid_get_memory_usage(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    ((this.gridsize & 0x1fffffffu32) << 3u32).wrapping_add(136u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfDistributionBaseLayer
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_distribution_base_layer(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfDistributionTransition
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_distribution_transition(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfGridHeight
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_grid_height(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfGridLength
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_grid_length(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    8i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfGridWidth
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_grid_width(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    8i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfNoiseOctaves
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_noise_octaves(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfNoiseResolution
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_noise_resolution(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    4i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfRandomSeed
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_random_seed(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetMinimumOfUpperDensity
+pub fn simul_clouds_cellular_cloud_grid_get_minimum_of_upper_density(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetNoise
+pub fn simul_clouds_cellular_cloud_grid_get_noise(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.noise
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfDistributionBaseLayer
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_distribution_base_layer(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    66u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfDistributionTransition
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_distribution_transition(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    73u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfGridHeight
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_grid_height(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    45u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfGridLength
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_grid_length(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    31u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfGridWidth
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_grid_width(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    38u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfNoiseOctaves
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_noise_octaves(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    108u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfNoiseResolution
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_noise_resolution(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    101u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfRandomSeed
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_random_seed(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    87u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfUpperDensity
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_upper_density(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    80u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetOrdinalOfWrap
+pub fn simul_clouds_cellular_cloud_grid_get_ordinal_of_wrap(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    94u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetRebuildChecksum
+pub fn simul_clouds_cellular_cloud_grid_get_rebuild_checksum(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    this.grid_length.to_u32().wrapping_add(this.grid_width.to_u32()).wrapping_add(this.grid_height.to_u32()).wrapping_add(this.random_seed).wrapping_add((if this.wrap { 1u8 } else { 0u8 }).to_u32()).wrapping_add(this.noise_resolution.to_u32()).wrapping_add(this.noise_octaves.to_u32())
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::GetUpperDensity
+pub fn simul_clouds_cellular_cloud_grid_get_upper_density(this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.upper_density
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudGrid::SetNoise
+pub fn simul_clouds_cellular_cloud_grid_set_noise(mut this: Simul_clouds_CellularCloudGrid, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.noise = arg1
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::BeginOrdinalOfCategoryAnimation
+pub fn simul_clouds_cellular_cloud_node_begin_ordinal_of_category_animation(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    272u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::BeginOrdinalOfCategoryAppearance
+pub fn simul_clouds_cellular_cloud_node_begin_ordinal_of_category_appearance(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    237u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::BeginOrdinalOfCategoryGeneration
+pub fn simul_clouds_cellular_cloud_node_begin_ordinal_of_category_generation(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    125u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::BeginOrdinalOfCategoryLighting
+pub fn simul_clouds_cellular_cloud_node_begin_ordinal_of_category_lighting(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    153u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::ChangedSec
+pub fn simul_clouds_cellular_cloud_node_changed_sec(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::CellularCloudNode::NeedRender(${heard.thing(ark_place(1, 0))})") }
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::EndOrdinalOfCategoryAnimation
+pub fn simul_clouds_cellular_cloud_node_end_ordinal_of_category_animation(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    293u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::EndOrdinalOfCategoryAppearance
+pub fn simul_clouds_cellular_cloud_node_end_ordinal_of_category_appearance(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    265u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::EndOrdinalOfCategoryGeneration
+pub fn simul_clouds_cellular_cloud_node_end_ordinal_of_category_generation(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    146u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::EndOrdinalOfCategoryLighting
+pub fn simul_clouds_cellular_cloud_node_end_ordinal_of_category_lighting(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    230u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetAmbientLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_ambient_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.ambient_light_response
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetDiffusivity
+pub fn simul_clouds_cellular_cloud_node_get_diffusivity(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.diffusivity
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetExtinction
+pub fn simul_clouds_cellular_cloud_node_get_extinction(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.extinction
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetLightExtend
+pub fn simul_clouds_cellular_cloud_node_get_light_extend(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.light_extend
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.light_response
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfAmbientLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_ambient_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x40a00000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfDiffusivity
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_diffusivity(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfExtinction
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_extinction(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x41200000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfLightDetail
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_light_detail(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    8i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfLightExtend
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_light_extend(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x40800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfMieAsymmetry
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_mie_asymmetry(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f666666u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfMinimumLightElevationDegrees
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_minimum_light_elevation_degrees(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x42b40000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfNoisePeriod
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_noise_period(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x65a96816u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfNoisePersistence
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_noise_persistence(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfOpticalDensity
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_optical_density(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x41400000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfSecondaryLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_secondary_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x40800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMaximumOfSelfShadowScale
+pub fn simul_clouds_cellular_cloud_node_get_maximum_of_self_shadow_scale(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMieAsymmetry
+pub fn simul_clouds_cellular_cloud_node_get_mie_asymmetry(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.mie_asymmetry
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfAmbientLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_ambient_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfDiffusivity
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_diffusivity(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3ca3d70au32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfExtinction
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_extinction(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfLightDetail
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_light_detail(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1i32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfLightExtend
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_light_extend(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfMieAsymmetry
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_mie_asymmetry(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfMinimumLightElevationDegrees
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_minimum_light_elevation_degrees(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0xc2b40000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfNoisePeriod
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_noise_period(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfNoisePersistence
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_noise_persistence(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfOpticalDensity
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_optical_density(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfSecondaryLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_secondary_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetMinimumOfSelfShadowScale
+pub fn simul_clouds_cellular_cloud_node_get_minimum_of_self_shadow_scale(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfAmbientLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_ambient_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    181u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfChurn
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_churn(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    251u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfDiffusivity
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_diffusivity(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    139u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfExtinction
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_extinction(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    160u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfLightDetail
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_light_detail(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    209u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfLightExtend
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_light_extend(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    202u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    167u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfMieAsymmetry
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_mie_asymmetry(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    174u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfMinimumLightElevationDegrees
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_minimum_light_elevation_degrees(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    216u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfNoisePeriod
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_noise_period(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    279u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfNoisePersistence
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_noise_persistence(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    132u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfOpticalDensity
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_optical_density(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    244u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfSecondaryLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_secondary_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    188u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfSelfShadowScale
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_self_shadow_scale(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    195u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfThinLayer
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_thin_layer(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    258u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfUseCUDA
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_use_cuda(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    223u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetOrdinalOfWindOffset
+pub fn simul_clouds_cellular_cloud_node_get_ordinal_of_wind_offset(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    286u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetRelightChecksum
+pub fn simul_clouds_cellular_cloud_node_get_relight_checksum(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) -> u32 {
+    let v1 = this.grid_length.to_u32().wrapping_add(this.grid_width.to_u32()).wrapping_add(this.grid_height.to_u32()).wrapping_add(this.random_seed).wrapping_add((if this.wrap { 1u8 } else { 0u8 }).to_u32()).wrapping_add(this.noise_resolution.to_u32()).wrapping_add(this.noise_octaves.to_u32())
+    let v2 = v1.wrapping_add(std.f32.to_bits(this.self_shadow_scale)).wrapping_add(std.f32.to_bits(this.light_extend)).wrapping_add(this.light_detail.to_u32()).wrapping_add(std.f32.to_bits(this.minimum_light_elevation_degrees)).wrapping_add(std.f32.to_bits(this.noise_persistence)).wrapping_add(std.f32.to_bits(this.diffusivity))
+    if heard.on { heard.call(">simul::clouds::CellularCloudGrid::GetRebuildChecksum(${heard.thing(ark_place(1, 0))})") }
+    v2.wrapping_add(std.f32.to_bits(this.extinction)).wrapping_add(std.f32.to_bits(this.noise_period))
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetSecondaryLightResponse
+pub fn simul_clouds_cellular_cloud_node_get_secondary_light_response(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.secondary_light_response
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetUseCUDA
+pub fn simul_clouds_cellular_cloud_node_get_use_cuda(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.use_cuda
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetWindOffset
+pub fn simul_clouds_cellular_cloud_node_get_wind_offset(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 216)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::InitLightDetail
+pub fn simul_clouds_cellular_cloud_node_init_light_detail(mut this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::CellularCloudNode::NeedRelight(${heard.thing(ark_place(1, 0))})") }
+    this.light_detail = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::InitThinLayer
+pub fn simul_clouds_cellular_cloud_node_init_thin_layer(mut this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.thin_layer = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::InitUseCUDA
+pub fn simul_clouds_cellular_cloud_node_init_use_cuda(mut this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_cuda = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::NeedRelight
+pub fn simul_clouds_cellular_cloud_node_need_relight(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::NeedRender
+pub fn simul_clouds_cellular_cloud_node_need_render(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::NeedsRelight
+pub fn simul_clouds_cellular_cloud_node_needs_relight(this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) -> bool {
+    let v1 = this.grid_length.to_u32().wrapping_add(this.grid_width.to_u32()).wrapping_add(this.grid_height.to_u32()).wrapping_add(this.random_seed).wrapping_add((if this.wrap { 1u8 } else { 0u8 }).to_u32()).wrapping_add(this.noise_resolution.to_u32()).wrapping_add(this.noise_octaves.to_u32())
+    let v2 = v1.wrapping_add(std.f32.to_bits(this.self_shadow_scale)).wrapping_add(std.f32.to_bits(this.light_extend)).wrapping_add(this.light_detail.to_u32()).wrapping_add(std.f32.to_bits(this.minimum_light_elevation_degrees)).wrapping_add(std.f32.to_bits(this.noise_persistence)).wrapping_add(std.f32.to_bits(this.diffusivity))
+    if heard.on { heard.call(">simul::clouds::CellularCloudNode::GetRelightChecksum(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::CellularCloudGrid::GetRebuildChecksum(${heard.thing(ark_place(1, 0))})") }
+    (v2.wrapping_add(std.f32.to_bits(this.extinction)).wrapping_add(std.f32.to_bits(this.noise_period)) != this.relit_checksum)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::SetRecalculate
+pub fn simul_clouds_cellular_cloud_node_set_recalculate(mut this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.changed = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::SetRelight
+pub fn simul_clouds_cellular_cloud_node_set_relight(mut this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.relit_checksum = 0u32
+}
+
+
+/// @derived SimulClouds_MD.dll CellularCloudNode::SetUseCUDA
+pub fn simul_clouds_cellular_cloud_node_set_use_cuda(mut this: Simul_clouds_CellularCloudNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_cuda = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll Cloud2DGeometryHelper::GetQuadStrips
+pub fn simul_clouds_cloud2_d_geometry_helper_get_quad_strips(this: Simul_clouds_Cloud2DGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 112)
+}
+
+
+/// @derived SimulClouds_MD.dll Cloud2DGeometryHelper::GetVertices
+pub fn simul_clouds_cloud2_d_geometry_helper_get_vertices(this: Simul_clouds_Cloud2DGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 88)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetDetailFadeStrength
+pub fn simul_clouds_cloud_geometry_helper_get_detail_fade_strength(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.detail_fade_strength
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetDetailPersistence
+pub fn simul_clouds_cloud_geometry_helper_get_detail_persistence(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.detail_persistence
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetDetailScaleWithAltitude
+pub fn simul_clouds_cloud_geometry_helper_get_detail_scale_with_altitude(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.detail_scale_with_altitude
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMaxCloudDistance
+pub fn simul_clouds_cloud_geometry_helper_get_max_cloud_distance(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.max_cloud_distance
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMaxDistanceKm
+pub fn simul_clouds_cloud_geometry_helper_get_max_distance_km(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    (this.max_cloud_distance * std.f32.from_bits(0x3a83126fu32))
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMaxLayers
+pub fn simul_clouds_cloud_geometry_helper_get_max_layers(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.max_layers
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMaximumOfDetailPersistence
+pub fn simul_clouds_cloud_geometry_helper_get_maximum_of_detail_persistence(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMaximumOfDetailScaleWithAltitude
+pub fn simul_clouds_cloud_geometry_helper_get_maximum_of_detail_scale_with_altitude(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x47c35000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMinimumOfDetailPersistence
+pub fn simul_clouds_cloud_geometry_helper_get_minimum_of_detail_persistence(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f000000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetMinimumOfDetailScaleWithAltitude
+pub fn simul_clouds_cloud_geometry_helper_get_minimum_of_detail_scale_with_altitude(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3727c5acu32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetNoiseRotation
+pub fn simul_clouds_cloud_geometry_helper_get_noise_rotation(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.noise_rotation
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetOffset
+pub fn simul_clouds_cloud_geometry_helper_get_offset(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.realtime_forward_offset
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetOrdinalOfDetailPersistence
+pub fn simul_clouds_cloud_geometry_helper_get_ordinal_of_detail_persistence(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    0u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetOrdinalOfDetailScaleWithAltitude
+pub fn simul_clouds_cloud_geometry_helper_get_ordinal_of_detail_scale_with_altitude(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    7u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetOrdinalOfOverridePositionDirection
+pub fn simul_clouds_cloud_geometry_helper_get_ordinal_of_override_position_direction(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    14u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetOverridePositionDirection
+pub fn simul_clouds_cloud_geometry_helper_get_override_position_direction(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.override_position_direction
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetSlices#1
+pub fn simul_clouds_cloud_geometry_helper_get_slices_1(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 456)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::GetSlices#2
+pub fn simul_clouds_cloud_geometry_helper_get_slices_2(this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 456)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::InitOverridePositionDirection
+pub fn simul_clouds_cloud_geometry_helper_init_override_position_direction(mut this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.override_position_direction = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::InitializePropertiesDefinition
+pub fn simul_clouds_cloud_geometry_helper_initialize_properties_definition(mut this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::CloudGeometryHelper::Templ_AccumulateSetInitialDefinition<15%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::CloudGeometryHelper::Templ_AccumulateSetInitialDefinition<8%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::CloudGeometryHelper::Templ_AccumulateSetInitialDefinition<1%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::CloudGeometryHelper::Templ_AccumulateSetInitialDefinition<-6%3e(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">simul::clouds::CloudGeometryHelper::InitDetailPersistence(${heard.thing(ark_place(1, 0))},${heard.f32(std.f32.from_bits(0x3f59999au32))})") }
+    if heard.on { heard.call(">simul::clouds::CloudGeometryHelper::InitDetailScaleWithAltitude(${heard.thing(ark_place(1, 0))},${heard.f32(std.f32.from_bits(0x41a00000u32))})") }
+    this.detail_persistence = std.f32.from_bits(0x3f59999au32)
+    this.detail_scale_with_altitude = std.f32.from_bits(0x41a00000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::SetAdjustCurvature
+pub fn simul_clouds_cloud_geometry_helper_set_adjust_curvature(mut this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.adjust_curvature = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::SetCurvedEarth
+pub fn simul_clouds_cloud_geometry_helper_set_curved_earth(mut this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.curved_earth = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::SetNoFrustumLimit
+pub fn simul_clouds_cloud_geometry_helper_set_no_frustum_limit(mut this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.no_frustum_limit = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudGeometryHelper::SetOverridePositionDirection
+pub fn simul_clouds_cloud_geometry_helper_set_override_position_direction(mut this: Simul_clouds_CloudGeometryHelper, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.override_position_direction = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframe::GetOffsetX
+pub fn simul_clouds_cloud_keyframe_get_offset_x(this: Simul_clouds_CloudKeyframe, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.offsetx
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframe::GetOffsetY
+pub fn simul_clouds_cloud_keyframe_get_offset_y(this: Simul_clouds_CloudKeyframe, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.offsety
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframe::Reset
+pub fn simul_clouds_cloud_keyframe_reset(mut this: Simul_clouds_CloudKeyframe, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">vec2::vec2(${heard.thing(ark_place(4, -24))},${heard.f32(std.f32.from_bits(0x0u32))},${heard.f32(std.f32.from_bits(0x0u32))})") }
+    this.cloudiness = std.f32.from_bits(0x0u32)
+    this.distribution_base_layer = std.f32.from_bits(0x0u32)
+    this.distribution_transition = std.f32.from_bits(0x0u32)
+    this.upper_density = std.f32.from_bits(0x0u32)
+    this.wind_speed = std.f32.from_bits(0x0u32)
+    this.wind_direction = std.f32.from_bits(0x0u32)
+    this.cloud_base_km = std.f32.from_bits(0x0u32)
+    this.cloud_height_km = std.f32.from_bits(0x0u32)
+    this.cloud_width_km = std.f32.from_bits(0x0u32)
+    this.direct_light = std.f32.from_bits(0x0u32)
+    this.indirect_light = std.f32.from_bits(0x0u32)
+    this.ambient_light = std.f32.from_bits(0x0u32)
+    this.light_asymmetry = std.f32.from_bits(0x0u32)
+    this.octaves = 0i32
+    this.persistence = std.f32.from_bits(0x0u32)
+    this.fractal_amplitude = std.f32.from_bits(0x0u32)
+    this.fractal_wavelength = std.f32.from_bits(0x0u32)
+    this.edge_sharpness = std.f32.from_bits(0x0u32)
+    this.churn = std.f32.from_bits(0x0u32)
+    this.extinction = std.f32.from_bits(0x0u32)
+    this.precipitation = std.f32.from_bits(0x0u32)
+    this.rain_to_snow = std.f32.from_bits(0x0u32)
+    this.precipitation_wind_effect = std.f32.from_bits(0x0u32)
+    this.precipitation_waver = std.f32.from_bits(0x0u32)
+    this.diffusivity = std.f32.from_bits(0x0u32)
+    this.lightning = std.f32.from_bits(0x0u32)
+    this.godray_strength = std.f32.from_bits(0x0u32)
+    this.base_noise_factor = std.f32.from_bits(0x0u32)
+    this.octaves_f = std.f32.from_bits(0x0u32)
+    this.simulation = std.f32.from_bits(0x0u32)
+    this.precipitation_region_centre_km_x = std.f32.from_bits(0x0u32)
+    this.precipitation_region_centre_km_y = std.f32.from_bits(0x0u32)
+    this.precipitation_region_radius_km = std.f32.from_bits(0x0u32)
+    this.precipitation_region_rain_effect_strength = std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::FillIlluminationTexture
+pub fn simul_clouds_cloud_keyframer_fill_illumination_texture(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::FindProgressCallback
+pub fn simul_clouds_cloud_keyframer_find_progress_callback(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    0u64
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudGridInterface#1
+pub fn simul_clouds_cloud_keyframer_get_cloud_grid_interface_1(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_grid_interface
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudGridInterface#2
+pub fn simul_clouds_cloud_keyframer_get_cloud_grid_interface_2(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_grid_interface
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudInterface#1
+pub fn simul_clouds_cloud_keyframer_get_cloud_interface_1(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_interface
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudInterface#2
+pub fn simul_clouds_cloud_keyframer_get_cloud_interface_2(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.cloud_interface
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudProperties#1
+pub fn simul_clouds_cloud_keyframer_get_cloud_properties_1(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 312)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudProperties#2
+pub fn simul_clouds_cloud_keyframer_get_cloud_properties_2(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 312)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetCloudShadowRange
+pub fn simul_clouds_cloud_keyframer_get_cloud_shadow_range(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.cloud_shadow_range
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetDefaultNumSlices
+pub fn simul_clouds_cloud_keyframer_get_default_num_slices(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.default_num_slices
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetEdgeNoiseFrequency
+pub fn simul_clouds_cloud_keyframer_get_edge_noise_frequency(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.edge_noise_frequency
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetEdgeNoiseOctaves
+pub fn simul_clouds_cloud_keyframer_get_edge_noise_octaves(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.edge_noise_octaves
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetEdgeNoisePersistence
+pub fn simul_clouds_cloud_keyframer_get_edge_noise_persistence(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.edge_noise_persistence
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetEdgeNoiseTextureSize
+pub fn simul_clouds_cloud_keyframer_get_edge_noise_texture_size(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.edge_noise_texture_size
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetExplicitOffsets
+pub fn simul_clouds_cloud_keyframer_get_explicit_offsets(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.explicit_offsets
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetGodraysSteps
+pub fn simul_clouds_cloud_keyframer_get_godrays_steps(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.godrays_steps
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetInterpolatedKeyframe
+pub fn simul_clouds_cloud_keyframer_get_interpolated_keyframe(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 664)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMake2DTextures
+pub fn simul_clouds_cloud_keyframer_get_make2_d_textures(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.make2_d_textures
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMaxCloudDistanceKm
+pub fn simul_clouds_cloud_keyframer_get_max_cloud_distance_km(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.max_cloud_distance_km
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMaximumOfEdgeNoiseOctaves
+pub fn simul_clouds_cloud_keyframer_get_maximum_of_edge_noise_octaves(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    4i32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMaximumOfMaxCloudDistanceKm
+pub fn simul_clouds_cloud_keyframer_get_maximum_of_max_cloud_distance_km(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x447a0000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMaximumOfOvercastEffect
+pub fn simul_clouds_cloud_keyframer_get_maximum_of_overcast_effect(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x42480000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMeetHorizon
+pub fn simul_clouds_cloud_keyframer_get_meet_horizon(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.meet_horizon
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMinimumOfEdgeNoiseOctaves
+pub fn simul_clouds_cloud_keyframer_get_minimum_of_edge_noise_octaves(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    1i32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMinimumOfMaxCloudDistanceKm
+pub fn simul_clouds_cloud_keyframer_get_minimum_of_max_cloud_distance_km(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f800000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetMinimumOfOvercastEffect
+pub fn simul_clouds_cloud_keyframer_get_minimum_of_overcast_effect(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfCloudShadowRange
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_cloud_shadow_range(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    477u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfDefaultNumSlices
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_default_num_slices(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    463u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfEdgeNoiseFrequency
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_edge_noise_frequency(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    449u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfEdgeNoiseOctaves
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_edge_noise_octaves(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    442u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfEdgeNoisePersistence
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_edge_noise_persistence(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    435u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfEdgeNoiseTextureSize
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_edge_noise_texture_size(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    456u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfExplicitOffsets
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_explicit_offsets(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    470u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfGodraysSteps
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_godrays_steps(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    491u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfMake2DTextures
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_make2_d_textures(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    379u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfMaxCloudDistanceKm
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_max_cloud_distance_km(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    498u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfMeetHorizon
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_meet_horizon(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    428u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfOvercastEffect
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_overcast_effect(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    414u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfOverrideRain
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_override_rain(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    407u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfOverrideWind
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_override_wind(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    400u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfShadowTextureSize
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_shadow_texture_size(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    484u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfTimeFactor
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_time_factor(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    372u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfVisible
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_visible(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    421u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfWindHeadingDegrees
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_wind_heading_degrees(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    393u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOrdinalOfWindSpeed
+pub fn simul_clouds_cloud_keyframer_get_ordinal_of_wind_speed(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    386u32
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOvercastEffect
+pub fn simul_clouds_cloud_keyframer_get_overcast_effect(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.overcast_effect
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOverrideRain
+pub fn simul_clouds_cloud_keyframer_get_override_rain(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.override_rain
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOverrideWind
+pub fn simul_clouds_cloud_keyframer_get_override_wind(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.override_wind
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetShadowTextureSize
+pub fn simul_clouds_cloud_keyframer_get_shadow_texture_size(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.shadow_texture_size
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetTimeFactor
+pub fn simul_clouds_cloud_keyframer_get_time_factor(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.time_factor
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetVisible
+pub fn simul_clouds_cloud_keyframer_get_visible(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.visible
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetWindHeadingDegrees
+pub fn simul_clouds_cloud_keyframer_get_wind_heading_degrees(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.wind_heading_degrees
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetWindSpeed
+pub fn simul_clouds_cloud_keyframer_get_wind_speed(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.wind_speed
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitDefaultNumSlices
+pub fn simul_clouds_cloud_keyframer_init_default_num_slices(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.default_num_slices = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitEdgeNoiseFrequency
+pub fn simul_clouds_cloud_keyframer_init_edge_noise_frequency(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.edge_noise_frequency = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitEdgeNoiseOctaves
+pub fn simul_clouds_cloud_keyframer_init_edge_noise_octaves(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.edge_noise_octaves = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitEdgeNoiseTextureSize
+pub fn simul_clouds_cloud_keyframer_init_edge_noise_texture_size(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.edge_noise_texture_size = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitExplicitOffsets
+pub fn simul_clouds_cloud_keyframer_init_explicit_offsets(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.explicit_offsets = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitGodraysSteps
+pub fn simul_clouds_cloud_keyframer_init_godrays_steps(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.godrays_steps = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitMake2DTextures
+pub fn simul_clouds_cloud_keyframer_init_make2_d_textures(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.make2_d_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitMeetHorizon
+pub fn simul_clouds_cloud_keyframer_init_meet_horizon(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.meet_horizon = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitOverrideRain
+pub fn simul_clouds_cloud_keyframer_init_override_rain(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.override_rain = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitOverrideWind
+pub fn simul_clouds_cloud_keyframer_init_override_wind(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.override_wind = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitShadowTextureSize
+pub fn simul_clouds_cloud_keyframer_init_shadow_texture_size(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.shadow_texture_size = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InitVisible
+pub fn simul_clouds_cloud_keyframer_init_visible(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.visible = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::PrecalculatedGammaChanged
+pub fn simul_clouds_cloud_keyframer_precalculated_gamma_changed(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetDefaultNumSlices
+pub fn simul_clouds_cloud_keyframer_set_default_num_slices(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.default_num_slices = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetEdgeNoiseFrequency
+pub fn simul_clouds_cloud_keyframer_set_edge_noise_frequency(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.edge_noise_frequency = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetEdgeNoiseTextureSize
+pub fn simul_clouds_cloud_keyframer_set_edge_noise_texture_size(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.edge_noise_texture_size = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetExplicitOffsets
+pub fn simul_clouds_cloud_keyframer_set_explicit_offsets(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.explicit_offsets = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetGodraysSteps
+pub fn simul_clouds_cloud_keyframer_set_godrays_steps(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.godrays_steps = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetLightDirForKeyframe
+pub fn simul_clouds_cloud_keyframer_set_light_dir_for_keyframe(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetLoopWind
+pub fn simul_clouds_cloud_keyframer_set_loop_wind(this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetMake2DTextures
+pub fn simul_clouds_cloud_keyframer_set_make2_d_textures(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.make2_d_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetMeetHorizon
+pub fn simul_clouds_cloud_keyframer_set_meet_horizon(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.meet_horizon = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetOverrideRain
+pub fn simul_clouds_cloud_keyframer_set_override_rain(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.override_rain = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetOverrideWind
+pub fn simul_clouds_cloud_keyframer_set_override_wind(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.override_wind = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetRecalculate
+pub fn simul_clouds_cloud_keyframer_set_recalculate(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.force_recalc = this.force_recalc.wrapping_add(1u32)
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetShadowTextureSize
+pub fn simul_clouds_cloud_keyframer_set_shadow_texture_size(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.shadow_texture_size = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetSkyInterface
+pub fn simul_clouds_cloud_keyframer_set_sky_interface(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    let b1 = (this.sky_interface == arg1)
+    this.sky_interface = ((if b1 { this.sky_interface.to_u8() } else { arg1.to_u8() }).to_u64() | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b1 { this.sky_interface.to_u8() } else { (arg1 >> 56u64).to_u8() }).to_u64() << 56u64))
+}
+
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::SetVisible
+pub fn simul_clouds_cloud_keyframer_set_visible(mut this: Simul_clouds_CloudKeyframer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.visible = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll CpuCloudGenerator::Make3DNoiseTexture
+pub fn simul_clouds_cpu_cloud_generator_make3_d_noise_texture(this: Simul_clouds_CpuCloudGenerator, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    0u64
+}
+
+
+/// @derived SimulClouds_MD.dll FillState::Restart
+pub fn simul_clouds_fill_state_restart(mut this: Simul_clouds_FillState, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.dens_texel = 0i32
+    this.light_texel = 0i32
+    this.amb_texel = 0i32
+    this.fill_texel = 0i32
+}
+
+
+/// @derived SimulClouds_MD.dll KeyframeInUse::GetKeyframe#1
+pub fn simul_clouds_keyframe_in_use_get_keyframe_1(this: Simul_clouds_KeyframeInUse, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 264)
+}
+
+
+/// @derived SimulClouds_MD.dll KeyframeInUse::GetKeyframe#2
+pub fn simul_clouds_keyframe_in_use_get_keyframe_2(this: Simul_clouds_KeyframeInUse, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    ark_place(1, 264)
+}
+
+
+/// @derived SimulClouds_MD.dll KeyframeInUse::Restart
+pub fn simul_clouds_keyframe_in_use_restart(mut this: Simul_clouds_KeyframeInUse, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, mut heard: Heard) {
+    if heard.on { heard.call(">simul::clouds::FillState::Restart(${heard.thing(ark_place(1, 0))})") }
+    this.dens_texel = 0i32
+    this.light_texel = 0i32
+    this.amb_texel = 0i32
+    this.fill_texel = 0i32
+    this.checksum = 0u32
+    this.texture_complete = false
+    this.interp = std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll LightningNode::GetLightAt
+pub fn simul_clouds_lightning_node_get_light_at(this: Simul_clouds_LightningNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x0u32)
+}
+
+
+/// @derived SimulClouds_MD.dll LightningNode::GetLightSourceProgress
+pub fn simul_clouds_lightning_node_get_light_source_progress(this: Simul_clouds_LightningNode, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    std.f32.from_bits(0x3f000000u32)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetAntialiasing
+pub fn simul_clouds_true_sky_renderer_get_antialiasing(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.antialiasing
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetDepthBasedComposite
+pub fn simul_clouds_true_sky_renderer_get_depth_based_composite(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.depth_based_composite
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetInfraRed
+pub fn simul_clouds_true_sky_renderer_get_infra_red(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.infra_red
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetMakeCubemap
+pub fn simul_clouds_true_sky_renderer_get_make_cubemap(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.make_cubemap
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetMaximumOfPerformanceTest
+pub fn simul_clouds_true_sky_renderer_get_maximum_of_performance_test(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    4i32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetMinimumOfPerformanceTest
+pub fn simul_clouds_true_sky_renderer_get_minimum_of_performance_test(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    0i32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfAntialiasing
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_antialiasing(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1308u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfDepthBasedComposite
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_depth_based_composite(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1224u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfInfraRed
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_infra_red(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1175u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfInfraRedIntegrationFactors
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_infra_red_integration_factors(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1182u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfMakeCubemap
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_make_cubemap(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1266u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfPerformanceTest
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_performance_test(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1280u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowCloudTool
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_cloud_tool(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1294u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowCubemaps
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_cubemaps(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1273u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowFlares
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_flares(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1189u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowGroundGrid
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_ground_grid(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1259u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowHDRTextures
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_hdr_textures(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1245u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowLightVolume
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_light_volume(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1252u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowMap
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_map(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1210u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowOSD
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_osd(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1287u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowTerrain
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_terrain(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1203u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowWater
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_water(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1168u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfShowWaterTextures
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_show_water_textures(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1196u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfSkyBrightness
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_sky_brightness(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1301u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfSphericalHarmonicsBands
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_spherical_harmonics_bands(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1315u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfUseHdrPostprocessor
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_use_hdr_postprocessor(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1231u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOfUseSkyBuffer
+pub fn simul_clouds_true_sky_renderer_get_ordinal_of_use_sky_buffer(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1238u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetOrdinalOftrueSkyRenderMode
+pub fn simul_clouds_true_sky_renderer_get_ordinal_oftrue_sky_render_mode(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u32 {
+    1217u32
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetPerformanceTest
+pub fn simul_clouds_true_sky_renderer_get_performance_test(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.performance_test.to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowCloudTool
+pub fn simul_clouds_true_sky_renderer_get_show_cloud_tool(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_cloud_tool
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowCubemaps
+pub fn simul_clouds_true_sky_renderer_get_show_cubemaps(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_cubemaps
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowFlares
+pub fn simul_clouds_true_sky_renderer_get_show_flares(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_flares
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowGroundGrid
+pub fn simul_clouds_true_sky_renderer_get_show_ground_grid(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_ground_grid
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowHDRTextures
+pub fn simul_clouds_true_sky_renderer_get_show_hdr_textures(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_hdr_textures
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowLightVolume
+pub fn simul_clouds_true_sky_renderer_get_show_light_volume(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_light_volume
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowMap
+pub fn simul_clouds_true_sky_renderer_get_show_map(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_map
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowOSD
+pub fn simul_clouds_true_sky_renderer_get_show_osd(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_osd
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowTerrain
+pub fn simul_clouds_true_sky_renderer_get_show_terrain(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_terrain
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowWater
+pub fn simul_clouds_true_sky_renderer_get_show_water(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_water
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetShowWaterTextures
+pub fn simul_clouds_true_sky_renderer_get_show_water_textures(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.show_water_textures
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetSimulWeatherRenderer
+pub fn simul_clouds_true_sky_renderer_get_simul_weather_renderer(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.simul_weather_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetSkyBrightness
+pub fn simul_clouds_true_sky_renderer_get_sky_brightness(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> f32 {
+    this.sky_brightness
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetSphericalHarmonicsBands
+pub fn simul_clouds_true_sky_renderer_get_spherical_harmonics_bands(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.spherical_harmonics_bands
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetTerrainRenderer
+pub fn simul_clouds_true_sky_renderer_get_terrain_renderer(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> u64 {
+    this.base_terrain_renderer
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetUseHdrPostprocessor
+pub fn simul_clouds_true_sky_renderer_get_use_hdr_postprocessor(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.use_hdr_postprocessor
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GetUseSkyBuffer
+pub fn simul_clouds_true_sky_renderer_get_use_sky_buffer(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> bool {
+    this.use_sky_buffer
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::GettrueSkyRenderMode
+pub fn simul_clouds_true_sky_renderer_gettrue_sky_render_mode(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) -> i32 {
+    this.true_sky_render_mode.to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitDepthBasedComposite
+pub fn simul_clouds_true_sky_renderer_init_depth_based_composite(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.depth_based_composite = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitInfraRed
+pub fn simul_clouds_true_sky_renderer_init_infra_red(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.infra_red = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitInfraRedIntegrationFactors
+pub fn simul_clouds_true_sky_renderer_init_infra_red_integration_factors(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, arg1_obj: Vec3, heard: Heard) {
+    this.infra_red_integration_factors_x = arg1_obj.x
+    this.infra_red_integration_factors_y = arg1_obj.y
+    this.infra_red_integration_factors_z = arg1_obj.z
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitMakeCubemap
+pub fn simul_clouds_true_sky_renderer_init_make_cubemap(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.make_cubemap = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitPerformanceTest
+pub fn simul_clouds_true_sky_renderer_init_performance_test(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.performance_test = arg1.to_u32()
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowCloudTool
+pub fn simul_clouds_true_sky_renderer_init_show_cloud_tool(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_cloud_tool = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowCubemaps
+pub fn simul_clouds_true_sky_renderer_init_show_cubemaps(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_cubemaps = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowFlares
+pub fn simul_clouds_true_sky_renderer_init_show_flares(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_flares = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowGroundGrid
+pub fn simul_clouds_true_sky_renderer_init_show_ground_grid(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_ground_grid = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowHDRTextures
+pub fn simul_clouds_true_sky_renderer_init_show_hdr_textures(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_hdr_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowLightVolume
+pub fn simul_clouds_true_sky_renderer_init_show_light_volume(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_light_volume = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowMap
+pub fn simul_clouds_true_sky_renderer_init_show_map(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_map = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowOSD
+pub fn simul_clouds_true_sky_renderer_init_show_osd(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_osd = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowTerrain
+pub fn simul_clouds_true_sky_renderer_init_show_terrain(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_terrain = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowWater
+pub fn simul_clouds_true_sky_renderer_init_show_water(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_water = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitShowWaterTextures
+pub fn simul_clouds_true_sky_renderer_init_show_water_textures(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_water_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitSphericalHarmonicsBands
+pub fn simul_clouds_true_sky_renderer_init_spherical_harmonics_bands(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.spherical_harmonics_bands = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitUseHdrPostprocessor
+pub fn simul_clouds_true_sky_renderer_init_use_hdr_postprocessor(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_hdr_postprocessor = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InitUseSkyBuffer
+pub fn simul_clouds_true_sky_renderer_init_use_sky_buffer(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_sky_buffer = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::InittrueSkyRenderMode
+pub fn simul_clouds_true_sky_renderer_inittrue_sky_render_mode(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.true_sky_render_mode = arg1.to_u32()
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::ReverseDepthChanged
+pub fn simul_clouds_true_sky_renderer_reverse_depth_changed(this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetDepthBasedComposite
+pub fn simul_clouds_true_sky_renderer_set_depth_based_composite(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.depth_based_composite = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetInfraRed
+pub fn simul_clouds_true_sky_renderer_set_infra_red(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.infra_red = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetInfraRedIntegrationFactors
+pub fn simul_clouds_true_sky_renderer_set_infra_red_integration_factors(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, arg1_obj: Vec3, heard: Heard) {
+    this.infra_red_integration_factors_x = arg1_obj.x
+    this.infra_red_integration_factors_y = arg1_obj.y
+    this.infra_red_integration_factors_z = arg1_obj.z
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetMakeCubemap
+pub fn simul_clouds_true_sky_renderer_set_make_cubemap(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.make_cubemap = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetPerformanceTest
+pub fn simul_clouds_true_sky_renderer_set_performance_test(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    let v1 = (if ((arg1 & 0x80000000u64) != 0u64) { 0u32 } else { arg1.to_u32() })
+    let b2 = (4i32 < v1.to_i32())
+    let b3 = (this.performance_test == (if b2 { 4u32 } else { v1 }))
+    this.performance_test = ((if b3 { this.performance_test.to_u8() } else { (if b2 { 4u8 } else { (if ((arg1 & 0x80000000u64) != 0u64) { 0u8 } else { arg1.to_u8() }) }) }).to_u32() | ((if b3 { this.performance_test.to_u8() } else { (if b2 { 0u8 } else { (if ((arg1 & 0x80000000u64) != 0u64) { 0u8 } else { (arg1 >> 8u64).to_u8() }) }) }).to_u32() << 8u32) | ((if b3 { this.performance_test.to_u8() } else { (if b2 { 0u8 } else { (if ((arg1 & 0x80000000u64) != 0u64) { 0u8 } else { (arg1 >> 16u64).to_u8() }) }) }).to_u32() << 16u32) | ((if b3 { this.performance_test.to_u8() } else { (if b2 { 0u8 } else { (if ((arg1 & 0x80000000u64) != 0u64) { 0u8 } else { (arg1 >> 24u64).to_u8() }) }) }).to_u32() << 24u32))
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowCloudTool
+pub fn simul_clouds_true_sky_renderer_set_show_cloud_tool(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_cloud_tool = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowCubemaps
+pub fn simul_clouds_true_sky_renderer_set_show_cubemaps(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_cubemaps = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowFlares
+pub fn simul_clouds_true_sky_renderer_set_show_flares(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_flares = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowGroundGrid
+pub fn simul_clouds_true_sky_renderer_set_show_ground_grid(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_ground_grid = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowHDRTextures
+pub fn simul_clouds_true_sky_renderer_set_show_hdr_textures(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_hdr_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowLightVolume
+pub fn simul_clouds_true_sky_renderer_set_show_light_volume(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_light_volume = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowMap
+pub fn simul_clouds_true_sky_renderer_set_show_map(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_map = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowOSD
+pub fn simul_clouds_true_sky_renderer_set_show_osd(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_osd = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowTerrain
+pub fn simul_clouds_true_sky_renderer_set_show_terrain(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_terrain = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowWater
+pub fn simul_clouds_true_sky_renderer_set_show_water(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_water = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetShowWaterTextures
+pub fn simul_clouds_true_sky_renderer_set_show_water_textures(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.show_water_textures = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetSphericalHarmonicsBands
+pub fn simul_clouds_true_sky_renderer_set_spherical_harmonics_bands(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.spherical_harmonics_bands = arg1.to_u32().to_i32()
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetToolDir
+pub fn simul_clouds_true_sky_renderer_set_tool_dir(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, arg2_obj: Vec3, heard: Heard) {
+    this.tool_dir_x = arg2_obj.x
+    this.tool_dir_y = arg2_obj.y
+    this.tool_dir_z = arg2_obj.z
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetUseHdrPostprocessor
+pub fn simul_clouds_true_sky_renderer_set_use_hdr_postprocessor(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_hdr_postprocessor = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SetUseSkyBuffer
+pub fn simul_clouds_true_sky_renderer_set_use_sky_buffer(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.use_sky_buffer = ((arg1 & 0x1u64) != 0u64)
+}
+
+
+/// @derived SimulClouds_MD.dll TrueSkyRenderer::SettrueSkyRenderMode
+pub fn simul_clouds_true_sky_renderer_settrue_sky_render_mode(mut this: Simul_clouds_TrueSkyRenderer, arg1: u64, arg2: u64, arg3: u64, xmm0: u64, xmm1: u64, xmm2: u64, xmm3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, heard: Heard) {
+    this.true_sky_render_mode = arg1.to_u32()
+}

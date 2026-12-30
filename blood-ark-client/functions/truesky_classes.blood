@@ -1,0 +1,606 @@
+// Read from ARK's trueSKY machine code (SimulClouds_MD.dll, SimulSky_MD.dll) by native-lifter.
+namespace blood_ark_functions
+
+/// @derived SimulClouds_MD.pdb simul::clouds::Base2DCloudRenderer
+pub struct Simul_clouds_Base2DCloudRenderer {}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::BaseCloudRenderer
+pub struct Simul_clouds_BaseCloudRenderer {
+    pub seq_texture_iterator_0_texture_index: i32 = 0i32
+    pub seq_texture_iterator_0_texel_index: i32 = 0i32
+    pub seq_texture_iterator_1_texture_index: i32 = 0i32
+    pub seq_texture_iterator_1_texel_index: i32 = 0i32
+    pub seq_texture_iterator_2_texture_index: i32 = 0i32
+    pub seq_texture_iterator_2_texel_index: i32 = 0i32
+    pub seq_illum_texture_iterator_0_texture_index: i32 = 0i32
+    pub seq_illum_texture_iterator_0_texel_index: i32 = 0i32
+    pub seq_illum_texture_iterator_1_texture_index: i32 = 0i32
+    pub seq_illum_texture_iterator_1_texel_index: i32 = 0i32
+    pub seq_illum_texture_iterator_2_texture_index: i32 = 0i32
+    pub seq_illum_texture_iterator_2_texel_index: i32 = 0i32
+    pub seq_illum_texture_iterator_3_texture_index: i32 = 0i32
+    pub seq_illum_texture_iterator_3_texel_index: i32 = 0i32
+    pub cloud_tex_width_x: i32 = 0i32
+    pub cloud_tex_length_y: i32 = 0i32
+    pub cloud_tex_depth_z: i32 = 0i32
+    pub illum_tex_width_x: i32 = 0i32
+    pub illum_tex_length_y: i32 = 0i32
+    pub illum_tex_depth_z: i32 = 0i32
+    pub gpu_cloud_generator: u64 = 0u64
+    pub cloud_keyframer: u64 = 0u64
+    pub infra_red: bool = false
+    pub noise_texture_3_d: u64 = 0u64
+    pub raytrace: bool = false
+    pub should_render_cloud_shadow_texture: bool = false
+    pub use_simulation_time: bool = false
+    pub recompile_shaders: bool = false
+    pub atmosphere_density_interface: u64 = 0u64
+    pub enable_lightning: bool = false
+    pub illumination_texture: u64 = 0u64
+    pub light_table_texture: u64 = 0u64
+    pub sky_loss_texture: u64 = 0u64
+    pub sky_inscatter_texture: u64 = 0u64
+    pub overc_insc_texture: u64 = 0u64
+    pub skylight_texture: u64 = 0u64
+    pub sky_interface: u64 = 0u64
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::BaseGpuCloudGenerator
+pub struct Simul_clouds_BaseGpuCloudGenerator {
+    pub enabled: bool = false
+    pub render_platform: u64 = 0u64
+    pub fill_states_0_checksum: u32 = 0u32
+    pub fill_states_1_checksum: u32 = 0u32
+    pub fill_states_2_checksum: u32 = 0u32
+    pub lighting_method: u32 = 0u32
+    pub texture_cycle: i32 = 0i32
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::BaseLightningRenderer
+pub struct Simul_clouds_BaseLightningRenderer {}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::BasePrecipitationRenderer
+pub struct Simul_clouds_BasePrecipitationRenderer {
+    pub aspect: f32 = 0.0f32
+    pub fall_speed: f32 = 0.0f32
+    pub intensity: f32 = 0.0f32
+    pub phase: f32 = 0.0f32
+    pub rain_texture_repeat: i32 = 0i32
+    pub rain_to_snow: f32 = 0.0f32
+    pub rain_wind_effect: f32 = 0.0f32
+    pub reverse_depth: bool = false
+    pub use_simulation_time: bool = false
+    pub waver: f32 = 0.0f32
+    pub base_sky_interface: u64 = 0u64
+    pub cubemap_texture: u64 = 0u64
+    pub random_texture3_d: u64 = 0u64
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::BaseWeatherRenderer
+pub struct Simul_clouds_BaseWeatherRenderer {
+    pub show_sky: bool = false
+    pub base2_d_cloud_renderer: u64 = 0u64
+    pub base_atmospherics_renderer: u64 = 0u64
+    pub base_cloud_renderer: u64 = 0u64
+    pub base_precipitation_renderer: u64 = 0u64
+    pub base_sky_renderer: u64 = 0u64
+    pub celestial_display: bool = false
+    pub downscale: i32 = 0i32
+    pub environment: u64 = 0u64
+    pub fog_ambient_brightness: f32 = 0.0f32
+    pub fog_light_brightness: f32 = 0.0f32
+    pub infra_red: bool = false
+    pub max_simple_cloud_shadowing: f32 = 0.0f32
+    pub max_simple_cloud_shadowing_distance: f32 = 0.0f32
+    pub min_simple_cloud_shadowing: f32 = 0.0f32
+    pub min_simple_cloud_shadowing_distance: f32 = 0.0f32
+    pub show2_d_cloud_textures: bool = false
+    pub show_atmospherics: bool = false
+    pub show_cloud_cross_sections: bool = false
+    pub show_compositing: bool = false
+    pub show_fades: bool = false
+    pub show_planets: bool = false
+    pub show_queries: bool = false
+    pub show_rain: bool = false
+    pub show_rain_textures: bool = false
+    pub simple_cloud_shadow_sharpness: f32 = 0.0f32
+    pub use_simulation_time: bool = false
+    pub mixed_resolution_compositor_mixed_resolution_constants_near_z: f32 = 0.0f32
+    pub mixed_resolution_compositor_mixed_resolution_constants_far_z: f32 = 0.0f32
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::CellularCloudGrid
+pub struct Simul_clouds_CellularCloudGrid {
+    pub distribution_base_layer: f32 = 0.0f32
+    pub distribution_transition: f32 = 0.0f32
+    pub gridsize: u32 = 0u32
+    pub noise: u64 = 0u64
+    pub grid_length: i32 = 0i32
+    pub grid_width: i32 = 0i32
+    pub grid_height: i32 = 0i32
+    pub random_seed: u32 = 0u32
+    pub wrap: bool = false
+    pub noise_resolution: i32 = 0i32
+    pub noise_octaves: i32 = 0i32
+    pub upper_density: f32 = 0.0f32
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::CellularCloudNode
+pub struct Simul_clouds_CellularCloudNode {
+    pub ambient_light_response: f32 = 0.0f32
+    pub diffusivity: f32 = 0.0f32
+    pub extinction: f32 = 0.0f32
+    pub light_extend: f32 = 0.0f32
+    pub light_response: f32 = 0.0f32
+    pub mie_asymmetry: f32 = 0.0f32
+    pub grid_length: i32 = 0i32
+    pub grid_width: i32 = 0i32
+    pub grid_height: i32 = 0i32
+    pub random_seed: u32 = 0u32
+    pub wrap: bool = false
+    pub noise_resolution: i32 = 0i32
+    pub noise_octaves: i32 = 0i32
+    pub self_shadow_scale: f32 = 0.0f32
+    pub light_detail: i32 = 0i32
+    pub minimum_light_elevation_degrees: f32 = 0.0f32
+    pub noise_persistence: f32 = 0.0f32
+    pub noise_period: f32 = 0.0f32
+    pub secondary_light_response: f32 = 0.0f32
+    pub use_cuda: bool = false
+    pub thin_layer: bool = false
+    pub relit_checksum: u32 = 0u32
+    pub changed: bool = false
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::Cloud2DGeometryHelper
+pub struct Simul_clouds_Cloud2DGeometryHelper {}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::CloudGeometryHelper
+pub struct Simul_clouds_CloudGeometryHelper {
+    pub detail_fade_strength: f32 = 0.0f32
+    pub detail_persistence: f32 = 0.0f32
+    pub detail_scale_with_altitude: f32 = 0.0f32
+    pub max_cloud_distance: f32 = 0.0f32
+    pub max_layers: i32 = 0i32
+    pub noise_rotation: f32 = 0.0f32
+    pub realtime_forward_offset: f32 = 0.0f32
+    pub override_position_direction: bool = false
+    pub adjust_curvature: bool = false
+    pub curved_earth: bool = false
+    pub no_frustum_limit: bool = false
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::CloudKeyframe
+pub struct Simul_clouds_CloudKeyframe {
+    pub offsetx: f32 = 0.0f32
+    pub offsety: f32 = 0.0f32
+    pub cloudiness: f32 = 0.0f32
+    pub distribution_base_layer: f32 = 0.0f32
+    pub distribution_transition: f32 = 0.0f32
+    pub upper_density: f32 = 0.0f32
+    pub wind_speed: f32 = 0.0f32
+    pub wind_direction: f32 = 0.0f32
+    pub cloud_base_km: f32 = 0.0f32
+    pub cloud_height_km: f32 = 0.0f32
+    pub cloud_width_km: f32 = 0.0f32
+    pub direct_light: f32 = 0.0f32
+    pub indirect_light: f32 = 0.0f32
+    pub ambient_light: f32 = 0.0f32
+    pub light_asymmetry: f32 = 0.0f32
+    pub octaves: i32 = 0i32
+    pub persistence: f32 = 0.0f32
+    pub fractal_amplitude: f32 = 0.0f32
+    pub fractal_wavelength: f32 = 0.0f32
+    pub edge_sharpness: f32 = 0.0f32
+    pub churn: f32 = 0.0f32
+    pub extinction: f32 = 0.0f32
+    pub precipitation: f32 = 0.0f32
+    pub rain_to_snow: f32 = 0.0f32
+    pub precipitation_wind_effect: f32 = 0.0f32
+    pub precipitation_waver: f32 = 0.0f32
+    pub diffusivity: f32 = 0.0f32
+    pub lightning: f32 = 0.0f32
+    pub godray_strength: f32 = 0.0f32
+    pub base_noise_factor: f32 = 0.0f32
+    pub octaves_f: f32 = 0.0f32
+    pub simulation: f32 = 0.0f32
+    pub precipitation_region_centre_km_x: f32 = 0.0f32
+    pub precipitation_region_centre_km_y: f32 = 0.0f32
+    pub precipitation_region_radius_km: f32 = 0.0f32
+    pub precipitation_region_rain_effect_strength: f32 = 0.0f32
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::CloudKeyframer
+pub struct Simul_clouds_CloudKeyframer {
+    pub cloud_grid_interface: u64 = 0u64
+    pub cloud_interface: u64 = 0u64
+    pub cloud_shadow_range: f32 = 0.0f32
+    pub default_num_slices: i32 = 0i32
+    pub edge_noise_frequency: i32 = 0i32
+    pub edge_noise_octaves: i32 = 0i32
+    pub edge_noise_persistence: f32 = 0.0f32
+    pub edge_noise_texture_size: i32 = 0i32
+    pub explicit_offsets: bool = false
+    pub godrays_steps: i32 = 0i32
+    pub make2_d_textures: bool = false
+    pub max_cloud_distance_km: f32 = 0.0f32
+    pub meet_horizon: bool = false
+    pub overcast_effect: f32 = 0.0f32
+    pub override_rain: bool = false
+    pub override_wind: bool = false
+    pub shadow_texture_size: i32 = 0i32
+    pub time_factor: f32 = 0.0f32
+    pub visible: bool = false
+    pub wind_heading_degrees: f32 = 0.0f32
+    pub wind_speed: f32 = 0.0f32
+    pub force_recalc: u32 = 0u32
+    pub sky_interface: u64 = 0u64
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::CpuCloudGenerator
+pub struct Simul_clouds_CpuCloudGenerator {}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::Environment
+pub struct Simul_clouds_Environment {
+    pub sky_keyframer: u64 = 0u64
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::FillState
+pub struct Simul_clouds_FillState {
+    pub dens_texel: i32 = 0i32
+    pub light_texel: i32 = 0i32
+    pub amb_texel: i32 = 0i32
+    pub fill_texel: i32 = 0i32
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::KeyframeInUse
+pub struct Simul_clouds_KeyframeInUse {
+    pub dens_texel: i32 = 0i32
+    pub light_texel: i32 = 0i32
+    pub amb_texel: i32 = 0i32
+    pub fill_texel: i32 = 0i32
+    pub checksum: u32 = 0u32
+    pub texture_complete: bool = false
+    pub interp: f32 = 0.0f32
+}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::LightningNode
+pub struct Simul_clouds_LightningNode {}
+
+
+/// @derived SimulClouds_MD.pdb simul::clouds::TrueSkyRenderer
+pub struct Simul_clouds_TrueSkyRenderer {
+    pub antialiasing: i32 = 0i32
+    pub depth_based_composite: bool = false
+    pub infra_red: bool = false
+    pub make_cubemap: bool = false
+    pub performance_test: u32 = 0u32
+    pub show_cloud_tool: bool = false
+    pub show_cubemaps: bool = false
+    pub show_flares: bool = false
+    pub show_ground_grid: bool = false
+    pub show_hdr_textures: bool = false
+    pub show_light_volume: bool = false
+    pub show_map: bool = false
+    pub show_osd: bool = false
+    pub show_terrain: bool = false
+    pub show_water: bool = false
+    pub show_water_textures: bool = false
+    pub simul_weather_renderer: u64 = 0u64
+    pub sky_brightness: f32 = 0.0f32
+    pub spherical_harmonics_bands: i32 = 0i32
+    pub base_terrain_renderer: u64 = 0u64
+    pub use_hdr_postprocessor: bool = false
+    pub use_sky_buffer: bool = false
+    pub true_sky_render_mode: u32 = 0u32
+    pub infra_red_integration_factors_x: f32 = 0.0f32
+    pub infra_red_integration_factors_y: f32 = 0.0f32
+    pub infra_red_integration_factors_z: f32 = 0.0f32
+    pub tool_dir_x: f32 = 0.0f32
+    pub tool_dir_y: f32 = 0.0f32
+    pub tool_dir_z: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::BaseAtmosphericsRenderer
+pub struct Simul_sky_BaseAtmosphericsRenderer {
+    pub infra_red: bool = false
+    pub show_godrays: bool = false
+    pub cloud_origin_x: f32 = 0.0f32
+    pub cloud_origin_y: f32 = 0.0f32
+    pub cloud_origin_z: f32 = 0.0f32
+    pub cloud_origin_w: f32 = 0.0f32
+    pub cloud_scale_x: f32 = 0.0f32
+    pub cloud_scale_y: f32 = 0.0f32
+    pub cloud_scale_z: f32 = 0.0f32
+    pub cloud_scale_w: f32 = 0.0f32
+    pub illumination_texture: u64 = 0u64
+    pub sky_loss_texture: u64 = 0u64
+    pub sky_inscatter_texture: u64 = 0u64
+    pub overc_insc_texture: u64 = 0u64
+    pub skylight_texture: u64 = 0u64
+    pub sky_interface: u64 = 0u64
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::BaseGpuSkyGenerator
+pub struct Simul_sky_BaseGpuSkyGenerator {
+    pub render_platform: u64 = 0u64
+    pub keyframe_checksums_0: u32 = 0u32
+    pub keyframe_checksums_1: u32 = 0u32
+    pub keyframe_checksums_2: u32 = 0u32
+    pub fade_tex_index_0: i32 = 0i32
+    pub fade_tex_index_1: i32 = 0i32
+    pub fade_tex_index_2: i32 = 0i32
+    pub enabled: bool = false
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::BaseKeyframe
+pub struct Simul_sky_BaseKeyframe {
+    pub time: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::BaseKeyframer
+pub struct Simul_sky_BaseKeyframer {
+    pub keyframes_myfirst: u64 = 0u64
+    pub keyframes_mylast: u64 = 0u64
+    pub current_subdivision: i32 = 0i32
+    pub day_loop: bool = false
+    pub loop_range: f32 = 0.0f32
+    pub loop_start: f32 = 0.0f32
+    pub num_subdivisions: i32 = 0i32
+    pub recalculation_mode: u32 = 0u32
+    pub subdivision_method: u32 = 0u32
+    pub subdivision_real_time_interval: f32 = 0.0f32
+    pub subdivision_time_interval: f32 = 0.0f32
+    pub texture_cycle: i32 = 0i32
+    pub sorted: bool = false
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::BaseSky
+pub struct Simul_sky_BaseSky {
+    pub sun_radius_arc_minutes: f32 = 0.0f32
+    pub moon_radius_arc_minutes: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::BaseSkyRenderer
+pub struct Simul_sky_BaseSkyRenderer {
+    pub num_altitudes: i32 = 0i32
+    pub num_fade_distances: i32 = 0i32
+    pub num_fade_elevations: i32 = 0i32
+    pub fade_texture_iterator_0_texture_index: i32 = 0i32
+    pub fade_texture_iterator_0_texel_index: i32 = 0i32
+    pub fade_texture_iterator_0_checksum: u32 = 0u32
+    pub fade_texture_iterator_1_texture_index: i32 = 0i32
+    pub fade_texture_iterator_1_texel_index: i32 = 0i32
+    pub fade_texture_iterator_1_checksum: u32 = 0u32
+    pub fade_texture_iterator_2_texture_index: i32 = 0i32
+    pub fade_texture_iterator_2_texel_index: i32 = 0i32
+    pub fade_texture_iterator_2_checksum: u32 = 0u32
+    pub gpu_sky_generator: u64 = 0u64
+    pub sky_keyframer: u64 = 0u64
+    pub illumination_2d: u64 = 0u64
+    pub infra_red: bool = false
+    pub light_table_2d: u64 = 0u64
+    pub sun_occlusion: f32 = 0.0f32
+    pub moon_enabled: bool = false
+    pub override_background_texture: u64 = 0u64
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::ChunkInputOutput
+pub struct Simul_sky_ChunkInputOutput {
+    pub chunk: u64 = 0u64
+    pub num_bytes: i32 = 0i32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::CpuSkyGenerator
+pub struct Simul_sky_CpuSkyGenerator {
+    pub f_0x80139380: u8 = 0u8
+    pub f_0x80139381: u8 = 0u8
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::KeyframeInUseState
+pub struct Simul_sky_KeyframeInUseState {
+    pub lighting_state_direction_to_sun_x: f32 = 0.0f32
+    pub lighting_state_direction_to_sun_y: f32 = 0.0f32
+    pub lighting_state_direction_to_sun_z: f32 = 0.0f32
+    pub lighting_state_direction_to_sun_w: f32 = 0.0f32
+    pub lighting_state_direction_to_moon_x: f32 = 0.0f32
+    pub lighting_state_direction_to_moon_y: f32 = 0.0f32
+    pub lighting_state_direction_to_moon_z: f32 = 0.0f32
+    pub lighting_state_direction_to_moon_w: f32 = 0.0f32
+    pub multiplier: f32 = 0.0f32
+    pub checksum: u32 = 0u32
+    pub keyframe_checksum: u32 = 0u32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::KeyframeInterpolation
+pub struct Simul_sky_KeyframeInterpolation {
+    pub interpolation: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::LightingState
+pub struct Simul_sky_LightingState {
+    pub direction_to_sun_x: f32 = 0.0f32
+    pub direction_to_sun_y: f32 = 0.0f32
+    pub direction_to_sun_z: f32 = 0.0f32
+    pub direction_to_sun_w: f32 = 0.0f32
+    pub direction_to_moon_x: f32 = 0.0f32
+    pub direction_to_moon_y: f32 = 0.0f32
+    pub direction_to_moon_z: f32 = 0.0f32
+    pub direction_to_moon_w: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::Sky
+pub struct Simul_sky_Sky {
+    pub density_lookup_valid: bool = false
+    pub sky_lookup_valid: bool = false
+    pub blackbody_table_valid: bool = false
+    pub auto_update_tables: bool = false
+    pub lookup_table_size: i32 = 0i32
+    pub tables_checksum: u32 = 0u32
+    pub thread_safety: bool = false
+    pub ozone_layer_altitude: f32 = 0.0f32
+    pub sea_level_temperature_k: f32 = 0.0f32
+    pub base_ozone_x: f32 = 0.0f32
+    pub base_ozone_y: f32 = 0.0f32
+    pub base_ozone_z: f32 = 0.0f32
+    pub base_ozone_w: f32 = 0.0f32
+    pub ozone_strength: f32 = 0.0f32
+    pub ozone_x: f32 = 0.0f32
+    pub ozone_y: f32 = 0.0f32
+    pub ozone_z: f32 = 0.0f32
+    pub ozone_w: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::SkyKeyframe
+pub struct Simul_sky_SkyKeyframe {
+    pub delete_textures: bool = false
+    pub loss: u64 = 0u64
+    pub haze_eccentricity: f32 = 0.0f32
+    pub mie_x: f32 = 0.0f32
+    pub mie_y: f32 = 0.0f32
+    pub mie_z: f32 = 0.0f32
+    pub mie_w: f32 = 0.0f32
+    pub haze: f32 = 0.0f32
+    pub haze_base_km: f32 = 0.0f32
+    pub haze_scale_km: f32 = 0.0f32
+    pub sun_azimuth: f32 = 0.0f32
+    pub sun_elevation: f32 = 0.0f32
+    pub moon_elevation: f32 = 0.0f32
+    pub moon_azimuth: f32 = 0.0f32
+    pub sea_level_temperature_k: f32 = 0.0f32
+    pub horizon_x: f32 = 0.0f32
+    pub horizon_y: f32 = 0.0f32
+    pub horizon_z: f32 = 0.0f32
+    pub horizon_w: f32 = 0.0f32
+    pub zenith_x: f32 = 0.0f32
+    pub zenith_y: f32 = 0.0f32
+    pub zenith_z: f32 = 0.0f32
+    pub zenith_w: f32 = 0.0f32
+    pub sunlight_x: f32 = 0.0f32
+    pub sunlight_y: f32 = 0.0f32
+    pub sunlight_z: f32 = 0.0f32
+    pub sunlight_w: f32 = 0.0f32
+    pub haze_colour_x: f32 = 0.0f32
+    pub haze_colour_y: f32 = 0.0f32
+    pub haze_colour_z: f32 = 0.0f32
+    pub haze_colour_w: f32 = 0.0f32
+    pub checksum: u32 = 0u32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::SkyKeyframer
+pub struct Simul_sky_SkyKeyframer {
+    pub atmosphere_density_interface: u64 = 0u64
+    pub automatic_moon_position: bool = false
+    pub automatic_sun_position: bool = false
+    pub background_brightness: f32 = 0.0f32
+    pub brightness_power: f32 = 0.0f32
+    pub interpolated_keyframe_daytime: f32 = 0.0f32
+    pub earth_test: bool = false
+    pub emissivity: f32 = 0.0f32
+    pub latitude_radians: f32 = 0.0f32
+    pub link_keyframe_time_and_daytime: bool = false
+    pub longitude_radians: f32 = 0.0f32
+    pub max_altitude_km: f32 = 0.0f32
+    pub max_distance_km: f32 = 0.0f32
+    pub max_star_magnitude: f32 = 0.0f32
+    pub num_distances: i32 = 0i32
+    pub num_elevations: i32 = 0i32
+    pub overcast_callback: u64 = 0u64
+    pub overcast_effect_strength: f32 = 0.0f32
+    pub recalculate_at_next_frame: bool = false
+    pub show_earth_shadow: bool = false
+    pub sidereal_sky_interface: u64 = 0u64
+    pub atmospheric_scattering_interface: u64 = 0u64
+    pub star_brightness: f32 = 0.0f32
+    pub start_day_number: i32 = 0i32
+    pub timezone_hours: f32 = 0.0f32
+    pub ursa_major: bool = false
+    pub colour_wavelengths_nm_x: f32 = 0.0f32
+    pub colour_wavelengths_nm_y: f32 = 0.0f32
+    pub colour_wavelengths_nm_z: f32 = 0.0f32
+    pub colour_wavelengths_nm_w: f32 = 0.0f32
+    pub keyframes_myfirst: u64 = 0u64
+    pub keyframes_mylast: u64 = 0u64
+    pub force_recalc: u32 = 0u32
+    pub recalc: bool = false
+    pub cpu_sky_generator_fade_tex_index_0: i32 = 0i32
+    pub cpu_sky_generator_keyframe_checksums_0: u32 = 0u32
+    pub cpu_sky_generator_fade_tex_index_1: i32 = 0i32
+    pub cpu_sky_generator_keyframe_checksums_1: u32 = 0u32
+    pub cpu_sky_generator_fade_tex_index_2: i32 = 0i32
+    pub cpu_sky_generator_keyframe_checksums_2: u32 = 0u32
+    pub rayleigh_x: f32 = 0.0f32
+    pub rayleigh_y: f32 = 0.0f32
+    pub rayleigh_z: f32 = 0.0f32
+    pub rayleigh_w: f32 = 0.0f32
+    pub starlight_x: f32 = 0.0f32
+    pub starlight_y: f32 = 0.0f32
+    pub starlight_z: f32 = 0.0f32
+    pub starlight_w: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::Stars
+pub struct Simul_sky_Stars {}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::SubdivInterpolation
+pub struct Simul_sky_SubdivInterpolation {
+    pub interpolation: f32 = 0.0f32
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::Texture3D4
+pub struct Simul_sky_Texture3D4 {
+    pub x: i32 = 0i32
+    pub y: i32 = 0i32
+    pub z: i32 = 0i32
+    pub checksum: u32 = 0u32
+    pub tex: u64 = 0u64
+}
+
+
+/// @derived SimulSky_MD.pdb simul::sky::float4
+pub struct Simul_sky_float4 {
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub w: f32 = 0.0f32
+}
+
+/// @derived SimulClouds_MD.pdb vec3
+pub struct Vec3 {
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+}
