@@ -322,8 +322,7 @@ pub fn ArkServer.mount_dino(mut srv: ArkServer, rider: u64, di: u64) -> bool nee
     srv.prepare_ride(di)
     if srv.peer_playing(rider) is .Some(pi) && !srv.rank_allows_tame(pi, di, true) { return false }
     if di < srv.gameplay.is_dead.len() && rider < srv.gameplay.is_dead.len() && !srv.creature_agrees(rider, di, .Rides) { return false }
-    let allow_no_saddle = di < srv.metadata.len() && srv.metadata[di].cheat_force_tame_ride
-    if srv.cryo_sick(di) || !(try_mount_dino(mut srv.actors, mut srv.gameplay, rider, di, allow_no_saddle) is .Mounted { .. }) { return false }
+    if srv.cryo_sick(di) || !(request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }) { return false }
     // Only the survivor who raised it gets the imprint's bonus from the saddle.
     let own = rider < srv.metadata.len() && di < srv.metadata.len() && srv.metadata[di].care.imprinter_id != 0u64
         && srv.survivor_id(srv.metadata[rider].steam_id).to_u64() == srv.metadata[di].care.imprinter_id

@@ -58,8 +58,7 @@ pub fn ArkServer.summon_tamed(mut srv: ArkServer, i: u64) {
     complete_tame(mut srv.actors, mut srv.gameplay, i, mut cnt)
     srv.grow_by_taming(i)
     srv.name_tamer(i)
-    if i < srv.metadata.len() { srv.metadata[i].cheat_force_tame_ride = true }
     srv.gameplay.taming_team_id[i] = 0i32
     srv.total_tames_completed += 1u64
-    srv.not_1to1("cheat:SummonTamed", "ARK also asks for its name")
+    srv.not_1to1("cheat:SummonTamed", "ARK also lets the one who summoned it ride without a saddle (bCheatForceTameRide), and asks for its name")
 }

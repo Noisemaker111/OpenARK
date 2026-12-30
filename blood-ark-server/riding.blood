@@ -137,17 +137,6 @@ pub fn request_mount_dino(
     rider_idx: u64,
     dino_idx: u64,
 ) -> MountOutcome {
-    try_mount_dino(mut actors, mut gp, rider_idx, dino_idx, false)
-}
-
-/// Validates and mounts `rider_idx` onto tamed dino `dino_idx`, optionally bypassing the saddle requirement (`bCheatForceTameRide`).
-pub fn try_mount_dino(
-    mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-    rider_idx: u64,
-    dino_idx: u64,
-    allow_no_saddle: bool,
-) -> MountOutcome {
     let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n || dino_idx >= n || rider_idx == dino_idx {
         return .Rejected { reason: "invalid actor indices" }
@@ -177,7 +166,7 @@ pub fn try_mount_dino(
     if !prof.rideable {
         return .Rejected { reason: "species is not rideable" }
     }
-    if !allow_no_saddle && gp.saddle_item_kind[dino_idx] == ITEM_NONE {
+    if gp.saddle_item_kind[dino_idx] == ITEM_NONE {
         return .Rejected { reason: "saddle required to ride" }
     }
     let dx = actors.px[dino_idx] - actors.px[rider_idx]
