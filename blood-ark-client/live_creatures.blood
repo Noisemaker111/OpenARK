@@ -254,6 +254,26 @@ pub fn LiveDinoBank.empty() -> LiveDinoBank {
     }
 }
 
+/// Drops cached `RemoteEntityInterp` entries for despawned or dead actors so long sessions
+/// never leak memory or lerp a reused actor ID from a stale position.
+pub fn LiveDinoBank.prune_stale_interp(mut bank: LiveDinoBank, live_actors: Map<u32, ReplicatedActorState>) -> u64 {
+    if bank.interp.len() == 0u64 { return 0u64 }
+    let stale = Vec.new<u32>()
+    let iks = bank.interp.keys_view()
+    for i in 0..iks.len() {
+        let id = iks[i]
+        let keep = match live_actors.lookup(id) {
+            .Some(st) => !actor_is_pending_kill_pending(st.is_dead, 0u32) && st.health > 0.0f32,
+            .None => false,
+        }
+        if !keep { stale.push(id) }
+    }
+    for i in 0..stale.len() {
+        if bank.interp.remove(stale[i]) is .Some(_) {}
+    }
+    stale.len()
+}
+
 /// Loads one cooked creature mesh section into `bank` if its `.uasset` exists on disk.
 /// @derived USkeletalMeshComponent::SetSkeletalMesh (ShooterGame.pdb)
 priv fn LiveDinoBank.add_part(
@@ -707,6 +727,9 @@ pub fn LiveDinoBank.upload_instances_ex(
     let all_hurt = Vec.new<bool>()
 
     if live_actors is .Some(amap) {
+        if bank.interp.len() > 0u64 {
+            if bank.prune_stale_interp(amap) > 0u64 {}
+        }
         let keys = amap.keys_view()
         for ki in 0..keys.len() {
             if all_x.len() >= 63u64 { break }
@@ -870,6 +893,20 @@ test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim 
     // Teleport snap beyond snap_dist_cm
     assert ri.step(1000.0f32, 0.0f32, 0.0f32, 90.0f32, 0.05f32, 450.0f32)
     assert std.f32.abs(ri.x - 1000.0f32) < 1.0e-3f32
+
+    let bank = LiveDinoBank.empty()
+    bank.interp.insert(1u32, RemoteEntityInterp.new())
+    bank.interp.insert(2u32, RemoteEntityInterp.new())
+    bank.interp.insert(3u32, RemoteEntityInterp.new())
+    let actors: Map<u32, ReplicatedActorState> = Map.new()
+    actors.insert(1u32, base)
+    let dead = base; dead.actor_id = 2u32; dead.is_dead = true
+    actors.insert(2u32, dead)
+    assert bank.prune_stale_interp(actors) == 2u64
+    assert bank.interp.len() == 1u64
+    assert bank.interp.contains(1u32)
+    assert !bank.interp.contains(2u32)
+    assert !bank.interp.contains(3u32)
 }
 
 test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers cleanly" {
