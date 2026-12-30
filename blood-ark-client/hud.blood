@@ -828,3 +828,22 @@ pub fn hud_shooter_queries(
     let cp = sh.get_current_crosshair_screen_location()
     (cp.x, cp.y, sh.is_chat_box_visible(), sh.get_chat_box_widget(), sh.get_player_owner(), sh.get_subtitles_widget())
 }
+
+/// Formats a compact hotbar badge showing stack quantity and low-durability warning (`"!"`).
+pub fn format_hotbar_badge(qty: u32, durability_pct: f32) -> str {
+    let low_dur = std.f32.is_finite(durability_pct) && durability_pct >= 0.0f32 && durability_pct < 0.25f32
+    if qty > 1u32 {
+        if low_dur { "${qty}!" } else { "$qty" }
+    } else if low_dur {
+        "!"
+    } else {
+        ""
+    }
+}
+
+test "format_hotbar_badge formats stack counts and low-durability warnings" {
+    assert format_hotbar_badge(1u32, 1.0f32).is_empty()
+    assert format_hotbar_badge(1u32, 0.1f32) == "!"
+    assert format_hotbar_badge(15u32, -1.0f32) == "15"
+    assert format_hotbar_badge(15u32, 0.2f32) == "15!"
+}

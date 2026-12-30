@@ -2304,3 +2304,13 @@ pub fn compute_caustic_pulse(sim_t: f32, base_strength: f32, underwater_factor: 
     let pulse = 1.0f32 + std.f32.sin(sim_t * 2.1f32) * 0.12f32
     base_strength * pulse * (1.0f32 + uw * 0.35f32)
 }
+
+/// Smoothly adapts eye exposure toward `target_ev` (faster brightening than darkening), guarding NaN.
+@budget(max_heap_allocs: 0)
+pub fn step_eye_adaptation(current_ev: f32, target_ev: f32, dt: f32) -> f32 {
+    let cur = if std.f32.is_finite(current_ev) { current_ev } else { 0.0f32 }
+    if !std.f32.is_finite(target_ev) || !std.f32.is_finite(dt) || dt <= 0.0f32 { return cur }
+    let rate = if target_ev > cur { 3.0f32 } else { 1.1f32 }
+    let alpha = std.f32.clamp(dt * rate, 0.0f32, 1.0f32)
+    cur + (target_ev - cur) * alpha
+}

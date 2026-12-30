@@ -1351,3 +1351,18 @@ test "classify_dino_threat_level separates passive, neutral, carnivore, and apex
     assert classify_dino_threat_level(DINO_SPECIES_REX) == 3u8
     assert classify_dino_threat_level(DINO_SPECIES_GIGA) == 3u8
 }
+
+/// Formats a compact dino stat summary line for riding/inventory panels.
+pub fn format_dino_stats_line(hp: f32, max_hp: f32, torpor: f32, max_torpor: f32, stam_0_to_1: f32) -> str {
+    let h = if std.f32.is_finite(hp) && hp > 0.0f32 { std.f32.round(hp).to_i32() } else { 0i32 }
+    let mh = if std.f32.is_finite(max_hp) && max_hp > 0.0f32 { std.f32.round(max_hp).to_i32() } else { 0i32 }
+    let t = if std.f32.is_finite(torpor) && torpor > 0.0f32 { std.f32.round(torpor).to_i32() } else { 0i32 }
+    let mt = if std.f32.is_finite(max_torpor) && max_torpor > 0.0f32 { std.f32.round(max_torpor).to_i32() } else { 0i32 }
+    let st_i = std.f32.round((if std.f32.is_finite(stam_0_to_1) { std.f32.clamp(stam_0_to_1, 0.0f32, 1.0f32) } else { 0.0f32 }) * 100.0f32).to_i32()
+    "HP $h/$mh | Torpor $t/$mt | Stam ${st_i}%"
+}
+
+test "format_dino_stats_line formats HP, torpor, and clamped stamina percentage" {
+    assert format_dino_stats_line(450.2f32, 600.0f32, 80.0f32, 200.0f32, 0.75f32) == "HP 450/600 | Torpor 80/200 | Stam 75%"
+    assert format_dino_stats_line(-5.0f32, 100.0f32, 0.0f32, 50.0f32, 0.0f32 / 0.0f32) == "HP 0/100 | Torpor 0/50 | Stam 0%"
+}

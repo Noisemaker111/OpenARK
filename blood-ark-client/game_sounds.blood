@@ -270,3 +270,23 @@ pub fn compute_distance_attenuation(dist_m: f32, max_dist_m: f32) -> f32 {
     let t = std.f32.clamp(1.0f32 - dist_m / max_dist_m, 0.0f32, 1.0f32)
     t * t
 }
+
+/// Computes `(day_ambient_gain, night_ambient_gain)` in `[0, 1]` from 24-hour island time.
+@budget(max_heap_allocs: 0)
+pub fn compute_time_of_day_ambient_mix(hour_0_24: f32) -> (f32, f32) {
+    if !std.f32.is_finite(hour_0_24) { return (1.0f32, 0.0f32) }
+    let h = hour_0_24
+    while h >= 24.0f32 { h -= 24.0f32 }
+    while h < 0.0f32 { h += 24.0f32 }
+    let day = if h >= 7.0f32 && h <= 17.5f32 {
+        1.0f32
+    } else if h > 5.0f32 && h < 7.0f32 {
+        (h - 5.0f32) * 0.5f32
+    } else if h > 17.5f32 && h < 19.5f32 {
+        1.0f32 - (h - 17.5f32) * 0.5f32
+    } else {
+        0.0f32
+    }
+    let dc = std.f32.clamp(day, 0.0f32, 1.0f32)
+    (dc, 1.0f32 - dc)
+}

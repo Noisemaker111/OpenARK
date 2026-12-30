@@ -413,3 +413,10 @@ test "compute_flyer_stamina_step drains on boost, holds while hovering, regens g
     assert compute_flyer_stamina_step(0.5f32, false, false, 1.0f32) > 0.5f32
     assert compute_flyer_stamina_step(0.0f32 / 0.0f32, false, false, 1.0f32) > 0.0f32
 }
+
+test "compute_swim_vertical_vel applies pitch, surface/dive input, buoyancy, and guards NaN" {
+    assert std.f32.abs(compute_swim_vertical_vel(0.0f32, 0.0f32, 0.0f32, 4.0f32) - 0.35f32) < 1.0e-4f32
+    assert compute_swim_vertical_vel(0.0f32, 0.0f32, 1.0f32, 4.0f32) > 3.0f32
+    assert compute_swim_vertical_vel(0.0f32, 0.0f32, -1.0f32, 4.0f32) < -2.5f32
+    assert std.f32.abs(compute_swim_vertical_vel(0.0f32 / 0.0f32, 1.0f32, 0.0f32, 4.0f32) - 0.35f32) < 1.0e-4f32
+}

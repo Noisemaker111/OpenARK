@@ -365,7 +365,7 @@ pub fn SurvivorController.step(
             - (if (input.key_mask & (WIN_KEY_DOWN | WIN_KEY_C)) != 0u32 { 1.0f32 } else { 0.0f32 })
         s.vx = (fwd_x * cp * f_in + right_x * r_in) * swim_speed
         s.vz = (fwd_z * cp * f_in + right_z * r_in) * swim_speed
-        let target_vy = (sp * f_in + up_in * 0.85f32) * swim_speed + 0.35f32 // gentle natural buoyancy
+        let target_vy = compute_swim_vertical_vel(sp, f_in, up_in, swim_speed)
         s.vy += (target_vy - s.vy) * std.f32.min(1.0f32, 6.0f32 * dt)
 
         let next_x = s.x + s.vx * dt
@@ -589,6 +589,15 @@ pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerContr
         can_fly: true,
         prev_space_down: false,
     }
+}
+
+/// Computes target vertical swim velocity with gentle natural buoyancy and non-finite guards.
+@budget(max_heap_allocs: 0)
+pub fn compute_swim_vertical_vel(sin_pitch: f32, f_in: f32, up_in: f32, swim_speed: f32) -> f32 {
+    if !std.f32.is_finite(sin_pitch) || !std.f32.is_finite(f_in) || !std.f32.is_finite(up_in) || !std.f32.is_finite(swim_speed) {
+        return 0.35f32
+    }
+    (sin_pitch * f_in + up_in * 0.85f32) * swim_speed + 0.35f32
 }
 
 /// Computes fractional fall damage in `[0, 1]` from downward landing velocity (`m/s`).

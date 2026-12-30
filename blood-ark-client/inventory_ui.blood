@@ -1584,3 +1584,23 @@ test "filter_recipes_by_query returns matching CraftingRecipeEntry items" {
     assert filter_recipes_by_query(recs.view_of(), "camp").len() == 1u64
     assert filter_recipes_by_query(recs.view_of(), "").len() == 2u64
 }
+
+/// Applies one keyboard edit (typed char, backspace, or clear) to a search box query (max 32 bytes).
+pub fn apply_search_key_edit(query: str, ch: str, is_backspace: bool, is_clear: bool) -> str {
+    if is_clear { return "" }
+    if is_backspace {
+        if query.is_empty() { return "" }
+        return query[0u64..(query.len() - 1u64)].clone()
+    }
+    if ch.is_empty() || query.len() >= 32u64 { return query.clone() }
+    "$query$ch"
+}
+
+test "apply_search_key_edit supports typing, backspace, clear, and empty guards" {
+    let s1 = apply_search_key_edit("", "w", false, false)
+    let s2 = apply_search_key_edit(s1, "o", false, false)
+    assert s2 == "wo"
+    assert apply_search_key_edit(s2, "", true, false) == "w"
+    assert apply_search_key_edit("", "", true, false).is_empty()
+    assert apply_search_key_edit(s2, "", false, true).is_empty()
+}
