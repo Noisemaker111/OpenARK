@@ -183,10 +183,10 @@ jobs:
           name: part-${{ matrix.part }}
           path: ${{ runner.temp }}/plan/part-${{ matrix.part }}-*.gz
           retention-days: 1
-  # One script that never ends stops its part at the time limit; the other parts are still worth all they found.
+  # Never publish stale verdicts or score.json when any ask part failed or was cancelled.
   keep:
     needs: [plan, programs, ask]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.programs.result == 'success' && needs.ask.result != 'cancelled' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.programs.result == 'success' && (needs.ask.result == 'success' || needs.ask.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
