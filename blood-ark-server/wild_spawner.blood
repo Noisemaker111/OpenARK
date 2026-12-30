@@ -742,6 +742,15 @@ fn ArkServer.wakers(mut srv: ArkServer) -> Vec<u64> {
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent LastExitStasisTime, 0.85 when IsPrimalDino
 const STILL_AFTER_WAKING_SECS: f32 = 0.85f32
 
+/// Takes creature `i` out of the world with nothing left of it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis (0x005ff360) AActor::Destroy
+priv fn ArkServer.leaves_for_good(mut srv: ArkServer, i: u64) {
+    srv.actors.health[i] = 0.0f32
+    srv.gameplay.is_dead[i] = 1u8
+    srv.gameplay.ai_state[i] = AI_STATE_DEAD
+    srv.actors.mode[i] = MODE_NONE
+}
+
 /// Sleeps every wild dino that no survivor is close enough to keep awake, whether or not the map makes new ones.
 /// @derived ShooterGameServer.pdb AWorldSettings::Tick (0x02762b10) ActorsToStasis, AActor::bPreventStasis, FUnstasisRangeCheck::DoTask (0x02761930)
 priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
@@ -757,8 +766,8 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
         // @derived ShooterGameServer.pdb AWorldSettings::Tick: wild dinos sleep outside wake boxes; tamed dinos also sleep while nobody is connected
         let kind = srv.gameplay.species_id[i].to_u64()
-        let never = kind < srv.dino_ai.len() && srv.dino_ai[kind] is .Some(a) && a.never_sleeps
-        let asleep = !never && (srv.gameplay.is_tamed[i] == 0u8 || players.is_empty())
+        let (never, gone) = if kind < srv.dino_ai.len() && srv.dino_ai[kind] is .Some(a) { (a.never_sleeps, a.gone_alone) } else { (false, false) }
+        let asleep = (gone || !never) && (srv.gameplay.is_tamed[i] == 0u8 || players.is_empty())
         if asleep {
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
@@ -768,6 +777,7 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
                 if in_wake_box(players[p], here, stasis_extent(srv.gameplay.ai[i].told.size(), srv.actors.yaw[i]), range) { asleep = false }
             }
         }
+        if asleep && gone && srv.gameplay.is_dead[i] == 0u8 && srv.actors.mode[i] != MODE_NONE { srv.leaves_for_good(i) }
         if asleep && srv.gameplay.stasis[i] == 0u8 && srv.ask_creature(i, "BPPreventStasis", .StaysAwake) == .Some(true) { asleep = false }
         if !asleep && srv.gameplay.stasis[i] != 0u8 {
             srv.gameplay.still_for[i] = STILL_AFTER_WAKING_SECS

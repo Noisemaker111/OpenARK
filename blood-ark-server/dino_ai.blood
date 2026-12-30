@@ -67,8 +67,11 @@ pub struct DinoAi {
     pub wild_below: f32
     /// Who is told of it and from how far, and the sphere the view box has to touch.
     pub told: ToldRules
-    /// `bPreventStasis`: awake wherever it is, as bosses are.
+    /// `bPreventStasis` or `bPreventStasisOnDedi`: awake wherever it is, as bosses are.
     pub never_sleeps: bool
+    /// `bDestroyOnStasis`: gone for good once nobody is near, as a boss's helpers are, before it is asked whether it sleeps.
+    /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis (0x005ff360)
+    pub gone_alone: bool
     /// `NetUpdateFrequency` and `ReplicationIntervalMultiplier`: how often clients hear of it.
     pub net_updates: f32
     pub word_spacing: f32
@@ -146,6 +149,7 @@ pub fn DinoAi.unread() -> DinoAi {
         wild_below: 1250.0f32,
         told: ToldRules { like: .Pawn, sphere: 0.0f32 },
         never_sleeps: false,
+        gone_alone: false,
         net_updates: 7.0f32,
         word_spacing: 1.0f32,
         replicate_pitch_while_swimming: false,
@@ -352,7 +356,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         told: read_told_rules(roots, dino),
-        never_sleeps: read_cooked_class_bool(roots, dino.clone(), "bPreventStasis") ?? false,
+        never_sleeps: chain_mark(body, "bPreventStasis", false) || chain_mark(body, "bPreventStasisOnDedi", false),
+        gone_alone: chain_mark(body, "bDestroyOnStasis", false) && !chain_mark(body, "bIsOceanManagerDino", false),
         // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter NetUpdateFrequency 7, AActor::AActor ReplicationIntervalMultiplier 1
         net_updates: chain_f32(body, "NetUpdateFrequency", 0i32, 7.0f32),
         word_spacing: chain_f32(body, "ReplicationIntervalMultiplier", 0i32, 1.0f32),

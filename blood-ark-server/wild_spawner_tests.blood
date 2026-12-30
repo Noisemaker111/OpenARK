@@ -309,3 +309,21 @@ test "spawned wild dinos are saved, and the restarted server counts them instead
     assert played
     }
 }
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis (0x005ff360) bDestroyOnStasis, bPreventStasis
+test "with nobody near, a boss's helper is gone, a boss stays awake and any other sleeps" {
+    let srv = ArkServer.new("Alone", "TheIsland", 0u16, spawn_dino_herd(3u64))
+    srv.dino_ai.clear()
+    for k in 0..3u64 {
+        srv.gameplay.species_id[k] = k.to_u32().to_u16()
+        let mind = DinoAi.unread()
+        mind.gone_alone = k == 0u64
+        mind.never_sleeps = k == 1u64
+        srv.dino_ai.push(.Some(mind))
+    }
+    srv.tick_count = 0u64
+    srv.step_wild_spawner()
+    assert srv.gameplay.is_dead[0] == 1u8 && srv.actors.mode[0] == MODE_NONE
+    assert srv.gameplay.is_dead[1] == 0u8 && srv.gameplay.stasis[1] == 0u8
+    assert srv.gameplay.is_dead[2] == 0u8 && srv.gameplay.stasis[2] == 1u8
+}
