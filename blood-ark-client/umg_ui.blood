@@ -2718,27 +2718,27 @@ pub fn UmgRect.new(x: f32, y: f32, w: f32, h: f32) -> UmgRect {
     }
 }
 
-/// Insets a `UmgRect` by an `FMargin`.
-/// @derived FMargin inset (ShooterGame.pdb)
+/// Insets a `UmgRect` by an `FMargin` via lifted `ShooterGame.exe` `FSlateRect::InsetBy`.
+/// @derived ShooterGame.exe FSlateRect::InsetBy
 pub fn UmgRect.inset(r: UmgRect, m: UmgMargin) -> UmgRect {
-    UmgRect.new(r.x + m.left, r.y + m.top, r.w - m.left - m.right, r.h - m.top - m.bottom)
+    let sr = blood_ark_functions.FSlateRect { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }
+    let sm = blood_ark_functions.FMargin { left: m.left, top: m.top, right: m.right, bottom: m.bottom }
+    let out = sr.inset_by(sm)
+    UmgRect.new(out.left, out.top, out.right - out.left, out.bottom - out.top)
 }
 
-/// Intersects two axis-aligned `UmgRect`s (`FSlateRect::IntersectionWith`), returning an empty rect if disjoint.
-/// @derived FSlateRect::IntersectionWith / SBorder::OnPaint @ 0x1424cb9e0 (ShooterGame.pdb)
+/// Intersects two axis-aligned `UmgRect`s via lifted `ShooterGame.exe` `FSlateRect::IntersectionWith`.
+/// @derived ShooterGame.exe FSlateRect::IntersectionWith
 pub fn UmgRect.intersect(a: UmgRect, b: UmgRect) -> UmgRect {
-    let x0 = if a.x > b.x { a.x } else { b.x }
-    let y0 = if a.y > b.y { a.y } else { b.y }
-    let ax1 = a.x + a.w
-    let ay1 = a.y + a.h
-    let bx1 = b.x + b.w
-    let by1 = b.y + b.h
-    let x1 = if ax1 < bx1 { ax1 } else { bx1 }
-    let y1 = if ay1 < by1 { ay1 } else { by1 }
-    if x1 < x0 || y1 < y0 {
+    let sa = blood_ark_functions.FSlateRect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h }
+    let sb = blood_ark_functions.FSlateRect { left: b.x, top: b.y, right: b.x + b.w, bottom: b.y + b.h }
+    let out = sa.intersection_with(sb)
+    if out.is_empty() {
         UmgRect.new(0.0f32, 0.0f32, 0.0f32, 0.0f32)
     } else {
-        UmgRect.new(x0, y0, x1 - x0, y1 - y0)
+        let sz = out.get_size()
+        let tl = out.get_top_left()
+        UmgRect.new(tl.x, tl.y, sz.x, sz.y)
     }
 }
 

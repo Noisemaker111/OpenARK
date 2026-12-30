@@ -320,4 +320,13 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     let climb_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_UP, mouse_dx: 0i32, mouse_dy: 0i32 }
     tired.step(climb_in, 0.01666667f32, terrain, no_boxes.view_of())
     assert tired.vy < 0.0f32
+
+    let vc = math_v_interp_constant_to(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(10.0f32, 0.0f32, 0.0f32), 0.5f32, 4.0f32)
+    assert std.f32.abs(vc.x - 2.0f32) < 1.0e-4f32
+    let (v2x, v2y) = math_v2_interp_to(0.0f32, 0.0f32, 10.0f32, 0.0f32, 0.1f32, 5.0f32)
+    assert v2x > 0.0f32 && v2x < 10.0f32 && std.f32.abs(v2y) < 1.0e-5f32
+    let cp = math_closest_point_on_segment(math.Vec3.new(5.0f32, 3.0f32, 0.0f32), math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(10.0f32, 0.0f32, 0.0f32))
+    assert std.f32.abs(cp.x - 5.0f32) < 1.0e-4f32 && std.f32.abs(cp.y) < 1.0e-4f32
+    assert math_sphere_is_inside(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 1.0f32, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 5.0f32, 0.0f32)
+    assert !math_sphere_is_inside(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 6.0f32, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 5.0f32, 0.0f32)
 }

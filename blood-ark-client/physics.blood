@@ -432,8 +432,11 @@ pub fn SurvivorController.step(
                         let hnz = nz / nh
                         let into = s.vx * hnx + s.vz * hnz
                         if into < 0.0f32 {
-                            s.vx -= into * hnx
-                            s.vz -= into * hnz
+                            let vel = blood_ark_functions.FVector { x: s.vx, y: 0.0f32, z: s.vz }
+                            let nrm = blood_ark_functions.FVector { x: hnx, y: 0.0f32, z: hnz }
+                            let proj = blood_ark_functions.FVector.vector_plane_project(vel, nrm)
+                            s.vx = proj.x
+                            s.vz = proj.z
                         }
                     }
                 }
@@ -636,10 +639,12 @@ pub fn MountedFlyerController.step(
     } else {
         0.0f32
     }
-    let lerp_k = std.f32.min(1.0f32, 5.5f32 * dt)
-    f.vx += (tvx - f.vx) * lerp_k
-    f.vy += (tvy - f.vy) * lerp_k
-    f.vz += (tvz - f.vz) * lerp_k
+    let cur_v = blood_ark_functions.FVector { x: f.vx, y: f.vy, z: f.vz }
+    let dst_v = blood_ark_functions.FVector { x: tvx, y: tvy, z: tvz }
+    let next_v = blood_ark_functions.FMath.v_interp_to(cur_v, dst_v, dt, 5.5f32)
+    f.vx = next_v.x
+    f.vy = next_v.y
+    f.vz = next_v.z
 
     let next_x = f.x + f.vx * dt
     let next_z = f.z + f.vz * dt
@@ -894,4 +899,46 @@ pub fn movement_stop_active(ax: f32, ay: f32, az: f32) -> (f32, f32, f32, bool) 
     }
     cmc.stop_active_movement()
     (cmc.acceleration_x, cmc.acceleration_y, cmc.acceleration_z, cmc.b_has_requested_velocity)
+}
+
+/// @derived ShooterGame.exe FMath::VInterpConstantTo
+@budget(max_heap_allocs: 0)
+pub fn math_v_interp_constant_to(cur: math.Vec3, target: math.Vec3, dt: f32, speed: f32) -> math.Vec3 {
+    let a = blood_ark_functions.FVector { x: cur.x, y: cur.y, z: cur.z }
+    let b = blood_ark_functions.FVector { x: target.x, y: target.y, z: target.z }
+    let out = blood_ark_functions.FMath.v_interp_constant_to(a, b, dt, speed)
+    math.Vec3.new(out.x, out.y, out.z)
+}
+
+/// @derived ShooterGame.exe FMath::Vector2DInterpTo
+@budget(max_heap_allocs: 0)
+pub fn math_v2_interp_to(cx: f32, cy: f32, tx: f32, ty: f32, dt: f32, speed: f32) -> (f32, f32) {
+    let a = blood_ark_functions.FVector2D { x: cx, y: cy }
+    let b = blood_ark_functions.FVector2D { x: tx, y: ty }
+    let out = blood_ark_functions.FMath.vector2_d_interp_to(a, b, dt, speed)
+    (out.x, out.y)
+}
+
+/// @derived ShooterGame.exe FMath::ClosestPointOnSegment
+@budget(max_heap_allocs: 0)
+pub fn math_closest_point_on_segment(pt: math.Vec3, seg_a: math.Vec3, seg_b: math.Vec3) -> math.Vec3 {
+    let p = blood_ark_functions.FVector { x: pt.x, y: pt.y, z: pt.z }
+    let a = blood_ark_functions.FVector { x: seg_a.x, y: seg_a.y, z: seg_a.z }
+    let b = blood_ark_functions.FVector { x: seg_b.x, y: seg_b.y, z: seg_b.z }
+    let out = blood_ark_functions.FMath.closest_point_on_segment(p, a, b)
+    math.Vec3.new(out.x, out.y, out.z)
+}
+
+/// @derived ShooterGame.exe FSphere::IsInside
+@budget(max_heap_allocs: 0)
+pub fn math_sphere_is_inside(
+    inner: math.Vec3,
+    inner_r: f32,
+    outer: math.Vec3,
+    outer_r: f32,
+    tolerance: f32,
+) -> bool {
+    let si = blood_ark_functions.FSphere { center_x: inner.x, center_y: inner.y, center_z: inner.z, w: inner_r }
+    let so = blood_ark_functions.FSphere { center_x: outer.x, center_y: outer.y, center_z: outer.z, w: outer_r }
+    si.is_inside(so, tolerance)
 }

@@ -383,6 +383,14 @@ pub fn directional_light_shaft_occlusion(enabled: bool, darkness: f32, depth_ran
     (ok, out_dark, out_range)
 }
 
+/// Checks whether a linear RGB color is near black via lifted `ShooterGame.exe` `FLinearColor::IsAlmostBlack`.
+/// @derived ShooterGame.exe FLinearColor::IsAlmostBlack
+@budget(max_heap_allocs: 0)
+pub fn linear_color_is_almost_black(r: f32, g: f32, b: f32) -> bool {
+    let c = blood_ark_functions.FLinearColor { r, g, b, a: 1.0f32 }
+    c.is_almost_black()
+}
+
 /// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
 @derive(Copy, Eq, Show)
 pub struct FrustumPlane {

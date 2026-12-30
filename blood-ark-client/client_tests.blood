@@ -258,4 +258,10 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f32.abs(directional_light_source_angle(2.5f32) - 2.5f32) < 1.0e-5f32)
     let (occ_on, occ_dark, occ_rng) = directional_light_shaft_occlusion(true, 0.35f32, 10000.0f32)
     assert(occ_on && std.f32.abs(occ_dark - 0.35f32) < 1.0e-5f32 && std.f32.abs(occ_rng - 10000.0f32) < 0.1f32)
+    assert(linear_color_is_almost_black(0.0f32, 0.0f32, 0.0f32))
+    assert(!linear_color_is_almost_black(0.5f32, 0.0f32, 0.0f32))
+    let r_in = UmgRect.inset(UmgRect.new(10.0f32, 20.0f32, 100.0f32, 80.0f32), UmgMargin { left: 5.0f32, top: 10.0f32, right: 5.0f32, bottom: 10.0f32 })
+    assert(std.f32.abs(r_in.x - 15.0f32) < 1.0e-4f32 && std.f32.abs(r_in.w - 90.0f32) < 1.0e-4f32)
+    let r_ix = UmgRect.intersect(UmgRect.new(0.0f32, 0.0f32, 50.0f32, 50.0f32), UmgRect.new(25.0f32, 25.0f32, 50.0f32, 50.0f32))
+    assert(std.f32.abs(r_ix.x - 25.0f32) < 1.0e-4f32 && std.f32.abs(r_ix.w - 25.0f32) < 1.0e-4f32)
 }
