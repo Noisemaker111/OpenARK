@@ -157,6 +157,8 @@ pub struct BuildMode {
     /// Structure kind of the held item; 0 = not building.
     pub kind: u16
     pub yaw_offset_deg: f32
+    /// True when the current placement preview overlaps an existing visible structure.
+    pub obstructed: bool
     priv item_id1: u32
     priv item_id2: u32
     priv pose: BuildPose
@@ -173,7 +175,7 @@ pub struct BuildMode {
 /// @derived ShooterGame.exe APrimalStructurePlacer::StartPlacingStructure
 pub fn BuildMode.new(slot_base: u32, collider_base: u64, fire_base: u32) -> BuildMode {
     BuildMode {
-        kind: 0u16, yaw_offset_deg: 0.0f32, item_id1: 0u32, item_id2: 0u32,
+        kind: 0u16, yaw_offset_deg: 0.0f32, obstructed: false, item_id1: 0u32, item_id2: 0u32,
         pose: BuildPose { x: 0.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: false },
         slot_base, collider_base, fire_base, signature: 0u64, ghost_kind: 0u16,
         lib: Map.new<u16, DecodedStructureAsset>(),
@@ -185,6 +187,7 @@ pub fn BuildMode.new(slot_base: u32, collider_base: u64, fire_base: u32) -> Buil
 pub fn BuildMode.hold(mut bm: BuildMode, item: Option<ReplicatedInventoryItem>) -> bool {
     bm.kind = 0u16
     bm.yaw_offset_deg = 0.0f32
+    bm.obstructed = false
     if item is .Some(it) {
         bm.kind = structure_kind_for_item_class(it.class_name)
         bm.item_id1 = it.item_id1
@@ -225,10 +228,21 @@ pub fn BuildMode.aim_ahead(mut bm: BuildMode, st: ReplicatedPlayerStatus, ahead_
     bm.pose = BuildPose { x: st.spawn_ue_x + ahead_uu, y: st.spawn_ue_y, z: st.spawn_ue_z - 88.0f32, yaw_deg: 0.0f32, snapped: false }
 }
 
+/// Ghost preview tint: red when obstructed, cyan when snapped, green when valid & free.
+pub fn build_preview_tint(snapped: bool, obstructed: bool) -> (f32, f32, f32) {
+    if obstructed {
+        (1.8f32, 0.35f32, 0.35f32)
+    } else if snapped {
+        (0.45f32, 1.5f32, 1.8f32)
+    } else {
+        (0.55f32, 1.8f32, 0.6f32)
+    }
+}
+
 /// Sends the placement for the current preview. Returns true when the RPC left.
 /// @derived ShooterGame.exe APrimalStructurePlacer::ConfirmPlacingStructure
 pub fn BuildMode.place(mut bm: BuildMode, mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
-    if bm.kind == 0u16 { return false }
+    if bm.kind == 0u16 || bm.obstructed { return false }
     let p = bm.pose
     let (px, py, pz, pyaw) = build_placer_last_placement(p.x, p.y, p.z, p.yaw_deg)
     let (recv_floor, _, _, _, _) = structure_net_flags_and_turret_warn(false)
@@ -341,6 +355,7 @@ pub fn BuildMode.preview(
         snapped: false,
     }
     bm.pose = snap_build_pose(structs, bm.kind, aim)
+    bm.obstructed = is_build_pose_obstructed(structs, bm.kind, bm.pose, 120.0f32)
     bm.load_kind(dirs, bm.kind, max_tex)
     let p = bm.pose
     let piece = PlacedBasePiece {
@@ -353,7 +368,7 @@ pub fn BuildMode.preview(
         is_lit: false,
     }
     let .Some(asset) = bm.lib.get_view(bm.kind) else { return }
-    let tint: (f32, f32, f32) = if p.snapped { (0.45f32, 1.5f32, 1.8f32) } else { (0.55f32, 1.8f32, 0.6f32) }
+    let tint = build_preview_tint(p.snapped, bm.obstructed)
     if upload_structure_preview(ghost_slot, asset, piece, tint, bm.ghost_kind != bm.kind) {
         bm.ghost_kind = bm.kind
     }
@@ -530,4 +545,15 @@ test "is_build_pose_obstructed detects overlaps, allows stacked ceilings, and ig
     assert !is_build_pose_obstructed(m, STRUCT_KIND_WOOD_CEILING, BuildPose { x: 0.0f32, y: 0.0f32, z: 250.0f32, yaw_deg: 0.0f32, snapped: true }, 120.0f32)
     assert !is_build_pose_obstructed(m, STRUCT_KIND_WOOD_FOUNDATION, BuildPose { x: 600.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: false }, 120.0f32)
     assert !is_build_pose_obstructed(m, STRUCT_KIND_WOOD_DOOR, BuildPose { x: 300.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: true }, 120.0f32)
+}
+
+test "build_preview_tint returns red when obstructed, cyan when snapped, and green when free" {
+    let obs = build_preview_tint(false, true)
+    assert obs.0 > obs.1 && obs.0 > obs.2
+    let obs_snap = build_preview_tint(true, true)
+    assert obs_snap.0 > obs_snap.1 && obs_snap.0 > obs_snap.2
+    let snap = build_preview_tint(true, false)
+    assert snap.2 > snap.0 && snap.1 > snap.0
+    let free = build_preview_tint(false, false)
+    assert free.1 > free.0 && free.1 > free.2
 }
