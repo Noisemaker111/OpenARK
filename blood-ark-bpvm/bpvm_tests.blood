@@ -860,8 +860,9 @@ test "remaining opcodes virtual dispatch casts let variants and flow ops" {
                     ex_arg(OP_LOCAL_VARIABLE, [.Obj(11i32)]),
                     ex_arg(OP_INT_ONE, []),
                 ]),
-                ex_arg(OP_DEFAULT_VARIABLE, [.Obj(10i32)]),
+                ex_arg(OP_INT_CONST, [.U32(100u32)]),
             ]),
+            ex(OP_DEFAULT_VARIABLE, []),
             ex(OP_RETURN, [
                 ex_arg(OP_SWITCH_VALUE, [
                     ex_arg(OP_ARRAY_GET_BY_REF, [

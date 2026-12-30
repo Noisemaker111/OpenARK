@@ -1,0 +1,78 @@
+/// Tests for `schema.blood` (cooked struct/CDO/enum schema extraction, `SchemaRegistry` caching,
+/// enum resolution, generic asset property loading) and data-driven `struct_starts`/`plain_natives`.
+namespace blood_ark_bpvm
+
+test "SchemaRegistry resolves cooked struct defaults before native fallback" {
+    let reg = SchemaRegistry.new()
+
+    // Native C++ struct constructor defaults still project cleanly via struct_starts -> schema.blood
+    assert reg.struct_field_default("Geometry", "Scale") == .Some(.Float(1.0f32))
+    assert reg.struct_field_default("HUDRichTextOverlayData", "HorizontalScreenAnchor") == .Some(.Byte(2u8))
+    assert reg.struct_field_default("AnimNode_ApplyAdditive", "Base") == .Some(schema_pose_link())
+    assert reg.struct_field_default("RiftTierEntry", "ActiveTimeBeforeForceClose") is .Some(.Float(_))
+
+    // Cooked UserDefinedStruct default overrides/extends native projection
+    reg.register_struct_default("FCustomModConfig", "MaxStacks", .Int(500i32))
+    reg.register_struct_default("FCustomModConfig", "bEnabled", .Bool(true))
+    assert reg.struct_field_default("FCustomModConfig", "MaxStacks") == .Some(.Int(500i32))
+    assert reg.struct_field_default("FCustomModConfig", "bEnabled") == .Some(.Bool(true))
+    assert reg.struct_field_default("FCustomModConfig", "UnknownField") == .None
+
+    // Value.get_struct_field_with_schema resolves cooked struct defaults
+    let s = Value.Struct { type_name: "FCustomModConfig", fields: [StructFieldEntry { name: "MaxStacks", val: .Int(999i32) }] }
+    assert s.get_struct_field_with_schema(reg, "MaxStacks") == .Int(999i32)
+    assert s.get_struct_field_with_schema(reg, "bEnabled") == .Bool(true)
+}
+
+test "SchemaRegistry resolves UserDefinedEnum names to numeric byte indices" {
+    let reg = SchemaRegistry.new()
+    reg.enums.insert(
+        "e_custommode",
+        Choices {
+            names: ["E_CustomMode::NewEnumerator0", "E_CustomMode::NewEnumerator1", "E_CustomMode::NewEnumerator2"],
+            shown: ["Idle", "Active", "Cooldown"],
+        },
+    )
+    assert reg.resolve_enum(.Name("E_CustomMode::NewEnumerator0")) == .Byte(0u8)
+    assert reg.resolve_enum(.Name("E_CustomMode::NewEnumerator2")) == .Byte(2u8)
+    assert reg.resolve_enum(.Name("UnrelatedName")) == .Name("UnrelatedName")
+
+    // Nested inside struct and array
+    let nested = Value.Struct {
+        type_name: "ModeHolder",
+        fields: [
+            StructFieldEntry {
+                name: "Modes",
+                val: .Array([.Name("E_CustomMode::NewEnumerator1"), .Name("E_CustomMode::NewEnumerator2")]),
+            },
+        ],
+    }
+    let resolved = reg.resolve_enum(nested)
+    assert resolved.get_struct_field("Modes") == .Array([.Byte(1u8), .Byte(2u8)])
+
+    // Syncing enums into MemoryHost populates host.choices
+    let host = MemoryHost.new()
+    reg.sync_to_host(mut host)
+    assert host.choices.contains("e_custommode")
+}
+
+test "data-driven plain_natives table keeps is_plain_native and call_plain_native in sync" {
+    assert is_plain_native("allowgrappling")
+    assert is_plain_native("bpgetridersocket")
+    assert is_plain_native("activate")
+    assert is_plain_native("canactivate")
+    assert is_plain_native("setcontaineractive")
+    assert !is_plain_native("totally_nonexistent_plain_native_xyz")
+
+    // Verify class-ordered dispatch on Actor vs SupplyCrate
+    let host = ArkNativeHost.new()
+    let actor = host.memory.spawn_object("TestActor", "Actor")
+    let crate_obj = host.memory.spawn_object("TestCrate", "PrimalStructureItemContainer_SupplyCrate")
+    assert call_plain_native(mut host, actor, "allowgrappling", []) == .Some(.Some(.Bool(true)))
+    assert call_plain_native(mut host, crate_obj, "allowgrappling", []) == .Some(.Some(.Bool(false)))
+
+    // Verify ReadField rule
+    let dino = host.memory.spawn_object("TestDino", "PrimalDinoCharacter")
+    let _ = host.memory.try_set_property(dino, "RiderSocketName", .Name("SaddleSocket"))
+    assert call_plain_native(mut host, dino, "bpgetridersocket", []) == .Some(.Some(.Name("SaddleSocket")))
+}

@@ -147,6 +147,12 @@ priv fn f32_max_val(a: f32, b: f32) -> f32 { if a >= b { a } else { b } }
 priv fn i32_min_val(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 priv fn i32_max_val(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
 
+/// `UKismetMathLibrary::Divide_FloatFloat`: returns `0.0f32` on exact `0.0f32` divisor and IEEE single-precision `a / b` otherwise.
+/// @derived ShooterGameServer.exe UKismetMathLibrary::execDivide_FloatFloat (0x29c7bd0)
+pub fn ark_divide_f32(a: f32, b: f32) -> f32 {
+    if b == 0.0f32 { 0.0f32 } else { a / b }
+}
+
 /// Zero-allocation fast-path execution for 1/2/3-arg pure KismetMathLibrary natives.
 pub fn call_fast_native(nat_id: u16, a0: Value, a1: Value, a2: Value) -> Value {
     match nat_id {
@@ -168,10 +174,7 @@ pub fn call_fast_native(nat_id: u16, a0: Value, a1: Value, a2: Value) -> Value {
         16u16 => .Float(a0.as_f32() + a1.as_f32())
         17u16 => .Float(a0.as_f32() - a1.as_f32())
         18u16 => .Float(a0.as_f32() * a1.as_f32())
-        19u16 => {
-            let d = a1.as_f32()
-            .Float(if d == 0.0f32 { 0.0f32 } else { a0.as_f32() / d })
-        }
+        19u16 => .Float(ark_divide_f32(a0.as_f32(), a1.as_f32()))
         20u16 => .Bool(a0.as_f32() < a1.as_f32())
         21u16 => .Bool(a0.as_f32() <= a1.as_f32())
         22u16 => .Bool(a0.as_f32() > a1.as_f32())
@@ -702,10 +705,7 @@ priv fn call_math_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Opti
         "add_floatfloat" => .Float(arg_at(args, 0).as_f32() + arg_at(args, 1).as_f32())
         "subtract_floatfloat" => .Float(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32())
         "multiply_floatfloat" => .Float(arg_at(args, 0).as_f32() * arg_at(args, 1).as_f32())
-        "divide_floatfloat" => {
-            let b = arg_at(args, 1).as_f32()
-            .Float(if b == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_f32() / b })
-        }
+        "divide_floatfloat" => .Float(ark_divide_f32(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
         "percent_floatfloat" => {
             let b = arg_at(args, 1).as_f32()
             .Float(if b == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_f32() % b })

@@ -1985,12 +1985,9 @@ fn eval_node(
         }
 
         0x02u8 => {
+            // @derived ShooterGameServer.exe UStruct::SerializeExpr (0x1f811e0):
+            // 0x02 (EX_DefaultVariable) falls into the zero-operand default case in UE 4.5.
             frames[depth].most_recent_lvalue = .None
-            if node.args_len > 0u32 {
-                if func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
-                    return host.memory.get_default_property(ctx_obj, sym.name)?
-                }
-            }
             .None
         }
 
