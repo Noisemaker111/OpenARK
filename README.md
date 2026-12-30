@@ -2,7 +2,7 @@
 
 # OpenARK client: 5528 of 14172 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`8e93169c6`](https://github.com/Noisemaker111/OpenARK/commit/8e93169c660151ca4f57368c35b21df61d464d64), 2026-12-30 00:20 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`8e93169c6`](https://github.com/Noisemaker111/OpenARK/commit/8e93169c660151ca4f57368c35b21df61d464d64), 2026-12-30 00:29 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`8e93169c6`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -37,3 +36,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UAnimNotifyState::NotifyBegin, truth-pack/score.ts: functions.UAnimNotifyState::NotifyEnd, truth-pack/score.ts: functions.UAnimNotifyState::NotifyTick, truth-pack/score.ts: functions.UAnimNotify::Notify, truth-pack/score.ts: functions.AActor::BPConsumeUsePinCode, truth-pack/score.ts: functions.AActor::BPOverrideUILocation, since a merge nobody can name
 - truth-pack/score.ts: functions.USceneComponent::GetAttachmentRootActor, truth-pack/score.ts: functions.FStreamableManager::Unload, truth-pack/score.ts: functions.FStreamableManager::ResolveRedirects, truth-pack/score.ts: functions.UUserWidget::OnKeyboardFocusReceived, truth-pack/score.ts: functions.APrimalDinoCharacter::UpdateBabyCuddling, truth-pack/score.ts: functions.UHorizontalBoxSlot::SynchronizeProperties, truth-pack/score.ts: functions.SWidget::OnCursorQuery, since a merge that is being looked for
 - truth-pack/score.ts: functions.FModuleManager::Get, truth-pack/score.ts: functions.UPrimalUI::RemoveFromViewport, truth-pack/score.ts: functions.APrimalStructureItemContainer::PlacedStructure, truth-pack/score.ts: functions.APawn::Tick, truth-pack/score.ts: functions.FConfigCacheIni::GetString, truth-pack/score.ts: functions.UPrimalUI::CloseScene, truth-pack/score.ts: functions.APrimalStructureExplosive::ApplyPlacementPreview, truth-pack/score.ts: functions.APrimalStructureSeating::GetMultiUseEntries, truth-pack/score.ts: functions.UWidget::BuildDesignTimeWidget, truth-pack/score.ts: functions.FSlotBase::AttachWidget and 6307 more, since a merge nobody can name
+- tests: the Blood tests that read the game's files, since #542
