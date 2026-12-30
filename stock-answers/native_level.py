@@ -4,7 +4,7 @@ import struct
 import ark_image as image
 from ark_image import BASE, Unanswered
 from iced_x86 import Decoder, Mnemonic, OpKind, MemorySizeExt
-from engine_calls import COUNTER_SAMPLE, class_of, construct, register
+from engine_calls import COUNTER_SAMPLE, class_of, construct, register, weak
 from stock_archive import clear_allocations
 from world import first_actor, make_level, make_timers, set_world_time
 
@@ -143,6 +143,10 @@ class Level:
             self.objects[self.pawn] = "pawn", "AShooterCharacter"
             self.status = construct(a, "UPrimalCharacterStatusComponent")
             self.objects[self.status] = "status", "UPrimalCharacterStatusComponent"
+            self.inventory = construct(a, "UPrimalInventoryComponent")
+            for field, value in (("CachedOwner", self.pawn), ("bHasCachedOwner", 1), ("World", world)):
+                a.set(self.inventory, "UPrimalInventoryComponent", field, value)
+            self.objects[self.inventory] = "inventory", "UPrimalInventoryComponent"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
@@ -156,6 +160,8 @@ class Level:
         if hasattr(self, "status") and (kind == "APrimalCharacter" or (0, "APrimalCharacter") in a.layouts.of(kind)[2]):
             if a.get(at, kind, "MyCharacterStatusComponent") == 0:
                 a.set(at, kind, "MyCharacterStatusComponent", self.status)
+        if hasattr(self, "inventory") and (kind == "UPrimalItem" or (0, "UPrimalItem") in a.layouts.of(kind)[2]):
+            a.set(at, kind, "OwnerInventory", weak(a, self.inventory))
 
 
 def actor_components(a, first, actor, kind, level):

@@ -8,6 +8,7 @@ import struct
 from pathlib import Path
 
 import cooked
+import engine_calls
 from class_query_sheet import packages
 import ark_image as image
 from lifter_cli import ROOT, inspect_functions
@@ -84,39 +85,43 @@ def state(frame, bound):
                           if not (p.startswith(".") and p[1:].partition("=")[0] in bound)))
 
 
-def controls(fn, bound, kind, field, configured=False, length=None):
+def controls(fn, bound, kind, field, layouts, program, configured=False, length=None):
     """Probe one observed branch input, never the subject of the trial."""
-    layouts = fn.made.reader.a.layouts
-    for leaf in sorted(fn.touched["this"], key=lambda x: x.at):
-        if ("this", leaf) not in fn.m.reads or len(leaf.paths) != 1:
+    seen = set()
+    for raw_path, lkind in fn.reads:
+        name = raw_path.removeprefix(".")
+        if name == field or name in seen or (name in bound) != configured or not re.fullmatch(r"\w+", name):
             continue
-        name = leaf.paths[0].removeprefix(".")
-        if name == field or (name in bound) != configured or not re.fullmatch(r"\w+", name):
+        if lkind not in ("bool", "u8", "i32", "u32", "f32"):
             continue
-        if leaf.kind not in ("bool", "u8", "i32", "u32", "f32"):
-            continue
+        seen.add(name)
         at, size, bit, width, decl = layouts.field(kind, name)
-        if at * 8 + bit != leaf.at or (width or size * 8) != leaf.width:
-            continue
-        if leaf.kind == "bool":
+        bits = width or size * 8
+        if lkind == "bool":
             yield name, (0, 1)
         elif tag := re.search(r"\benum ([\w:]+)", decl):
             values = layouts.enum(tag[1]) or layouts.enum(tag[1] + "::Type")
-            choices = sorted({n for k, n in values.items() if not k.endswith("MAX") and 0 <= n < 1 << leaf.width})
+            choices = sorted({n for k, n in values.items() if not k.endswith("MAX") and 0 <= n < 1 << bits})
             if choices:
                 yield name, choices
-        elif not configured and leaf.kind in ("i32", "u8") and length:
+        elif not configured and lkind in ("i32", "u8") and length:
             # The constructor can leave an index at INDEX_NONE (or 0xff for u8). Exercise
             # positions and the upper boundary of the actual cooked array.
-            cap = 255 if leaf.kind == "u8" else (1 << 31) - 1
+            cap = 255 if lkind == "u8" else (1 << 31) - 1
             yield name, sorted({v for v in (0, length - 1, length) if 0 <= v <= cap})
-        elif configured and leaf.kind == "f32":
+        elif lkind == "f32":
             yield name, (0, 1)
-        elif configured and leaf.kind == "i32":
-            program = fn.made.reader.p
-            rva, size, _ = program.body(fn.m.name)
-            _, numbers, _ = program.explore(rva, size)
-            yield name, sorted(n for n in numbers if -(1 << 31) <= n < 1 << 31)
+        elif lkind == "i32":
+            cache = getattr(program, "_explore_numbers", None)
+            if cache is None:
+                cache = program._explore_numbers = {}
+            if fn.name not in cache:
+                rva, size, _ = program.body(fn.name)
+                _, numbers, _ = program.explore(rva, size)
+                cache[fn.name] = sorted(n for n in numbers if -(1 << 31) <= n < 1 << 31)
+            choices = cache[fn.name]
+            if configured or len(choices) <= 8:
+                yield name, choices
 
 
 def control_token(kind, n):
@@ -128,7 +133,7 @@ def control_token(kind, n):
 
 
 def argument_variants(ask):
-    """Use the questioner's typed objects, Boolean alternatives and registered enum values."""
+    """Use the questioner's typed objects, Boolean alternatives, non-None names and registered enum values."""
     pointers = any(t.endswith("*") for t in ask.sig.params)
     if pointers:
         yield True, None
@@ -138,6 +143,11 @@ def argument_variants(ask):
                 yield False, (i, value)
                 if pointers:
                     yield True, (i, value)
+        elif t == "FName":
+            value = int.from_bytes(engine_calls.name_bytes(ask.a, "Socket"), "little")
+            yield False, (i, value)
+            if pointers:
+                yield True, (i, value)
 
 
 def fixed_arguments(frames, count):
@@ -195,9 +205,10 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in samples[1][0].split("|") if p.startswith(".")}
         # Runtime controls are already in the frame. An additional class input
         # must be explicit and held fixed for the cooked and changed executions.
+        opened = []
         for configured in (False, True):
             length = value if identity == "count" else None
-            for name, choices in controls(fn, bound, kind, field, configured, length):
+            for name, choices in controls(fn, bound, kind, field, ask.a.layouts, ask.p, configured, length):
                 if name not in seen:
                     continue
                 for n in choices:
@@ -213,10 +224,34 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
                             yield emit(samples)
                         yield emit(other, [name + "=" + word] if configured else None)
                         return True
+                    if not configured and observed:
+                        other_seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in other[1][0].split("|") if p.startswith(".")}
+                        opened.append((name, n, other_seen))
+        # A runtime guard (e.g. bIsBaby=T) can make the subject observed while a
+        # second runtime control (e.g. BabyAge=0) is still needed to change the effect.
+        if opened:
+            length = value if identity == "count" else None
+            runtime_controls = list(controls(fn, bound, kind, field, ask.a.layouts, ask.p, False, length))
+            for name1, n1, seen1 in opened[:2]:
+                for name2, choices2 in runtime_controls:
+                    if name2 == name1 or name2 not in seen1 or len(choices2) > 4:
+                        continue
+                    for n2 in choices2:
+                        if seen1[name2] == str(n2) or seen1[name2] == ("T" if n2 else "F"):
+                            continue
+                        try:
+                            other, observed = attempt(((name1, n1), (name2, n2)), backed, scalar)
+                        except FAULTS:
+                            continue
+                        if observed and other[1][1] != other[2][1]:
+                            if not emitted:
+                                yield emit(samples)
+                            yield emit(other)
+                            return True
         if member and identity == "asset":
             # A selector can choose among several struct properties using
             # independent flags. Visit each combination, shortest changes first.
-            flags = sorted(n for n, _ in controls(fn, bound, kind, field, True) if bound[n] == "bool")
+            flags = sorted(n for n, _ in controls(fn, bound, kind, field, ask.a.layouts, ask.p, True) if bound[n] == "bool")
             for count in range(2, len(flags) + 1):
                 for names in combinations(flags, count):
                     for bits in product((0, 1), repeat=count):
@@ -297,7 +332,7 @@ def questions_for(fn, bound, keys, members, prior):
     for key in keys:
         root = key.partition("::")[2]
         for field in member_paths(bound, root) if members else [root]:
-            label = f"class.effect.{fn.m.name}.{field}"
+            label = f"class.effect.{fn.name}.{field}"
             if label not in prior:
                 yield key, root, field, label
 
@@ -327,7 +362,7 @@ def record(linked=False, members=False, new=False, only=None):
     objects, lines, counts = {}, [], Counter()
     alternatives = {}
     for fn, bound, questions, variants in methods:
-        name = fn.m.name
+        name = fn.name
         ask.counts = ()
         print(name, dict(counts), flush=True)
         try:
@@ -337,14 +372,20 @@ def record(linked=False, members=False, new=False, only=None):
             counts["unavailable"] += 1
             continue
         for key, root, field, label in questions:
+            owner = key.partition("::")[0]
             lines.append(f"# {label}\tpart native field type change frames...\tdefault cooked changed")
             for path in sorted(pairs[key]):
                 try:
                     if linked:
                         check_registration(a.layouts, key, bound[field])
                     found = False
+                    owner_found = False
                     for part, cls, props in subjects(content, path):
-                        if (root, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
+                        if (root, 0) not in props:
+                            continue
+                        if fn.this_class != owner and compatible(a, cls, owner):
+                            owner_found = True
+                        if not (kind := compatible(a, cls, fn.this_class)):
                             continue
                         body, required = variants.get(kind, (fn, bound))
                         if field not in required:
@@ -362,6 +403,8 @@ def record(linked=False, members=False, new=False, only=None):
                                 lines.append(f"& {label}\t{path}\t{root}")
                                 counts["changed"] += 1
                     if not found:
+                        if fn.this_class != owner and owner_found:
+                            continue
                         raise image.Unanswered("no matching receiver")
                 except FAULTS as e:
                     lines.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
@@ -396,7 +439,7 @@ def publish(base, lines, files, sheet, new=False):
     path.write_text("\n".join(lines) + "\n", newline="\n")
 
 
-def refresh_reason(reason_substr, linked=False, members=False):
+def refresh_reason(reason_substr, linked=False, members=False, only=None):
     """Re-record only `! <path>` rows whose failure reason contains `reason_substr`."""
     sheet = "setting_members" if members else "setting_links" if linked else "setting_effects"
     base = Path(__file__).parent
@@ -425,9 +468,12 @@ def refresh_reason(reason_substr, linked=False, members=False):
             category, path, kind, _, why, _ = line.split("\t")
             if kind and not why and category != "script":
                 receivers.setdefault(path, set()).add(kind)
+    only_set = set(only) if only else None
     by_method = {}
     for label in sorted(retry):
         method, _, field = label.removeprefix("class.effect.").partition(".")
+        if only_set and method not in only_set:
+            continue
         by_method.setdefault(method, []).append((label, field))
     inspected = inspect_functions(program, list(by_method))
     methods = []
@@ -440,20 +486,6 @@ def refresh_reason(reason_substr, linked=False, members=False):
         roots = bound_roots(bound)
         keys = sorted(k for k in touched(row, program.a.layouts, pairs) if k.partition("::")[2] in roots)
         variants = {}
-        if made.reader.receiver_dependent:
-            kinds = {kind for key in keys for path in pairs[key] for kind in receivers.get(path, ())}
-            for kind in sorted(kinds):
-                if kind == fn.m.kind or fn.m.kind not in made.reader.events.parents(kind):
-                    continue
-                derived = made.add(method, receiver=kind)
-                if not derived:
-                    continue
-                actual = dict(fields(derived, pairs))
-                if bound.items() <= actual.items():
-                    variants[kind] = derived, actual
-                    roots = bound_roots(actual)
-                    keys.extend(k for k in sorted(touched(derived, program.a.layouts, pairs))
-                                if k not in keys and k.partition("::")[2] in roots)
         key_by_root = {k.partition("::")[2]: k for k in keys}
         qs = []
         for label, field in items:
@@ -461,9 +493,9 @@ def refresh_reason(reason_substr, linked=False, members=False):
             if root in key_by_root:
                 qs.append((key_by_root[root], root, field, label))
         if qs:
-            methods.append((fn, bound, qs, variants))
+            methods.append((row, bound, qs, variants))
     content = cooked.Cooked()
-    all_paths = sorted({p for label_paths in retry.values() for p in label_paths})
+    all_paths = sorted({p for _, _, qs, _ in methods for _, _, _, label in qs for p in retry[label]})
     content.read(all_paths)
     if linked:
         from setting_links import alternate_asset, check_registration
@@ -471,7 +503,7 @@ def refresh_reason(reason_substr, linked=False, members=False):
     objects, counts, alternatives = {}, Counter(), {}
     replacements = {}
     for fn, bound, qs, variants in methods:
-        name = fn.m.name
+        name = fn.name
         ask.counts = ()
         print(name, dict(counts), flush=True)
         try:
@@ -481,14 +513,20 @@ def refresh_reason(reason_substr, linked=False, members=False):
             counts["unavailable"] += 1
             continue
         for key, root, field, label in qs:
+            owner = key.partition("::")[0]
             for path, line_idx in sorted(retry[label].items()):
                 new_rows = []
                 try:
                     if linked:
                         check_registration(a.layouts, key, bound[field])
                     found = False
+                    owner_found = False
                     for part, cls, props in subjects(content, path):
-                        if (root, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
+                        if (root, 0) not in props:
+                            continue
+                        if fn.this_class != owner and compatible(a, cls, owner):
+                            owner_found = True
+                        if not (kind := compatible(a, cls, fn.this_class)):
                             continue
                         body, required = variants.get(kind, (fn, bound))
                         if field not in required:
@@ -506,13 +544,16 @@ def refresh_reason(reason_substr, linked=False, members=False):
                                 new_rows.append(f"& {label}\t{path}\t{root}")
                                 counts["changed"] += 1
                     if not found:
-                        raise image.Unanswered("no matching receiver")
+                        if fn.this_class != owner and owner_found:
+                            counts["skipped_subclass"] += 1
+                        else:
+                            raise image.Unanswered("no matching receiver")
                 except FAULTS as e:
                     new_rows.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
                     counts["open"] += 1
                 replacements[line_idx] = new_rows
     print(dict(counts), flush=True)
-    if not counts["asked"]:
+    if not counts["asked"] and not counts["skipped_subclass"]:
         print("No refreshed trials produced. Keeping existing sheet.")
         for reason, count in Counter(row.partition("\t")[2] for rows in replacements.values() for row in rows if row.startswith("! ")).most_common(12):
             print(count, reason)
@@ -543,7 +584,7 @@ if __name__ == "__main__":
     parser.add_argument("--refresh-reason", help="re-record only `!` rows whose reason contains this substring")
     args = parser.parse_args()
     if args.refresh_reason:
-        refresh_reason(args.refresh_reason, args.links, args.members)
+        refresh_reason(args.refresh_reason, args.links, args.members, only=args.method)
     else:
         only = args.method if args.method else (prod_methods() if args.from_prod else None)
         record(args.links, args.members, args.new, only=only)
