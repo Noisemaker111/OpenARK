@@ -428,6 +428,36 @@ pub fn light_component_direction(qx: f32, qy: f32, qz: f32, qw: f32) -> math.Vec
     math.Vec3.new(d.x, d.y, d.z)
 }
 
+/// Queries the scale vector of a diagonal 4x4 matrix via lifted `ShooterGame.exe`
+/// `FMatrix::GetScaleVector` and `FMatrix::ExtractScaling`.
+/// @derived ShooterGame.exe FMatrix::GetScaleVector
+@budget(max_heap_allocs: 0)
+pub fn matrix_scale_and_extract(sx: f32, sy: f32, sz: f32) -> (math.Vec3, math.Vec3) {
+    let m = blood_ark_functions.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
+    let sv = m.get_scale_vector(1.0e-8f32)
+    let ex = m.extract_scaling(1.0e-8f32)
+    (math.Vec3.new(sv.x, sv.y, sv.z), math.Vec3.new(ex.x, ex.y, ex.z))
+}
+
+/// Builds an orthonormal rotation matrix basis from an X axis via lifted `ShooterGame.exe`
+/// `FRotationMatrix::MakeFromX`.
+/// @derived ShooterGame.exe FRotationMatrix::MakeFromX
+@budget(max_heap_allocs: 0)
+pub fn rotation_matrix_x_axis(x: f32, y: f32, z: f32) -> math.Vec3 {
+    let v = blood_ark_functions.FVector { x, y, z }
+    let m = blood_ark_functions.FRotationMatrix.make_from_x(v)
+    math.Vec3.new(m.m_0, m.m_1, m.m_2)
+}
+
+/// Resets a 2D bounding box via lifted `ShooterGame.exe` `FBox2D::Init`.
+/// @derived ShooterGame.exe FBox2D::Init
+@budget(max_heap_allocs: 0)
+pub fn box2d_reset(min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> (f32, f32, f32, f32) {
+    let b = blood_ark_functions.FBox2D { min_x, min_y, max_x, max_y }
+    b.init()
+    (b.min_x, b.min_y, b.max_x, b.max_y)
+}
+
 /// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
 @derive(Copy, Eq, Show)
 pub struct FrustumPlane {

@@ -332,4 +332,10 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     assert world_stasis_cell_index(0.0f32, 0.0f32, 0.0f32) == 930i32
     assert world_is_allowed_in_level_bounds(0.0f32, 0.0f32, true, -100.0f32, -100.0f32, 100.0f32, 100.0f32)
     assert !world_is_allowed_in_level_bounds(150.0f32, 0.0f32, true, -100.0f32, -100.0f32, 100.0f32, 100.0f32)
+    let (af, ar, au) = actor_basis_vectors(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    assert std.f32.abs(af.x - 1.0f32) < 1.0e-4f32 && std.f32.abs(ar.y - 1.0f32) < 1.0e-4f32 && std.f32.abs(au.z - 1.0f32) < 1.0e-4f32
+    let (bt, bx, by, bz) = collision_shape_box(1.0f32, 2.0f32, 3.0f32)
+    assert bt == 1u32 && std.f32.abs(bx - 1.0f32) < 1.0e-4f32 && std.f32.abs(by - 2.0f32) < 1.0e-4f32 && std.f32.abs(bz - 3.0f32) < 1.0e-4f32
+    let (ct, cr, ch) = collision_shape_capsule(42.0f32, 38.0f32, 92.0f32)
+    assert ct == 3u32 && std.f32.abs(cr - 38.0f32) < 1.0e-4f32 && std.f32.abs(ch - 92.0f32) < 1.0e-4f32
 }

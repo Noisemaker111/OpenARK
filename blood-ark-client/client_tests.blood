@@ -271,4 +271,10 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f32.abs(smin.x + 4.0f32) < 1.0e-4f32 && std.f32.abs(smax.y - 5.0f32) < 1.0e-4f32)
     let ld = light_component_direction(0.0f32, 0.0f32, 0.0f32, 1.0f32)
     assert(std.f32.abs(ld.x - 1.0f32) < 1.0e-4f32 && std.f32.abs(ld.y) < 1.0e-4f32)
+    let (sv, ex) = matrix_scale_and_extract(2.0f32, 3.0f32, 4.0f32)
+    assert(std.f32.abs(sv.x - 2.0f32) < 1.0e-4f32 && std.f32.abs(ex.z - 4.0f32) < 1.0e-4f32)
+    let rx = rotation_matrix_x_axis(3.0f32, 4.0f32, 0.0f32)
+    assert(std.f32.abs(rx.x - 0.6f32) < 1.0e-4f32 && std.f32.abs(rx.y - 0.8f32) < 1.0e-4f32)
+    let (bx0, by0, bx1, by1) = box2d_reset(1.0f32, 2.0f32, 3.0f32, 4.0f32)
+    assert(std.f32.abs(bx0) < 1.0e-5f32 && std.f32.abs(by0) < 1.0e-5f32 && std.f32.abs(bx1) < 1.0e-5f32 && std.f32.abs(by1) < 1.0e-5f32)
 }

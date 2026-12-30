@@ -976,3 +976,39 @@ pub fn world_is_allowed_in_level_bounds(
     let pt = blood_ark_functions.FVector { x: ue_x, y: ue_y, z: 0.0f32 }
     ws.is_allowed_in_level_bounds(pt)
 }
+
+/// Computes an actor's forward, right, and up world axes from a root quaternion via lifted
+/// `ShooterGame.exe` `AActor::GetActorForwardVector` / `GetActorRightVector` / `GetActorUpVector`.
+/// @derived ShooterGame.exe AActor::GetActorForwardVector
+@budget(max_heap_allocs: 0)
+pub fn actor_basis_vectors(qx: f32, qy: f32, qz: f32, qw: f32) -> (math.Vec3, math.Vec3, math.Vec3) {
+    let a = blood_ark_functions.AActor { root_component: 1u64 }
+    let rc = blood_ark_functions.USceneComponent {
+        component_to_world_rotation_x: qx,
+        component_to_world_rotation_y: qy,
+        component_to_world_rotation_z: qz,
+        component_to_world_rotation_w: qw,
+    }
+    let f = a.get_actor_forward_vector(rc)
+    let r = a.get_actor_right_vector(rc)
+    let u = a.get_actor_up_vector(rc)
+    (math.Vec3.new(f.x, f.y, f.z), math.Vec3.new(r.x, r.y, r.z), math.Vec3.new(u.x, u.y, u.z))
+}
+
+/// Builds a box collision shape via lifted `ShooterGame.exe` `FCollisionShape::MakeBox`.
+/// @derived ShooterGame.exe FCollisionShape::MakeBox
+@budget(max_heap_allocs: 0)
+pub fn collision_shape_box(hx: f32, hy: f32, hz: f32) -> (u32, f32, f32, f32) {
+    let e = blood_ark_functions.FVector { x: hx, y: hy, z: hz }
+    let s = blood_ark_functions.FCollisionShape.make_box(e)
+    (s.shape_type, s.box_half_extent_x, s.box_half_extent_y, s.box_half_extent_z)
+}
+
+/// Builds a capsule collision shape via lifted `ShooterGame.exe` `FCollisionShape::MakeCapsule#2`.
+/// @derived ShooterGame.exe FCollisionShape::MakeCapsule
+@budget(max_heap_allocs: 0)
+pub fn collision_shape_capsule(rx: f32, ry: f32, hz: f32) -> (u32, f32, f32) {
+    let e = blood_ark_functions.FVector { x: rx, y: ry, z: hz }
+    let s = blood_ark_functions.FCollisionShape.make_capsule_2(e)
+    (s.shape_type, s.box_half_extent_x, s.box_half_extent_y)
+}
