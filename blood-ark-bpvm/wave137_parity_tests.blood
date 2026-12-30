@@ -78,3 +78,42 @@ test "wave137 spawn_new_ai_controller_raises_on_possess" {
         assert host.held(ai, "Pawn").as_object() == .Some(dino)
     }
 }
+
+test "wave137 mpc_get_vector_parameter_returns_black_in_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let mpc = host.memory.spawn_object("MPC_EndBoss", "MaterialParameterCollection")
+    host.keep(mpc, "VectorParameters", .Array([
+        .Struct {
+            type_name: "CollectionVectorParameter",
+            fields: [
+                StructFieldEntry { name: "ParameterName", val: .Name("EndBossColor") },
+                StructFieldEntry { name: "DefaultValue", val: make_linear_color(0.1168f32, 0.522682f32, 0.971954f32, 1.0f32) },
+            ],
+        },
+    ]))
+    let args: Vec<Value> = [.Object(.None), .Object(.Some(mpc)), .Name("EndBossColor")]
+    let res = host.call_native(.None, .Some("KismetMaterialLibrary"), "GetVectorParameterValue", mut args) catch { _ => .None }
+    let v = res ?? .None
+    assert v.get_struct_field("R") == .Float(0.0f32)
+    assert v.get_struct_field("A") == .Float(1.0f32)
+}
+
+test "wave137 movement_mode_respects_explicit_memory_value" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let cm = host.memory.spawn_object("CharacterMovement", "CharacterMovementComponent")
+    host.owners.insert(cm.id, dino)
+    host.keep(cm, "MovementMode", .Byte(0u8))
+    let got = host.get_property(cm, "MovementMode") catch { _ => .None }
+    assert got == .Byte(0u8)
+}
+
+test "wave137 sparse_linear_color_zero_fields_default_to_zero" {
+    let c = Value.Struct {
+        type_name: "LinearColor",
+        fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }],
+    }
+    assert c.get_struct_field("G") == .Float(0.0f32)
+    assert c.get_struct_field("B") == .Float(0.0f32)
+}

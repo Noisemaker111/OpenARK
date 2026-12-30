@@ -635,7 +635,29 @@ pub fn Value.get_struct_field(v: Value, field: str) -> Value {
             else { .None }
         }
         // One nobody set still holds what the struct's own constructor put there.
-        .Struct { type_name, fields } => match find_struct_field(fields, field) { .Some(own) => own, .None => struct_start(ascii_lower(type_name), ascii_lower(field)) ?? .None }
+        .Struct { type_name, fields } => match find_struct_field(fields, field) {
+            .Some(own) => own
+            .None => {
+                let low_t = ascii_lower(type_name)
+                let low_f = ascii_lower(field)
+                match struct_start(low_t, low_f) {
+                    .Some(def) => def
+                    .None => primitive_struct_zero_field(low_t, low_f)
+                }
+            }
+        }
+        _ => .None
+    }
+}
+
+priv fn primitive_struct_zero_field(low_t: str, low_f: str) -> Value {
+    match low_t {
+        "linearcolor" => match low_f { "r" | "g" | "b" | "a" => .Float(0.0f32), _ => .None }
+        "vector2d" => match low_f { "x" | "y" => .Float(0.0f32), _ => .None }
+        "color" => match low_f { "r" | "g" | "b" | "a" => .Byte(0u8), _ => .None }
+        "margin" => match low_f { "left" | "top" | "right" | "bottom" => .Float(0.0f32), _ => .None }
+        "guid" => match low_f { "a" | "b" | "c" | "d" => .Int(0i32), _ => .None }
+        "intpoint" => match low_f { "x" | "y" => .Int(0i32), _ => .None }
         _ => .None
     }
 }

@@ -966,12 +966,16 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
         if cur is .Object(.Some(cm)) && host.owners.lookup(cm.id) == .Some(obj) { return cur }
         return .Object(.Some(obj))
     }
-    // A creature stands for its own movement component.
+    // A creature stands for its own movement component, unless the object holds an explicit MovementMode/CustomMovementMode value.
     if eq_ignore_ascii_case(prop, "MovementMode") {
+        let cur = host.memory.get_property(obj, prop)?
+        if !(cur is .None) { return cur }
         let mid = if host.movement.contains(obj.id) { obj.id } else { match host.owners.lookup(obj.id) { .Some(o) => o.id, .None => obj.id } }
         if host.movement.get_view(mid) is .Some(m) { return .Byte(m.movement_mode) }
     }
     if eq_ignore_ascii_case(prop, "CustomMovementMode") {
+        let cur = host.memory.get_property(obj, prop)?
+        if !(cur is .None) { return cur }
         let mid = if host.movement.contains(obj.id) { obj.id } else { match host.owners.lookup(obj.id) { .Some(o) => o.id, .None => obj.id } }
         if host.movement.get_view(mid) is .Some(m) { return .Byte(m.custom_mode) }
     }
@@ -982,6 +986,23 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
 }
 
 pub fn ArkNativeHost.set_property(mut host: ArkNativeHost, obj: ObjectId, prop: str, move val: Value) fails { VmError } {
+    if eq_ignore_ascii_case(prop, "MovementMode") {
+        let b = val.as_u8()
+        let mid = if host.movement.contains(obj.id) { obj.id } else { match host.owners.lookup(obj.id) { .Some(o) => o.id, .None => obj.id } }
+        if host.movement.remove(mid) is .Some(was) {
+            let mv = was
+            mv.movement_mode = b
+            host.movement.insert(mid, mv)
+        }
+    } else if eq_ignore_ascii_case(prop, "CustomMovementMode") {
+        let b = val.as_u8()
+        let mid = if host.movement.contains(obj.id) { obj.id } else { match host.owners.lookup(obj.id) { .Some(o) => o.id, .None => obj.id } }
+        if host.movement.remove(mid) is .Some(was) {
+            let mv = was
+            mv.custom_mode = b
+            host.movement.insert(mid, mv)
+        }
+    }
     host.memory.set_property(obj, prop, move val)?
 }
 
