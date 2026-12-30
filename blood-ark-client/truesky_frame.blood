@@ -362,8 +362,10 @@ pub fn ts_camera_from_frame(uf: [f32], origin_ue: (f32, f32, f32)) -> TsCamera {
 /// @derived FTrueSkyPlugin::RenderFrame (ShooterGame.pdb), UE4PluginRenderInterface copy_2d, copy_2d_colorMult (TrueSkyPluginRender_MD.dll)
 pub fn ts_external_tables(f: TsFrame, hours: f32) -> (u64, u64, f32) {
     let (_day, brightness) = ts_day(f.weather, hours)
-    let loss_rt = ts_render_target_resource(f.faded[0u64].view, f.faded[0u64].view != 0u64)
-    let insc_rt = ts_render_target_resource(f.faded[1u64].view, f.faded[1u64].view != 0u64)
+    let (_, _, _, cs_sz, sh_sz) = ts_sky_type_metadata()
+    let ready = cs_sz > 0u32 && sh_sz > 0u32
+    let loss_rt = ts_render_target_resource(f.faded[0u64].view, ready && f.faded[0u64].view != 0u64)
+    let insc_rt = ts_render_target_resource(f.faded[1u64].view, ready && f.faded[1u64].view != 0u64)
     (loss_rt, insc_rt, brightness)
 }
 
