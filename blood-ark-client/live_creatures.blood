@@ -145,6 +145,35 @@ pub fn classify_local_human_anim_state(speed_ms: f32) -> (u8, f32) {
     (DINO_ANIM_IDLE, 1.0f32)
 }
 
+/// Smoothly blends between dino animation states (`DINO_ANIM_IDLE..DINO_ANIM_UNCONSCIOUS`) over `blend_s`.
+@derive(Copy, Eq, Show)
+pub struct DinoAnimTransition {
+    pub prev_state: u8 = 0u8
+    pub target_state: u8 = 0u8
+    pub blend_alpha: f32 = 1.0f32
+    pub blend_duration_s: f32 = 0.22f32
+}
+
+pub fn DinoAnimTransition.idle() -> DinoAnimTransition {
+    DinoAnimTransition {}
+}
+
+/// Advances the blend weight `[0.0, 1.0]` toward `next_state`.
+/// Returns `(active_state, prev_state, blend_alpha)`.
+@budget(max_heap_allocs: 0)
+pub fn DinoAnimTransition.step(mut tr: DinoAnimTransition, next_state: u8, dt: f32) -> (u8, u8, f32) {
+    if next_state != tr.target_state {
+        tr.prev_state = tr.target_state
+        tr.target_state = next_state
+        tr.blend_alpha = 0.0f32
+    }
+    if dt > 0.0f32 && tr.blend_alpha < 1.0f32 {
+        let step_d = if tr.blend_duration_s > 0.001f32 { dt / tr.blend_duration_s } else { 1.0f32 }
+        tr.blend_alpha = std.f32.clamp(tr.blend_alpha + step_d, 0.0f32, 1.0f32)
+    }
+    (tr.target_state, tr.prev_state, tr.blend_alpha)
+}
+
 /// Collection of real cooked animated creature species loaded for live multiplayer sessions.
 /// @derived APrimalDinoCharacter (ShooterGame.pdb)
 pub struct LiveDinoBank {
@@ -750,6 +779,14 @@ test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim 
     assert classify_dino_anim_state(atk).0 == DINO_ANIM_ATTACK
     let ko = base; ko.health = 15.0f32; ko.hurt_seq = 2u32
     assert classify_dino_anim_state(ko).0 == DINO_ANIM_UNCONSCIOUS
+
+    let tr = DinoAnimTransition.idle()
+    let (s0, _, a0) = tr.step(DINO_ANIM_IDLE, 0.016f32)
+    assert s0 == DINO_ANIM_IDLE && std.f32.abs(a0 - 1.0f32) < 1.0e-4f32
+    let (s1, p1, a1) = tr.step(DINO_ANIM_RUN, 0.11f32)
+    assert s1 == DINO_ANIM_RUN && p1 == DINO_ANIM_IDLE && a1 > 0.4f32 && a1 < 0.6f32
+    let (s2, _, a2) = tr.step(DINO_ANIM_RUN, 0.25f32)
+    assert s2 == DINO_ANIM_RUN && std.f32.abs(a2 - 1.0f32) < 1.0e-4f32
 }
 
 test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers cleanly" {
