@@ -65,7 +65,7 @@ if [ "${1:-}" = --cached ]; then
     done
   fi
   if [ "$shard_count" -gt 0 ]; then
-    (cd blood-ark-client && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    (cd blood-ark-client && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
   fi
   fetch_fail=0
   for pid in "${fetch_pids[@]}"; do wait "$pid" || fetch_fail=1; done

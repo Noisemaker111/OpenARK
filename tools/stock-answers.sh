@@ -90,7 +90,7 @@ for shard in json.load(open(sys.argv[1]))["shards"]:
   if [ "$shard_count" -gt 0 ] || [ ! -s "$cache_dir/replication-verdicts.tsv" ]; then
     # Replication reads cooked structures and their mod.info mappings too.
     content & fetch_pid=$!
-    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
     wait "$fetch_pid"
     run_rep=1
   else
@@ -130,7 +130,7 @@ if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then
   # Overlap cooked content fetch with compiling the comparator.
   content & fetch_pid=$!
   if [ "$#" = 0 ]; then
-    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
   else
     (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
   fi
