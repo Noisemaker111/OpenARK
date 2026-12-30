@@ -100,6 +100,7 @@ priv fn is_spent_on(s: ClassSettings) -> bool { s.on("bConsumeItemOnUse") && !s.
 fn ArkServer.spend_dragged(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) {
     let inv_guid = srv.peers[pi].inv_comp_guid
     let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(id, 1u32) else { return }
+    srv.weigh(ai)
     if left == 0u32 {
         let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false))
     } else {

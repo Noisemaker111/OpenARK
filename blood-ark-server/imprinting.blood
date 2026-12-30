@@ -203,6 +203,7 @@ pub fn ArkServer.cuddle(mut srv: ArkServer, pi: u64, me: u64, di: u64) needs { s
         let .Some(at) = held else { return }
         let id = srv.inventories[me].items[at].id
         if srv.inventories[me].remove_by_id(id, 1u32) is .Some(_) {
+            srv.weigh(me)
             let inv_guid = srv.inventories[me].inv_guid
             if inv_guid.is_valid() {
                 match srv.inventories[me].find_by_id(id) {

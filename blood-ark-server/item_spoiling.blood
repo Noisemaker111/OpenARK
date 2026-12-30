@@ -202,7 +202,7 @@ pub fn ActorInventory.refresh_spoiling(
             spoiled += 1u32
         }
         if spoiled == 0u32 && inv.items[i].last_spoil != full {
-            let left = (inv.items[i].next_spoil - now) / inv.items[i].last_spoil
+            let left = if inv.items[i].last_spoil > 0.0 { (inv.items[i].next_spoil - now) / inv.items[i].last_spoil } else { 1.0 }
             inv.items[i].last_spoil = full
             inv.items[i].next_spoil = now + full * left
             changed = true

@@ -759,3 +759,15 @@ test "carry_young marks lost pregnancy spoiled and bumps rep_revision when mothe
     assert srv.world_events.eggs[0].spoiled
     assert srv.world_events.rep_revision == rev_before + 1u64
 }
+
+test "refresh_spoiling avoids NaN when last_spoil is zero" {
+    let inv = ActorInventory.new(0u64, NetworkGuid.from_u32(601u32), 100.0f32)
+    let _ = inv.add_item(ITEM_RAW_MEAT, 2u32, -1i32)
+    inv.items[0].last_spoil = 0.0
+    inv.items[0].next_spoil = 0.0
+    let book = SpoilBook.empty()
+    let profile = SpoilProfile.none()
+    let mods = WorkshopModState.empty()
+    let _ = inv.refresh_spoiling(book, profile, true, 100.0, mods)
+    assert inv.items[0].next_spoil == inv.items[0].next_spoil
+}

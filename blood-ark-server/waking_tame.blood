@@ -69,7 +69,9 @@ pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64)
     srv.gameplay.food[di] = std.f32.min(srv.gameplay.food[di] + food.food * p.waking_food * units.to_f32(), srv.gameplay.max_food[di])
     let gain = food.affinity * units.to_f32() * srv.multipliers.taming_speed_mult * 4.0f32 * p.waking_affinity
     srv.gameplay.taming_affinity[di] = srv.gameplay.taming_affinity[di] + gain
-    srv.gameplay.tame_ineffectiveness[di] = srv.gameplay.tame_ineffectiveness[di] + p.ineffectiveness_by_affinity / gain
+    if gain > 0.0f32 {
+        srv.gameplay.tame_ineffectiveness[di] = srv.gameplay.tame_ineffectiveness[di] + p.ineffectiveness_by_affinity / gain
+    }
     srv.gameplay.taming_effectiveness[di] = p.effectiveness(srv.gameplay.tame_ineffectiveness[di])
     for q in 0..srv.peers.len() {
         let _ = srv.send_dino_rpc(q, di, "FedWakingTameDino", Vec.new<RepPropValue>())
