@@ -1,0 +1,2192 @@
+namespace native_lifter
+
+/// Base address of ShooterGame / ShooterGameServer PE image.
+pub const ARK_BASE: u64 = 0x140000000u64
+pub const ARK_TRAPS: u64 = 0x148000000u64
+
+/// Well-known pre-interned boolean node IDs.
+pub const NODE_ZERO: u32 = 0u32
+pub const NODE_ONE: u32 = 1u32
+
+// Unary op tags
+pub const UOP_NOT: u8 = 1u8
+pub const UOP_SEXT: u8 = 2u8
+pub const UOP_NAN: u8 = 3u8
+pub const UOP_FSQRT: u8 = 4u8
+pub const UOP_FNEG: u8 = 5u8
+pub const UOP_FABS: u8 = 6u8
+pub const UOP_FROUND: u8 = 7u8
+pub const UOP_FROM_INT: u8 = 8u8
+pub const UOP_TO_INT: u8 = 9u8
+pub const UOP_RESIZE: u8 = 10u8
+pub const UOP_BSR: u8 = 11u8
+pub const UOP_BSF: u8 = 12u8
+
+// Binary op tags
+pub const BOP_BOTH: u8 = 1u8
+pub const BOP_EITHER: u8 = 2u8
+pub const BOP_EQ: u8 = 3u8
+pub const BOP_ULT: u8 = 4u8
+pub const BOP_SLT: u8 = 5u8
+pub const BOP_FEQ: u8 = 6u8
+pub const BOP_FLT: u8 = 7u8
+pub const BOP_FLE: u8 = 8u8
+pub const BOP_ADD: u8 = 9u8
+pub const BOP_SUB: u8 = 10u8
+pub const BOP_MUL: u8 = 11u8
+pub const BOP_AND: u8 = 12u8
+pub const BOP_OR: u8 = 13u8
+pub const BOP_XOR: u8 = 14u8
+pub const BOP_SHL: u8 = 15u8
+pub const BOP_SHR: u8 = 16u8
+pub const BOP_SAR: u8 = 17u8
+pub const BOP_UDIV: u8 = 18u8
+pub const BOP_UREM: u8 = 19u8
+pub const BOP_SDIV: u8 = 20u8
+pub const BOP_SREM: u8 = 21u8
+pub const BOP_UMULH: u8 = 22u8
+pub const BOP_SMULH: u8 = 23u8
+pub const BOP_FADD: u8 = 24u8
+pub const BOP_FSUB: u8 = 25u8
+pub const BOP_FMUL: u8 = 26u8
+pub const BOP_FDIV: u8 = 27u8
+pub const BOP_PAIR: u8 = 28u8
+
+// Registered / opaque object tags
+pub const REG_CLASS: u8 = 1u8
+pub const REG_FUNCTION: u8 = 2u8
+pub const REG_PROPERTY: u8 = 3u8
+pub const REG_STRUCT: u8 = 4u8
+pub const REG_STRUCT_OPS: u8 = 5u8
+pub const REG_CHILD: u8 = 6u8
+pub const REG_PROPERTY_CLASS: u8 = 7u8
+pub const REG_GMALLOC: u8 = 8u8
+pub const REG_UNSEEN: u8 = 9u8
+
+// Unk sub-kinds
+pub const UNK_PLAIN: u8 = 0u8
+pub const UNK_UNWRITTEN: u8 = 1u8
+pub const UNK_XOR: u8 = 2u8
+
+@derive(Eq, Hash)
+pub enum ExprOp {
+    Const { lo: u64, hi: u64 }
+    Unk { kind: u8, place: u32, lo: u32, a: u32, b: u32 }
+    Unary { op: u8, a: u32 }
+    Binary { op: u8, a: u32, b: u32 }
+    Ite { cond: u32, t: u32, f: u32 }
+    Ext { src: u32, lo: u32 }
+    Cat { parts: Vec<u32> }
+    Ptr { base_sym: u32, off: i64 }
+    Leaf { obj: u32, leaf_id: u32, is_ptr_kind: bool }
+    Elem { arr: u32, idx: u32, leaf_id: u32, is_ptr_kind: bool }
+    Named { sym: u32, num: u32, has_num: bool }
+    Text { sym: u32 }
+    NameText { src: u32 }
+    NameLen { src: u32 }
+    Table { off: u64, stride: u32, len: u32, idx: u32 }
+    Var { loop_id: u32, slot: u32 }
+    Isa { obj: u32, class_sym: u32 }
+    Math { name_sym: u32, a: u32, b: u32, has_b: bool }
+    Registered { kind: u8, sym: u32 }
+}
+
+@derive(Eq, Hash)
+struct NodeKey {
+    w: u32
+    op: ExprOp
+}
+
+pub struct NodeRec {
+    pub w: u32
+    pub hole: bool
+    pub op: ExprOp
+}
+
+pub struct LinearForm {
+    pub terms: Map<u32, i64>
+    pub offset: i64
+}
+
+struct Bound {
+    var_id: u32
+    lo: i64
+    hi: i64
+}
+
+struct UAtom {
+    neg: bool
+    op: u8 // 0=eq, 1=lt, 2=gt
+    var_id: u32
+    k: u64
+}
+
+struct SAtom {
+    neg: bool
+    op: u8 // 0=eq, 1=lt, 2=gt
+    var_id: u32
+    k: i64
+}
+
+/// Pure-Blood hash-consed symbolic expression arena (`native_meaning.py` Node DAG).
+pub struct ExprArena {
+    pub nodes: Vec<NodeRec>
+    intern: Map<NodeKey, u32>
+    cat_cache: Map<Vec<u32>, u32>
+    pub syms: Vec<str>
+    sym_map: Map<str, u32>
+    pub sym_stack: u32
+}
+
+pub fn mask_u64(w: u32) -> u64 {
+    if w == 0u32 {
+        0u64
+    } else if w >= 64u32 {
+        0xffffffffffffffffu64
+    } else {
+        (1u64 << w.to_u64()) - 1u64
+    }
+}
+
+pub fn mask_u128(lo: u64, hi: u64, w: u32) -> (u64, u64) {
+    if w == 0u32 {
+        (0u64, 0u64)
+    } else if w <= 64u32 {
+        (lo & mask_u64(w), 0u64)
+    } else if w >= 128u32 {
+        (lo, hi)
+    } else {
+        (lo, hi & mask_u64(w - 64u32))
+    }
+}
+
+pub fn shr_u128(lo: u64, hi: u64, shift: u32) -> (u64, u64) {
+    if shift == 0u32 {
+        (lo, hi)
+    } else if shift < 64u32 {
+        let s = shift.to_u64()
+        let new_lo = (lo >> s) | (hi << (64u64 - s))
+        let new_hi = hi >> s
+        (new_lo, new_hi)
+    } else if shift < 128u32 {
+        let s = (shift - 64u32).to_u64()
+        (hi >> s, 0u64)
+    } else {
+        (0u64, 0u64)
+    }
+}
+
+pub fn shl_u128(lo: u64, hi: u64, shift: u32) -> (u64, u64) {
+    if shift == 0u32 {
+        (lo, hi)
+    } else if shift < 64u32 {
+        let s = shift.to_u64()
+        let new_hi = (hi << s) | (lo >> (64u64 - s))
+        let new_lo = lo << s
+        (new_lo, new_hi)
+    } else if shift < 128u32 {
+        let s = (shift - 64u32).to_u64()
+        (0u64, lo << s)
+    } else {
+        (0u64, 0u64)
+    }
+}
+
+pub fn sign_extend_u64(v: u64, w: u32) -> i64 {
+    if w == 0u32 {
+        return 0i64
+    }
+    if w >= 64u32 {
+        return v.to_i64()
+    }
+    let m = mask_u64(w)
+    let masked = v & m
+    let sign_bit = 1u64 << (w - 1u32).to_u64()
+    if (masked & sign_bit) != 0u64 {
+        (masked | (m ^ 0xffffffffffffffffu64)).to_i64()
+    } else {
+        masked.to_i64()
+    }
+}
+
+fn is_strict_unary(op: u8) -> bool {
+    op >= UOP_NOT && op <= UOP_BSF
+}
+
+fn is_strict_binary(op: u8) -> bool {
+    op >= BOP_BOTH && op <= BOP_FDIV
+}
+
+fn bit_length_u64(v: u64) -> u32 {
+    if v == 0u64 { 0u32 } else { (64u64 - std.u64.leading_zeros(v)).to_u32() }
+}
+
+fn is_power_of_two_u64(v: u64) -> bool {
+    v != 0u64 && (v & (v - 1u64)) == 0u64
+}
+
+pub fn ExprArena.new() -> ExprArena {
+    let arena = ExprArena {
+        nodes: Vec.with_capacity<NodeRec>(256u64)
+        intern: Map.new<NodeKey, u32>()
+        cat_cache: Map.new<Vec<u32>, u32>()
+        syms: Vec.with_capacity<str>(64u64)
+        sym_map: Map.new<str, u32>()
+        sym_stack: 0u32
+    }
+    let z = arena.const_u64(0u64, 1u32)
+    let o = arena.const_u64(1u64, 1u32)
+    let _ = (z, o)
+    arena.sym_stack = arena.intern_sym("stack")
+    arena
+}
+
+pub fn ExprArena.intern_sym(mut ea: ExprArena, s: str) -> u32 {
+    match ea.sym_map.lookup(s) {
+        .Some(id) => id
+        .None => {
+            let id = ea.syms.len().to_u32()
+            ea.syms.push(s.clone())
+            ea.sym_map.insert(s.clone(), id)
+            id
+        }
+    }
+}
+
+pub fn ExprArena.sym_str(ea: ExprArena, id: u32) -> str {
+    ea.syms[id.to_u64()].clone()
+}
+
+pub fn ExprArena.width(ea: ExprArena, id: u32) -> u32 {
+    ea.nodes[id.to_u64()].w
+}
+
+pub fn ExprArena.has_hole(ea: ExprArena, id: u32) -> bool {
+    ea.nodes[id.to_u64()].hole
+}
+
+pub fn ExprArena.is_unk(ea: ExprArena, id: u32) -> bool {
+    match ea.nodes[id.to_u64()].op {
+        .Unk { .. } => true
+        _ => false
+    }
+}
+
+pub fn ExprArena.is_const_any(ea: ExprArena, id: u32) -> bool {
+    match ea.nodes[id.to_u64()].op {
+        .Const { .. } => true
+        _ => false
+    }
+}
+
+pub fn ExprArena.is_const_val(ea: ExprArena, id: u32, v: u64) -> bool {
+    let rec = ea.nodes[id.to_u64()].clone()
+    match rec.op {
+        .Const { lo, hi } => {
+            let (mlo, mhi) = mask_u128(v, 0u64, rec.w)
+            lo == mlo && hi == mhi
+        }
+        _ => false
+    }
+}
+
+pub fn ExprArena.is_const_neg_one(ea: ExprArena, id: u32) -> bool {
+    let rec = ea.nodes[id.to_u64()].clone()
+    match rec.op {
+        .Const { lo, hi } => {
+            let (mlo, mhi) = mask_u128(0xffffffffffffffffu64, 0xffffffffffffffffu64, rec.w)
+            lo == mlo && hi == mhi
+        }
+        _ => false
+    }
+}
+
+pub fn ExprArena.const_val(ea: ExprArena, id: u32) -> u64 {
+    match ea.nodes[id.to_u64()].op {
+        .Const { lo, .. } => lo
+        _ => 0u64
+    }
+}
+
+pub fn ExprArena.const_u128_val(ea: ExprArena, id: u32) -> (u64, u64) {
+    match ea.nodes[id.to_u64()].op {
+        .Const { lo, hi } => (lo, hi)
+        _ => (0u64, 0u64)
+    }
+}
+
+fn ExprArena.compute_hole(ea: ExprArena, op: ExprOp) -> bool {
+    match op {
+        .Unk { .. } => true
+        .Unary { a, .. } => ea.has_hole(a)
+        .Binary { a, b, .. } => ea.has_hole(a) || ea.has_hole(b)
+        .Ite { cond, t, f } => ea.has_hole(cond) || ea.has_hole(t) || ea.has_hole(f)
+        .Ext { src, .. } => ea.has_hole(src)
+        .Cat { parts } => {
+            let i = 0u64
+            while i < parts.len() {
+                if ea.has_hole(parts[i]) { return true }
+                i += 1u64
+            }
+            false
+        }
+        .Elem { arr, idx, .. } => ea.has_hole(arr) || ea.has_hole(idx)
+        .NameText { src } => ea.has_hole(src)
+        .NameLen { src } => ea.has_hole(src)
+        .Table { idx, .. } => ea.has_hole(idx)
+        .Isa { obj, .. } => ea.has_hole(obj)
+        .Math { a, b, has_b, .. } => ea.has_hole(a) || (has_b && ea.has_hole(b))
+        _ => false
+    }
+}
+
+pub fn ExprArena.raw_node(mut ea: ExprArena, w: u32, op: ExprOp) -> u32 {
+    // Strict propagation: anything computed from Unk is plain Unk.
+    let final_op = match op.clone() {
+        .Unary { op: uo, a } => {
+            if is_strict_unary(uo) && ea.is_unk(a) {
+                ExprOp.Unk { kind: UNK_PLAIN, place: 0u32, lo: 0u32, a: 0u32, b: 0u32 }
+            } else {
+                op
+            }
+        }
+        .Binary { op: bo, a, b } => {
+            if is_strict_binary(bo) && (ea.is_unk(a) || ea.is_unk(b)) {
+                ExprOp.Unk { kind: UNK_PLAIN, place: 0u32, lo: 0u32, a: 0u32, b: 0u32 }
+            } else {
+                op
+            }
+        }
+        _ => op
+    }
+    let key = NodeKey { w: w, op: final_op.clone() }
+    match ea.intern.lookup(key.clone()) {
+        .Some(id) => id
+        .None => {
+            let hole = ea.compute_hole(final_op.clone())
+            let id = ea.nodes.len().to_u32()
+            ea.nodes.push(NodeRec { w: w, hole: hole, op: final_op })
+            ea.intern.insert(key, id)
+            id
+        }
+    }
+}
+
+pub fn ExprArena.const_u64(mut ea: ExprArena, v: u64, w: u32) -> u32 {
+    let (mlo, mhi) = mask_u128(v, 0u64, w)
+    ea.raw_node(w, ExprOp.Const { lo: mlo, hi: mhi })
+}
+
+pub fn ExprArena.const_i64(mut ea: ExprArena, v: i64, w: u32) -> u32 {
+    let lo = v.to_u64()
+    let hi = if v < 0i64 { 0xffffffffffffffffu64 } else { 0u64 }
+    let (mlo, mhi) = mask_u128(lo, hi, w)
+    ea.raw_node(w, ExprOp.Const { lo: mlo, hi: mhi })
+}
+
+pub fn ExprArena.const_u128(mut ea: ExprArena, lo: u64, hi: u64, w: u32) -> u32 {
+    let (mlo, mhi) = mask_u128(lo, hi, w)
+    ea.raw_node(w, ExprOp.Const { lo: mlo, hi: mhi })
+}
+
+pub fn ExprArena.unk(mut ea: ExprArena, w: u32) -> u32 {
+    ea.raw_node(w, ExprOp.Unk { kind: UNK_PLAIN, place: 0u32, lo: 0u32, a: 0u32, b: 0u32 })
+}
+
+pub fn ExprArena.unwritten(mut ea: ExprArena, w: u32, place: u32, lo: u32) -> u32 {
+    ea.raw_node(w, ExprOp.Unk { kind: UNK_UNWRITTEN, place: place, lo: lo, a: 0u32, b: 0u32 })
+}
+
+pub fn ExprArena.ptr(mut ea: ExprArena, base: str, off: i64) -> u32 {
+    let sym = ea.intern_sym(base)
+    ea.raw_node(64u32, ExprOp.Ptr { base_sym: sym, off: off })
+}
+
+pub fn ExprArena.ptr_sym(mut ea: ExprArena, sym: u32, off: i64) -> u32 {
+    ea.raw_node(64u32, ExprOp.Ptr { base_sym: sym, off: off })
+}
+
+pub fn ExprArena.named(mut ea: ExprArena, w: u32, name: str) -> u32 {
+    let sym = ea.intern_sym(name)
+    ea.raw_node(w, ExprOp.Named { sym: sym, num: 0u32, has_num: false })
+}
+
+pub fn ExprArena.named_num(mut ea: ExprArena, w: u32, name: str, num: u32) -> u32 {
+    let sym = ea.intern_sym(name)
+    ea.raw_node(w, ExprOp.Named { sym: sym, num: num, has_num: true })
+}
+
+pub fn ExprArena.registered(mut ea: ExprArena, kind: u8, name: str) -> u32 {
+    let sym = ea.intern_sym(name)
+    ea.raw_node(64u32, ExprOp.Registered { kind: kind, sym: sym })
+}
+
+pub fn ExprArena.leaf(mut ea: ExprArena, w: u32, obj: u32, leaf_id: u32, is_ptr_kind: bool) -> u32 {
+    ea.raw_node(w, ExprOp.Leaf { obj: obj, leaf_id: leaf_id, is_ptr_kind: is_ptr_kind })
+}
+
+// ---- cat / ext / zext / sext --------------------------------------------
+
+pub fn ExprArena.cat(mut ea: ExprArena, parts: Vec<u32>) -> u32 {
+    match ea.cat_cache.lookup(parts.clone()) {
+        .Some(id) => id
+        .None => {
+            let res = ea.joined(parts.clone())
+            ea.cat_cache.insert(parts.clone(), res)
+            res
+        }
+    }
+}
+
+pub fn ExprArena.cat2(mut ea: ExprArena, a: u32, b: u32) -> u32 {
+    let v = Vec.with_capacity<u32>(2u64)
+    v.push(a)
+    v.push(b)
+    ea.cat(v)
+}
+
+fn ExprArena.joined(mut ea: ExprArena, parts: Vec<u32>) -> u32 {
+    let flat = Vec.new<u32>()
+    let pi = 0u64
+    while pi < parts.len() {
+        let p = parts[pi]
+        match ea.nodes[p.to_u64()].op.clone() {
+            .Cat { parts: inner } => {
+                let ji = 0u64
+                while ji < inner.len() {
+                    flat.push(inner[ji])
+                    ji += 1u64
+                }
+            }
+            _ => flat.push(p)
+        }
+        pi += 1u64
+    }
+
+    let out = Vec.new<u32>()
+    let fi = 0u64
+    while fi < flat.len() {
+        let q = flat[fi]
+        fi += 1u64
+        let qw = ea.width(q)
+        if qw == 0u32 { continue }
+        if out.is_empty() {
+            out.push(q)
+            continue
+        }
+        let last_idx = out.len() - 1u64
+        let last = out[last_idx]
+        let lw = ea.width(last)
+        let lop = ea.nodes[last.to_u64()].op.clone()
+        let qop = ea.nodes[q.to_u64()].op.clone()
+
+        let merged = false
+
+        // 1. Const + Const
+        if lop is .Const { lo: llo, hi: lhi } {
+            if qop is .Const { lo: qlo, hi: qhi } {
+                let (slo, shi) = shl_u128(qlo, qhi, lw)
+                out[last_idx] = ea.const_u128(llo | slo, lhi | shi, lw + qw)
+                // Check if previous is ext(named, 0, 32) and merged const is 32 bits
+                if out.len() >= 2u64 {
+                    let prev = out[out.len() - 2u64]
+                    let cur = out[out.len() - 1u64]
+                    if ea.width(prev) == 32u32 && ea.width(cur) == 32u32 {
+                        if ea.nodes[prev.to_u64()].op.clone() is .Ext { src: esrc, lo: 0u32 } {
+                            if ea.nodes[esrc.to_u64()].op.clone() is .Named { sym, .. } {
+                                let num = ea.const_val(cur).to_u32()
+                                let _ = out.pop() catch { _ => 0u32 }
+                                out[out.len() - 1u64] = ea.raw_node(64u32, ExprOp.Named { sym: sym, num: num, has_num: true })
+                            }
+                        }
+                    }
+                }
+                merged = true
+            }
+        }
+
+        // 2. Unk + Unk (non-xor)
+        if !merged {
+            if lop is .Unk { kind: lk, place: lp, lo: llo, .. } {
+                if qop is .Unk { kind: qk, place: qp, lo: qlo, .. } {
+                    if lk != UNK_XOR && qk != UNK_XOR {
+                        if lk == UNK_PLAIN && qk == UNK_PLAIN {
+                            out[last_idx] = ea.unk(lw + qw)
+                            merged = true
+                        } else if lk == UNK_UNWRITTEN && qk == UNK_UNWRITTEN && lp == qp && llo + lw == qlo {
+                            out[last_idx] = ea.unwritten(lw + qw, lp, llo)
+                            merged = true
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Ext + Ext contiguous on same source
+        if !merged {
+            if lop is .Ext { src: lsrc, lo: llo } {
+                if qop is .Ext { src: qsrc, lo: qlo } {
+                    if lsrc == qsrc && llo + lw == qlo {
+                        out[last_idx] = ea.ext(qsrc, llo, lw + qw)
+                        merged = true
+                    }
+                }
+            }
+        }
+
+        // 4. Sext(1-bit) + Sext(same 1-bit)
+        if !merged {
+            if lop is .Unary { op: lop_u, a: la } {
+                if qop is .Unary { op: qop_u, a: qa } {
+                    if lop_u == UOP_SEXT && qop_u == UOP_SEXT && la == qa && ea.width(la) == 1u32 {
+                        out[last_idx] = ea.sext(qa, lw + qw)
+                        merged = true
+                    }
+                }
+            }
+        }
+
+        // 5. last + Sext(ext(last, lw-1, 1))
+        if !merged {
+            if qop is .Unary { op: qop_u, a: qa } {
+                if qop_u == UOP_SEXT {
+                    let sign_bit = ea.ext(last, lw - 1u32, 1u32)
+                    if qa == sign_bit {
+                        out[last_idx] = ea.sext(last, lw + qw)
+                        merged = true
+                    }
+                }
+            }
+        }
+
+        // 6. ext(named, 0, 32) + const(32)
+        if !merged && lw == 32u32 && qw == 32u32 {
+            if lop is .Ext { src: esrc, lo: 0u32 } {
+                if qop is .Const { lo: qlo, .. } {
+                    if ea.nodes[esrc.to_u64()].op.clone() is .Named { sym, .. } {
+                        out[last_idx] = ea.raw_node(64u32, ExprOp.Named { sym: sym, num: qlo.to_u32(), has_num: true })
+                        merged = true
+                    }
+                }
+            }
+        }
+
+        // 7. Ite(c, a1, b1) + Ite(c, a2, b2)
+        if !merged {
+            if lop is .Ite { cond: lc, t: lt, f: lf } {
+                if qop is .Ite { cond: qc, t: qt, f: qf } {
+                    if lc == qc {
+                        let one = ea.cat2(lt, qt)
+                        let two = ea.cat2(lf, qf)
+                        let one_is_cat = match ea.nodes[one.to_u64()].op { .Cat { .. } => true, _ => false }
+                        let two_is_cat = match ea.nodes[two.to_u64()].op { .Cat { .. } => true, _ => false }
+                        if !one_is_cat && !two_is_cat {
+                            out[last_idx] = ea.ite(qc, one, two)
+                            merged = true
+                        }
+                    }
+                }
+            }
+        }
+
+        if !merged {
+            out.push(q)
+            // Reassemble ext(x, 0, low) + ext(x, low, qw) when low spans multiple parts
+            if qop is .Ext { src: qsrc, lo: qlo } {
+                if qlo > 0u32 && out.len() > 1u64 {
+                    let low = 0u32
+                    let k = out.len() - 1u64
+                    while k > 0u64 && low < qlo {
+                        k -= 1u64
+                        low += ea.width(out[k])
+                    }
+                    if low == qlo {
+                        let before = if k == out.len() - 2u64 {
+                            out[k]
+                        } else {
+                            let sub_parts = Vec.new<u32>()
+                            let si = k
+                            while si < out.len() - 1u64 {
+                                sub_parts.push(out[si])
+                                si += 1u64
+                            }
+                            ea.raw_node(low, ExprOp.Cat { parts: sub_parts })
+                        }
+                        if ea.ext(qsrc, 0u32, low) == before {
+                            let combined = ea.ext(qsrc, 0u32, low + qw)
+                            while out.len() > k {
+                                let _ = out.pop() catch { _ => 0u32 }
+                            }
+                            out.push(combined)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if out.len() == 1u64 {
+        out[0u64]
+    } else {
+        let total_w = 0u32
+        let i = 0u64
+        while i < out.len() {
+            total_w += ea.width(out[i])
+            i += 1u64
+        }
+        ea.raw_node(total_w, ExprOp.Cat { parts: out })
+    }
+}
+
+pub fn ExprArena.ext(mut ea: ExprArena, n: u32, lo: u32, w: u32) -> u32 {
+    let nw = ea.width(n)
+    if lo == 0u32 && w == nw {
+        return n
+    }
+    let op = ea.nodes[n.to_u64()].op.clone()
+    match op {
+        .Const { lo: clo, hi: chi } => {
+            let (slo, shi) = shr_u128(clo, chi, lo)
+            ea.const_u128(slo, shi, w)
+        }
+        .Unk { kind, place, lo: ulo, a, b } => {
+            if kind == UNK_XOR {
+                let exa = ea.ext(a, lo, w)
+                let exb = ea.ext(b, lo, w)
+                ea.bitwise(BOP_XOR, exa, exb)
+            } else if kind == UNK_UNWRITTEN {
+                ea.unwritten(w, place, ulo + lo)
+            } else {
+                ea.unk(w)
+            }
+        }
+        .Cat { parts } => {
+            let out = Vec.new<u32>()
+            let at = 0u32
+            let hi = lo + w
+            let i = 0u64
+            while i < parts.len() {
+                let p = parts[i]
+                let pw = ea.width(p)
+                let end = at + pw
+                let a = if lo > at { lo } else { at }
+                let b = if hi < end { hi } else { end }
+                if a < b {
+                    out.push(ea.ext(p, a - at, b - a))
+                }
+                at = end
+                if at >= hi { break }
+                i += 1u64
+            }
+            ea.cat(out)
+        }
+        .Ext { src, lo: inner_lo } => {
+            ea.ext(src, inner_lo + lo, w)
+        }
+        .Unary { op: uop, a: inner } => {
+            if uop == UOP_SEXT {
+                let iw = ea.width(inner)
+                if lo + w <= iw {
+                    ea.ext(inner, lo, w)
+                } else if lo < iw {
+                    let part = ea.ext(inner, lo, iw - lo)
+                    ea.sext(part, w)
+                } else {
+                    let sign = ea.ext(inner, iw - 1u32, 1u32)
+                    ea.sext(sign, w)
+                }
+            } else {
+                ea.raw_node(w, ExprOp.Ext { src: n, lo: lo })
+            }
+        }
+        .Ite { cond, t, f } => {
+            let et = ea.ext(t, lo, w)
+            let ef = ea.ext(f, lo, w)
+            ea.ite(cond, et, ef)
+        }
+        .Binary { op: bop, a, b } => {
+            if lo == 0u32 && (bop == BOP_ADD || bop == BOP_SUB || bop == BOP_MUL) {
+                if w < 32u32 {
+                    let exa = ea.ext(a, 0u32, w)
+                    let exb = ea.ext(b, 0u32, w)
+                    if ea.is_const_any(exa) && ea.is_const_any(exb) {
+                        let av = ea.const_val(exa)
+                        let bv = ea.const_val(exb)
+                        let rv = if bop == BOP_ADD {
+                            av.wrapping_add(bv)
+                        } else if bop == BOP_SUB {
+                            av.wrapping_sub(bv)
+                        } else {
+                            av.wrapping_mul(bv)
+                        }
+                        return ea.const_u64(rv, w)
+                    }
+                } else {
+                    let exa = ea.ext(a, 0u32, w)
+                    let exb = ea.ext(b, 0u32, w)
+                    if bop == BOP_ADD { return ea.add(exa, exb) }
+                    if bop == BOP_SUB { return ea.sub(exa, exb) }
+                    return ea.mul(exa, exb)
+                }
+            }
+            ea.raw_node(w, ExprOp.Ext { src: n, lo: lo })
+        }
+        _ => ea.raw_node(w, ExprOp.Ext { src: n, lo: lo })
+    }
+}
+
+pub fn ExprArena.zext(mut ea: ExprArena, n: u32, w: u32) -> u32 {
+    let nw = ea.width(n)
+    if w > nw {
+        let z = ea.const_u64(0u64, w - nw)
+        ea.cat2(n, z)
+    } else {
+        n
+    }
+}
+
+pub fn ExprArena.sext(mut ea: ExprArena, n: u32, w: u32) -> u32 {
+    let nw = ea.width(n)
+    if w == nw { return n }
+    match ea.nodes[n.to_u64()].op.clone() {
+        .Const { lo, .. } => {
+            let sv = sign_extend_u64(lo, nw)
+            ea.const_i64(sv, w)
+        }
+        .Unary { op: uop, a } => {
+            if uop == UOP_SEXT {
+                ea.sext(a, w)
+            } else {
+                ea.raw_node(w, ExprOp.Unary { op: UOP_SEXT, a: n })
+            }
+        }
+        .Ite { cond, t, f } => {
+            if ea.is_const_any(t) && ea.is_const_any(f) {
+                let st = ea.sext(t, w)
+                let sf = ea.sext(f, w)
+                ea.ite(cond, st, sf)
+            } else {
+                ea.raw_node(w, ExprOp.Unary { op: UOP_SEXT, a: n })
+            }
+        }
+        .Cat { parts } => {
+            let last = parts[parts.len() - 1u64]
+            if ea.is_const_any(last) {
+                let lw = ea.width(last)
+                let (llo, lhi) = ea.const_u128_val(last)
+                let sign_zero = if lw <= 64u32 {
+                    ((llo >> (lw - 1u32).to_u64()) & 1u64) == 0u64
+                } else {
+                    ((lhi >> (lw - 65u32).to_u64()) & 1u64) == 0u64
+                }
+                if sign_zero {
+                    return ea.zext(n, w)
+                }
+            }
+            ea.raw_node(w, ExprOp.Unary { op: UOP_SEXT, a: n })
+        }
+        _ => ea.raw_node(w, ExprOp.Unary { op: UOP_SEXT, a: n })
+    }
+}
+
+// ---- edges / seams ------------------------------------------------------
+
+pub fn ExprArena.edges(ea: ExprArena, n: u32) -> Vec<u32> {
+    let nw = ea.width(n)
+    let out = Vec.new<u32>()
+    out.push(0u32)
+    out.push(nw)
+    match ea.nodes[n.to_u64()].op.clone() {
+        .Cat { parts } => {
+            let at = 0u32
+            let i = 0u64
+            while i < parts.len() {
+                at += ea.width(parts[i])
+                out.push(at)
+                i += 1u64
+            }
+        }
+        .Const { lo, hi } => {
+            let (mlo, mhi) = mask_u128(0xffffffffffffffffu64, 0xffffffffffffffffu64, nw)
+            let all_zero = lo == 0u64 && hi == 0u64
+            let all_ones = lo == mlo && hi == mhi
+            if !all_zero && !all_ones {
+                let (slo, shi) = shr_u128(lo, hi, 1u32)
+                let dlo = lo ^ slo
+                let dhi = hi ^ shi
+                let i = 1u32
+                while i < nw {
+                    let bit = if i <= 64u32 {
+                        (dlo >> (i - 1u32).to_u64()) & 1u64
+                    } else {
+                        (dhi >> (i - 65u32).to_u64()) & 1u64
+                    }
+                    if bit != 0u64 {
+                        out.push(i)
+                    }
+                    i += 1u32
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+pub fn ExprArena.seams(ea: ExprArena, n: u32) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    out.push(0u32)
+    out.push(ea.width(n))
+    if ea.nodes[n.to_u64()].op.clone() is .Cat { parts } {
+        let at = 0u32
+        let i = 0u64
+        while i < parts.len() {
+            at += ea.width(parts[i])
+            out.push(at)
+            i += 1u64
+        }
+    }
+    out
+}
+
+fn ExprArena.merge_cuts(a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
+    let all = Vec.with_capacity<u32>(a.len() + b.len())
+    let i = 0u64
+    while i < a.len() { all.push(a[i]); i += 1u64 }
+    let j = 0u64
+    while j < b.len() { all.push(b[j]); j += 1u64 }
+    all.sort()
+    let uniq = Vec.with_capacity<u32>(all.len())
+    let k = 0u64
+    while k < all.len() {
+        if uniq.is_empty() || uniq[uniq.len() - 1u64] != all[k] {
+            uniq.push(all[k])
+        }
+        k += 1u64
+    }
+    uniq
+}
+
+// ---- boolean ops & ite --------------------------------------------------
+
+pub fn ExprArena.ite(mut ea: ExprArena, c: u32, a_in: u32, b_in: u32) -> u32 {
+    let a = a_in
+    let b = b_in
+    if a == b { return a }
+    match ea.nodes[c.to_u64()].op.clone() {
+        .Const { lo, .. } => return if lo != 0u64 { a } else { b }
+        .Unary { op: uop, a: inner } => {
+            if uop == UOP_NOT {
+                return ea.ite(inner, b, a)
+            }
+        }
+        .Binary { op: bop, a: ca, b: cb } => {
+            if bop == BOP_EQ && ea.is_const_any(cb) && a == ca && ea.width(a) <= 32u32 {
+                a = cb
+            }
+        }
+        _ => {}
+    }
+    let aw = ea.width(a)
+    if ea.is_unk(c) || (ea.is_unk(a) && ea.is_unk(b)) {
+        return ea.unk(aw)
+    }
+    if ea.nodes[a.to_u64()].op.clone() is .Ite { cond: ac, t: at, .. } {
+        if ac == c { a = at }
+    }
+    if ea.nodes[b.to_u64()].op.clone() is .Ite { cond: bc, f: bf, .. } {
+        if bc == c { b = bf }
+    }
+    if a == b { return a }
+    if aw == 1u32 && !ea.is_unk(a) && !ea.is_unk(b) {
+        if ea.is_const_any(a) {
+            return if ea.const_val(a) != 0u64 {
+                ea.either(c, b)
+            } else {
+                let nc = ea.no(c)
+                ea.both(nc, b)
+            }
+        }
+        if ea.is_const_any(b) {
+            return if ea.const_val(b) != 0u64 {
+                let nc = ea.no(c)
+                ea.either(nc, a)
+            } else {
+                ea.both(c, a)
+            }
+        }
+    }
+    let a_cat = match ea.nodes[a.to_u64()].op { .Cat { .. } => true, _ => false }
+    let b_cat = match ea.nodes[b.to_u64()].op { .Cat { .. } => true, _ => false }
+    let a_ptr = match ea.nodes[a.to_u64()].op { .Ptr { .. } => true, _ => false }
+    let b_ptr = match ea.nodes[b.to_u64()].op { .Ptr { .. } => true, _ => false }
+    if (a_cat || b_cat) && !a_ptr && !b_ptr {
+        let cuts = ExprArena.merge_cuts(ea.edges(a), ea.edges(b))
+        let pieces = Vec.with_capacity<u32>(cuts.len())
+        let i = 0u64
+        while i + 1u64 < cuts.len() {
+            let lo = cuts[i]
+            let hi = cuts[i + 1u64]
+            let exa = ea.ext(a, lo, hi - lo)
+            let exb = ea.ext(b, lo, hi - lo)
+            pieces.push(ea.ite(c, exa, exb))
+            i += 1u64
+        }
+        return ea.cat(pieces)
+    }
+    ea.raw_node(aw, ExprOp.Ite { cond: c, t: a, f: b })
+}
+
+pub fn ExprArena.no(mut ea: ExprArena, c: u32) -> u32 {
+    match ea.nodes[c.to_u64()].op.clone() {
+        .Const { lo, .. } => ea.const_u64(if lo != 0u64 { 0u64 } else { 1u64 }, 1u32)
+        .Unary { op: uop, a } => {
+            if uop == UOP_NOT { a } else { ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c }) }
+        }
+        .Binary { op: bop, a, b } => {
+            if bop == BOP_BOTH || bop == BOP_EITHER {
+                let a_not = match ea.nodes[a.to_u64()].op { .Unary { op: u, .. } => u == UOP_NOT, _ => false }
+                let b_not = match ea.nodes[b.to_u64()].op { .Unary { op: u, .. } => u == UOP_NOT, _ => false }
+                if a_not || b_not {
+                    let na = ea.no(a)
+                    let nb = ea.no(b)
+                    return if bop == BOP_BOTH { ea.either(na, nb) } else { ea.both(na, nb) }
+                }
+            }
+            ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c })
+        }
+        _ => ea.raw_node(1u32, ExprOp.Unary { op: UOP_NOT, a: c })
+    }
+}
+
+fn ExprArena.bound_of(ea: ExprArena, p: u32, signed: bool) -> Option<Bound> {
+    let neg = false
+    let q = p
+    if ea.nodes[p.to_u64()].op.clone() is .Unary { op: UOP_NOT, a } {
+        neg = true
+        q = a
+    }
+    if ea.has_hole(q) { return .None }
+    if ea.nodes[q.to_u64()].op.clone() is .Binary { op: bop, a, b } {
+        if bop == BOP_EQ && !neg && ea.is_const_any(b) {
+            let w = ea.width(a)
+            if w > 63u32 && !signed { return .None }
+            let v = if signed {
+                sign_extend_u64(ea.const_val(b), w)
+            } else {
+                ea.const_val(b).to_i64()
+            }
+            return .Some(Bound { var_id: a, lo: v, hi: v })
+        }
+        let want = if signed { BOP_SLT } else { BOP_ULT }
+        if bop != want { return .None }
+        let w = ea.width(a)
+        if w == 0u32 || w > 64u32 || (!signed && w == 64u32) { return .None }
+        let lo = if signed {
+            if w == 64u32 { std.i64.MIN } else { -(1i64 << (w - 1u32).to_i64()) }
+        } else {
+            0i64
+        }
+        let hi = if signed {
+            if w == 64u32 { std.i64.MAX } else { (1i64 << (w - 1u32).to_i64()) - 1i64 }
+        } else {
+            mask_u64(w).to_i64()
+        }
+        if ea.is_const_any(b) {
+            let c = if signed { sign_extend_u64(ea.const_val(b), w) } else { ea.const_val(b).to_i64() }
+            if neg {
+                return .Some(Bound { var_id: a, lo: c, hi: hi })
+            } else {
+                if c == std.i64.MIN { return .None }
+                return .Some(Bound { var_id: a, lo: lo, hi: c - 1i64 })
+            }
+        }
+        if ea.is_const_any(a) {
+            let c = if signed { sign_extend_u64(ea.const_val(a), w) } else { ea.const_val(a).to_i64() }
+            if neg {
+                return .Some(Bound { var_id: b, lo: lo, hi: c })
+            } else {
+                if c == std.i64.MAX { return .None }
+                return .Some(Bound { var_id: b, lo: c + 1i64, hi: hi })
+            }
+        }
+    }
+    .None
+}
+
+fn ExprArena.core_cmp_op(ea: ExprArena, p: u32) -> u8 {
+    match ea.nodes[p.to_u64()].op.clone() {
+        .Unary { op: UOP_NOT, a } => {
+            match ea.nodes[a.to_u64()].op {
+                .Binary { op: bop, .. } => if bop == BOP_SLT || bop == BOP_ULT { bop } else { 0u8 }
+                _ => 0u8
+            }
+        }
+        .Binary { op: bop, .. } => {
+            if bop == BOP_SLT || bop == BOP_ULT || bop == BOP_EQ { bop } else { 0u8 }
+        }
+        _ => 0u8
+    }
+}
+
+fn ExprArena.disjoint_bounds(ea: ExprArena, a: u32, b: u32) -> bool {
+    let ao = ea.core_cmp_op(a)
+    let bo = ea.core_cmp_op(b)
+    if ao == 0u8 || bo == 0u8 || (ao == BOP_EQ && bo == BOP_EQ) {
+        return false
+    }
+    if (ao == BOP_SLT && bo == BOP_ULT) || (ao == BOP_ULT && bo == BOP_SLT) {
+        return false
+    }
+    let signed = ao == BOP_SLT || bo == BOP_SLT
+    let .Some(ba) = ea.bound_of(a, signed) else { return false }
+    let .Some(bb) = ea.bound_of(b, signed) else { return false }
+    if ba.var_id != bb.var_id { return false }
+    let max_lo = if ba.lo > bb.lo { ba.lo } else { bb.lo }
+    let min_hi = if ba.hi < bb.hi { ba.hi } else { bb.hi }
+    max_lo > min_hi
+}
+
+pub fn ExprArena.both(mut ea: ExprArena, a: u32, b: u32) -> u32 {
+    if ea.is_const_val(a, 0u64) || ea.is_const_val(b, 0u64) {
+        return NODE_ZERO
+    }
+    if !ea.has_hole(a) {
+        let nb = ea.no(b)
+        if a == nb { return NODE_ZERO }
+    }
+    if ea.is_const_val(a, 1u64) || a == b {
+        return b
+    }
+    if ea.is_const_val(b, 1u64) {
+        return a
+    }
+    if ea.nodes[a.to_u64()].op.clone() is .Ite { cond: ac, t: at, f: af } {
+        if ea.nodes[b.to_u64()].op.clone() is .Ite { cond: bc, t: bt, f: bf } {
+            if ac == bc {
+                let t = ea.both(at, bt)
+                let f = ea.both(af, bf)
+                return ea.ite(ac, t, f)
+            }
+        }
+    }
+    // Check (a, b) then (b, a)
+    let round = 0u32
+    while round < 2u32 {
+        let x = if round == 0u32 { a } else { b }
+        let y = if round == 0u32 { b } else { a }
+        if !ea.has_hole(y) {
+            if ea.nodes[x.to_u64()].op.clone() is .Ite { cond: xc, t: xt, f: xf } {
+                let nxc = ea.no(xc)
+                if y == xc { return ea.both(y, xt) }
+                if y == nxc { return ea.both(y, xf) }
+            }
+        }
+        if ea.nodes[x.to_u64()].op.clone() is .Binary { op: BOP_EQ, a: xa, b: xb } {
+            if ea.is_const_val(xb, 0u64) {
+                if ea.nodes[y.to_u64()].op.clone() is .Binary { op: BOP_EQ, a: ya, b: yb } {
+                    if ea.is_const_val(yb, 0u64) {
+                        if ea.nodes[ya.to_u64()].op.clone() is .Ext { src: ysrc, .. } {
+                            if ysrc == xa { return x }
+                        }
+                    }
+                }
+            }
+        }
+        round += 1u32
+    }
+    if ea.disjoint_bounds(a, b) {
+        return NODE_ZERO
+    }
+    ea.raw_node(1u32, ExprOp.Binary { op: BOP_BOTH, a: a, b: b })
+}
+
+pub fn ExprArena.either(mut ea: ExprArena, a: u32, b: u32) -> u32 {
+    if ea.is_const_val(a, 1u64) || ea.is_const_val(b, 1u64) {
+        return NODE_ONE
+    }
+    if !ea.has_hole(a) {
+        let nb = ea.no(b)
+        if a == nb { return NODE_ONE }
+    }
+    if ea.is_const_val(a, 0u64) || a == b {
+        return b
+    }
+    if ea.is_const_val(b, 0u64) {
+        return a
+    }
+    if ea.nodes[a.to_u64()].op.clone() is .Unary { op: UOP_NOT, a: na } {
+        if ea.nodes[b.to_u64()].op.clone() is .Unary { op: UOP_NOT, a: nb } {
+            let both_inner = ea.both(na, nb)
+            if ea.is_const_val(both_inner, 0u64) {
+                return NODE_ONE
+            }
+        }
+    }
+    ea.raw_node(1u32, ExprOp.Binary { op: BOP_EITHER, a: a, b: b })
+}
+
+// ---- write_guard / facts / given_facts ----------------------------------
+
+pub fn ExprArena.write_guard(mut ea: ExprArena, v: u32, init: u32, depth: u32) -> u32 {
+    if v == init { return NODE_ZERO }
+    if depth < 8u32 {
+        if ea.nodes[v.to_u64()].op.clone() is .Ite { cond, t, f } {
+            if f == init {
+                let g = ea.write_guard(t, init, depth + 1u32)
+                return ea.both(cond, g)
+            }
+            if t == init {
+                let nc = ea.no(cond)
+                let g = ea.write_guard(f, init, depth + 1u32)
+                return ea.both(nc, g)
+            }
+            let a = ea.write_guard(t, init, depth + 1u32)
+            let b = ea.write_guard(f, init, depth + 1u32)
+            if a == NODE_ZERO {
+                let nc = ea.no(cond)
+                return ea.both(nc, b)
+            }
+            if b == NODE_ZERO {
+                return ea.both(cond, a)
+            }
+        }
+    }
+    NODE_ONE
+}
+
+pub fn ExprArena.add_fact(mut ea: ExprArena, facts: Set<u32>, f: u32) -> Set<u32> {
+    if facts.contains(f) { return facts.clone() }
+    let out = Set.new<u32>()
+    let items = facts.items_view()
+    let i = 0u64
+    while i < items.len() {
+        let _ = out.insert(items[i])
+        i += 1u64
+    }
+    let stack = Vec.new<u32>()
+    stack.push(f)
+    while !stack.is_empty() {
+        let x = stack.pop() catch { _ => break }
+        if out.contains(x) { continue }
+        let _ = out.insert(x)
+        match ea.nodes[x.to_u64()].op.clone() {
+            .Binary { op: BOP_BOTH, a, b } => {
+                stack.push(a)
+                stack.push(b)
+            }
+            .Unary { op: UOP_NOT, a } => {
+                if ea.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_EITHER, a: ora, b: orb } {
+                    stack.push(ea.no(ora))
+                    stack.push(ea.no(orb))
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn ExprArena.uatom(ea: ExprArena, expr: u32) -> Option<UAtom> {
+    let neg = false
+    let core = expr
+    if ea.nodes[expr.to_u64()].op.clone() is .Unary { op: UOP_NOT, a } {
+        neg = true
+        core = a
+    }
+    if ea.nodes[core.to_u64()].op.clone() is .Binary { op: bop, a, b } {
+        if bop != BOP_EQ && bop != BOP_SLT && bop != BOP_ULT { return .None }
+        let a_z = false
+        let a_inner = a
+        if ea.nodes[a.to_u64()].op.clone() is .Cat { parts } {
+            if parts.len() == 2u64 && ea.is_const_val(parts[1u64], 0u64) {
+                a_z = true
+                a_inner = parts[0u64]
+            }
+        }
+        let b_z = false
+        let b_inner = b
+        if ea.nodes[b.to_u64()].op.clone() is .Cat { parts } {
+            if parts.len() == 2u64 && ea.is_const_val(parts[1u64], 0u64) {
+                b_z = true
+                b_inner = parts[0u64]
+            }
+        }
+        if bop == BOP_EQ {
+            if ea.is_const_any(b) {
+                return .Some(UAtom { neg: neg, op: 0u8, var_id: a_inner, k: ea.const_val(b) })
+            }
+            if ea.is_const_any(a) {
+                return .Some(UAtom { neg: neg, op: 0u8, var_id: b_inner, k: ea.const_val(a) })
+            }
+            return .None
+        }
+        if ea.is_const_any(b) {
+            let bv = ea.const_val(b)
+            let bw = ea.width(b)
+            let non_neg = bw <= 64u32 && ((bv >> (bw - 1u32).to_u64()) & 1u64) == 0u64
+            if bop == BOP_ULT || (a_z && non_neg) {
+                return .Some(UAtom { neg: neg, op: 1u8, var_id: a_inner, k: bv })
+            }
+        }
+        if ea.is_const_any(a) {
+            let av = ea.const_val(a)
+            let aw = ea.width(a)
+            let non_neg = aw <= 64u32 && ((av >> (aw - 1u32).to_u64()) & 1u64) == 0u64
+            if bop == BOP_ULT || (b_z && non_neg) {
+                return .Some(UAtom { neg: neg, op: 2u8, var_id: b_inner, k: av })
+            }
+        }
+    }
+    .None
+}
+
+fn ExprArena.satom(ea: ExprArena, expr: u32) -> Option<SAtom> {
+    let neg = false
+    let core = expr
+    if ea.nodes[expr.to_u64()].op.clone() is .Unary { op: UOP_NOT, a } {
+        neg = true
+        core = a
+    }
+    if ea.nodes[core.to_u64()].op.clone() is .Binary { op: bop, a, b } {
+        if bop != BOP_EQ && bop != BOP_SLT { return .None }
+        let ax = match ea.nodes[a.to_u64()].op { .Unary { op: UOP_SEXT, a: inner } => inner, _ => a }
+        let bx = match ea.nodes[b.to_u64()].op { .Unary { op: UOP_SEXT, a: inner } => inner, _ => b }
+        if bop == BOP_EQ {
+            if ea.is_const_any(b) {
+                return .Some(SAtom { neg: neg, op: 0u8, var_id: ax, k: sign_extend_u64(ea.const_val(b), ea.width(b)) })
+            }
+            if ea.is_const_any(a) {
+                return .Some(SAtom { neg: neg, op: 0u8, var_id: bx, k: sign_extend_u64(ea.const_val(a), ea.width(a)) })
+            }
+            return .None
+        }
+        if ea.is_const_any(b) {
+            return .Some(SAtom { neg: neg, op: 1u8, var_id: ax, k: sign_extend_u64(ea.const_val(b), ea.width(b)) })
+        }
+        if ea.is_const_any(a) {
+            return .Some(SAtom { neg: neg, op: 2u8, var_id: bx, k: sign_extend_u64(ea.const_val(a), ea.width(a)) })
+        }
+    }
+    .None
+}
+
+pub fn ExprArena.given_facts(mut ea: ExprArena, n: u32, facts: Set<u32>, depth: u32, root: bool, mut budget: i64) -> u32 {
+    let seen = Map.new<u32, u32>()
+    ea.given_facts_inner(n, facts, mut seen, depth, root, mut budget)
+}
+
+fn ExprArena.given_facts_inner(mut ea: ExprArena, n: u32, facts: Set<u32>, mut seen: Map<u32, u32>, depth: u32, root: bool, mut budget: i64) -> u32 {
+    if (facts.is_empty() && !root) || depth > 8u32 { return n }
+    if budget <= 0i64 { return n }
+    budget -= 1i64
+    if ea.width(n) == 1u32 {
+        if facts.contains(n) { return NODE_ONE }
+        let nn = ea.no(n)
+        if facts.contains(nn) { return NODE_ZERO }
+        if ea.core_cmp_op(n) != 0u8 && !ea.has_hole(n) {
+            let fitems = facts.items_view()
+            let fi = 0u64
+            while fi < fitems.len() {
+                let f = fitems[fi]
+                if ea.core_cmp_op(f) != 0u8 && !ea.has_hole(f) {
+                    if ea.disjoint_bounds(n, f) { return NODE_ZERO }
+                    if ea.disjoint_bounds(nn, f) { return NODE_ONE }
+                }
+                fi += 1u64
+            }
+            // Unsigned interval check
+            if ea.uatom(n) is .Some(q) {
+                let qw = ea.width(q.var_id)
+                if qw <= 64u32 {
+                    let lo = 0u64
+                    let hi = mask_u64(qw)
+                    let empty = false
+                    let neq = Set.new<u64>()
+                    let ui = 0u64
+                    while ui < fitems.len() {
+                        let f = fitems[ui]
+                        ui += 1u64
+                        if ea.has_hole(f) { continue }
+                        if ea.uatom(f) is .Some(fa) {
+                            if fa.var_id != q.var_id { continue }
+                            if fa.op == 0u8 {
+                                if fa.neg {
+                                    let _ = neq.insert(fa.k)
+                                } else {
+                                    if fa.k > lo { lo = fa.k }
+                                    if fa.k < hi { hi = fa.k }
+                                }
+                            } else if fa.op == 1u8 {
+                                if fa.neg {
+                                    if fa.k > lo { lo = fa.k }
+                                } else if fa.k == 0u64 {
+                                    empty = true
+                                } else if fa.k - 1u64 < hi {
+                                    hi = fa.k - 1u64
+                                }
+                            } else {
+                                if fa.neg {
+                                    if fa.k < hi { hi = fa.k }
+                                } else if fa.k == std.u64.MAX {
+                                    empty = true
+                                } else if fa.k + 1u64 > lo {
+                                    lo = fa.k + 1u64
+                                }
+                            }
+                        }
+                    }
+                    let verdict = 0i8 // 0=unknown, 1=true, -1=false
+                    if empty || lo > hi {
+                        verdict = -1i8
+                    } else if q.op == 0u8 {
+                        if q.k < lo || q.k > hi || neq.contains(q.k) {
+                            verdict = -1i8
+                        } else if lo == hi && lo == q.k {
+                            verdict = 1i8
+                        }
+                    } else if q.op == 1u8 {
+                        if hi < q.k { verdict = 1i8 } else if lo >= q.k { verdict = -1i8 }
+                    } else {
+                        if lo > q.k { verdict = 1i8 } else if hi <= q.k { verdict = -1i8 }
+                    }
+                    if verdict != 0i8 {
+                        let is_true = (verdict == 1i8) != q.neg
+                        return if is_true { NODE_ONE } else { NODE_ZERO }
+                    }
+                }
+            }
+            // Signed interval check
+            if ea.satom(n) is .Some(sq) {
+                let sw = ea.width(sq.var_id)
+                if sw > 0u32 && sw <= 64u32 {
+                    let lo = if sw == 64u32 { std.i64.MIN } else { -(1i64 << (sw - 1u32).to_i64()) }
+                    let hi = if sw == 64u32 { std.i64.MAX } else { (1i64 << (sw - 1u32).to_i64()) - 1i64 }
+                    let empty = false
+                    let neq = Set.new<i64>()
+                    let si = 0u64
+                    while si < fitems.len() {
+                        let f = fitems[si]
+                        si += 1u64
+                        if ea.has_hole(f) { continue }
+                        if ea.satom(f) is .Some(fa) {
+                            if fa.var_id != sq.var_id { continue }
+                            if fa.op == 0u8 {
+                                if fa.neg {
+                                    let _ = neq.insert(fa.k)
+                                } else {
+                                    if fa.k > lo { lo = fa.k }
+                                    if fa.k < hi { hi = fa.k }
+                                }
+                            } else if fa.op == 1u8 {
+                                if fa.neg {
+                                    if fa.k > lo { lo = fa.k }
+                                } else if fa.k == std.i64.MIN {
+                                    empty = true
+                                } else if fa.k - 1i64 < hi {
+                                    hi = fa.k - 1i64
+                                }
+                            } else {
+                                if fa.neg {
+                                    if fa.k < hi { hi = fa.k }
+                                } else if fa.k == std.i64.MAX {
+                                    empty = true
+                                } else if fa.k + 1i64 > lo {
+                                    lo = fa.k + 1i64
+                                }
+                            }
+                        }
+                    }
+                    let verdict = 0i8
+                    if empty || lo > hi {
+                        verdict = -1i8
+                    } else if sq.op == 0u8 {
+                        if sq.k < lo || sq.k > hi || neq.contains(sq.k) {
+                            verdict = -1i8
+                        } else if lo == hi && lo == sq.k {
+                            verdict = 1i8
+                        }
+                    } else if sq.op == 1u8 {
+                        if hi < sq.k { verdict = 1i8 } else if lo >= sq.k { verdict = -1i8 }
+                    } else {
+                        if lo > sq.k { verdict = 1i8 } else if hi <= sq.k { verdict = -1i8 }
+                    }
+                    if verdict != 0i8 {
+                        let is_true = (verdict == 1i8) != sq.neg
+                        return if is_true { NODE_ONE } else { NODE_ZERO }
+                    }
+                }
+            }
+        }
+    }
+    if seen.lookup(n) is .Some(cached) { return cached }
+    let res = match ea.nodes[n.to_u64()].op.clone() {
+        .Ite { cond, t, f } => {
+            let c = ea.given_facts_inner(cond, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            if ea.is_const_val(c, 1u64) {
+                ea.given_facts_inner(t, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            } else if ea.is_const_val(c, 0u64) {
+                ea.given_facts_inner(f, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            } else {
+                let f1 = ea.add_fact(facts.clone(), c)
+                let nc = ea.no(c)
+                let f2 = ea.add_fact(facts.clone(), nc)
+                let s1 = Map.new<u32, u32>()
+                let s2 = Map.new<u32, u32>()
+                let rt = ea.given_facts_inner(t, f1, mut s1, depth + 1u32, false, mut budget)
+                let rf = ea.given_facts_inner(f, f2, mut s2, depth + 1u32, false, mut budget)
+                ea.ite(c, rt, rf)
+            }
+        }
+        .Unary { op: UOP_NOT, a } => {
+            let inner = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            ea.no(inner)
+        }
+        .Binary { op: BOP_BOTH, a, b } => {
+            let ga = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            if ga == NODE_ZERO {
+                NODE_ZERO
+            } else {
+                let f1 = ea.add_fact(facts.clone(), ga)
+                let s1 = Map.new<u32, u32>()
+                let gb = ea.given_facts_inner(b, f1, mut s1, depth + 1u32, false, mut budget)
+                ea.both(ga, gb)
+            }
+        }
+        .Binary { op: BOP_EITHER, a, b } => {
+            let ga = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            if ga == NODE_ONE {
+                NODE_ONE
+            } else {
+                let nga = ea.no(ga)
+                let f1 = ea.add_fact(facts.clone(), nga)
+                let s1 = Map.new<u32, u32>()
+                let gb = ea.given_facts_inner(b, f1, mut s1, depth + 1u32, false, mut budget)
+                ea.either(ga, gb)
+            }
+        }
+        .Binary { op: BOP_EQ, a, b } => {
+            let ga = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            let gb = ea.given_facts_inner(b, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+            ea.same(ga, gb)
+        }
+        .Binary { op: bop, a, b } => {
+            if bop == BOP_ULT || bop == BOP_SLT {
+                let ga = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+                let gb = ea.given_facts_inner(b, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+                ea.less(bop, ga, gb)
+            } else if bop == BOP_ADD {
+                let ga = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+                let gb = ea.given_facts_inner(b, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+                ea.add(ga, gb)
+            } else if bop == BOP_SUB {
+                let ga = ea.given_facts_inner(a, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+                let gb = ea.given_facts_inner(b, facts.clone(), mut seen, depth + 1u32, false, mut budget)
+                ea.sub(ga, gb)
+            } else {
+                n
+            }
+        }
+        _ => n
+    }
+    seen.insert(n, res)
+    res
+}
+
+pub fn ExprArena.disjoint(mut ea: ExprArena, g: u32, og: u32) -> bool {
+    let b = ea.both(g, og)
+    if ea.is_const_val(b, 0u64) { return true }
+    let empty = Set.new<u32>()
+    let fg = ea.add_fact(empty.clone(), g)
+    let fog = ea.add_fact(empty, og)
+    if fg.contains(NODE_ZERO) || fog.contains(NODE_ZERO) { return true }
+    let fog_items = fog.items_view()
+    let i = 0u64
+    while i < fog_items.len() {
+        let x = fog_items[i]
+        if fg.contains(ea.no(x)) { return true }
+        i += 1u64
+    }
+    let j = 0u64
+    while j < fog_items.len() {
+        let budget = 512i64
+        let r = ea.given_facts(fog_items[j], fg.clone(), 0u32, false, mut budget)
+        if ea.is_const_val(r, 0u64) { return true }
+        j += 1u64
+    }
+    let fg_items = fg.items_view()
+    let k = 0u64
+    while k < fg_items.len() {
+        let budget = 512i64
+        let r = ea.given_facts(fg_items[k], fog.clone(), 0u32, false, mut budget)
+        if ea.is_const_val(r, 0u64) { return true }
+        k += 1u64
+    }
+    false
+}
+
+// ---- bitwise / arithmetic -----------------------------------------------
+
+fn ExprArena.is_all_zero_or_all_ones(ea: ExprArena, id: u32, w: u32) -> bool {
+    ea.is_const_val(id, 0u64) || ea.is_const_neg_one(id)
+}
+
+pub fn ExprArena.bitwise(mut ea: ExprArena, op: u8, a_in: u32, b_in: u32) -> u32 {
+    let a = a_in
+    let b = b_in
+    let w = ea.width(a)
+    let round = 0u32
+    while round < 2u32 {
+        let x = if round == 0u32 { a } else { b }
+        let y = if round == 0u32 { b } else { a }
+        if op == BOP_AND && ea.width(x) >= 32u32 {
+            if ea.nodes[y.to_u64()].op.clone() is .Unary { op: UOP_SEXT, a: ya } {
+                if ea.width(ya) == 1u32 {
+                    let ok = !ea.is_const_any(x) || (ea.width(x) == 64u32 && ea.const_val(x) >= ARK_BASE && ea.const_val(x) < ARK_TRAPS)
+                    if ok {
+                        let z = ea.const_u64(0u64, ea.width(x))
+                        return ea.ite(ya, x, z)
+                    }
+                }
+            }
+        }
+        if w > 1u32 {
+            if ea.nodes[x.to_u64()].op.clone() is .Ite { cond, t, f } {
+                if ea.is_all_zero_or_all_ones(t, w) && ea.is_all_zero_or_all_ones(f, w) {
+                    let bt = ea.bitwise(op, y, t)
+                    let bf = ea.bitwise(op, y, f)
+                    return ea.ite(cond, bt, bf)
+                }
+            }
+        }
+        if op == BOP_OR {
+            if ea.nodes[y.to_u64()].op.clone() is .Ite { cond: yc, t: yt, f: yf } {
+                if ea.is_const_val(yf, 0u64) {
+                    let z = ea.const_u64(0u64, ea.width(x))
+                    let eq_zero = ea.same(x, z)
+                    if yc == eq_zero {
+                        return ea.ite(yc, yt, x)
+                    }
+                }
+            }
+            if ea.nodes[x.to_u64()].op.clone() is .Ite { cond: xc, t: xt, f: xf } {
+                if ea.nodes[y.to_u64()].op.clone() is .Ite { cond: yc, t: yt, f: yf } {
+                    if ea.is_const_val(xf, 0u64) && ea.is_const_val(yf, 0u64) {
+                        let nxc = ea.no(xc)
+                        let nyc = ea.no(yc)
+                        if yc == nxc || xc == nyc {
+                            return ea.ite(xc, xt, yt)
+                        }
+                    }
+                    if xc == yc && ea.is_const_val(xf, 0u64) && ea.is_const_val(yt, 0u64) {
+                        return ea.ite(xc, xt, yf)
+                    }
+                }
+            }
+        }
+        round += 1u32
+    }
+
+    let cuts = ExprArena.merge_cuts(ea.edges(a), ea.edges(b))
+    if cuts.len() > 2u64 {
+        let pieces = Vec.with_capacity<u32>(cuts.len())
+        let i = 0u64
+        while i + 1u64 < cuts.len() {
+            let lo = cuts[i]
+            let hi = cuts[i + 1u64]
+            let exa = ea.ext(a, lo, hi - lo)
+            let exb = ea.ext(b, lo, hi - lo)
+            pieces.push(ea.bitwise(op, exa, exb))
+            i += 1u64
+        }
+        return ea.cat(pieces)
+    }
+
+    if ea.is_const_any(a) && ea.is_const_any(b) {
+        let (alo, ahi) = ea.const_u128_val(a)
+        let (blo, bhi) = ea.const_u128_val(b)
+        if op == BOP_AND { return ea.const_u128(alo & blo, ahi & bhi, w) }
+        if op == BOP_OR { return ea.const_u128(alo | blo, ahi | bhi, w) }
+        return ea.const_u128(alo ^ blo, ahi ^ bhi, w)
+    }
+    if ea.is_const_any(b) {
+        let tmp = a
+        a = b
+        b = tmp
+    }
+    if ea.is_const_any(a) {
+        let (alo, ahi) = ea.const_u128_val(a)
+        let ones = alo != 0u64 || ahi != 0u64
+        if op == BOP_AND { return if ones { b } else { a } }
+        if op == BOP_OR { return if ones { a } else { b } }
+        if !ones { return b }
+        if w == 1u32 && !ea.is_unk(b) { return ea.no(b) }
+    }
+    if op == BOP_XOR {
+        let xr = 0u32
+        while xr < 2u32 {
+            let x = if xr == 0u32 { a } else { b }
+            let y = if xr == 0u32 { b } else { a }
+            if ea.nodes[x.to_u64()].op.clone() is .Unk { kind, a: xa, b: xb, .. } {
+                if kind != UNK_PLAIN {
+                    if x == y { return ea.const_u64(0u64, w) }
+                    if kind == UNK_XOR && (y == xa || y == xb) {
+                        let y_ok = !ea.has_hole(y) || match ea.nodes[y.to_u64()].op { .Unk { kind: yk, .. } => yk != UNK_PLAIN, _ => false }
+                        if y_ok {
+                            return if xa == y { xb } else { xa }
+                        }
+                    }
+                }
+            }
+            xr += 1u32
+        }
+        let xr2 = 0u32
+        while xr2 < 2u32 {
+            let x = if xr2 == 0u32 { a } else { b }
+            let y = if xr2 == 0u32 { b } else { a }
+            if ea.nodes[x.to_u64()].op.clone() is .Unk { kind: xk, .. } {
+                if xk == UNK_UNWRITTEN {
+                    let y_ok = !ea.has_hole(y) || match ea.nodes[y.to_u64()].op { .Unk { kind: yk, .. } => yk == UNK_UNWRITTEN, _ => false }
+                    if y_ok {
+                        return ea.raw_node(w, ExprOp.Unk { kind: UNK_XOR, place: 0u32, lo: 0u32, a: x, b: y })
+                    }
+                }
+            }
+            xr2 += 1u32
+        }
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(w)
+    }
+    if w == 1u32 && op != BOP_XOR {
+        return if op == BOP_AND { ea.both(a, b) } else { ea.either(a, b) }
+    }
+    if a == b && !(ea.has_hole(a) && op == BOP_XOR) {
+        return if op == BOP_XOR { ea.const_u64(0u64, w) } else { a }
+    }
+    if op == BOP_XOR && !ea.has_hole(a) && !ea.has_hole(b) {
+        if ea.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_XOR, a: xa, b: xb } {
+            if b == xa { return xb }
+            if b == xb { return xa }
+        }
+        if ea.nodes[b.to_u64()].op.clone() is .Binary { op: BOP_XOR, a: xa, b: xb } {
+            if a == xa { return xb }
+            if a == xb { return xa }
+        }
+    }
+    if a > b {
+        let tmp = a
+        a = b
+        b = tmp
+    }
+    ea.raw_node(w, ExprOp.Binary { op: op, a: a, b: b })
+}
+
+pub fn ExprArena.add(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
+    let a = a_in
+    let b = b_in
+    let w = ea.width(a)
+    if ea.is_const_any(a) && ea.is_const_any(b) {
+        return ea.const_u64(ea.const_val(a).wrapping_add(ea.const_val(b)), w)
+    }
+    if ea.is_const_any(a) {
+        let tmp = a
+        a = b
+        b = tmp
+    }
+    if ea.is_const_val(b, 0u64) { return a }
+    if ea.is_const_any(b) {
+        let bv = ea.const_val(b)
+        match ea.nodes[a.to_u64()].op.clone() {
+            .Ptr { base_sym, off } => {
+                return ea.ptr_sym(base_sym, off.wrapping_add(bv.to_i64()))
+            }
+            .Binary { op: BOP_ADD, a: aa, b: ab } => {
+                if ea.is_const_any(ab) {
+                    let sum = ea.const_u64(ea.const_val(ab).wrapping_add(bv), w)
+                    return ea.add(aa, sum)
+                }
+            }
+            .Ite { cond, t, f } => {
+                if w == 64u32 {
+                    let t_ptr = match ea.nodes[t.to_u64()].op { .Ptr { .. } => true, _ => false }
+                    let f_ptr = match ea.nodes[f.to_u64()].op { .Ptr { .. } => true, _ => false }
+                    if t_ptr || f_ptr {
+                        let at = ea.add(t, b)
+                        let af = ea.add(f, b)
+                        return ea.ite(cond, at, af)
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(w)
+    }
+    if w == 64u32 {
+        let a_sub = match ea.nodes[a.to_u64()].op { .Binary { op: BOP_SUB, .. } => true, _ => false }
+        let b_sub = match ea.nodes[b.to_u64()].op { .Binary { op: BOP_SUB, .. } => true, _ => false }
+        if a_sub || b_sub {
+            let la = ea.linear(a)
+            let lb = ea.linear(b)
+            if la.terms.len() == lb.terms.len() {
+                let cancel = true
+                let ks = la.terms.keys_view()
+                let i = 0u64
+                while i < ks.len() {
+                    let k = ks[i]
+                    let va = la.terms.lookup(k) ?? 0i64
+                    let vb = lb.terms.lookup(k) ?? 0i64
+                    if va.wrapping_add(vb) != 0i64 {
+                        cancel = false
+                        break
+                    }
+                    i += 1u64
+                }
+                if cancel {
+                    return ea.const_u64(la.offset.wrapping_add(lb.offset).to_u64(), 64u32)
+                }
+            }
+        }
+    }
+    ea.raw_node(w, ExprOp.Binary { op: BOP_ADD, a: a, b: b })
+}
+
+pub fn ExprArena.sub(mut ea: ExprArena, a: u32, b: u32) -> u32 {
+    let w = ea.width(a)
+    if ea.is_const_any(b) {
+        let neg = ea.const_u64(0u64.wrapping_sub(ea.const_val(b)), w)
+        return ea.add(a, neg)
+    }
+    if a == b && !ea.has_hole(a) {
+        return ea.const_u64(0u64, w)
+    }
+    if ea.nodes[a.to_u64()].op.clone() is .Ptr { base_sym: ba, off: oa } {
+        if ea.nodes[b.to_u64()].op.clone() is .Ptr { base_sym: bb, off: ob } {
+            if ba == bb {
+                return ea.const_u64(oa.wrapping_sub(ob).to_u64(), 64u32)
+            }
+        }
+    }
+    if ea.is_const_val(a, 0u64) {
+        if ea.nodes[b.to_u64()].op.clone() is .Cat { parts } {
+            let tail_zero = true
+            let i = 1u64
+            while i < parts.len() {
+                if !ea.is_const_val(parts[i], 0u64) { tail_zero = false; break }
+                i += 1u64
+            }
+            if tail_zero && parts.len() >= 2u64 {
+                let yes = parts[0u64]
+                if ea.nodes[yes.to_u64()].op.clone() is .Ite { cond, t, f } {
+                    if ea.is_const_val(t, 1u64) && ea.is_const_val(f, 0u64) {
+                        yes = cond
+                    } else if ea.is_const_val(t, 0u64) && ea.is_const_val(f, 1u64) {
+                        yes = ea.no(cond)
+                    }
+                }
+                if ea.width(yes) == 1u32 {
+                    let m1 = ea.const_i64(-1i64, w)
+                    let z = ea.const_u64(0u64, w)
+                    return ea.ite(yes, m1, z)
+                }
+            }
+        }
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(w)
+    }
+    ea.raw_node(w, ExprOp.Binary { op: BOP_SUB, a: a, b: b })
+}
+
+pub fn ExprArena.mul(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
+    let a = a_in
+    let b = b_in
+    let w = ea.width(a)
+    if ea.is_const_any(a) {
+        let tmp = a
+        a = b
+        b = tmp
+    }
+    if ea.is_const_any(b) {
+        let v = ea.const_val(b)
+        if ea.is_const_any(a) {
+            return ea.const_u64(ea.const_val(a).wrapping_mul(v), w)
+        }
+        if v == 0u64 { return b }
+        if is_power_of_two_u64(v) {
+            return ea.shift_left(a, bit_length_u64(v) - 1u32)
+        }
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(w)
+    }
+    ea.raw_node(w, ExprOp.Binary { op: BOP_MUL, a: a, b: b })
+}
+
+pub fn ExprArena.shift_left(mut ea: ExprArena, a: u32, k: u32) -> u32 {
+    if k == 0u32 { return a }
+    let w = ea.width(a)
+    if k >= w { return ea.const_u64(0u64, w) }
+    let z = ea.const_u64(0u64, k)
+    let lo = ea.ext(a, 0u32, w - k)
+    ea.cat2(z, lo)
+}
+
+// ---- linear / points ----------------------------------------------------
+
+pub fn ExprArena.linear(mut ea: ExprArena, n: u32) -> LinearForm {
+    let nw = ea.width(n)
+    match ea.nodes[n.to_u64()].op.clone() {
+        .Const { lo, .. } => {
+            let v = if nw < 64u32 { sign_extend_u64(lo, nw) } else { lo.to_i64() }
+            LinearForm { terms: Map.new<u32, i64>(), offset: v }
+        }
+        .Ptr { base_sym, off } => {
+            let base = ea.ptr_sym(base_sym, 0i64)
+            let m = Map.new<u32, i64>()
+            m.insert(base, 1i64)
+            LinearForm { terms: m, offset: off }
+        }
+        .Binary { op: bop, a, b } => {
+            if (bop == BOP_ADD || bop == BOP_SUB) && nw > 32u32 {
+                let la = ea.linear(a)
+                let lb = ea.linear(b)
+                let sign = if bop == BOP_ADD { 1i64 } else { -1i64 }
+                let out = la.terms
+                let ks = lb.terms.keys_view()
+                let i = 0u64
+                while i < ks.len() {
+                    let k = ks[i]
+                    let vb = lb.terms.lookup(k) ?? 0i64
+                    let nv = (out.lookup(k) ?? 0i64).wrapping_add(sign.wrapping_mul(vb))
+                    if nv != 0i64 {
+                        out.insert(k, nv)
+                    } else {
+                        let _ = out.remove(k)
+                    }
+                    i += 1u64
+                }
+                return LinearForm { terms: out, offset: la.offset.wrapping_add(sign.wrapping_mul(lb.offset)) }
+            }
+            if bop == BOP_MUL && nw > 32u32 && ea.is_const_any(b) {
+                let la = ea.linear(a)
+                let k = sign_extend_u64(ea.const_val(b), nw)
+                let out = Map.new<u32, i64>()
+                let ks = la.terms.keys_view()
+                let i = 0u64
+                while i < ks.len() {
+                    let p = ks[i]
+                    let v = la.terms.lookup(p) ?? 0i64
+                    out.insert(p, v.wrapping_mul(k))
+                    i += 1u64
+                }
+                return LinearForm { terms: out, offset: la.offset.wrapping_mul(k) }
+            }
+            let m = Map.new<u32, i64>()
+            let key = if nw < 64u32 { ea.zext(n, 64u32) } else { n }
+            m.insert(key, 1i64)
+            LinearForm { terms: m, offset: 0i64 }
+        }
+        .Cat { parts } => {
+            if nw > 32u32 && parts.len() >= 2u64 && ea.is_const_val(parts[0u64], 0u64) {
+                let k = ea.width(parts[0u64])
+                let rest = Vec.new<u32>()
+                let i = 1u64
+                while i < parts.len() { rest.push(parts[i]); i += 1u64 }
+                let tail = ea.cat(rest)
+                let la = ea.linear(tail)
+                let out = Map.new<u32, i64>()
+                let ks = la.terms.keys_view()
+                let j = 0u64
+                while j < ks.len() {
+                    let p = ks[j]
+                    let v = la.terms.lookup(p) ?? 0i64
+                    out.insert(p, v << k.to_i64())
+                    j += 1u64
+                }
+                return LinearForm { terms: out, offset: la.offset << k.to_i64() }
+            }
+            let m = Map.new<u32, i64>()
+            let key = if nw < 64u32 { ea.zext(n, 64u32) } else { n }
+            m.insert(key, 1i64)
+            LinearForm { terms: m, offset: 0i64 }
+        }
+        .Unary { op: UOP_SEXT, a } => {
+            let m = Map.new<u32, i64>()
+            let key = if nw < 64u32 { ea.sext(a, 64u32) } else { n }
+            m.insert(key, 1i64)
+            LinearForm { terms: m, offset: 0i64 }
+        }
+        .Ext { src, lo } => {
+            if nw < 64u32 && lo == 0u32 && ea.width(src) == 64u32 && nw > 32u32 {
+                return ea.linear(src)
+            }
+            let m = Map.new<u32, i64>()
+            let key = if nw < 64u32 { ea.zext(n, 64u32) } else { n }
+            m.insert(key, 1i64)
+            LinearForm { terms: m, offset: 0i64 }
+        }
+        _ => {
+            let m = Map.new<u32, i64>()
+            let key = if nw < 64u32 { ea.zext(n, 64u32) } else { n }
+            m.insert(key, 1i64)
+            LinearForm { terms: m, offset: 0i64 }
+        }
+    }
+}
+
+pub fn ExprArena.sub_const(mut ea: ExprArena, b: u32, a: u32) -> Option<i64> {
+    let lb = ea.linear(b)
+    let la = ea.linear(a)
+    if lb.terms.len() != la.terms.len() { return .None }
+    let ks = lb.terms.keys_view()
+    let i = 0u64
+    while i < ks.len() {
+        let k = ks[i]
+        let vb = lb.terms.lookup(k) ?? 0i64
+        let va = la.terms.lookup(k) ?? 0i64
+        if vb != va { return .None }
+        i += 1u64
+    }
+    .Some(lb.offset.wrapping_sub(la.offset))
+}
+
+pub fn ExprArena.points(mut ea: ExprArena, n: u32) -> bool {
+    let lf = ea.linear(n)
+    let ks = lf.terms.keys_view()
+    let i = 0u64
+    while i < ks.len() {
+        let p = ks[i]
+        match ea.nodes[p.to_u64()].op.clone() {
+            .Ptr { .. } => return true
+            .Leaf { is_ptr_kind, .. } => if is_ptr_kind { return true }
+            .Elem { is_ptr_kind, .. } => if is_ptr_kind { return true }
+            .Ite { t, f, .. } => if ea.points(t) || ea.points(f) { return true }
+            _ => {}
+        }
+        i += 1u64
+    }
+    false
+}
+
+// ---- comparisons & floats -----------------------------------------------
+
+fn ExprArena.is_registered(ea: ExprArena, id: u32) -> bool {
+    match ea.nodes[id.to_u64()].op {
+        .Registered { kind, .. } => kind >= REG_CLASS && kind <= REG_GMALLOC
+        _ => false
+    }
+}
+
+fn ExprArena.is_heap_sym(ea: ExprArena, sym: u32) -> bool {
+    ea.syms[sym.to_u64()].starts_with("heap")
+}
+
+pub fn ExprArena.same(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
+    let a = a_in
+    let b = b_in
+    if a == b && !ea.has_hole(a) { return NODE_ONE }
+    if ea.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_PAIR, a: a0, b: a1 } {
+        if ea.nodes[b.to_u64()].op.clone() is .Binary { op: BOP_PAIR, a: b0, b: b1 } {
+            let s0 = ea.same(a0, b0)
+            let s1 = ea.same(a1, b1)
+            return ea.both(s0, s1)
+        }
+    }
+    if ea.is_const_any(a) && ea.is_const_any(b) {
+        let (alo, ahi) = ea.const_u128_val(a)
+        let (blo, bhi) = ea.const_u128_val(b)
+        return if alo == blo && ahi == bhi { NODE_ONE } else { NODE_ZERO }
+    }
+    if ea.is_const_any(a) {
+        let tmp = a
+        a = b
+        b = tmp
+    }
+    if ea.nodes[a.to_u64()].op is .NameLen { .. } {
+        if ea.is_const_any(b) && ea.const_val(b) < 2u64 {
+            return NODE_ZERO
+        }
+    }
+    if ea.is_registered(a) && (ea.is_registered(b) || ea.is_const_any(b)) {
+        return NODE_ZERO
+    }
+    let a_ptr = match ea.nodes[a.to_u64()].op { .Ptr { .. } => true, _ => false }
+    let b_ptr = match ea.nodes[b.to_u64()].op { .Ptr { .. } => true, _ => false }
+    if a_ptr || b_ptr {
+        if ea.is_const_val(b, 0u64) { return NODE_ZERO }
+        if a_ptr && b_ptr {
+            if ea.nodes[a.to_u64()].op.clone() is .Ptr { base_sym: ba, off: oa } {
+                if ea.nodes[b.to_u64()].op.clone() is .Ptr { base_sym: bb, off: ob } {
+                    if ba == bb {
+                        return if oa == ob { NODE_ONE } else { NODE_ZERO }
+                    }
+                    if ba == ea.sym_stack || bb == ea.sym_stack {
+                        return NODE_ZERO
+                    }
+                }
+            }
+        }
+        let pr = 0u32
+        while pr < 2u32 {
+            let x = if pr == 0u32 { a } else { b }
+            let y = if pr == 0u32 { b } else { a }
+            if ea.nodes[x.to_u64()].op.clone() is .Ptr { base_sym, off } {
+                if (base_sym == ea.sym_stack && off < 0i64) || ea.is_heap_sym(base_sym) {
+                    if ea.is_const_any(y) || ea.is_registered(y) {
+                        return NODE_ZERO
+                    }
+                    if ea.points(y) {
+                        let ly = ea.linear(y)
+                        let has_same = false
+                        let ks = ly.terms.keys_view()
+                        let ki = 0u64
+                        while ki < ks.len() {
+                            if ea.nodes[ks[ki].to_u64()].op.clone() is .Ptr { base_sym: ybs, .. } {
+                                if ybs == base_sym { has_same = true; break }
+                            }
+                            ki += 1u64
+                        }
+                        if !has_same { return NODE_ZERO }
+                    }
+                }
+            }
+            pr += 1u32
+        }
+    }
+    let aw = ea.width(a)
+    if ea.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_ADD, a: aa, b: ab } {
+        if ea.is_const_any(ab) && ea.is_const_any(b) {
+            let diff = ea.const_u64(ea.const_val(b).wrapping_sub(ea.const_val(ab)), aw)
+            return ea.same(aa, diff)
+        }
+    }
+    if ea.nodes[a.to_u64()].op.clone() is .Ite { cond, t, f } {
+        if ea.is_const_any(b) {
+            let t_ok = match ea.nodes[t.to_u64()].op { .Const { .. } => true, .Ptr { .. } => true, .Ite { .. } => true, _ => false }
+            let f_ok = match ea.nodes[f.to_u64()].op { .Const { .. } => true, .Ptr { .. } => true, .Ite { .. } => true, _ => false }
+            if t_ok || f_ok {
+                let st = ea.same(t, b)
+                let sf = ea.same(f, b)
+                return ea.ite(cond, st, sf)
+            }
+        }
+    }
+    if aw == 1u32 {
+        if ea.is_const_any(b) {
+            return if ea.const_val(b) != 0u64 { a } else { ea.no(a) }
+        }
+        let x = ea.bitwise(BOP_XOR, a, b)
+        return ea.no(x)
+    }
+    if ea.nodes[a.to_u64()].op.clone() is .Unary { op: UOP_SEXT, a: inner } {
+        if ea.is_const_any(b) && ea.width(inner) == 1u32 {
+            if ea.is_const_val(b, 0u64) { return ea.no(inner) }
+            if ea.is_const_neg_one(b) { return inner }
+            return NODE_ZERO
+        }
+    }
+    let a_cat = match ea.nodes[a.to_u64()].op { .Cat { .. } => true, _ => false }
+    let b_cat = match ea.nodes[b.to_u64()].op { .Cat { .. } => true, _ => false }
+    if a_cat || b_cat {
+        let ca = if a_cat { ea.edges(a) } else { let v = Vec.new<u32>(); v.push(0u32); v.push(aw); v }
+        let cb = if b_cat { ea.edges(b) } else { let v = Vec.new<u32>(); v.push(0u32); v.push(aw); v }
+        let cuts = ExprArena.merge_cuts(ca, cb)
+        let out = NODE_ONE
+        let i = 0u64
+        while i + 1u64 < cuts.len() {
+            let lo = cuts[i]
+            let hi = cuts[i + 1u64]
+            let exa = ea.ext(a, lo, hi - lo)
+            let exb = ea.ext(b, lo, hi - lo)
+            let eq = ea.same(exa, exb)
+            out = ea.both(out, eq)
+            i += 1u64
+        }
+        return out
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(1u32)
+    }
+    ea.raw_node(1u32, ExprOp.Binary { op: BOP_EQ, a: a, b: b })
+}
+
+pub fn ExprArena.less(mut ea: ExprArena, kind: u8, a: u32, b: u32) -> u32 {
+    let aw = ea.width(a)
+    if ea.is_const_any(a) && ea.is_const_any(b) {
+        let av = ea.const_val(a)
+        let bv = ea.const_val(b)
+        let res = if kind == BOP_SLT {
+            sign_extend_u64(av, aw) < sign_extend_u64(bv, aw)
+        } else {
+            av < bv
+        }
+        return if res { NODE_ONE } else { NODE_ZERO }
+    }
+    if a == b && !ea.has_hole(a) { return NODE_ZERO }
+    if kind == BOP_ULT {
+        if ea.is_const_val(b, 0u64) { return NODE_ZERO }
+        if ea.is_const_val(b, 1u64) {
+            let z = ea.const_u64(0u64, aw)
+            return ea.same(a, z)
+        }
+        if ea.is_const_val(a, 0u64) {
+            let eq = ea.same(b, a)
+            return ea.no(eq)
+        }
+    }
+    if kind == BOP_SLT && ea.is_const_val(b, 0u64) {
+        return ea.ext(a, aw - 1u32, 1u32)
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(1u32)
+    }
+    ea.raw_node(1u32, ExprOp.Binary { op: kind, a: a, b: b })
+}
+
+pub fn ExprArena.nan(mut ea: ExprArena, n: u32) -> u32 {
+    if ea.is_const_any(n) {
+        let nw = ea.width(n)
+        let is_nan = if nw == 32u32 {
+            std.f32.is_nan(std.f32.from_bits(ea.const_val(n).to_u32()))
+        } else {
+            std.f64.is_nan(std.f64.from_bits(ea.const_val(n)))
+        }
+        return if is_nan { NODE_ONE } else { NODE_ZERO }
+    }
+    ea.raw_node(1u32, ExprOp.Unary { op: UOP_NAN, a: n })
+}
+
+pub fn ExprArena.fcmp(mut ea: ExprArena, kind: u8, a: u32, b: u32) -> u32 {
+    if ea.is_const_any(a) && ea.is_const_any(b) {
+        let aw = ea.width(a)
+        let res = if aw == 32u32 {
+            let fa = std.f32.from_bits(ea.const_val(a).to_u32())
+            let fb = std.f32.from_bits(ea.const_val(b).to_u32())
+            if kind == BOP_FEQ { fa == fb } else if kind == BOP_FLT { fa < fb } else { fa <= fb }
+        } else {
+            let fa = std.f64.from_bits(ea.const_val(a))
+            let fb = std.f64.from_bits(ea.const_val(b))
+            if kind == BOP_FEQ { fa == fb } else if kind == BOP_FLT { fa < fb } else { fa <= fb }
+        }
+        return if res { NODE_ONE } else { NODE_ZERO }
+    }
+    if ea.is_unk(a) || ea.is_unk(b) {
+        return ea.unk(1u32)
+    }
+    ea.raw_node(1u32, ExprOp.Binary { op: kind, a: a, b: b })
+}
+
+pub fn ExprArena.f_unary(mut ea: ExprArena, op: u8, a: u32) -> u32 {
+    let w = ea.width(a)
+    if ea.is_unk(a) { return ea.unk(w) }
+    ea.raw_node(w, ExprOp.Unary { op: op, a: a })
+}
+
+pub fn ExprArena.f_binary(mut ea: ExprArena, op: u8, a: u32, b: u32) -> u32 {
+    let w = ea.width(a)
+    if ea.is_unk(a) || ea.is_unk(b) { return ea.unk(w) }
+    ea.raw_node(w, ExprOp.Binary { op: op, a: a, b: b })
+}

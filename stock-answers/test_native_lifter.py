@@ -85,3 +85,39 @@ class NativeLifterParity(TestCase):
         # Top-level alternation must NOT narrow by prefix.
         ark.answer_all(r"Foo|Bar", lambda m: m[0])
         self.assertEqual(sorted(rva for rva, _, _ in diverted), [0x600, 0x700])
+
+    def test_decode_stream_matches_capstone(self):
+        import ctypes
+        from array import array
+        import capstone
+
+        code = bytes([
+            0x48, 0x83, 0xEC, 0x28,              # sub rsp, 0x28
+            0x8B, 0x41, 0x10,                    # mov eax, dword ptr [rcx + 0x10]
+            0x85, 0xC0,                          # test eax, eax
+            0x74, 0x05,                          # je +5
+            0x83, 0xC0, 0x01,                    # add eax, 1
+            0xEB, 0x02,                          # jmp +2
+            0x33, 0xC0,                          # xor eax, eax
+            0xF3, 0x0F, 0x10, 0x41, 0x04,        # movss xmm0, dword ptr [rcx + 4]
+            0xF3, 0x0F, 0x58, 0xC1,              # addss xmm0, xmm1
+            0x0F, 0x2E, 0xC1,                    # ucomiss xmm0, xmm1
+            0xF3, 0xAA,                          # rep stosb
+            0xF0, 0xFF, 0x01,                    # lock inc dword ptr [rcx]
+            0x48, 0x83, 0xC4, 0x28,              # add rsp, 0x28
+            0xC3,                                # ret
+        ])
+        base = 0x140001000
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        cs_insns = list(md.disasm(code, base))
+        out = array("q", [0]) * (len(cs_insns) * 16 + 16)
+        mbuf = ctypes.create_string_buffer(512)
+        cnt = image.native_lifter().ark_decode_stream(
+            code, len(code), base, out.buffer_info()[0], len(out), mbuf, len(mbuf)
+        )
+        self.assertEqual(cnt, len(cs_insns))
+        raw_m = mbuf.raw
+        for k, ci in enumerate(cs_insns):
+            b = k * 16
+            mnem = raw_m[out[b + 3] : out[b + 3] + out[b + 4]].decode("ascii")
+            self.assertEqual((out[b], out[b + 1], mnem), (ci.address, ci.size, ci.mnemonic))

@@ -1,0 +1,89 @@
+namespace native_lifter
+
+test "decode_x86 handles common MSVC x64 prologue, ALU, branches, and SSE" {
+    // 48 83 ec 28          sub rsp, 0x28
+    // 8b 41 10             mov eax, dword ptr [rcx + 0x10]
+    // 85 c0                test eax, eax
+    // 74 05                je +5 -> 0x100e
+    // 83 c0 01             add eax, 1
+    // eb 02                jmp +2 -> 0x1010
+    // 33 c0                xor eax, eax
+    // 48 83 c4 28          add rsp, 0x28
+    // c3                   ret
+    let code = [
+        0x48u8, 0x83u8, 0xecu8, 0x28u8,
+        0x8bu8, 0x41u8, 0x10u8,
+        0x85u8, 0xc0u8,
+        0x74u8, 0x05u8,
+        0x83u8, 0xc0u8, 0x01u8,
+        0xebu8, 0x02u8,
+        0x33u8, 0xc0u8,
+        0x48u8, 0x83u8, 0xc4u8, 0x28u8,
+        0xc3u8,
+    ]
+    let .Some(i0) = decode_x86(code, 0u64, 0x1000u64) else { assert(false); return }
+    assert(i0.mnem == "sub" && i0.len == 4u8 && i0.op0.reg == REG_RSP && i0.op1.imm == 0x28i64)
+
+    let .Some(i1) = decode_x86(code, 4u64, 0x1004u64) else { assert(false); return }
+    assert(i1.mnem == "mov" && i1.len == 3u8 && i1.op0.reg == REG_EAX && i1.op1.base == REG_RCX && i1.op1.disp == 0x10i64)
+
+    let .Some(i2) = decode_x86(code, 7u64, 0x1007u64) else { assert(false); return }
+    assert(i2.mnem == "test" && i2.len == 2u8)
+
+    let .Some(i3) = decode_x86(code, 9u64, 0x1009u64) else { assert(false); return }
+    assert(i3.mnem == "je" && i3.len == 2u8 && i3.op0.imm == 0x1010i64)
+
+    let cfg = build_cfg(code, 0x1000u64) catch { _ => { assert(false); return } }
+    assert(cfg.order.len() == 4u64)
+    assert(cfg.loop_heads.is_empty())
+    // Diamond meet point of entry block 0x1000 is epilogue block 0x1012
+    let m0 = cfg.meet.lookup(0x1000u64) ?? .None
+    assert(m0 is .Some(0x1012u64))
+}
+
+test "decode_x86 decodes SSE scalar and packed instructions" {
+    // f3 0f 10 41 04       movss xmm0, dword ptr [rcx + 4]
+    // f3 0f 58 c1          addss xmm0, xmm1
+    // 0f 2e c1             ucomiss xmm0, xmm1
+    // c3                   ret
+    let code = [
+        0xf3u8, 0x0fu8, 0x10u8, 0x41u8, 0x04u8,
+        0xf3u8, 0x0fu8, 0x58u8, 0xc1u8,
+        0x0fu8, 0x2eu8, 0xc1u8,
+        0xc3u8,
+    ]
+    let .Some(i0) = decode_x86(code, 0u64, 0x2000u64) else { assert(false); return }
+    assert(i0.mnem == "movss" && i0.len == 5u8 && i0.op0.reg == REG_XMM0 && i0.op1.disp == 4i64 && i0.op1.size == 4u8)
+
+    let .Some(i1) = decode_x86(code, 5u64, 0x2005u64) else { assert(false); return }
+    assert(i1.mnem == "addss" && i1.len == 4u8 && i1.op0.reg == REG_XMM0 && i1.op1.reg == REG_XMM0 + 1u8)
+
+    let .Some(i2) = decode_x86(code, 9u64, 0x2009u64) else { assert(false); return }
+    assert(i2.mnem == "ucomiss" && i2.len == 3u8)
+}
+
+test "build_cfg detects natural loop and exit" {
+    // 0x3000: 33 c0       xor eax, eax
+    // 0x3002: 3b c1       cmp eax, ecx     (loop head)
+    // 0x3004: 7d 05       jge 0x300b       (exit)
+    // 0x3006: ff c0       inc eax
+    // 0x3008: eb f8       jmp 0x3002       (back-edge)
+    // 0x300a: 90          nop (unreachable)
+    // 0x300b: c3          ret
+    let code = [
+        0x33u8, 0xc0u8,
+        0x3bu8, 0xc1u8,
+        0x7du8, 0x05u8,
+        0xffu8, 0xc0u8,
+        0xebu8, 0xf8u8,
+        0x90u8,
+        0xc3u8,
+    ]
+    let cfg = build_cfg(code, 0x3000u64) catch { _ => { assert(false); return } }
+    assert(cfg.loop_heads.len() == 1u64)
+    assert(cfg.loop_heads[0u64] == 0x3002u64)
+    let .Some(body) = cfg.loop_bodies.lookup(0x3002u64) else { assert(false); return }
+    assert(body.contains(0x3002u64) && body.contains(0x3006u64) && !body.contains(0x300bu64))
+    let .Some(exits) = cfg.loop_exits.lookup(0x3002u64) else { assert(false); return }
+    assert(exits.contains(0x300bu64))
+}

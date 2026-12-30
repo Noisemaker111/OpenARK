@@ -1,0 +1,1023 @@
+namespace native_lifter
+
+// Register IDs (compact u8)
+pub const REG_NONE: u8 = 0u8
+// 64-bit GPRs: 1..16 (rax=1, rcx=2, rdx=3, rbx=4, rsp=5, rbp=6, rsi=7, rdi=8, r8..r15=9..16)
+pub const REG_RAX: u8 = 1u8
+pub const REG_RCX: u8 = 2u8
+pub const REG_RDX: u8 = 3u8
+pub const REG_RBX: u8 = 4u8
+pub const REG_RSP: u8 = 5u8
+pub const REG_RBP: u8 = 6u8
+pub const REG_RSI: u8 = 7u8
+pub const REG_RDI: u8 = 8u8
+pub const REG_R8: u8 = 9u8
+// 32-bit GPRs: 17..32
+pub const REG_EAX: u8 = 17u8
+// 16-bit GPRs: 33..48
+pub const REG_AX: u8 = 33u8
+// 8-bit low GPRs: 49..64
+pub const REG_AL: u8 = 49u8
+// 8-bit high GPRs: 65..68 (ah, ch, dh, bh)
+pub const REG_AH: u8 = 65u8
+// XMM0..XMM15: 69..84
+pub const REG_XMM0: u8 = 69u8
+// Special registers
+pub const REG_RIP: u8 = 85u8
+pub const REG_GS: u8 = 86u8
+pub const REG_FS: u8 = 87u8
+
+// Operand kinds
+pub const OP_NONE: u8 = 0u8
+pub const OP_REG: u8 = 1u8
+pub const OP_IMM: u8 = 2u8
+pub const OP_MEM: u8 = 3u8
+
+@derive(Copy, Eq, Hash)
+pub struct X86Op {
+    pub kind: u8
+    pub size: u8
+    pub reg: u8
+    pub imm: i64
+    pub seg: u8
+    pub base: u8
+    pub index: u8
+    pub scale: u8
+    pub disp: i64
+}
+
+pub struct X86Insn {
+    pub addr: u64
+    pub len: u8
+    pub mnem: str
+    pub rep: u8
+    pub lock: bool
+    pub op_count: u8
+    pub op0: X86Op
+    pub op1: X86Op
+    pub op2: X86Op
+}
+
+pub fn op_none() -> X86Op {
+    X86Op { kind: OP_NONE, size: 0u8, reg: REG_NONE, imm: 0i64, seg: REG_NONE, base: REG_NONE, index: REG_NONE, scale: 0u8, disp: 0i64 }
+}
+
+pub fn op_reg(reg: u8, size: u8) -> X86Op {
+    X86Op { kind: OP_REG, size: size, reg: reg, imm: 0i64, seg: REG_NONE, base: REG_NONE, index: REG_NONE, scale: 0u8, disp: 0i64 }
+}
+
+pub fn op_imm(imm: i64, size: u8) -> X86Op {
+    X86Op { kind: OP_IMM, size: size, reg: REG_NONE, imm: imm, seg: REG_NONE, base: REG_NONE, index: REG_NONE, scale: 0u8, disp: 0i64 }
+}
+
+pub fn op_mem(size: u8, seg: u8, base: u8, index: u8, scale: u8, disp: i64) -> X86Op {
+    X86Op { kind: OP_MEM, size: size, reg: REG_NONE, imm: 0i64, seg: seg, base: base, index: index, scale: scale, disp: disp }
+}
+
+pub fn reg_name(r: u8) -> str {
+    match r {
+        1u8 => "rax", 2u8 => "rcx", 3u8 => "rdx", 4u8 => "rbx",
+        5u8 => "rsp", 6u8 => "rbp", 7u8 => "rsi", 8u8 => "rdi",
+        9u8 => "r8", 10u8 => "r9", 11u8 => "r10", 12u8 => "r11",
+        13u8 => "r12", 14u8 => "r13", 15u8 => "r14", 16u8 => "r15",
+        17u8 => "eax", 18u8 => "ecx", 19u8 => "edx", 20u8 => "ebx",
+        21u8 => "esp", 22u8 => "ebp", 23u8 => "esi", 24u8 => "edi",
+        25u8 => "r8d", 26u8 => "r9d", 27u8 => "r10d", 28u8 => "r11d",
+        29u8 => "r12d", 30u8 => "r13d", 31u8 => "r14d", 32u8 => "r15d",
+        33u8 => "ax", 34u8 => "cx", 35u8 => "dx", 36u8 => "bx",
+        37u8 => "sp", 38u8 => "bp", 39u8 => "si", 40u8 => "di",
+        41u8 => "r8w", 42u8 => "r9w", 43u8 => "r10w", 44u8 => "r11w",
+        45u8 => "r12w", 46u8 => "r13w", 47u8 => "r14w", 48u8 => "r15w",
+        49u8 => "al", 50u8 => "cl", 51u8 => "dl", 52u8 => "bl",
+        53u8 => "spl", 54u8 => "bpl", 55u8 => "sil", 56u8 => "dil",
+        57u8 => "r8b", 58u8 => "r9b", 59u8 => "r10b", 60u8 => "r11b",
+        61u8 => "r12b", 62u8 => "r13b", 63u8 => "r14b", 64u8 => "r15b",
+        65u8 => "ah", 66u8 => "ch", 67u8 => "dh", 68u8 => "bh",
+        69u8 => "xmm0", 70u8 => "xmm1", 71u8 => "xmm2", 72u8 => "xmm3",
+        73u8 => "xmm4", 74u8 => "xmm5", 75u8 => "xmm6", 76u8 => "xmm7",
+        77u8 => "xmm8", 78u8 => "xmm9", 79u8 => "xmm10", 80u8 => "xmm11",
+        81u8 => "xmm12", 82u8 => "xmm13", 83u8 => "xmm14", 84u8 => "xmm15",
+        85u8 => "rip", 86u8 => "gs", 87u8 => "fs",
+        _ => ""
+    }
+}
+
+/// Maps any GPR or XMM register to `(canonical_reg_id, bit_offset, bit_width)`.
+pub fn reg_slice(r: u8) -> (u8, u32, u32) {
+    if r >= 1u8 && r <= 16u8 { (r, 0u32, 64u32) }
+    else if r >= 17u8 && r <= 32u8 { (r - 16u8, 0u32, 32u32) }
+    else if r >= 33u8 && r <= 48u8 { (r - 32u8, 0u32, 16u32) }
+    else if r >= 49u8 && r <= 64u8 { (r - 48u8, 0u32, 8u32) }
+    else if r >= 65u8 && r <= 68u8 { (r - 64u8, 8u32, 8u32) }
+    else if r >= 69u8 && r <= 84u8 { (r, 0u32, 128u32) }
+    else { (r, 0u32, 64u32) }
+}
+
+fn gpr_reg(idx: u8, size: u8, has_rex: bool) -> u8 {
+    if size == 8u8 { REG_RAX + idx }
+    else if size == 4u8 { REG_EAX + idx }
+    else if size == 2u8 { REG_AX + idx }
+    else if !has_rex && idx >= 4u8 && idx <= 7u8 { REG_AH + (idx - 4u8) }
+    else { REG_AL + idx }
+}
+
+fn read_u8(code: [u8], pos: u64) -> u8 {
+    if pos < code.len() { code[pos] } else { 0u8 }
+}
+
+fn read_i8(code: [u8], pos: u64) -> i64 {
+    let b = read_u8(code, pos).to_u64()
+    if (b & 0x80u64) != 0u64 { (b | 0xffffffffffffff00u64).to_i64() } else { b.to_i64() }
+}
+
+fn read_u16_le(code: [u8], pos: u64) -> u64 {
+    read_u8(code, pos).to_u64() | (read_u8(code, pos + 1u64).to_u64() << 8u64)
+}
+
+fn read_i16_le(code: [u8], pos: u64) -> i64 {
+    let v = read_u16_le(code, pos)
+    if (v & 0x8000u64) != 0u64 { (v | 0xffffffffffff0000u64).to_i64() } else { v.to_i64() }
+}
+
+fn read_u32_le(code: [u8], pos: u64) -> u64 {
+    read_u8(code, pos).to_u64()
+        | (read_u8(code, pos + 1u64).to_u64() << 8u64)
+        | (read_u8(code, pos + 2u64).to_u64() << 16u64)
+        | (read_u8(code, pos + 3u64).to_u64() << 24u64)
+}
+
+fn read_i32_le(code: [u8], pos: u64) -> i64 {
+    let v = read_u32_le(code, pos)
+    if (v & 0x80000000u64) != 0u64 { (v | 0xffffffff00000000u64).to_i64() } else { v.to_i64() }
+}
+
+fn read_i64_le(code: [u8], pos: u64) -> i64 {
+    let lo = read_u32_le(code, pos)
+    let hi = read_u32_le(code, pos + 4u64)
+    (lo | (hi << 32u64)).to_i64()
+}
+
+fn cc_suffix(cc: u8) -> str {
+    match cc & 15u8 {
+        0u8 => "o", 1u8 => "no", 2u8 => "b", 3u8 => "ae",
+        4u8 => "e", 5u8 => "ne", 6u8 => "be", 7u8 => "a",
+        8u8 => "s", 9u8 => "ns", 10u8 => "p", 11u8 => "np",
+        12u8 => "l", 13u8 => "ge", 14u8 => "le", _ => "g"
+    }
+}
+
+fn alu_mnem(idx: u8) -> str {
+    match idx & 7u8 {
+        0u8 => "add", 1u8 => "or", 2u8 => "adc", 3u8 => "sbb",
+        4u8 => "and", 5u8 => "sub", 6u8 => "xor", _ => "cmp"
+    }
+}
+
+fn shift_mnem(idx: u8) -> str {
+    match idx & 7u8 {
+        0u8 => "rol", 1u8 => "ror", 2u8 => "rcl", 3u8 => "rcr",
+        4u8 => "shl", 5u8 => "shr", 6u8 => "sal", _ => "sar"
+    }
+}
+
+fn sse_cmp_mnem(imm: u8, is_packed: bool, is_double: bool) -> str {
+    let k = match imm & 7u8 {
+        0u8 => "eq", 1u8 => "lt", 2u8 => "le", 3u8 => "unord",
+        4u8 => "neq", 5u8 => "nlt", 6u8 => "nle", _ => "ord"
+    }
+    let sp = if is_packed { "p" } else { "s" }
+    let sd = if is_double { "d" } else { "s" }
+    "cmp${k}${sp}${sd}"
+}
+
+struct ModRMResult {
+    reg_field: u8
+    rm_op: X86Op
+    next_pos: u64
+}
+
+fn decode_modrm(code: [u8], pos: u64, rex_r: u8, rex_x: u8, rex_b: u8, has_rex: bool, addr32: bool, seg: u8, rm_size: u8, rm_is_xmm: bool) -> ModRMResult {
+    if pos >= code.len() {
+        return ModRMResult { reg_field: 0u8, rm_op: op_none(), next_pos: pos }
+    }
+    let modrm = code[pos]
+    let m = (modrm >> 6u8) & 3u8
+    let reg = ((modrm >> 3u8) & 7u8) | (rex_r << 3u8)
+    let rm_low = modrm & 7u8
+    let rm = rm_low | (rex_b << 3u8)
+    let p = pos + 1u64
+
+    if m == 3u8 {
+        let r = if rm_is_xmm { REG_XMM0 + rm } else { gpr_reg(rm, rm_size, has_rex) }
+        return ModRMResult { reg_field: reg, rm_op: op_reg(r, rm_size), next_pos: p }
+    }
+
+    let addr_sz = if addr32 { 4u8 } else { 8u8 }
+    let base = REG_NONE
+    let index = REG_NONE
+    let scale = 1u8
+    let disp = 0i64
+
+    if rm_low == 4u8 {
+        // SIB byte follows
+        let sib = read_u8(code, p)
+        p += 1u64
+        let sc = (sib >> 6u8) & 3u8
+        scale = 1u8 << sc
+        let idx_raw = ((sib >> 3u8) & 7u8) | (rex_x << 3u8)
+        let base_low = sib & 7u8
+        let base_raw = base_low | (rex_b << 3u8)
+        if idx_raw != 4u8 {
+            index = gpr_reg(idx_raw, addr_sz, true)
+        }
+        if m == 0u8 && base_low == 5u8 {
+            disp = read_i32_le(code, p)
+            p += 4u64
+        } else {
+            base = gpr_reg(base_raw, addr_sz, true)
+            if m == 1u8 {
+                disp = read_i8(code, p)
+                p += 1u64
+            } else if m == 2u8 {
+                disp = read_i32_le(code, p)
+                p += 4u64
+            }
+        }
+    } else if m == 0u8 && rm_low == 5u8 {
+        // RIP-relative addressing
+        base = REG_RIP
+        disp = read_i32_le(code, p)
+        p += 4u64
+    } else {
+        base = gpr_reg(rm, addr_sz, true)
+        if m == 1u8 {
+            disp = read_i8(code, p)
+            p += 1u64
+        } else if m == 2u8 {
+            disp = read_i32_le(code, p)
+            p += 4u64
+        }
+    }
+
+    ModRMResult {
+        reg_field: reg
+        rm_op: op_mem(rm_size, seg, base, index, scale, disp)
+        next_pos: p
+    }
+}
+
+fn make_insn(addr: u64, len: u64, mnem: str, rep: u8, lock: bool, op_count: u8, op0: X86Op, op1: X86Op, op2: X86Op) -> X86Insn {
+    let full_mnem = if lock {
+        "lock ${mnem}"
+    } else if rep == 0xF3u8 && op_count == 0u8 && (mnem.starts_with("movs") || mnem.starts_with("stos")) {
+        "rep ${mnem}"
+    } else {
+        mnem.clone()
+    }
+    X86Insn {
+        addr: addr
+        len: len.to_u8()
+        mnem: full_mnem
+        rep: rep
+        lock: lock
+        op_count: op_count
+        op0: op0
+        op1: op1
+        op2: op2
+    }
+}
+
+/// Decodes a single x86-64 instruction at `code[off..]` with virtual address `addr`.
+/// Returns `.None` if `off >= code.len()` or the byte sequence is not a recognized instruction.
+pub fn decode_x86(code: [u8], off: u64, addr: u64) -> Option<X86Insn> {
+    let n = code.len()
+    if off >= n { return .None }
+    let p = off
+    let p66 = false
+    let p67 = false
+    let rep = 0u8
+    let lock = false
+    let seg = REG_NONE
+
+    // Legacy prefixes (at most 14 bytes)
+    let scanning = true
+    while scanning && p < n && p - off < 14u64 {
+        let b = code[p]
+        match b {
+            0x66u8 => { p66 = true; p += 1u64 }
+            0x67u8 => { p67 = true; p += 1u64 }
+            0xF2u8 => { rep = 0xF2u8; p += 1u64 }
+            0xF3u8 => { rep = 0xF3u8; p += 1u64 }
+            0xF0u8 => { lock = true; p += 1u64 }
+            0x64u8 => { seg = REG_FS; p += 1u64 }
+            0x65u8 => { seg = REG_GS; p += 1u64 }
+            0x2Eu8 | 0x3Eu8 | 0x26u8 | 0x36u8 => { p += 1u64 }
+            _ => { scanning = false }
+        }
+    }
+    if p >= n { return .None }
+
+    // REX prefix
+    let has_rex = false
+    let rex_w = false
+    let rex_r = 0u8
+    let rex_x = 0u8
+    let rex_b = 0u8
+    let b0 = code[p]
+    if b0 >= 0x40u8 && b0 <= 0x4Fu8 {
+        has_rex = true
+        rex_w = (b0 & 8u8) != 0u8
+        rex_r = (b0 >> 2u8) & 1u8
+        rex_x = (b0 >> 1u8) & 1u8
+        rex_b = b0 & 1u8
+        p += 1u64
+        if p >= n { return .None }
+        b0 = code[p]
+    }
+    p += 1u64
+
+    let op_sz: u8 = if rex_w { 8u8 } else if p66 { 2u8 } else { 4u8 }
+    let imm_sz: u8 = if p66 && !rex_w { 2u8 } else { 4u8 }
+
+    // ---- Two-byte opcodes (0x0F ...) ----------------------------------------
+    if b0 == 0x0Fu8 {
+        if p >= n { return .None }
+        let b1 = code[p]
+        p += 1u64
+
+        // 0F 3A xx (SSE4.1: roundss/roundsd/pblendw/etc.)
+        if b1 == 0x3Au8 {
+            if p >= n { return .None }
+            let b2 = code[p]
+            p += 1u64
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            let imm8 = read_u8(code, mr.next_pos).to_i64()
+            let end = mr.next_pos + 1u64
+            let mnem = if b2 == 0x0Au8 { "roundss" }
+                else if b2 == 0x0Bu8 { "roundsd" }
+                else if b2 == 0x08u8 { "roundps" }
+                else if b2 == 0x09u8 { "roundpd" }
+                else { "sse3a" }
+            let sz = if b2 == 0x0Au8 { 4u8 } else if b2 == 0x0Bu8 { 8u8 } else { 16u8 }
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_MEM { rm_op.size = sz }
+            return .Some(make_insn(addr, end - off, mnem, rep, lock, 3u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), rm_op, op_imm(imm8, 1u8)))
+        }
+
+        // 0F 38 xx (SSSE3/SSE4)
+        if b1 == 0x38u8 {
+            if p >= n { return .None }
+            let b2 = code[p]
+            p += 1u64
+            let is_gpr = b2 == 0xF0u8 || b2 == 0xF1u8
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, if is_gpr { op_sz } else { 16u8 }, !is_gpr)
+            let mnem = if b2 == 0xF0u8 || b2 == 0xF1u8 { "movbe" } else { "sse38" }
+            let dst = if is_gpr { op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz) } else { op_reg(REG_XMM0 + mr.reg_field, 16u8) }
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, dst, mr.rm_op, op_none()))
+        }
+
+        // 0F 18: prefetch
+        if b1 == 0x18u8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 1u8, false)
+            let mnem = match mr.reg_field & 7u8 {
+                0u8 => "prefetchnta", 1u8 => "prefetcht0", 2u8 => "prefetcht1", 3u8 => "prefetcht2", _ => "nop"
+            }
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 1u8, mr.rm_op, op_none(), op_none()))
+        }
+
+        // 0F 1F: multi-byte nop
+        if b1 == 0x1Fu8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, "nop", rep, lock, 1u8, mr.rm_op, op_none(), op_none()))
+        }
+
+        // 0F 80..8F: jcc rel32
+        if b1 >= 0x80u8 && b1 <= 0x8Fu8 {
+            let rel = read_i32_le(code, p)
+            let end = p + 4u64
+            let target = (addr + (end - off)).to_i64().wrapping_add(rel)
+            return .Some(make_insn(addr, end - off, "j${cc_suffix(b1)}", rep, lock, 1u8, op_imm(target, 8u8), op_none(), op_none()))
+        }
+
+        // 0F 40..4F: cmovcc r, r/m
+        if b1 >= 0x40u8 && b1 <= 0x4Fu8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, "cmov${cc_suffix(b1)}", rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_none()))
+        }
+
+        // 0F 90..9F: setcc r/m8
+        if b1 >= 0x90u8 && b1 <= 0x9Fu8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 1u8, false)
+            return .Some(make_insn(addr, mr.next_pos - off, "set${cc_suffix(b1)}", rep, lock, 1u8, mr.rm_op, op_none(), op_none()))
+        }
+
+        // 0F B6/B7: movzx; 0F BE/BF: movsx
+        if b1 == 0xB6u8 || b1 == 0xB7u8 || b1 == 0xBEu8 || b1 == 0xBFu8 {
+            let src_sz: u8 = if (b1 & 1u8) == 0u8 { 1u8 } else { 2u8 }
+            let mnem = if b1 >= 0xBEu8 { "movsx" } else { "movzx" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, src_sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_none()))
+        }
+
+        // 0F AF: imul r, r/m
+        if b1 == 0xAFu8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, "imul", rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_none()))
+        }
+
+        // 0F BC/BD: bsf/bsr
+        if b1 == 0xBCu8 || b1 == 0xBDu8 {
+            let mnem = if b1 == 0xBCu8 { "bsf" } else { "bsr" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_none()))
+        }
+
+        // 0F A3/AB/B3/BB: bt/bts/btr/btc r/m, r
+        if b1 == 0xA3u8 || b1 == 0xABu8 || b1 == 0xB3u8 || b1 == 0xBBu8 {
+            let mnem = if b1 == 0xA3u8 { "bt" } else if b1 == 0xABu8 { "bts" } else if b1 == 0xB3u8 { "btr" } else { "btc" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), op_none()))
+        }
+
+        // 0F BA: bt/bts/btr/btc r/m, imm8
+        if b1 == 0xBAu8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            let imm8 = read_u8(code, mr.next_pos).to_i64()
+            let end = mr.next_pos + 1u64
+            let mnem = match mr.reg_field & 7u8 { 4u8 => "bt", 5u8 => "bts", 6u8 => "btr", _ => "btc" }
+            return .Some(make_insn(addr, end - off, mnem, rep, lock, 2u8, mr.rm_op, op_imm(imm8, 1u8), op_none()))
+        }
+
+        // 0F A4/A5/AC/AD: shld/shrd
+        if b1 == 0xA4u8 || b1 == 0xA5u8 || b1 == 0xACu8 || b1 == 0xADu8 {
+            let mnem = if b1 <= 0xA5u8 { "shld" } else { "shrd" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+            let r_op = op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz)
+            if (b1 & 1u8) == 0u8 {
+                let imm8 = read_u8(code, mr.next_pos).to_i64()
+                return .Some(make_insn(addr, mr.next_pos + 1u64 - off, mnem, rep, lock, 3u8, mr.rm_op, r_op, op_imm(imm8, 1u8)))
+            } else {
+                return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 3u8, mr.rm_op, r_op, op_reg(REG_AL + 1u8, 1u8)))
+            }
+        }
+
+        // 0F B0/B1: cmpxchg; 0F C0/C1: xadd
+        if b1 == 0xB0u8 || b1 == 0xB1u8 || b1 == 0xC0u8 || b1 == 0xC1u8 {
+            let sz = if (b1 & 1u8) == 0u8 { 1u8 } else { op_sz }
+            let mnem = if b1 >= 0xC0u8 { "xadd" } else { "cmpxchg" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, op_reg(gpr_reg(mr.reg_field, sz, has_rex), sz), op_none()))
+        }
+
+        // 0F C8..CF: bswap
+        if b1 >= 0xC8u8 && b1 <= 0xCFu8 {
+            let r = gpr_reg((b1 - 0xC8u8) | (rex_b << 3u8), op_sz, has_rex)
+            return .Some(make_insn(addr, p - off, "bswap", rep, lock, 1u8, op_reg(r, op_sz), op_none(), op_none()))
+        }
+
+        // ---- SSE / SSE2 opcodes (0F 10..7F, C2, C6, D6, DB, DF, E6, EB, EF) --
+        if b1 == 0x10u8 || b1 == 0x11u8 {
+            let sz: u8 = if rep == 0xF3u8 { 4u8 } else if rep == 0xF2u8 { 8u8 } else { 16u8 }
+            let mnem = if rep == 0xF3u8 { "movss" } else if rep == 0xF2u8 { "movsd" } else if p66 { "movupd" } else { "movups" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, true)
+            let xreg = op_reg(REG_XMM0 + mr.reg_field, 16u8)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            return if b1 == 0x10u8 {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, xreg, rm_op, op_none()))
+            } else {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, rm_op, xreg, op_none()))
+            }
+        }
+
+        if b1 == 0x12u8 || b1 == 0x13u8 || b1 == 0x16u8 || b1 == 0x17u8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 8u8, true)
+            let xreg = op_reg(REG_XMM0 + mr.reg_field, 16u8)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            let mnem = if b1 == 0x12u8 {
+                if rm_op.kind == OP_REG { "movhlps" } else if p66 { "movlpd" } else { "movlps" }
+            } else if b1 == 0x13u8 {
+                if p66 { "movlpd" } else { "movlps" }
+            } else if b1 == 0x16u8 {
+                if rm_op.kind == OP_REG { "movlhps" } else if p66 { "movhpd" } else { "movhps" }
+            } else {
+                if p66 { "movhpd" } else { "movhps" }
+            }
+            return if b1 == 0x12u8 || b1 == 0x16u8 {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, xreg, rm_op, op_none()))
+            } else {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, rm_op, xreg, op_none()))
+            }
+        }
+
+        if b1 == 0x14u8 || b1 == 0x15u8 {
+            let mnem = if b1 == 0x14u8 { if p66 { "unpcklpd" } else { "unpcklps" } } else { if p66 { "unpckhpd" } else { "unpckhps" } }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), mr.rm_op, op_none()))
+        }
+
+        if b1 == 0x28u8 || b1 == 0x29u8 {
+            let mnem = if p66 { "movapd" } else { "movaps" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            let xreg = op_reg(REG_XMM0 + mr.reg_field, 16u8)
+            return if b1 == 0x28u8 {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, xreg, mr.rm_op, op_none()))
+            } else {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, xreg, op_none()))
+            }
+        }
+
+        // 0F 2A: cvtsi2ss / cvtsi2sd
+        if b1 == 0x2Au8 {
+            let gsz: u8 = if rex_w { 8u8 } else { 4u8 }
+            let mnem = if rep == 0xF2u8 { "cvtsi2sd" } else { "cvtsi2ss" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, gsz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), mr.rm_op, op_none()))
+        }
+
+        // 0F 2C/2D: cvttss2si / cvttsd2si / cvtss2si / cvtsd2si
+        if b1 == 0x2Cu8 || b1 == 0x2Du8 {
+            let gsz: u8 = if rex_w { 8u8 } else { 4u8 }
+            let xsz: u8 = if rep == 0xF2u8 { 8u8 } else { 4u8 }
+            let mnem = if b1 == 0x2Cu8 {
+                if rep == 0xF2u8 { "cvttsd2si" } else { "cvttss2si" }
+            } else {
+                if rep == 0xF2u8 { "cvtsd2si" } else { "cvtss2si" }
+            }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, xsz, true)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, gsz, has_rex), gsz), rm_op, op_none()))
+        }
+
+        // 0F 2E/2F: ucomiss/ucomisd/comiss/comisd
+        if b1 == 0x2Eu8 || b1 == 0x2Fu8 {
+            let xsz: u8 = if p66 { 8u8 } else { 4u8 }
+            let mnem = if b1 == 0x2Eu8 { if p66 { "ucomisd" } else { "ucomiss" } } else { if p66 { "comisd" } else { "comiss" } }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, xsz, true)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), rm_op, op_none()))
+        }
+
+        // 0F 50: movmskps/movmskpd
+        if b1 == 0x50u8 {
+            let mnem = if p66 { "movmskpd" } else { "movmskps" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, 4u8, has_rex), 4u8), mr.rm_op, op_none()))
+        }
+
+        // 0F 51..5F: SSE arithmetic/logic/convert
+        if b1 >= 0x51u8 && b1 <= 0x5Fu8 {
+            let sz: u8 = if rep == 0xF3u8 { 4u8 } else if rep == 0xF2u8 { 8u8 } else { 16u8 }
+            let suf = if rep == 0xF3u8 { "ss" } else if rep == 0xF2u8 { "sd" } else if p66 { "pd" } else { "ps" }
+            let mnem = match b1 {
+                0x51u8 => "sqrt${suf}"
+                0x52u8 => "rsqrt${suf}"
+                0x53u8 => "rcp${suf}"
+                0x54u8 => if p66 { "andpd" } else { "andps" }
+                0x55u8 => if p66 { "andnpd" } else { "andnps" }
+                0x56u8 => if p66 { "orpd" } else { "orps" }
+                0x57u8 => if p66 { "xorpd" } else { "xorps" }
+                0x58u8 => "add${suf}"
+                0x59u8 => "mul${suf}"
+                0x5Au8 => if rep == 0xF3u8 { "cvtss2sd" } else if rep == 0xF2u8 { "cvtsd2ss" } else if p66 { "cvtpd2ps" } else { "cvtps2pd" }
+                0x5Bu8 => if rep == 0xF3u8 { "cvttps2dq" } else if p66 { "cvtps2dq" } else { "cvtdq2ps" }
+                0x5Cu8 => "sub${suf}"
+                0x5Du8 => "min${suf}"
+                0x5Eu8 => "div${suf}"
+                _ => "max${suf}"
+            }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, true)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), rm_op, op_none()))
+        }
+
+        // 0F 6E / 0F 7E: movd/movq (and F3 0F 7E = movq xmm, xmm/m64)
+        if b1 == 0x6Eu8 || b1 == 0x7Eu8 {
+            if b1 == 0x7Eu8 && rep == 0xF3u8 {
+                let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 8u8, true)
+                let rm_op = mr.rm_op
+                if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+                return .Some(make_insn(addr, mr.next_pos - off, "movq", rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), rm_op, op_none()))
+            }
+            let gsz: u8 = if rex_w { 8u8 } else { 4u8 }
+            let mnem = if rex_w { "movq" } else { "movd" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, gsz, false)
+            let xreg = op_reg(REG_XMM0 + mr.reg_field, 16u8)
+            return if b1 == 0x6Eu8 {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, xreg, mr.rm_op, op_none()))
+            } else {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, xreg, op_none()))
+            }
+        }
+
+        // 0F 6F / 0F 7F: movdqa / movdqu
+        if b1 == 0x6Fu8 || b1 == 0x7Fu8 {
+            let mnem = if rep == 0xF3u8 { "movdqu" } else { "movdqa" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            let xreg = op_reg(REG_XMM0 + mr.reg_field, 16u8)
+            return if b1 == 0x6Fu8 {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, xreg, mr.rm_op, op_none()))
+            } else {
+                .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, xreg, op_none()))
+            }
+        }
+
+        // 0F D6: movq xmm/m64, xmm
+        if b1 == 0xD6u8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 8u8, true)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            return .Some(make_insn(addr, mr.next_pos - off, "movq", rep, lock, 2u8, rm_op, op_reg(REG_XMM0 + mr.reg_field, 16u8), op_none()))
+        }
+
+        // 0F 6C/6D: punpcklqdq / punpckhqdq
+        if b1 == 0x6Cu8 || b1 == 0x6Du8 {
+            let mnem = if b1 == 0x6Cu8 { "punpcklqdq" } else { "punpckhqdq" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), mr.rm_op, op_none()))
+        }
+
+        // 0F 70: pshufd
+        if b1 == 0x70u8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            let imm8 = read_u8(code, mr.next_pos).to_i64()
+            let mnem = if p66 { "pshufd" } else if rep == 0xF3u8 { "pshufhw" } else if rep == 0xF2u8 { "pshuflw" } else { "pshufw" }
+            return .Some(make_insn(addr, mr.next_pos + 1u64 - off, mnem, rep, lock, 3u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), mr.rm_op, op_imm(imm8, 1u8)))
+        }
+
+        // 0F 73: psrldq / pslldq / psrlq / psllq
+        if b1 == 0x73u8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            let imm8 = read_u8(code, mr.next_pos).to_i64()
+            let mnem = match mr.reg_field & 7u8 { 3u8 => "psrldq", 7u8 => "pslldq", 2u8 => "psrlq", _ => "psllq" }
+            return .Some(make_insn(addr, mr.next_pos + 1u64 - off, mnem, rep, lock, 2u8, mr.rm_op, op_imm(imm8, 1u8), op_none()))
+        }
+
+        // 0F C2: cmp{cc}{s/p}{s/d}
+        if b1 == 0xC2u8 {
+            let sz: u8 = if rep == 0xF3u8 { 4u8 } else if rep == 0xF2u8 { 8u8 } else { 16u8 }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, true)
+            let imm8 = read_u8(code, mr.next_pos)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            let mnem = sse_cmp_mnem(imm8, rep == 0u8, rep == 0xF2u8 || (rep == 0u8 && p66))
+            return .Some(make_insn(addr, mr.next_pos + 1u64 - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), rm_op, op_none()))
+        }
+
+        // 0F C6: shufps / shufpd
+        if b1 == 0xC6u8 {
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            let imm8 = read_u8(code, mr.next_pos).to_i64()
+            let mnem = if p66 { "shufpd" } else { "shufps" }
+            return .Some(make_insn(addr, mr.next_pos + 1u64 - off, mnem, rep, lock, 3u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), mr.rm_op, op_imm(imm8, 1u8)))
+        }
+
+        // 0F DB / DF / EB / EF: pand / pandn / por / pxor
+        if b1 == 0xDBu8 || b1 == 0xDFu8 || b1 == 0xEBu8 || b1 == 0xEFu8 {
+            let mnem = if b1 == 0xDBu8 { "pand" } else if b1 == 0xDFu8 { "pandn" } else if b1 == 0xEBu8 { "por" } else { "pxor" }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 16u8, true)
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), mr.rm_op, op_none()))
+        }
+
+        // 0F E6: cvtdq2pd / cvttpd2dq
+        if b1 == 0xE6u8 {
+            let mnem = if rep == 0xF3u8 { "cvtdq2pd" } else if p66 { "cvttpd2dq" } else { "cvtpd2dq" }
+            let sz: u8 = if rep == 0xF3u8 { 8u8 } else { 16u8 }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, true)
+            let rm_op = mr.rm_op
+            if rm_op.kind == OP_REG { rm_op.size = 16u8 }
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, op_reg(REG_XMM0 + mr.reg_field, 16u8), rm_op, op_none()))
+        }
+
+        return .None
+    }
+
+    // ---- One-byte opcodes ---------------------------------------------------
+
+    // 0x00..0x3F: ALU ops (add, or, adc, sbb, and, sub, xor, cmp)
+    if b0 < 0x40u8 && (b0 & 7u8) < 6u8 {
+        let alu = alu_mnem(b0 >> 3u8)
+        let sub = b0 & 7u8
+        if sub == 0u8 || sub == 1u8 {
+            let sz = if sub == 0u8 { 1u8 } else { op_sz }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, alu, rep, lock, 2u8, mr.rm_op, op_reg(gpr_reg(mr.reg_field, sz, has_rex), sz), op_none()))
+        }
+        if sub == 2u8 || sub == 3u8 {
+            let sz = if sub == 2u8 { 1u8 } else { op_sz }
+            let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+            return .Some(make_insn(addr, mr.next_pos - off, alu, rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, sz, has_rex), sz), mr.rm_op, op_none()))
+        }
+        if sub == 4u8 {
+            let imm = read_u8(code, p).to_i64()
+            return .Some(make_insn(addr, p + 1u64 - off, alu, rep, lock, 2u8, op_reg(REG_AL, 1u8), op_imm(imm, 1u8), op_none()))
+        }
+        // sub == 5
+        let imm = if imm_sz == 2u8 { read_i16_le(code, p) } else { read_i32_le(code, p) }
+        return .Some(make_insn(addr, p + imm_sz.to_u64() - off, alu, rep, lock, 2u8, op_reg(gpr_reg(0u8, op_sz, has_rex), op_sz), op_imm(imm, op_sz), op_none()))
+    }
+
+    // 0x50..0x5F: push / pop r64
+    if b0 >= 0x50u8 && b0 <= 0x5Fu8 {
+        let is_pop = b0 >= 0x58u8
+        let r = gpr_reg((b0 & 7u8) | (rex_b << 3u8), if p66 { 2u8 } else { 8u8 }, has_rex)
+        let sz: u8 = if p66 { 2u8 } else { 8u8 }
+        return .Some(make_insn(addr, p - off, if is_pop { "pop" } else { "push" }, rep, lock, 1u8, op_reg(r, sz), op_none(), op_none()))
+    }
+
+    // 0x63: movsxd r, r/m32
+    if b0 == 0x63u8 {
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 4u8, false)
+        return .Some(make_insn(addr, mr.next_pos - off, "movsxd", rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_none()))
+    }
+
+    // 0x68 / 0x6A: push imm32 / imm8
+    if b0 == 0x68u8 || b0 == 0x6Au8 {
+        let imm = if b0 == 0x6Au8 { read_i8(code, p) } else { read_i32_le(code, p) }
+        let ilen: u64 = if b0 == 0x6Au8 { 1u64 } else { 4u64 }
+        return .Some(make_insn(addr, p + ilen - off, "push", rep, lock, 1u8, op_imm(imm, 8u8), op_none(), op_none()))
+    }
+
+    // 0x69 / 0x6B: imul r, r/m, imm
+    if b0 == 0x69u8 || b0 == 0x6Bu8 {
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+        let imm = if b0 == 0x6Bu8 { read_i8(code, mr.next_pos) } else if imm_sz == 2u8 { read_i16_le(code, mr.next_pos) } else { read_i32_le(code, mr.next_pos) }
+        let ilen: u64 = if b0 == 0x6Bu8 { 1u64 } else { imm_sz.to_u64() }
+        return .Some(make_insn(addr, mr.next_pos + ilen - off, "imul", rep, lock, 3u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_imm(imm, op_sz)))
+    }
+
+    // 0x70..0x7F: jcc rel8
+    if b0 >= 0x70u8 && b0 <= 0x7Fu8 {
+        let rel = read_i8(code, p)
+        let end = p + 1u64
+        let target = (addr + (end - off)).to_i64().wrapping_add(rel)
+        return .Some(make_insn(addr, end - off, "j${cc_suffix(b0)}", rep, lock, 1u8, op_imm(target, 8u8), op_none(), op_none()))
+    }
+
+    // 0x80..0x83: Grp1 ALU r/m, imm
+    if b0 >= 0x80u8 && b0 <= 0x83u8 {
+        let sz = if b0 == 0x80u8 || b0 == 0x82u8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        let ilen: u64 = if b0 == 0x80u8 || b0 == 0x82u8 || b0 == 0x83u8 { 1u64 } else { imm_sz.to_u64() }
+        let imm = if b0 == 0x80u8 || b0 == 0x82u8 {
+            read_u8(code, mr.next_pos).to_i64()
+        } else if b0 == 0x83u8 {
+            let v = read_i8(code, mr.next_pos)
+            if op_sz == 4u8 { (v.to_u64() & 0xffffffffu64).to_i64() } else if op_sz == 2u8 { (v.to_u64() & 0xffffu64).to_i64() } else { v }
+        } else if imm_sz == 2u8 {
+            read_u16_le(code, mr.next_pos).to_i64()
+        } else if rex_w {
+            read_i32_le(code, mr.next_pos)
+        } else {
+            read_u32_le(code, mr.next_pos).to_i64()
+        }
+        return .Some(make_insn(addr, mr.next_pos + ilen - off, alu_mnem(mr.reg_field), rep, lock, 2u8, mr.rm_op, op_imm(imm, sz), op_none()))
+    }
+
+    // 0x84..0x85: test r/m, r
+    if b0 == 0x84u8 || b0 == 0x85u8 {
+        let sz = if b0 == 0x84u8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        return .Some(make_insn(addr, mr.next_pos - off, "test", rep, lock, 2u8, mr.rm_op, op_reg(gpr_reg(mr.reg_field, sz, has_rex), sz), op_none()))
+    }
+
+    // 0x86..0x87: xchg r/m, r
+    if b0 == 0x86u8 || b0 == 0x87u8 {
+        let sz = if b0 == 0x86u8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        return .Some(make_insn(addr, mr.next_pos - off, "xchg", rep, lock, 2u8, mr.rm_op, op_reg(gpr_reg(mr.reg_field, sz, has_rex), sz), op_none()))
+    }
+
+    // 0x88..0x8B: mov
+    if b0 >= 0x88u8 && b0 <= 0x8Bu8 {
+        let sz = if b0 == 0x88u8 || b0 == 0x8Au8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        let r_op = op_reg(gpr_reg(mr.reg_field, sz, has_rex), sz)
+        return if b0 <= 0x89u8 {
+            .Some(make_insn(addr, mr.next_pos - off, "mov", rep, lock, 2u8, mr.rm_op, r_op, op_none()))
+        } else {
+            .Some(make_insn(addr, mr.next_pos - off, "mov", rep, lock, 2u8, r_op, mr.rm_op, op_none()))
+        }
+    }
+
+    // 0x8D: lea r, m
+    if b0 == 0x8Du8 {
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, op_sz, false)
+        return .Some(make_insn(addr, mr.next_pos - off, "lea", rep, lock, 2u8, op_reg(gpr_reg(mr.reg_field, op_sz, has_rex), op_sz), mr.rm_op, op_none()))
+    }
+
+    // 0x8F /0: pop r/m64
+    if b0 == 0x8Fu8 {
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, 8u8, false)
+        return .Some(make_insn(addr, mr.next_pos - off, "pop", rep, lock, 1u8, mr.rm_op, op_none(), op_none()))
+    }
+
+    // 0x90..0x97: nop / xchg
+    if b0 == 0x90u8 && rex_b == 0u8 {
+        let mnem = if rep == 0xF3u8 { "pause" } else { "nop" }
+        return .Some(make_insn(addr, p - off, mnem, rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+    if b0 >= 0x90u8 && b0 <= 0x97u8 {
+        let r = gpr_reg((b0 - 0x90u8) | (rex_b << 3u8), op_sz, has_rex)
+        return .Some(make_insn(addr, p - off, "xchg", rep, lock, 2u8, op_reg(gpr_reg(0u8, op_sz, has_rex), op_sz), op_reg(r, op_sz), op_none()))
+    }
+
+    // 0x98: cbw/cwde/cdqe; 0x99: cwd/cdq/cqo
+    if b0 == 0x98u8 {
+        let mnem = if rex_w { "cdqe" } else if p66 { "cbw" } else { "cwde" }
+        return .Some(make_insn(addr, p - off, mnem, rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+    if b0 == 0x99u8 {
+        let mnem = if rex_w { "cqo" } else if p66 { "cwd" } else { "cdq" }
+        return .Some(make_insn(addr, p - off, mnem, rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+
+    // 0xA4/A5: movs*; 0xAA/AB: stos*
+    if b0 == 0xA4u8 || b0 == 0xA5u8 || b0 == 0xAAu8 || b0 == 0xABu8 {
+        let base_m = if b0 <= 0xA5u8 { "movs" } else { "stos" }
+        let suf = if (b0 & 1u8) == 0u8 { "b" } else if rex_w { "q" } else if p66 { "w" } else { "d" }
+        return .Some(make_insn(addr, p - off, "${base_m}${suf}", rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+
+    // 0xA8/A9: test al/eax/rax, imm
+    if b0 == 0xA8u8 || b0 == 0xA9u8 {
+        if b0 == 0xA8u8 {
+            let imm = read_u8(code, p).to_i64()
+            return .Some(make_insn(addr, p + 1u64 - off, "test", rep, lock, 2u8, op_reg(REG_AL, 1u8), op_imm(imm, 1u8), op_none()))
+        }
+        let imm = if imm_sz == 2u8 { read_i16_le(code, p) } else { read_i32_le(code, p) }
+        return .Some(make_insn(addr, p + imm_sz.to_u64() - off, "test", rep, lock, 2u8, op_reg(gpr_reg(0u8, op_sz, has_rex), op_sz), op_imm(imm, op_sz), op_none()))
+    }
+
+    // 0xB0..0xB7: mov r8, imm8
+    if b0 >= 0xB0u8 && b0 <= 0xB7u8 {
+        let r = gpr_reg((b0 - 0xB0u8) | (rex_b << 3u8), 1u8, has_rex)
+        let imm = read_u8(code, p).to_i64()
+        return .Some(make_insn(addr, p + 1u64 - off, "mov", rep, lock, 2u8, op_reg(r, 1u8), op_imm(imm, 1u8), op_none()))
+    }
+
+    // 0xB8..0xBF: mov r, imm32 / movabs r64, imm64
+    if b0 >= 0xB8u8 && b0 <= 0xBFu8 {
+        let r = gpr_reg((b0 - 0xB8u8) | (rex_b << 3u8), op_sz, has_rex)
+        if rex_w {
+            let imm = read_i64_le(code, p)
+            return .Some(make_insn(addr, p + 8u64 - off, "movabs", rep, lock, 2u8, op_reg(r, 8u8), op_imm(imm, 8u8), op_none()))
+        }
+        let imm = if imm_sz == 2u8 { read_u16_le(code, p).to_i64() } else { read_u32_le(code, p).to_i64() }
+        return .Some(make_insn(addr, p + imm_sz.to_u64() - off, "mov", rep, lock, 2u8, op_reg(r, op_sz), op_imm(imm, op_sz), op_none()))
+    }
+
+    // 0xC0/C1/D0/D1/D2/D3: shifts & rotates
+    if b0 == 0xC0u8 || b0 == 0xC1u8 || b0 == 0xD0u8 || b0 == 0xD1u8 || b0 == 0xD2u8 || b0 == 0xD3u8 {
+        let sz = if (b0 & 1u8) == 0u8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        let mnem = shift_mnem(mr.reg_field)
+        if b0 <= 0xC1u8 {
+            let imm8 = read_u8(code, mr.next_pos).to_i64()
+            return .Some(make_insn(addr, mr.next_pos + 1u64 - off, mnem, rep, lock, 2u8, mr.rm_op, op_imm(imm8, 1u8), op_none()))
+        }
+        if b0 <= 0xD1u8 {
+            return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, op_imm(1i64, 1u8), op_none()))
+        }
+        return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 2u8, mr.rm_op, op_reg(REG_AL + 1u8, 1u8), op_none()))
+    }
+
+    // 0xC2/C3: ret
+    if b0 == 0xC3u8 {
+        return .Some(make_insn(addr, p - off, "ret", rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+    if b0 == 0xC2u8 {
+        let imm = read_u16_le(code, p).to_i64()
+        return .Some(make_insn(addr, p + 2u64 - off, "ret", rep, lock, 1u8, op_imm(imm, 2u8), op_none(), op_none()))
+    }
+
+    // 0xC6/C7: mov r/m, imm
+    if b0 == 0xC6u8 || b0 == 0xC7u8 {
+        let sz = if b0 == 0xC6u8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        let ilen: u64 = if b0 == 0xC6u8 { 1u64 } else { imm_sz.to_u64() }
+        let imm = if b0 == 0xC6u8 {
+            read_u8(code, mr.next_pos).to_i64()
+        } else if imm_sz == 2u8 {
+            read_u16_le(code, mr.next_pos).to_i64()
+        } else if rex_w {
+            read_i32_le(code, mr.next_pos)
+        } else {
+            read_u32_le(code, mr.next_pos).to_i64()
+        }
+        return .Some(make_insn(addr, mr.next_pos + ilen - off, "mov", rep, lock, 2u8, mr.rm_op, op_imm(imm, sz), op_none()))
+    }
+
+    // 0xCC: int3
+    if b0 == 0xCCu8 {
+        return .Some(make_insn(addr, p - off, "int3", rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+
+    // 0xE8: call rel32; 0xE9: jmp rel32; 0xEB: jmp rel8
+    if b0 == 0xE8u8 || b0 == 0xE9u8 {
+        let rel = read_i32_le(code, p)
+        let end = p + 4u64
+        let target = (addr + (end - off)).to_i64().wrapping_add(rel)
+        return .Some(make_insn(addr, end - off, if b0 == 0xE8u8 { "call" } else { "jmp" }, rep, lock, 1u8, op_imm(target, 8u8), op_none(), op_none()))
+    }
+    if b0 == 0xEBu8 {
+        let rel = read_i8(code, p)
+        let end = p + 1u64
+        let target = (addr + (end - off)).to_i64().wrapping_add(rel)
+        return .Some(make_insn(addr, end - off, "jmp", rep, lock, 1u8, op_imm(target, 8u8), op_none(), op_none()))
+    }
+
+    // 0xF6/F7: Grp3 (test, not, neg, mul, imul, div, idiv)
+    if b0 == 0xF6u8 || b0 == 0xF7u8 {
+        let sz = if b0 == 0xF6u8 { 1u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        let sub = mr.reg_field & 7u8
+        if sub == 0u8 || sub == 1u8 {
+            let ilen: u64 = if b0 == 0xF6u8 { 1u64 } else { imm_sz.to_u64() }
+            let imm = if b0 == 0xF6u8 { read_u8(code, mr.next_pos).to_i64() } else if imm_sz == 2u8 { read_i16_le(code, mr.next_pos) } else { read_i32_le(code, mr.next_pos) }
+            return .Some(make_insn(addr, mr.next_pos + ilen - off, "test", rep, lock, 2u8, mr.rm_op, op_imm(imm, sz), op_none()))
+        }
+        let mnem = match sub { 2u8 => "not", 3u8 => "neg", 4u8 => "mul", 5u8 => "imul", 6u8 => "div", _ => "idiv" }
+        return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 1u8, mr.rm_op, op_none(), op_none()))
+    }
+
+    // 0xF8/F9/FC/FD: clc/stc/cld/std
+    if b0 == 0xF8u8 || b0 == 0xF9u8 || b0 == 0xFCu8 || b0 == 0xFDu8 {
+        let mnem = if b0 == 0xF8u8 { "clc" } else if b0 == 0xF9u8 { "stc" } else if b0 == 0xFCu8 { "cld" } else { "std" }
+        return .Some(make_insn(addr, p - off, mnem, rep, lock, 0u8, op_none(), op_none(), op_none()))
+    }
+
+    // 0xFE/FF: Grp4/5 (inc, dec, call, jmp, push)
+    if b0 == 0xFEu8 || b0 == 0xFFu8 {
+        let peek_sub = (read_u8(code, p) >> 3u8) & 7u8
+        let sz = if b0 == 0xFEu8 { 1u8 } else if peek_sub == 2u8 || peek_sub == 4u8 || peek_sub == 6u8 { 8u8 } else { op_sz }
+        let mr = decode_modrm(code, p, rex_r, rex_x, rex_b, has_rex, p67, seg, sz, false)
+        let mnem = match mr.reg_field & 7u8 { 0u8 => "inc", 1u8 => "dec", 2u8 => "call", 4u8 => "jmp", 6u8 => "push", _ => return .None }
+        return .Some(make_insn(addr, mr.next_pos - off, mnem, rep, lock, 1u8, mr.rm_op, op_none(), op_none()))
+    }
+
+    .None
+}
+
+/// Decodes a linear stream of x86-64 instructions from `code` starting at `start_addr`
+/// until end of buffer or an unrecognized opcode.
+/// Writes 16 `i64`s per instruction into `out`:
+///   [0]=addr, [1]=len, [2]=op_count, [3]=mnem_off, [4]=mnem_len,
+///   [5]=op0_packed(kind|size<<8|reg<<16|seg<<24|base<<32|index<<40|scale<<48), [6]=op0_imm_or_disp,
+///   [7]=op1_packed, [8]=op1_imm_or_disp,
+///   [9]=op2_packed, [10]=op2_imm_or_disp,
+///   [11]=rep|(lock<<8), [12..15]=0
+/// Writes mnemonic ASCII bytes into `mnem_buf`.
+/// Returns number of instructions decoded.
+@export("ark_decode_stream")
+pub fn decode_stream_ffi(code: [u8], start_addr: u64, mut out: [i64], mut mnem_buf: [u8]) -> u64 {
+    let off = 0u64
+    let n = code.len()
+    let count = 0u64
+    let out_cap = out.len()
+    let mpos = 0u64
+    let mcap = mnem_buf.len()
+    while off < n {
+        let .Some(ins) = decode_x86(code, off, start_addr + off) else { break }
+        let base = count * 16u64
+        if base + 16u64 > out_cap { break }
+        let mlen = ins.mnem.len()
+        if mpos + mlen > mcap { break }
+        let mi = 0u64
+        while mi < mlen {
+            mnem_buf[mpos + mi] = ins.mnem.byte(mi)
+            mi += 1u64
+        }
+        out[base] = ins.addr.to_i64()
+        out[base + 1u64] = ins.len.to_i64()
+        out[base + 2u64] = ins.op_count.to_i64()
+        out[base + 3u64] = mpos.to_i64()
+        out[base + 4u64] = mlen.to_i64()
+        out[base + 5u64] = pack_op(ins.op0)
+        out[base + 6u64] = if ins.op0.kind == OP_MEM { ins.op0.disp } else { ins.op0.imm }
+        out[base + 7u64] = pack_op(ins.op1)
+        out[base + 8u64] = if ins.op1.kind == OP_MEM { ins.op1.disp } else { ins.op1.imm }
+        out[base + 9u64] = pack_op(ins.op2)
+        out[base + 10u64] = if ins.op2.kind == OP_MEM { ins.op2.disp } else { ins.op2.imm }
+        out[base + 11u64] = ins.rep.to_i64() | (if ins.lock { 256i64 } else { 0i64 })
+        mpos += mlen
+        off += ins.len.to_u64()
+        count += 1u64
+    }
+    count
+}
+
+fn pack_op(op: X86Op) -> i64 {
+    let v = op.kind.to_u64()
+        | (op.size.to_u64() << 8u64)
+        | (op.reg.to_u64() << 16u64)
+        | (op.seg.to_u64() << 24u64)
+        | (op.base.to_u64() << 32u64)
+        | (op.index.to_u64() << 40u64)
+        | (op.scale.to_u64() << 48u64)
+    v.to_i64()
+}

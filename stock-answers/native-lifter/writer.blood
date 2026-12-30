@@ -1,0 +1,643 @@
+namespace native_lifter
+
+/// Blood reserved keywords (exact match with `native_blood.py` RESERVED).
+pub fn is_reserved_ident(s: str) -> bool {
+    match s {
+        "self" | "in" | "is" | "if" | "else" | "for" | "while" | "loop" | "match" | "fn" | "let"
+        | "pub" | "priv" | "struct" | "enum" | "type" | "move" | "mut" | "return" | "break"
+        | "continue" | "true" | "false" | "where" | "view" | "test" | "fail" | "fails" | "needs"
+        | "provide" | "defer" | "const" | "trait" | "impl" | "namespace" | "linear" | "layer"
+        | "service" | "try" | "catch" | "fork" | "assert" | "requires" | "ensures" | "as"
+        | "this" | "heard" | "and" | "or" | "not" | "dyn" | "use" | "import" | "yield" | "await"
+        | "async" | "spawn" | "region" | "copy" | "extern" | "static" | "module" | "errdefer"
+        | "Self" | "none" | "some" | "dbg" => true
+        _ => false
+    }
+}
+
+fn is_ascii_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+fn is_ascii_upper(b: u8) -> bool {
+    b >= 65u8 && b <= 90u8
+}
+
+fn is_ascii_lower(b: u8) -> bool {
+    b >= 97u8 && b <= 122u8
+}
+
+fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+fn to_ascii_lower(b: u8) -> u8 {
+    if is_ascii_upper(b) { b + 32u8 } else { b }
+}
+
+fn to_ascii_upper(b: u8) -> u8 {
+    if is_ascii_lower(b) { b - 32u8 } else { b }
+}
+
+/// Exact port of `native_blood.py`'s `snake(text)`.
+pub fn snake(text: str) -> str {
+    let n = text.len()
+    // Step 1: replace runs of non-alnum with '_'
+    let step1 = std.bytes.Bytes.with_capacity(n + 8u64)
+    let i = 0u64
+    let in_sep = false
+    while i < n {
+        let b = text.byte(i)
+        if is_ascii_alnum(b) {
+            step1.push_byte(b)
+            in_sep = false
+        } else if !in_sep {
+            step1.push_byte(95u8)
+            in_sep = true
+        }
+        i += 1u64
+    }
+    let s1 = step1.view_of()
+    let m = s1.len()
+    // Step 2: insert '_' between ([a-z0-9])([A-Z]) and ([A-Z]+)([A-Z][a-z])
+    let step2 = std.bytes.Bytes.with_capacity(m + 8u64)
+    let j = 0u64
+    while j < m {
+        let b = s1[j]
+        if j > 0u64 {
+            let prev = s1[j - 1u64]
+            if (is_ascii_lower(prev) || is_ascii_digit(prev)) && is_ascii_upper(b) {
+                step2.push_byte(95u8)
+            } else if is_ascii_upper(prev) && is_ascii_upper(b) && j + 1u64 < m && is_ascii_lower(s1[j + 1u64]) {
+                step2.push_byte(95u8)
+            }
+        }
+        step2.push_byte(to_ascii_lower(b))
+        j += 1u64
+    }
+    let s2 = step2.view_of()
+    // Step 3: collapse '_' runs and trim leading/trailing '_'
+    let out = std.bytes.Bytes.with_capacity(s2.len() + 2u64)
+    let k = 0u64
+    let prev_u = true // skip leading '_'
+    while k < s2.len() {
+        let b = s2[k]
+        if b == 95u8 {
+            if !prev_u {
+                out.push_byte(95u8)
+                prev_u = true
+            }
+        } else {
+            out.push_byte(b)
+            prev_u = false
+        }
+        k += 1u64
+    }
+    let v = out.view_of()
+    let end = v.len()
+    while end > 0u64 && v[end - 1u64] == 95u8 {
+        end -= 1u64
+    }
+    if end == 0u64 {
+        return "value"
+    }
+    let final_b = std.bytes.Bytes.with_capacity(end + 2u64)
+    if is_ascii_digit(v[0u64]) {
+        final_b.push_byte(110u8) // 'n'
+    }
+    let p = 0u64
+    while p < end {
+        final_b.push_byte(v[p])
+        p += 1u64
+    }
+    let res = final_b.to_str() catch { _ => "value" }
+    if is_reserved_ident(res) {
+        "${res}_"
+    } else {
+        res
+    }
+}
+
+/// Exact port of `native_blood.py`'s `camel(text)`.
+pub fn camel(text: str) -> str {
+    let n = text.len()
+    let out = std.bytes.Bytes.with_capacity(n + 2u64)
+    let i = 0u64
+    let prev_u = true
+    while i < n {
+        let b = text.byte(i)
+        if is_ascii_alnum(b) {
+            out.push_byte(b)
+            prev_u = false
+        } else if !prev_u {
+            out.push_byte(95u8)
+            prev_u = true
+        }
+        i += 1u64
+    }
+    let v = out.view_of()
+    let end = v.len()
+    while end > 0u64 && v[end - 1u64] == 95u8 {
+        end -= 1u64
+    }
+    if end == 0u64 { return "" }
+    let res = std.bytes.Bytes.with_capacity(end)
+    res.push_byte(to_ascii_upper(v[0u64]))
+    let p = 1u64
+    while p < end {
+        res.push_byte(v[p])
+        p += 1u64
+    }
+    res.to_str() catch { _ => "" }
+}
+
+pub fn wide(w: u32) -> u32 {
+    if w <= 8u32 { 8u32 }
+    else if w <= 16u32 { 16u32 }
+    else if w <= 32u32 { 32u32 }
+    else { 64u32 }
+}
+
+pub fn turned(text: str, was: str, now: str) -> str {
+    if was == now { text.clone() } else { "${text}.to_${now}()" }
+}
+
+pub fn format_hex_u64(v: u64) -> str {
+    let hex = "0123456789abcdef"
+    if v == 0u64 { return "0x0" }
+    let digits = Vec.with_capacity<u8>(16u64)
+    let x = v
+    while x > 0u64 {
+        let d = (x & 15u64)
+        digits.push(hex.byte(d))
+        x = x >> 4u64
+    }
+    let out = std.bytes.Bytes.with_capacity(digits.len() + 2u64)
+    out.push_byte(48u8) // '0'
+    out.push_byte(120u8) // 'x'
+    let i = digits.len()
+    while i > 0u64 {
+        i -= 1u64
+        out.push_byte(digits[i])
+    }
+    out.to_str() catch { _ => "0x0" }
+}
+
+pub fn format_u_const(v: u64, w: u32) -> str {
+    let t = "u${wide(w)}"
+    if v < 65536u64 {
+        "${v}${t}"
+    } else {
+        "${format_hex_u64(v)}${t}"
+    }
+}
+
+pub fn format_s_const(v: u64, w: u32) -> str {
+    let t = "i${wide(w)}"
+    let sv = sign_extend_u64(v, w)
+    if sv < 0i64 {
+        "(${sv}${t})"
+    } else {
+        "${sv}${t}"
+    }
+}
+
+pub enum EmitError {
+    NotPlain { reason: str }
+}
+
+/// Pure-Blood expression writer for `ExprArena` nodes (mirrors `native_blood.py`'s `Writer`).
+pub struct ExprWriter {
+    pub named_u: Map<u32, str>
+    pub named_s: Map<u32, str>
+    pub named_f: Map<u32, str>
+    pub named_b: Map<u32, str>
+    pub leaf_names: Map<u32, str>
+    pub leaf_kinds: Map<u32, str>
+    pub size: u64
+}
+
+pub fn ExprWriter.new() -> ExprWriter {
+    ExprWriter {
+        named_u: Map.new<u32, str>()
+        named_s: Map.new<u32, str>()
+        named_f: Map.new<u32, str>()
+        named_b: Map.new<u32, str>()
+        leaf_names: Map.new<u32, str>()
+        leaf_kinds: Map.new<u32, str>()
+        size: 0u64
+    }
+}
+
+fn ExprWriter.bump_size(mut ew: ExprWriter) -> () fails { EmitError } {
+    ew.size += 1u64
+    if ew.size > 6000u64 {
+        fail .NotPlain { reason: "too long" }
+    }
+}
+
+pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails { EmitError } {
+    if ew.named_u.lookup(n) is .Some(s) { return s }
+    ew.bump_size()?
+    let nw = arena.width(n)
+    let w = wide(nw)
+    let t = "u${w}"
+    if nw == w {
+        if ew.named_s.lookup(n) is .Some(sn) {
+            return "${sn}.to_${t}()"
+        }
+    }
+    if nw == 32u32 || nw == 64u32 {
+        if ew.named_f.lookup(n) is .Some(fn_name) {
+            return "std.f${nw}.to_bits(${fn_name})"
+        }
+    }
+    if nw == 1u32 {
+        let cond = ew.b(arena, n)?
+        return "(if ${cond} { 1${t} } else { 0${t} })"
+    }
+    match arena.nodes[n.to_u64()].op.clone() {
+        .Const { lo, .. } => format_u_const(lo, nw)
+        .Leaf { leaf_id, .. } => {
+            let place = ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
+            let k = ew.leaf_kinds.lookup(leaf_id) ?? t.clone()
+            if k == "f32" || k == "f64" {
+                "std.${k}.to_bits(${place})"
+            } else {
+                turned(place, k, t)
+            }
+        }
+        .Named { sym, .. } => arena.sym_str(sym)
+        .Ite { cond, t: tv, f: fv } => {
+            let cs = ew.b(arena, cond)?
+            let ts = ew.u(arena, tv)?
+            let fs = ew.u(arena, fv)?
+            "(if ${cs} { ${ts} } else { ${fs} })"
+        }
+        .Cat { parts } => {
+            let out = Vec.new<str>()
+            let at = 0u32
+            let i = 0u64
+            while i < parts.len() {
+                let p = parts[i]
+                let pw = arena.width(p)
+                if !arena.is_const_val(p, 0u64) {
+                    let handled = false
+                    if arena.nodes[p.to_u64()].op.clone() is .Ext { src, lo } {
+                        if lo == at && arena.width(src) == nw {
+                            let mask = mask_u64(pw) << at.to_u64()
+                            let us = ew.u(arena, src)?
+                            out.push("(${us} & ${format_hex_u64(mask)}${t})")
+                            handled = true
+                        }
+                    }
+                    if !handled {
+                        let v = ew.u(arena, p)?
+                        let v2 = if wide(pw) != w { "${v}.to_${t}()" } else { v }
+                        if at > 0u32 {
+                            out.push("(${v2} << ${at}${t})")
+                        } else {
+                            out.push(v2)
+                        }
+                    }
+                }
+                at += pw
+                i += 1u64
+            }
+            if out.is_empty() {
+                "0${t}"
+            } else if out.len() == 1u64 {
+                out[0u64].clone()
+            } else {
+                let joined = std.text.join(out, " | ")
+                "(${joined})"
+            }
+        }
+        .Ext { src, lo } => {
+            let sw = arena.width(src)
+            let v = ew.u(arena, src)?
+            let v2 = if lo > 0u32 { "(${v} >> ${lo}u${wide(sw)})" } else { v }
+            let v3 = if wide(sw) != w { "${v2}.to_${t}()" } else { v2 }
+            if nw == w || lo + nw == sw {
+                v3
+            } else {
+                let mask = mask_u64(nw)
+                "(${v3} & ${format_hex_u64(mask)}${t})"
+            }
+        }
+        .Unary { op: uop, a } => {
+            if uop == UOP_SEXT {
+                let sv = ew.s(arena, n)?
+                let v = "${sv}.to_${t}()"
+                if nw == w { v } else { "(${v} & ${format_hex_u64(mask_u64(nw))}${t})" }
+            } else if uop == UOP_BSR || uop == UOP_BSF {
+                let fn_name = if uop == UOP_BSR { "ark_bsr" } else { "ark_bsf" }
+                let av = turned(ew.u(arena, a)?, t.clone(), "u64")
+                turned("${fn_name}(${av})", "u64", t)
+            } else if uop == UOP_TO_INT {
+                let sv = ew.s(arena, n)?
+                "${sv}.to_${t}()"
+            } else if (nw == 32u32 || nw == 64u32) && (uop == UOP_FSQRT || uop == UOP_FNEG || uop == UOP_FABS || uop == UOP_FROM_INT || uop == UOP_RESIZE) {
+                let fv = ew.f(arena, n)?
+                "std.f${nw}.to_bits(${fv})"
+            } else {
+                fail .NotPlain { reason: "no Blood for unary op" }
+            }
+        }
+        .Binary { op: bop, a, b } => {
+            if bop == BOP_ADD || bop == BOP_SUB || bop == BOP_MUL {
+                let name = if bop == BOP_ADD { "add" } else if bop == BOP_SUB { "sub" } else { "mul" }
+                let ua = ew.u(arena, a)?
+                let ub = ew.u(arena, b)?
+                "${ua}.wrapping_${name}(${ub})"
+            } else if bop == BOP_AND || bop == BOP_OR || bop == BOP_XOR {
+                let sym = if bop == BOP_AND { "&" } else if bop == BOP_OR { "|" } else { "^" }
+                let ua = ew.u(arena, a)?
+                let ub = ew.u(arena, b)?
+                "(${ua} ${sym} ${ub})"
+            } else if bop == BOP_SHL || bop == BOP_SHR {
+                let sym = if bop == BOP_SHL { "<<" } else { ">>" }
+                let ua = ew.u(arena, a)?
+                let ub = ew.u(arena, b)?
+                "(${ua} ${sym} ${ub})"
+            } else if bop == BOP_UDIV || bop == BOP_UREM {
+                let fn_name = if bop == BOP_UDIV { "ark_divide" } else { "ark_remainder" }
+                let ua = turned(ew.u(arena, a)?, t.clone(), "u64")
+                let ub = turned(ew.u(arena, b)?, t.clone(), "u64")
+                turned("${fn_name}(${ua}, ${ub})", "u64", t)
+            } else if bop == BOP_UMULH {
+                let ua = ew.u(arena, a)?
+                let ub = ew.u(arena, b)?
+                "ark_umulh(${ua}, ${ub})"
+            } else if bop == BOP_SAR || bop == BOP_SDIV || bop == BOP_SREM || bop == BOP_SMULH {
+                let sv = ew.s(arena, n)?
+                "${sv}.to_${t}()"
+            } else if (nw == 32u32 || nw == 64u32) && (bop == BOP_FADD || bop == BOP_FSUB || bop == BOP_FMUL || bop == BOP_FDIV) {
+                let fv = ew.f(arena, n)?
+                "std.f${nw}.to_bits(${fv})"
+            } else {
+                fail .NotPlain { reason: "no Blood for binary op" }
+            }
+        }
+        _ => fail .NotPlain { reason: "no Blood for op" }
+    }
+}
+
+pub fn ExprWriter.s(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails { EmitError } {
+    if ew.named_s.lookup(n) is .Some(sn) { return sn }
+    ew.bump_size()?
+    let nw = arena.width(n)
+    let w = wide(nw)
+    let t = "i${w}"
+    if nw == w {
+        if ew.named_u.lookup(n) is .Some(un) {
+            return "${un}.to_${t}()"
+        }
+    }
+    match arena.nodes[n.to_u64()].op.clone() {
+        .Const { lo, .. } => format_s_const(lo, nw)
+        .Leaf { leaf_id, .. } => {
+            let k = ew.leaf_kinds.lookup(leaf_id) ?? ""
+            if k == t {
+                return ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
+            }
+            if nw != w { fail .NotPlain { reason: "a signed number of an odd width" } }
+            let uv = ew.u(arena, n)?
+            "${uv}.to_${t}()"
+        }
+        .Ite { cond, t: tv, f: fv } => {
+            let cs = ew.b(arena, cond)?
+            let ts = ew.s(arena, tv)?
+            let fs = ew.s(arena, fv)?
+            "(if ${cs} { ${ts} } else { ${fs} })"
+        }
+        .Binary { op: bop, a, b } => {
+            if (bop == BOP_ADD || bop == BOP_SUB || bop == BOP_MUL) && nw == w {
+                let name = if bop == BOP_ADD { "add" } else if bop == BOP_SUB { "sub" } else { "mul" }
+                let sa = ew.s(arena, a)?
+                let sb = ew.s(arena, b)?
+                return "${sa}.wrapping_${name}(${sb})"
+            }
+            if bop == BOP_SAR {
+                let sa = ew.s(arena, a)?
+                let ub = ew.u(arena, b)?
+                return "(${sa} >> ${ub}.to_${t}())"
+            }
+            if bop == BOP_SDIV || bop == BOP_SREM {
+                let fn_name = if bop == BOP_SDIV { "ark_signed_divide" } else { "ark_signed_remainder" }
+                let sa = turned(ew.s(arena, a)?, t.clone(), "i64")
+                let sb = turned(ew.s(arena, b)?, t.clone(), "i64")
+                return turned("${fn_name}(${sa}, ${sb})", "i64", t)
+            }
+            if bop == BOP_SMULH {
+                let sa = ew.s(arena, a)?
+                let sb = ew.s(arena, b)?
+                return "ark_smulh(${sa}, ${sb})"
+            }
+            if nw != w { fail .NotPlain { reason: "a signed number of an odd width" } }
+            let uv = ew.u(arena, n)?
+            "${uv}.to_${t}()"
+        }
+        .Unary { op: uop, a } => {
+            if uop == UOP_TO_INT {
+                let fa = ew.f(arena, a)?
+                return "ark_whole_${arena.width(a)}_${nw}(${fa})"
+            }
+            if uop == UOP_SEXT {
+                let xw = arena.width(a)
+                if xw == 1u32 {
+                    let bx = ew.b(arena, a)?
+                    return "(if ${bx} { -1${t} } else { 0${t} })"
+                }
+                let k = wide(xw)
+                if xw == k {
+                    let sx = ew.s(arena, a)?
+                    return turned(sx, "i${xw}", t)
+                }
+                let shift = k - xw
+                let ux = ew.u(arena, a)?
+                return turned("((${ux} << ${shift}u${k}).to_i${k}() >> ${shift}i${k})", "i${k}", t)
+            }
+            if nw != w { fail .NotPlain { reason: "a signed number of an odd width" } }
+            let uv = ew.u(arena, n)?
+            "${uv}.to_${t}()"
+        }
+        _ => {
+            if nw != w { fail .NotPlain { reason: "a signed number of an odd width" } }
+            let uv = ew.u(arena, n)?
+            "${uv}.to_${t}()"
+        }
+    }
+}
+
+pub fn ExprWriter.f(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails { EmitError } {
+    if ew.named_f.lookup(n) is .Some(fn_name) { return fn_name }
+    ew.bump_size()?
+    let nw = arena.width(n)
+    if nw != 32u32 && nw != 64u32 {
+        fail .NotPlain { reason: "a number of an odd width" }
+    }
+    let t = "f${nw}"
+    if ew.named_u.lookup(n) is .Some(un) {
+        return "std.${t}.from_bits(${un})"
+    }
+    match arena.nodes[n.to_u64()].op.clone() {
+        .Const { lo, .. } => "std.${t}.from_bits(${format_hex_u64(lo)}u${nw})"
+        .Leaf { leaf_id, .. } => {
+            let k = ew.leaf_kinds.lookup(leaf_id) ?? ""
+            if k == t {
+                ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
+            } else {
+                let uv = ew.u(arena, n)?
+                "std.${t}.from_bits(${uv})"
+            }
+        }
+        .Ite { cond, t: tv, f: fv } => {
+            let cs = ew.b(arena, cond)?
+            let ts = ew.f(arena, tv)?
+            let fs = ew.f(arena, fv)?
+            "(if ${cs} { ${ts} } else { ${fs} })"
+        }
+        .Binary { op: bop, a, b } => {
+            if bop == BOP_FADD || bop == BOP_FSUB || bop == BOP_FMUL || bop == BOP_FDIV {
+                let sym = if bop == BOP_FADD { "+" } else if bop == BOP_FSUB { "-" } else if bop == BOP_FMUL { "*" } else { "/" }
+                let fa = ew.f(arena, a)?
+                let fb = ew.f(arena, b)?
+                return "(${fa} ${sym} ${fb})"
+            }
+            let uv = ew.u(arena, n)?
+            "std.${t}.from_bits(${uv})"
+        }
+        .Unary { op: uop, a } => {
+            if uop == UOP_FSQRT {
+                let fa = ew.f(arena, a)?
+                return "std.${t}.sqrt(${fa})"
+            }
+            if uop == UOP_FROUND {
+                let fa = ew.f(arena, a)?
+                return "std.${t}.round_ties_even(${fa})"
+            }
+            if uop == UOP_FNEG {
+                let fa = ew.f(arena, a)?
+                let sign = 1u64 << (nw - 1u32).to_u64()
+                return "std.${t}.from_bits(std.${t}.to_bits(${fa}) ^ ${format_hex_u64(sign)}u${nw})"
+            }
+            if uop == UOP_FABS {
+                let fa = ew.f(arena, a)?
+                let mask = (1u64 << (nw - 1u32).to_u64()) - 1u64
+                return "std.${t}.from_bits(std.${t}.to_bits(${fa}) & ${format_hex_u64(mask)}u${nw})"
+            }
+            if uop == UOP_FROM_INT {
+                let sa = ew.s(arena, a)?
+                return "${sa}.to_${t}()"
+            }
+            if uop == UOP_RESIZE {
+                let fa = ew.f(arena, a)?
+                return "${fa}.to_${t}()"
+            }
+            let uv = ew.u(arena, n)?
+            "std.${t}.from_bits(${uv})"
+        }
+        _ => {
+            let uv = ew.u(arena, n)?
+            "std.${t}.from_bits(${uv})"
+        }
+    }
+}
+
+pub fn ExprWriter.b(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails { EmitError } {
+    if ew.named_b.lookup(n) is .Some(bn) { return bn }
+    ew.bump_size()?
+    match arena.nodes[n.to_u64()].op.clone() {
+        .Const { lo, .. } => if lo != 0u64 { "true" } else { "false" }
+        .Leaf { leaf_id, .. } => ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
+        .Named { sym, .. } => arena.sym_str(sym)
+        .Unary { op: uop, a } => {
+            if uop == UOP_NOT {
+                if arena.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_EQ, a: ea, b: eb } {
+                    return ew.compare_pair(arena, ea, eb, "!=")?
+                }
+                let ba = ew.b(arena, a)?
+                return "!${ba}"
+            }
+            if uop == UOP_NAN {
+                let fa = ew.f(arena, a)?
+                return "std.f${arena.width(a)}.is_nan(${fa})"
+            }
+            fail .NotPlain { reason: "no Blood for unary condition" }
+        }
+        .Binary { op: bop, a, b } => {
+            if bop == BOP_BOTH || bop == BOP_EITHER {
+                let sym = if bop == BOP_BOTH { "&&" } else { "||" }
+                let ba = ew.b(arena, a)?
+                let bb = ew.b(arena, b)?
+                return "(${ba} ${sym} ${bb})"
+            }
+            if bop == BOP_EQ {
+                return ew.compare_pair(arena, a, b, "==")?
+            }
+            if bop == BOP_ULT {
+                let ua = ew.u(arena, a)?
+                let ub = ew.u(arena, b)?
+                return "(${ua} < ${ub})"
+            }
+            if bop == BOP_SLT {
+                let sa = ew.s(arena, a)?
+                let sb = ew.s(arena, b)?
+                return "(${sa} < ${sb})"
+            }
+            if bop == BOP_FEQ || bop == BOP_FLT || bop == BOP_FLE {
+                let sym = if bop == BOP_FEQ { "==" } else if bop == BOP_FLT { "<" } else { "<=" }
+                let fa = ew.f(arena, a)?
+                let fb = ew.f(arena, b)?
+                return "(${fa} ${sym} ${fb})"
+            }
+            if bop == BOP_XOR {
+                let ba = ew.b(arena, a)?
+                let bb = ew.b(arena, b)?
+                return "(${ba} != ${bb})"
+            }
+            fail .NotPlain { reason: "no Blood for binary condition" }
+        }
+        .Ite { cond, t: tv, f: fv } => {
+            let cs = ew.b(arena, cond)?
+            let ts = ew.b(arena, tv)?
+            let fs = ew.b(arena, fv)?
+            "(if ${cs} { ${ts} } else { ${fs} })"
+        }
+        .Isa { obj, class_sym } => {
+            let uo = ew.u(arena, obj)?
+            let cname = arena.sym_str(class_sym)
+            "heard.is_a(${uo}, \"${cname}\")"
+        }
+        .Ext { src, lo } => {
+            let sw = arena.width(src)
+            let us = ew.u(arena, src)?
+            let mask = 1u64 << lo.to_u64()
+            "((${us} & ${format_hex_u64(mask)}u${wide(sw)}) != 0u${wide(sw)})"
+        }
+        _ => fail .NotPlain { reason: "no Blood for condition" }
+    }
+}
+
+fn ExprWriter.is_signed_leaf(ew: ExprWriter, arena: ExprArena, id: u32) -> bool {
+    if arena.nodes[id.to_u64()].op.clone() is .Leaf { leaf_id, .. } {
+        let k = ew.leaf_kinds.lookup(leaf_id) ?? ""
+        return k == "i8" || k == "i16" || k == "i32" || k == "i64"
+    }
+    false
+}
+
+fn ExprWriter.compare_pair(mut ew: ExprWriter, arena: ExprArena, a: u32, b: u32, sign: str) -> str fails { EmitError } {
+    let aw = arena.width(a)
+    let signed = (ew.is_signed_leaf(arena, a) || ew.is_signed_leaf(arena, b)) && aw == wide(aw)
+    if signed {
+        let sa = ew.s(arena, a)?
+        let sb = ew.s(arena, b)?
+        "(${sa} ${sign} ${sb})"
+    } else {
+        let ua = ew.u(arena, a)?
+        let ub = ew.u(arena, b)?
+        "(${ua} ${sign} ${ub})"
+    }
+}

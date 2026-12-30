@@ -2206,8 +2206,10 @@ def parallel_meanings(made, names, unread, with_state=False):
     native_flow()  # Build and bind once before forking the reader pool.
     image.native_lifter()
     # Warm lazy signature/CodeView tables before fork so workers share them via CoW.
-    _ = made.reader.p.signatures
-    _ = made.reader.p.private
+    prog = getattr(made.reader, "p", None)
+    if prog is not None:
+        _ = prog.signatures
+        _ = prog.private
     image.KEEP.mkdir(parents=True, exist_ok=True)
     gc.collect()
     gc.freeze()

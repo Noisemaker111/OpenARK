@@ -1,0 +1,137 @@
+namespace native_lifter
+
+pub struct PeSection {
+    pub name: str
+    pub vaddr: u64
+    pub vsize: u64
+    pub raw_off: u64
+    pub raw_size: u64
+    pub flags: u32
+}
+
+pub struct PeImage {
+    pub image_base: u64
+    pub image_size: u64
+    pub sections: Vec<PeSection>
+    pub raw: Vec<u8>
+}
+
+pub enum PeError {
+    BadHeader { reason: str }
+}
+
+fn pe_u16(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() | (b[at + 1u64].to_u64() << 8u64)
+}
+
+fn pe_u32(b: [u8], at: u64) -> u64 {
+    b[at].to_u64()
+        | (b[at + 1u64].to_u64() << 8u64)
+        | (b[at + 2u64].to_u64() << 16u64)
+        | (b[at + 3u64].to_u64() << 24u64)
+}
+
+fn pe_u64(b: [u8], at: u64) -> u64 {
+    pe_u32(b, at) | (pe_u32(b, at + 4u64) << 32u64)
+}
+
+/// Parses a PE64 executable (`ShooterGameServer.exe` / `ShooterGame.exe`) from raw bytes.
+pub fn PeImage.parse(move raw: Vec<u8>) -> PeImage fails { PeError } {
+    let b = raw.view_of()
+    if b.len() < 0x100u64 || b[0u64] != 0x4Du8 || b[1u64] != 0x5Au8 {
+        fail .BadHeader { reason: "missing MZ signature" }
+    }
+    let pe = pe_u32(b, 0x3Cu64)
+    if pe + 0x108u64 > b.len() || b[pe] != 0x50u8 || b[pe + 1u64] != 0x45u8 {
+        fail .BadHeader { reason: "missing PE signature" }
+    }
+    let count = pe_u16(b, pe + 6u64)
+    let opt = pe + 24u64
+    let opt_size = pe_u16(b, pe + 20u64)
+    let table = opt + opt_size
+    if table + count * 40u64 > b.len() {
+        fail .BadHeader { reason: "section table out of bounds" }
+    }
+    let image_base = pe_u64(b, opt + 24u64)
+    let image_size = pe_u32(b, opt + 56u64)
+    let sections = Vec.with_capacity<PeSection>(count)
+    let i = 0u64
+    while i < count {
+        let at = table + i * 40u64
+        let nlen = 0u64
+        while nlen < 8u64 && b[at + nlen] != 0u8 { nlen += 1u64 }
+        let name = std.text.from_utf8_slice(b[at..at + nlen]) catch { _ => "" }
+        let vsize = pe_u32(b, at + 8u64)
+        let vaddr = pe_u32(b, at + 12u64)
+        let raw_size = pe_u32(b, at + 16u64)
+        let raw_off = pe_u32(b, at + 20u64)
+        let flags = pe_u32(b, at + 36u64).to_u32()
+        sections.push(PeSection {
+            name: name
+            vaddr: vaddr
+            vsize: vsize
+            raw_off: raw_off
+            raw_size: raw_size
+            flags: flags
+        })
+        i += 1u64
+    }
+    PeImage {
+        image_base: image_base
+        image_size: image_size
+        sections: sections
+        raw: raw
+    }
+}
+
+/// Maps a relative virtual address (RVA) to a file offset inside `raw`.
+pub fn PeImage.rva_to_offset(pe: PeImage, rva: u64) -> Option<u64> {
+    let i = 0u64
+    while i < pe.sections.len() {
+        let s = pe.sections[i].clone()
+        if rva >= s.vaddr && rva < s.vaddr + s.raw_size {
+            return .Some(s.raw_off + (rva - s.vaddr))
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Reads `len` bytes starting at `rva` (zero-filling virtual tail if within `vsize`).
+pub fn PeImage.read_rva(pe: PeImage, rva: u64, len: u64) -> Option<Vec<u8>> {
+    let i = 0u64
+    while i < pe.sections.len() {
+        let s = pe.sections[i].clone()
+        let span = if s.vsize > s.raw_size { s.vsize } else { s.raw_size }
+        if rva >= s.vaddr && rva + len <= s.vaddr + span {
+            let out = Vec.with_capacity<u8>(len)
+            let rel = rva - s.vaddr
+            let b = pe.raw.view_of()
+            let k = 0u64
+            while k < len {
+                let off = rel + k
+                if off < s.raw_size && s.raw_off + off < b.len() {
+                    out.push(b[s.raw_off + off])
+                } else {
+                    out.push(0u8)
+                }
+                k += 1u64
+            }
+            return .Some(out)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Returns the `.text` section if present.
+pub fn PeImage.text_section(pe: PeImage) -> Option<PeSection> {
+    let i = 0u64
+    while i < pe.sections.len() {
+        if pe.sections[i].name == ".text" {
+            return .Some(pe.sections[i].clone())
+        }
+        i += 1u64
+    }
+    .None
+}

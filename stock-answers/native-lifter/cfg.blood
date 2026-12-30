@@ -1,0 +1,379 @@
+namespace native_lifter
+
+pub struct BasicBlock {
+    pub start: u64
+    pub insns: Vec<X86Insn>
+    pub succs: Vec<u64>
+}
+
+pub struct FunctionCfg {
+    pub start: u64
+    pub order: Vec<u64>
+    pub blocks: Map<u64, BasicBlock>
+    pub meet: Map<u64, Option<u64>>
+    pub loop_heads: Vec<u64>
+    pub loop_bodies: Map<u64, Set<u64>>
+    pub loop_exits: Map<u64, Set<u64>>
+}
+
+pub enum CfgError {
+    DecodeFailed { addr: u64 }
+    RunsOffEnd { addr: u64 }
+    IrreducibleLoop { head: u64 }
+}
+
+fn is_cond_jump(mnem: str) -> bool {
+    mnem.starts_with("j") && mnem != "jmp"
+}
+
+fn is_terminator(mnem: str) -> bool {
+    mnem == "ret" || mnem == "int3" || mnem.starts_with("j")
+}
+
+/// Discovers basic blocks, post-dominator meet points, and natural loops for a function
+/// at `[start, start + code.len())` in pure Blood (mirrors `Ways` + `ark_flow`).
+pub fn build_cfg(code: [u8], start: u64) -> FunctionCfg fails { CfgError } {
+    let end = start + code.len()
+    let insn_map = Map.new<u64, X86Insn>()
+    let heads = Set.new<u64>()
+    let _ = heads.insert(start)
+    let todo = Vec.new<u64>()
+    todo.push(start)
+
+    // Pass 1: Reachable instruction & leader discovery
+    while !todo.is_empty() {
+        let at = todo.pop() catch { _ => break }
+        if insn_map.contains(at) { continue }
+        let cur = at
+        let stopped = false
+        while cur >= start && cur < end {
+            if insn_map.contains(cur) {
+                stopped = true
+                break
+            }
+            let .Some(insn) = decode_x86(code, cur - start, cur) else {
+                fail .DecodeFailed { addr: cur }
+            }
+            let next_addr = cur + insn.len.to_u64()
+            let mnem = insn.mnem.clone()
+            let op0 = insn.op0.clone()
+            insn_map.insert(cur, insn)
+            if mnem == "ret" || mnem == "int3" {
+                stopped = true
+                break
+            }
+            if mnem.starts_with("j") {
+                stopped = true
+                if op0.kind == OP_IMM {
+                    let target = op0.imm.to_u64()
+                    if target >= start && target < end {
+                        let _ = heads.insert(target)
+                        if !insn_map.contains(target) { todo.push(target) }
+                    }
+                    if mnem != "jmp" && next_addr < end {
+                        let _ = heads.insert(next_addr)
+                        if !insn_map.contains(next_addr) { todo.push(next_addr) }
+                    }
+                }
+                break
+            }
+            cur = next_addr
+        }
+        if !stopped {
+            // Allow tail-call at end of function
+            let prev_was_call = false
+            if cur > start {
+                // Check if we decoded at least one instruction and the last was a call
+                let items = insn_map.keys_view()
+                let i = 0u64
+                while i < items.len() {
+                    let k = items[i]
+                    if insn_map.lookup(k) is .Some(ins) {
+                        if k + ins.len.to_u64() == cur && ins.mnem == "call" {
+                            prev_was_call = true
+                            break
+                        }
+                    }
+                    i += 1u64
+                }
+            }
+            if !prev_was_call {
+                fail .RunsOffEnd { addr: cur }
+            }
+        }
+    }
+
+    // Pass 2: Build sorted block list & edges
+    let order = Vec.new<u64>()
+    let h_items = heads.items_view()
+    let hi = 0u64
+    while hi < h_items.len() {
+        let h = h_items[hi]
+        if insn_map.contains(h) { order.push(h) }
+        hi += 1u64
+    }
+    order.sort()
+
+    let idx_map = Map.new<u64, u64>()
+    let oi = 0u64
+    while oi < order.len() {
+        idx_map.insert(order[oi], oi)
+        oi += 1u64
+    }
+
+    let blocks = Map.new<u64, BasicBlock>()
+    let n = order.len()
+    let out_idx = Vec.with_capacity<Vec<u64>>(n)
+    let in_idx = Vec.with_capacity<Vec<u64>>(n)
+    let zi = 0u64
+    while zi < n {
+        out_idx.push(Vec.new<u64>())
+        in_idx.push(Vec.new<u64>())
+        zi += 1u64
+    }
+
+    let bi = 0u64
+    while bi < n {
+        let bstart = order[bi]
+        let binsns = Vec.new<X86Insn>()
+        let succs = Vec.new<u64>()
+        let cur = bstart
+        while insn_map.lookup(cur) is .Some(ins) {
+            let next_a = cur + ins.len.to_u64()
+            let mnem = ins.mnem.clone()
+            let op0 = ins.op0.clone()
+            binsns.push(ins)
+            if mnem == "ret" || mnem == "int3" {
+                break
+            }
+            if mnem.starts_with("j") {
+                if op0.kind == OP_IMM {
+                    let t = op0.imm.to_u64()
+                    if idx_map.contains(t) { succs.push(t) }
+                    if is_cond_jump(mnem) && idx_map.contains(next_a) && next_a != t {
+                        succs.push(next_a)
+                    }
+                }
+                break
+            }
+            if heads.contains(next_a) {
+                if idx_map.contains(next_a) { succs.push(next_a) }
+                break
+            }
+            cur = next_a
+        }
+        let si = 0u64
+        while si < succs.len() {
+            if idx_map.lookup(succs[si]) is .Some(ti) {
+                out_idx[bi].push(ti)
+                in_idx[ti].push(bi)
+            }
+            si += 1u64
+        }
+        blocks.insert(bstart, BasicBlock { start: bstart, insns: binsns, succs: succs })
+        bi += 1u64
+    }
+
+    // Pass 3: Iterative bitset dominators & post-dominators
+    let words = (n + 63u64) / 64u64
+    let dom = Vec.with_capacity<u64>(n * words)
+    let pdom = Vec.with_capacity<u64>(n * words)
+    let init_i = 0u64
+    while init_i < n * words {
+        dom.push(0xffffffffffffffffu64)
+        pdom.push(0xffffffffffffffffu64)
+        init_i += 1u64
+    }
+    let start_i = idx_map.lookup(start) ?? 0u64
+    // Entry dominates only itself
+    let w0 = 0u64
+    while w0 < words { dom[start_i * words + w0] = 0u64; w0 += 1u64 }
+    dom[start_i * words + start_i / 64u64] = 1u64 << (start_i % 64u64)
+
+    let changed = true
+    while changed {
+        changed = false
+        let u = 0u64
+        while u < n {
+            if u != start_i && !in_idx[u].is_empty() {
+                let wk = 0u64
+                while wk < words {
+                    let acc = 0xffffffffffffffffu64
+                    let pi = 0u64
+                    while pi < in_idx[u].len() {
+                        let pred = in_idx[u][pi]
+                        acc = acc & dom[pred * words + wk]
+                        pi += 1u64
+                    }
+                    if wk == u / 64u64 { acc = acc | (1u64 << (u % 64u64)) }
+                    if acc != dom[u * words + wk] {
+                        dom[u * words + wk] = acc
+                        changed = true
+                    }
+                    wk += 1u64
+                }
+            }
+            u += 1u64
+        }
+    }
+
+    // Exit blocks post-dominate only themselves
+    let ei = 0u64
+    while ei < n {
+        if out_idx[ei].is_empty() {
+            let wk = 0u64
+            while wk < words { pdom[ei * words + wk] = 0u64; wk += 1u64 }
+            pdom[ei * words + ei / 64u64] = 1u64 << (ei % 64u64)
+        }
+        ei += 1u64
+    }
+    changed = true
+    while changed {
+        changed = false
+        let u = n
+        while u > 0u64 {
+            u -= 1u64
+            if !out_idx[u].is_empty() {
+                let wk = 0u64
+                while wk < words {
+                    let acc = 0xffffffffffffffffu64
+                    let si = 0u64
+                    while si < out_idx[u].len() {
+                        let succ = out_idx[u][si]
+                        acc = acc & pdom[succ * words + wk]
+                        si += 1u64
+                    }
+                    if wk == u / 64u64 { acc = acc | (1u64 << (u % 64u64)) }
+                    if acc != pdom[u * words + wk] {
+                        pdom[u * words + wk] = acc
+                        changed = true
+                    }
+                    wk += 1u64
+                }
+            }
+        }
+    }
+
+    // Immediate post-dominator (meet point)
+    let pdom_pop = Vec.with_capacity<u64>(n)
+    let pi_cnt = 0u64
+    while pi_cnt < n {
+        let cnt = 0u64
+        let wk = 0u64
+        while wk < words {
+            cnt += std.u64.popcount(pdom[pi_cnt * words + wk])
+            wk += 1u64
+        }
+        pdom_pop.push(cnt)
+        pi_cnt += 1u64
+    }
+
+    let meet = Map.new<u64, Option<u64>>()
+    let mi = 0u64
+    while mi < n {
+        let want = pdom_pop[mi] - 1u64
+        let found: Option<u64> = .None
+        let j = 0u64
+        while j < n {
+            if j != mi && (pdom[mi * words + j / 64u64] & (1u64 << (j % 64u64))) != 0u64 {
+                if pdom_pop[j] == want {
+                    found = .Some(order[j])
+                    break
+                }
+            }
+            j += 1u64
+        }
+        meet.insert(order[mi], found)
+        mi += 1u64
+    }
+
+    // Pass 4: Back-edge natural loop detection (DFS from start_i)
+    let loop_bodies = Map.new<u64, Set<u64>>()
+    let loop_heads = Vec.new<u64>()
+    let seen = Vec.with_capacity<u8>(n)
+    let si0 = 0u64
+    while si0 < n { seen.push(0u8); si0 += 1u64 }
+    let dfs_node = Vec.new<u64>()
+    let dfs_edge = Vec.new<u64>()
+    seen[start_i] = 1u8
+    dfs_node.push(start_i)
+    dfs_edge.push(0u64)
+
+    while !dfs_node.is_empty() {
+        let top = dfs_node.len() - 1u64
+        let u = dfs_node[top]
+        let e = dfs_edge[top]
+        if e >= out_idx[u].len() {
+            seen[u] = 2u8
+            let _ = dfs_node.pop() catch { _ => 0u64 }
+            let _ = dfs_edge.pop() catch { _ => 0u64 }
+            continue
+        }
+        dfs_edge[top] = e + 1u64
+        let v = out_idx[u][e]
+        if seen[v] == 1u8 {
+            // Back-edge u -> v; verify v dominates u
+            if (dom[u * words + v / 64u64] & (1u64 << (v % 64u64))) == 0u64 {
+                fail .IrreducibleLoop { head: order[v] }
+            }
+            let head_addr = order[v]
+            let body = loop_bodies.lookup(head_addr) ?? Set.new<u64>()
+            if body.is_empty() { loop_heads.push(head_addr) }
+            let _ = body.insert(head_addr)
+            let work = Vec.new<u64>()
+            work.push(u)
+            while !work.is_empty() {
+                let x = work.pop() catch { _ => break }
+                let xa = order[x]
+                if !body.contains(xa) {
+                    let _ = body.insert(xa)
+                    let pi = 0u64
+                    while pi < in_idx[x].len() {
+                        work.push(in_idx[x][pi])
+                        pi += 1u64
+                    }
+                }
+            }
+            loop_bodies.insert(head_addr, body)
+        } else if seen[v] == 0u8 {
+            seen[v] = 1u8
+            dfs_node.push(v)
+            dfs_edge.push(0u64)
+        }
+    }
+
+    let loop_exits = Map.new<u64, Set<u64>>()
+    let li = 0u64
+    while li < loop_heads.len() {
+        let h = loop_heads[li]
+        let exits = Set.new<u64>()
+        if loop_bodies.lookup(h) is .Some(body) {
+            let bitems = body.items_view()
+            let bi2 = 0u64
+            while bi2 < bitems.len() {
+                let ba = bitems[bi2]
+                if blocks.lookup(ba) is .Some(blk) {
+                    let si2 = 0u64
+                    while si2 < blk.succs.len() {
+                        let s = blk.succs[si2]
+                        if !body.contains(s) { let _ = exits.insert(s) }
+                        si2 += 1u64
+                    }
+                }
+                bi2 += 1u64
+            }
+        }
+        loop_exits.insert(h, exits)
+        li += 1u64
+    }
+
+    FunctionCfg {
+        start: start
+        order: order
+        blocks: blocks
+        meet: meet
+        loop_heads: loop_heads
+        loop_bodies: loop_bodies
+        loop_exits: loop_exits
+    }
+}
