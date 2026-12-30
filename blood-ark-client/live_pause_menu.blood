@@ -107,7 +107,7 @@ pub fn handle_pause_and_craft_progress(
     if !chat_open {
         let tbuf = Vec.filled(32u64, 0u8)
         let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 32u64))
-        let saw_esc = false; let saw_k = false; let saw_x = false; let saw_h = false; let h_up = false; let saw_z = false; let saw_f3 = false; let saw_wheel = false
+        let saw_esc = false; let saw_k = false; let saw_x = false; let saw_h = false; let h_up = false; let saw_z = false; let saw_f3 = false; let saw_wheel = false; let saw_v = false; let saw_l = false; let saw_tab = false
         for i in 0..n {
             let b = tbuf[i.to_u64()]
             if b == 27u8 { saw_esc = true }
@@ -118,6 +118,24 @@ pub fn handle_pause_and_craft_progress(
             if b == 90u8 { saw_z = true }
             if b == 3u8 { saw_f3 = true }
             if b == 39u8 { saw_wheel = true }
+            if b == 86u8 { saw_v = true }
+            if b == 76u8 { saw_l = true }
+            if b == 9u8 { saw_tab = true }
+        }
+        if saw_v && !inv_ui_on && !pause.open {
+            if umg_hud.hud_state.submenu.active_tab == 1u8 { umg_hud.hud_state.submenu.close(); let _ = ArkWin32Host.set_cursor_mode(0i32) }
+            else { umg_hud.hud_state.submenu.open_tab(1u8); let _ = ArkWin32Host.set_cursor_mode(1i32) }
+            inv_ui_dirty = true
+        }
+        if saw_l && !inv_ui_on && !pause.open {
+            if umg_hud.hud_state.submenu.active_tab == 2u8 { umg_hud.hud_state.submenu.close(); let _ = ArkWin32Host.set_cursor_mode(0i32) }
+            else { umg_hud.hud_state.submenu.open_tab(2u8); let _ = ArkWin32Host.set_cursor_mode(1i32) }
+            inv_ui_dirty = true
+        }
+        if saw_tab && umg_hud.hud_state.submenu.is_open() {
+            umg_hud.hud_state.submenu.cycle_tab()
+            if !umg_hud.hud_state.submenu.is_open() { let _ = ArkWin32Host.set_cursor_mode(0i32) }
+            inv_ui_dirty = true
         }
         if saw_wheel && !inv_ui_on && !pause.open {
             if umg_hud.hud_state.radial.is_whistle() {
@@ -146,7 +164,11 @@ pub fn handle_pause_and_craft_progress(
             write_line("stance_prone: stance=${surv.stance}")
         }
         if saw_esc {
-            if umg_hud.hud_state.radial.is_open() {
+            if umg_hud.hud_state.submenu.is_open() {
+                umg_hud.hud_state.submenu.close()
+                let (_, rel) = umg_reply_release_mouse(true)
+                if rel { let _ = ArkWin32Host.set_cursor_mode(0i32) }
+            } else if umg_hud.hud_state.radial.is_open() {
                 umg_hud.hud_state.radial.end_whistle()
                 let (_, rel) = umg_reply_release_mouse(true)
                 if rel { let _ = ArkWin32Host.set_cursor_mode(0i32) }
@@ -186,6 +208,10 @@ pub fn handle_pause_and_craft_progress(
     }
     let newly = pst.key_mask & (pause.prev_key_mask ^ 0xFFFF_FFFFu32)
     pause.prev_key_mask = pst.key_mask
+    if umg_hud.hud_state.submenu.is_open() {
+        if (newly & WIN_KEY_UP) != 0u32 { umg_hud.hud_state.submenu.select_prev(); inv_ui_dirty = true }
+        else if (newly & WIN_KEY_DOWN) != 0u32 { umg_hud.hud_state.submenu.select_next(); inv_ui_dirty = true }
+    }
     if pause.open {
         if (newly & WIN_KEY_HOTBAR_1) != 0u32 {
             pause.open = false

@@ -121,6 +121,7 @@ pub struct HudUiState {
     pub combat_fb: CombatFeedbackState
     pub radial: HudRadialState
     pub radial_sel: i32
+    pub submenu: LiveSubMenuState = LiveSubMenuState.new()
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
@@ -644,6 +645,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
     }
     if (st.pause_open || !st.craft_banner.is_empty() || st.diag_open) && doc.root_id is .Some(rid) {
         hud_append_pause_and_craft_overlay(mut doc, rid, st)
+    }
+    if st.submenu.is_open() && doc.root_id is .Some(rid) {
+        hud_append_submenu_overlay(mut doc, rid, st.submenu)
     }
     if (st.combat_fb.hitmarker_s > 0.0f32 || st.combat_fb.damage_flash_s > 0.0f32) && doc.root_id is .Some(rid) {
         hud_append_combat_feedback_overlay(mut doc, rid, st.combat_fb.hitmarker_s > 0.0f32, st.combat_fb.damage_flash_s > 0.0f32)
