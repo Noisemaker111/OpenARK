@@ -963,7 +963,9 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
             }
         }
         // Bind Wildcard's real cooked StructureStatsPanel_C widgets (verified in Base_ExtraResourcesContainer_4)
-        inv_set_text(mut doc, "structurestatspanel/structurenamelabel", state.remote_title)
+        let r_slots_max = if state.remote_max_slots > 0u32 { state.remote_max_slots } else { 24u32 }
+        let r_hdr = build_remote_container_header(state.remote_title, state.remote_items.len().to_u32(), r_slots_max, state.remote_is_active)
+        inv_set_text(mut doc, "structurestatspanel/structurenamelabel", r_hdr)
         inv_set_text(mut doc, "structurestatspanel/ownerlabel", "Owner: ${state.remote_owner}")
         let desc = if state.remote_is_active {
             "Fire Lit - Cooking Raw Meat into Cooked Meat"
@@ -982,7 +984,6 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
                 doc.nodes[vid].text = "${fmt_one_dec(state.remote_health)} / ${fmt_one_dec(r_max_hp)}"
             }
         }
-        let r_slots_max = if state.remote_max_slots > 0u32 { state.remote_max_slots } else { 24u32 }
         let r_slot_pct = std.f32.clamp(state.remote_items.len().to_f32() / r_slots_max.to_f32(), 0.0f32, 1.0f32)
         if doc.find_node_by_suffix("structurestatspanel/storagestatwidget") is .Some(stid) {
             if doc.find_in_subtree(stid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "ITEMS" }
