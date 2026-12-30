@@ -531,7 +531,8 @@ pub fn difficulty_value(offset: f32, override_official: f32) -> f32 {
 }
 
 fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: bool) -> u64 {
-    let section: Option<str> = if game || user { .Some("") } else { .None }
+    // Bare Game.ini lines before any [Section] match (None); GameUserSettings.ini lines must never clobber ShooterGameMode rules (Some("")).
+    let section: Option<str> = if user && !game { .Some("") } else { .None }
     let seen = Set.new<str>()
     let applied = 0u64
     let offset = 0.0f32
