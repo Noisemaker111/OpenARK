@@ -1898,7 +1898,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
-        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
+        let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let last_outcome_guid = 0u32; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -2019,12 +2019,29 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         let adx = (ast.px - p_ue_x) * 0.01f32
                         let ady = (ast.py - p_ue_y) * 0.01f32
                         let adist = std.f32.sqrt(adx * adx + ady * ady)
-                        if cam_shake.trigger_at_distance(adist, 18.0f32, 0.22f32, 0.05f32, 0.24f32, 14.0f32) {
+                        let atten = compute_distance_attenuation(adist, 18.0f32)
+                        if atten > 0.0f32 && cam_shake.trigger_at_distance(adist, 18.0f32, 0.22f32 * atten, 0.05f32 * atten, 0.24f32, 14.0f32) {
+                            break
+                        }
+                    }
+                    let ok_keys = ls_s.actors.keys_view()
+                    for oi in 0..ok_keys.len() {
+                        let .Some(ost) = ls_s.actors.lookup(ok_keys[oi]) else { continue }
+                        if ost.is_tamed || ost.hurt_seq == 0u32 || ost.actor_id == last_outcome_guid { continue }
+                        if detect_wild_combat_outcome(false, false, ost.is_dead, ost.is_sleeping, ost.species_kind, 0i32) is .Some(banner) {
+                            last_outcome_guid = ost.actor_id
+                            push_hud_toast_capped(mut umg_hud.hud_state.toasts, banner)
+                            inv_ui_dirty = true
                             break
                         }
                     }
                 }
                 if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
+            }
+
+            if build.is_placing_active() && umg_hud.hud_state.craft_queue.queued == 0u32 {
+                umg_hud.hud_state.craft_banner = build.status_text()
+                inv_ui_dirty = true
             }
 
             // Re-skin active live replicated dinos & mounted flyer

@@ -76,9 +76,11 @@ pub fn find_aimed_live_dino(
             if pct < 0.0f32 { 0.0f32 } else if pct > 100.0f32 { 100.0f32 } else { pct }
         } else { 0.0f32 }
         let rideable = st.species_kind != DINO_SPECIES_DODO && st.species_kind != DINO_SPECIES_DILO && st.species_kind != DINO_SPECIES_HUMAN && st.species_kind != DINO_SPECIES_UNKNOWN
+        let threat = classify_dino_threat_level(st.species_kind)
+        let threat_tag = if st.is_tamed { "" } else if threat == 3u8 { " [APEX]" } else if threat == 2u8 { " [PREDATOR]" } else { "" }
         best = HudTargetInfo {
             active: true,
-            species_label: dino_species_display_name(st.species_kind),
+            species_label: "${dino_species_display_name(st.species_kind)}$threat_tag",
             health: st.health,
             max_health: st.max_health,
             is_hurt: st.hurt_seq > 0u32 && st.health < st.max_health,
@@ -114,9 +116,11 @@ pub fn find_aimed_live_structure(
         if (dx * fwd_x + dy * fwd_y) / dist < 0.72f32 { continue }
         best_d2 = d2
         let label = clean_toast_item_name(st.class_name)
+        let is_door = st.kind >= STRUCT_KIND_THATCH_DOOR && st.kind <= STRUCT_KIND_STONE_DOOR
+        let badge = format_structure_health_tag(st.health, st.max_health, is_door, st.is_door_open, st.is_activated)
         best = HudTargetInfo {
             active: true,
-            species_label: if label.is_empty() { "Structure [X Demolish]" } else { "$label [X Demolish]" },
+            species_label: if label.is_empty() { "Structure$badge [X Demolish]" } else { "$label$badge [X Demolish]" },
             health: st.health, max_health: st.max_health,
             is_hurt: st.health < st.max_health, is_knocked_out: false,
             dist_m: dist * 0.01f32, struct_guid: st.actor_guid,
@@ -567,7 +571,7 @@ test "find_aimed_live_dino detects injured and knocked-out dinos in forward cone
         vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 20.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 3u32,
     })
     let hit = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 0.0f32)
-    assert hit.active && hit.species_label == "Rex" && hit.is_hurt && hit.is_knocked_out
+    assert hit.active && hit.species_label == "Rex [APEX]" && hit.is_hurt && hit.is_knocked_out
     let miss = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 3.14159f32)
     assert !miss.active
 }

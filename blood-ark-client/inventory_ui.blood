@@ -940,8 +940,9 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
 
     // Populate CraftingDataList with real decoded recipes ONLY (Engram_Background / TekGrams_Background)
     if doc.find_node_by_suffix("playerinventorypanel/craftingdatalist") is .Some(cdl_id) {
-        for ci in 0..state.recipes.len() {
-            let rec = state.recipes[ci]
+        let shown_recipes = filter_recipes_by_query(state.recipes.view_of(), state.search_text)
+        for ci in 0..shown_recipes.len() {
+            let rec = shown_recipes[ci]
             let bg = if rec.is_tek { UMG_TEX_TEKGRAM_BG_VPATH } else { UMG_TEX_ENGRAM_BG_VPATH }
             let sel = ci == state.selected_recipe_idx
             let ctag = if is_engrams { "engram_slot:$ci" } else { "craft_slot:$ci" }
