@@ -154,14 +154,17 @@ jobs:
             !/client-answers/answers/
       - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods
       - uses: ./.github/actions/setup-blood
-      - uses: actions/cache@v4
+      # One shared ARK cache, never one copy per part: 20 saves of ~0.5 GB used to
+      # exceed the 10 GB cap and evict the 46 MB script-answers-* shelves.
+      - id: ark-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ env.CACHE }}/steam
             ${{ env.CACHE }}/venv
             ${{ env.CACHE }}/server
             ${{ env.CACHE }}/content
-          key: scripts-ark-${{ hashFiles('tools/runner-content.sh') }}-${{ matrix.part }}
+          key: scripts-ark-${{ hashFiles('tools/runner-content.sh') }}
           restore-keys: |
             scripts-ark-${{ hashFiles('tools/runner-content.sh') }}-
             scripts-ark-
@@ -178,6 +181,15 @@ jobs:
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
           bash tools/script-answers.sh --part ${{ matrix.part }} "$RUNNER_TEMP/plan"
+      - if: matrix.part == 0 && steps.ark-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.CACHE }}/steam
+            ${{ env.CACHE }}/venv
+            ${{ env.CACHE }}/server
+            ${{ env.CACHE }}/content
+          key: scripts-ark-${{ hashFiles('tools/runner-content.sh') }}
       - uses: actions/upload-artifact@v4
         with:
           name: part-${{ matrix.part }}
