@@ -1362,6 +1362,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         }
     }
     let terrain = vista.terrain
+    // Set the real UE4 world origin unconditionally so TrueSKY clouds/sky, reflections, and sea-from-above
+    // all operate in the island's true coordinate space on every frame (above and below water).
+    let _ = ArkWgpuHost.set_world_origin(terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
 
     let total_verts = terrain.ocean_mesh.vertex_count.to_u64()
     let total_tris = terrain.ocean_mesh.index_count.to_u64() / 3u64
@@ -2222,7 +2225,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         umg_hud.hud_state.show_own_stats(base_hud_stats)
         env_fx.caustic_strength = 2.25f32
         env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
-        let _ = ArkWgpuHost.set_world_origin(terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
     }
     // Headless still of the placement preview a held structure item shows (needs `--ue-pos`).
     if !cfg.build_preview.is_empty() && build.hold(.Some(ReplicatedInventoryItem {
