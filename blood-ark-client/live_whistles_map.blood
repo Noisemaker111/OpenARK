@@ -298,7 +298,12 @@ pub fn hud_append_map_overlay(mut doc: UmgDocument, root_id: u64, ms: HudMapStat
         sl.off_top = -half + mk.norm_y * map_sz - 12.0f32
         sl.off_right = 110.0f32; sl.off_bottom = 22.0f32
         sl.z_order = 26i32
-        let col = if mk.is_player { UmgColor.rgba(0.25f32, 1.0f32, 0.55f32, 1.0f32) } else { UmgColor.rgba(1.0f32, 0.85f32, 0.30f32, 1.0f32) }
+        let (mr, mg, mb, ma) = if mk.is_player {
+            umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.25f32, 1.0f32, 0.55f32, 1.0f32, 1.0f32)
+        } else {
+            umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.85f32, 0.30f32, 1.0f32, 1.0f32)
+        }
+        let col = UmgColor.rgba(mr, mg, mb, ma)
         let fnt = UmgFontInfo.default_ark(); fnt.size = 14i32
         let txt = if mk.is_player {
             let lat_i = std.f32.round(ms.player_lat).to_i32()

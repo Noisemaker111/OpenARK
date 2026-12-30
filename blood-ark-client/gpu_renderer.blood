@@ -500,7 +500,8 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
         if fx_ps_bgl != 0u64 && r.world_h[26u64] != 0u64 && r.world_h[27u64] != 0u64 && r.lin_samp != 0u64 {
             let has_diff = ms.diff_view != 0u64 || (ms.pool_diff_idx >= 0i32 && ms.pool_diff_idx.to_u64() < r.tex_pool.len() && r.tex_pool[ms.pool_diff_idx.to_u64()].active)
             let cb2: Vec<f32> = if !has_diff {
-                let eb = ms.emissive_boost * ms.roughness * ms.roughness
+                let (_, eb_lifted, _, _, _) = static_mesh_component_info(1.0f32, ms.emissive_boost, false, 1i32, 0i32)
+                let eb = eb_lifted * ms.roughness * ms.roughness
                 [ms.emissive_r * eb, ms.emissive_g * eb, ms.emissive_b * eb, 0.0f32]
             } else {
                 [0.0f32, 0.0f32, 0.0f32, 0.0f32]
