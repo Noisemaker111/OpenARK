@@ -323,6 +323,7 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         sl.z_order = 23i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = 16i32
         let (csa, csx, csy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
+        let (cr, cg, cb, ca) = umg_linear_color_with_opacity(1.0f32, 1.0f32, 1.0f32, 1.0f32)
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudCraftBanner", scope_path: "hud/craft_banner",
             class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
@@ -330,7 +331,7 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
             render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
             brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
             brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
-            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            color_and_opacity: UmgColor.rgba(cr, cg, cb, ca), has_color_and_opacity: true,
             child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
             pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
             is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
@@ -378,7 +379,8 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let (pr, pg, pb, pa) = if ri == 0u64 { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.50f32, 0.92f32, 1.0f32, 1.0f32, 1.0f32) }
             else if ri == 4u64 { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.45f32, 0.40f32, 1.0f32, 1.0f32) }
             else { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.96f32, 0.98f32, 1.0f32, 1.0f32, 1.0f32) }
-        let col = UmgColor.rgba(pr, pg, pb, pa)
+        let (sr, sg, sb, sa) = umg_slate_color_specified(pr, pg, pb, pa)
+        let col = UmgColor.rgba(sr, sg, sb, sa)
         let (psa, psx, psy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.95f32, 1.0f32, 1.0f32)
         let fnt = UmgFontInfo.default_ark(); fnt.size = if ri == 0u64 { 20i32 } else { 17i32 }
         doc.nodes.push(UmgWidgetNode {
