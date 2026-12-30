@@ -597,6 +597,12 @@ pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerContr
     }
 }
 
+/// Returns true when a mounted flyer is low enough to land and above sea level (no underwater landing).
+@budget(max_heap_allocs: 0)
+pub fn can_flyer_land(y_m: f32, ground_y_m: f32, sea_y_m: f32) -> bool {
+    ground_y_m >= sea_y_m && y_m <= ground_y_m + 4.0f32
+}
+
 /// Advances mounted Argentavis flight by `dt` seconds with WASD + Shift boost + Space climb + Ctrl dive,
 /// keeping safe clearance above both terrain heightfield and ocean surface.
 @budget(max_heap_allocs: 0)
@@ -635,7 +641,7 @@ pub fn MountedFlyerController.step(
             f.airborne = true
             f.y = std.f32.max(f.y, ground_pre) + 1.5f32
             f.vy = launch_vz * 0.01f32
-        } else if f.y <= ground_pre + 4.0f32 {
+        } else if can_flyer_land(f.y, ground_pre, terrain.sea_y_m) {
             f.airborne = false
             f.y = ground_pre
             f.vy = 0.0f32
