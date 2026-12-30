@@ -5,22 +5,29 @@ import unittest
 
 class SettingEffects(unittest.TestCase):
     def test_effect_rows(self):
-        self.audit("setting_effects.tsv", ("bool", "f32", "u8", "u16", "u32", "i32"))
+        self.audit("setting_effects", ("bool", "f32", "u8", "u16", "u32", "i32"))
 
     def test_link_rows(self):
-        self.audit("setting_links.tsv", ("class", "asset", "name", "count"))
+        self.audit("setting_links", ("class", "asset", "name", "count"))
 
     def test_member_rows(self):
-        self.audit("setting_members.tsv", ("bool", "i32", "f32", "asset"))
+        self.audit("setting_members", ("bool", "i32", "f32", "asset"))
 
     def audit(self, sheet, kinds):
-        path = Path(__file__).with_name("answers") / sheet
+        ans = Path(__file__).with_name("answers")
+        shards = sorted(ans.glob(f"{sheet}_[0-9][0-9].tsv"))
+        paths = shards if shards else [ans / f"{sheet}.tsv"]
+        self.assertTrue(paths and all(p.exists() for p in paths))
+        if shards:
+            for p in shards:
+                self.assertLess(p.stat().st_size, 50 * 1024 * 1024, f"{p.name} exceeds 50 MB shard budget")
+        lines = [ln for p in paths for ln in p.read_text().splitlines()]
         label, pending = None, None
         seen = set()
         tested = set()
         starts = {}
         branches = set()
-        for line in path.read_text().splitlines():
+        for line in lines:
             cells = line.split("\t")
             if pending:
                 self.assertEqual(cells, pending)
@@ -38,11 +45,11 @@ class SettingEffects(unittest.TestCase):
             self.assertEqual(name, label)
             part, cls, field, kind, change, first, second, third, *control = args.split(" ")
             root = field.partition(".")[0]
-            self.assertEqual(field.count("."), int(sheet == "setting_members.tsv"))
+            self.assertEqual(field.count("."), int(sheet == "setting_members"))
             self.assertEqual(name.split(".", 3)[3], field)
             self.assertIn(kind, kinds)
             tested.add(kind)
-            if sheet == "setting_links.tsv":
+            if sheet == "setting_links":
                 if change != "0":
                     self.assertEqual(kind, "asset")
                     self.assertRegex(change, r"^/Game/[^.]+\.[^./]+$")
@@ -86,7 +93,7 @@ class SettingEffects(unittest.TestCase):
                 seen.add(label)
         self.assertIsNone(pending)
         self.assertTrue(seen)
-        if sheet != "setting_effects.tsv":
+        if sheet != "setting_effects":
             self.assertEqual(tested, set(kinds))
         else:
             self.assertTrue(branches)

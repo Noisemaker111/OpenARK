@@ -169,7 +169,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
             // Native frames and class queries each keep the rows of a function together.
-            let query = function.starts_with("class.") && (fname == "class_queries.tsv" || fname == "lifetime.tsv" || fname == "setting_effects.tsv" || fname == "setting_links.tsv" || fname == "setting_members.tsv")
+            let query = function.starts_with("class.") && (fname == "class_queries.tsv" || fname == "lifetime.tsv" || fname == "setting_effects.tsv" || (fname.starts_with("setting_effects_") && fname.ends_with(".tsv")) || fname == "setting_links.tsv" || fname == "setting_members.tsv")
             if frame || query {
                 let end = h + 1u64
                 while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 }

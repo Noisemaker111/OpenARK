@@ -311,25 +311,84 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         raise image.Unanswered("cooked branch did not read the setting")
 
 
-def retain_unselected(sheet, lines):
+SHARD_BYTES = 40 * 1024 * 1024
+
+
+def sheet_paths(base, sheet):
+    """Return existing shard paths (`sheet_00.tsv`...) or the single `sheet.tsv` path."""
+    ans = base / "answers"
+    shards = sorted(ans.glob(f"{sheet}_[0-9][0-9].tsv"))
+    if shards:
+        return shards
+    single = ans / f"{sheet}.tsv"
+    return [single] if single.exists() else []
+
+
+def read_sheet_lines(base, sheet):
+    out = []
+    for p in sheet_paths(base, sheet):
+        out.extend(p.read_text().splitlines())
+    return out
+
+
+def write_sheet_lines(base, sheet, lines):
+    """Write `lines`, sharding on `# ` header boundaries when `sheet == 'setting_effects'` or over SHARD_BYTES."""
+    ans = base / "answers"
+    total = sum(len(ln) + 1 for ln in lines)
+    if sheet != "setting_effects" and total <= SHARD_BYTES:
+        (ans / f"{sheet}.tsv").write_text("\n".join(lines) + "\n", newline="\n")
+        return
+    # Group by `# ` header blocks so no function header is split across shards.
+    blocks = []
+    cur = []
+    for ln in lines:
+        if ln.startswith("# ") and cur:
+            blocks.append(cur)
+            cur = []
+        cur.append(ln)
+    if cur:
+        blocks.append(cur)
+    shards = []
+    cur_shard, cur_bytes = [], 0
+    for blk in blocks:
+        blk_bytes = sum(len(ln) + 1 for ln in blk)
+        if cur_shard and cur_bytes + blk_bytes > SHARD_BYTES:
+            shards.append(cur_shard)
+            cur_shard, cur_bytes = [], 0
+        cur_shard.extend(blk)
+        cur_bytes += blk_bytes
+    if cur_shard:
+        shards.append(cur_shard)
+    single = ans / f"{sheet}.tsv"
+    if single.exists():
+        single.unlink()
+    for idx, shard_lines in enumerate(shards):
+        (ans / f"{sheet}_{idx:02d}.tsv").write_text("\n".join(shard_lines) + "\n", newline="\n")
+    for old in sorted(ans.glob(f"{sheet}_[0-9][0-9].tsv"))[len(shards):]:
+        old.unlink()
+
+
+def retain_unselected(base, sheet, lines):
     """A reader change must not erase a whole previously asked method.
     Keep its original native questions verbatim, separate from fresh trial counts.
     """
-    if not sheet.exists():
+    paths = sheet_paths(base, sheet)
+    if not paths:
         return set()
     fresh = {line.partition("\t")[0] for line in lines if line.startswith("# ")}
     keep, packages = False, set()
-    with sheet.open() as old:
-        for row in old:
-            if row.startswith("# "):
-                label = row.partition("\t")[0]
-                keep = label not in fresh
+    for p in paths:
+        with p.open() as old:
+            for row in old:
+                if row.startswith("# "):
+                    label = row.partition("\t")[0]
+                    keep = label not in fresh
+                    if keep:
+                        print("Retaining prior batch outside this reader:", label[2:])
                 if keep:
-                    print("Retaining prior batch outside this reader:", label[2:])
-            if keep:
-                lines.append(row.rstrip("\n"))
-                if not row.startswith(("# ", "! ", "& ")):
-                    packages.add(row.split("\t", 2)[1])
+                    lines.append(row.rstrip("\n"))
+                    if not row.startswith(("# ", "! ", "& ")):
+                        packages.add(row.split("\t", 2)[1])
     return packages
 
 
@@ -348,8 +407,7 @@ def record(linked=False, members=False, new=False, only=None):
     base = Path(__file__).parent
     prior = set()
     if new:
-        with (base / f"answers/{sheet}.tsv").open() as old:
-            prior = {row.partition("\t")[0][2:] for row in old if row.startswith("# ")}
+        prior = {row.partition("\t")[0][2:] for row in read_sheet_lines(base, sheet) if row.startswith("# ")}
     pairs = packages()
     a = image.Ark()
     methods = []
@@ -431,10 +489,9 @@ def record(linked=False, members=False, new=False, only=None):
 
 
 def publish(base, lines, files, sheet, new=False):
-    path = base / f"answers/{sheet}.tsv"
     if new:
-        lines[:0] = path.read_text().splitlines()
-    if new or retain_unselected(path, lines):
+        lines[:0] = read_sheet_lines(base, sheet)
+    if new or retain_unselected(base, sheet, lines):
         # Keep possible parent dependencies too. A path attributed in a new
         # trial is already fetched directly by the stock answer runner.
         attributed = {line.split("\t")[1] for line in lines if line.startswith("& ")}
@@ -442,15 +499,14 @@ def publish(base, lines, files, sheet, new=False):
             if dependency.removesuffix(".uasset").replace("ShooterGame/Content/", "/Game/") not in attributed:
                 files.add(dependency)
     (base / f"files/{sheet}.txt").write_text("".join(p + "\n" for p in sorted(files)), newline="\n")
-    path.write_text("\n".join(lines) + "\n", newline="\n")
+    write_sheet_lines(base, sheet, lines)
 
 
 def refresh_reason(reason_substr, linked=False, members=False, only=None):
     """Re-record only `! <path>` rows whose failure reason contains `reason_substr`."""
     sheet = "setting_members" if members else "setting_links" if linked else "setting_effects"
     base = Path(__file__).parent
-    sheet_path = base / f"answers/{sheet}.tsv"
-    old_lines = sheet_path.read_text().splitlines()
+    old_lines = read_sheet_lines(base, sheet)
     # Map (label, path) -> line index for every matching `! ` row.
     retry = {}
     cur_label = None
@@ -598,7 +654,7 @@ def refresh_reason(reason_substr, linked=False, members=False, only=None):
         if pkg is not None and p not in attributed and not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS):
             files.add(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent).as_posix())
     (base / f"files/{sheet}.txt").write_text("".join(p + "\n" for p in sorted(files)), newline="\n")
-    sheet_path.write_text("\n".join(out_lines) + "\n", newline="\n")
+    write_sheet_lines(base, sheet, out_lines)
 
 
 if __name__ == "__main__":
