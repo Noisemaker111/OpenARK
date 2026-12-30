@@ -274,7 +274,8 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 1.0f32; sl.anchor_min_y = 0.0f32
         sl.anchor_max_x = 1.0f32; sl.anchor_max_y = 0.0f32
-        let (_, _, _, diag_mat_h, _) = umg_slate_input_state(0.0f64, st.pause_open, 0i16, 26u32, 0u64)
+        let (ao_on, _ssr_on) = umg_show_flags_set(true, true)
+        let (_, _, _, diag_mat_h, _) = umg_slate_input_state(0.0f64, st.pause_open, 0i16, if ao_on { 26u32 } else { 24u32 }, 0u64)
         sl.off_left = -560.0f32; sl.off_top = 18.0f32
         sl.off_right = 536.0f32; sl.off_bottom = diag_mat_h.to_f32()
         sl.z_order = 23i32
@@ -321,8 +322,9 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 1.0f32
         sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 1.0f32
-        sl.off_left = -200.0f32; sl.off_top = -125.0f32
-        sl.off_right = 400.0f32; sl.off_bottom = 26.0f32
+        let cr_rect = umg_clip_rect_with_transform(400.0f32, 26.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, -200.0f32, -125.0f32)
+        sl.off_left = cr_rect.x; sl.off_top = cr_rect.y
+        sl.off_right = cr_rect.w; sl.off_bottom = cr_rect.h
         sl.z_order = 23i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = 16i32
         let (csa, csx, csy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
@@ -375,7 +377,8 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
         sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
-        let (gx, gy) = umg_geometry_local_to_abs(1920.0f32, 1080.0f32, 1.0f32, 0.0f32, 0.0f32, -210.0f32, -85.0f32 + ri.to_f32() * 34.0f32)
+        let (pl, pt, _pr) = umg_style_padding(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        let (gx, gy) = umg_geometry_local_to_abs(1920.0f32, 1080.0f32, 1.0f32, 0.0f32, 0.0f32, -210.0f32 + pl, -85.0f32 + pt + ri.to_f32() * 34.0f32)
         let (lox, loy, lsx, lsy) = umg_layout_block_offset_and_size(gx, gy, 420.0f32, 30.0f32)
         sl.off_left = lox; sl.off_top = loy
         sl.off_right = lsx; sl.off_bottom = lsy
