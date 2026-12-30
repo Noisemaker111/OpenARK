@@ -624,7 +624,9 @@ pub fn is_server_wired_native(function: str) -> bool {
         "ADroppedItemMission::",
         "ADroppedItemTorch::",
         "AFadingDestructibleActor::",
+        "AGameMode::",
         "AHazardTrigger::",
+        "AHazardTrigger_Slide::",
         "AMissionDispatcher::",
         "AMissionType::",
         "AMissionType_ModularMissionBase::",
@@ -651,9 +653,11 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalStructureExplosive::",
         "APrimalStructureItemContainer::",
         "APrimalStructureItemContainer_CropPlot::",
+        "APrimalStructureItemContainer_SupplyCrate::",
         "APrimalStructurePortableLadder::",
         "APrimalStructureSeating::",
         "APrimalStructureSeaMine::",
+        "APrimalStructureSign::",
         "APrimalStructureTripwire::",
         "APrimalStructureTurret::",
         "APrimalStructureTurretBallista::",
@@ -663,6 +667,8 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalWeaponBow::",
         "APrimalWeaponElectronicBinoculars::",
         "APrimalWeaponGPS::",
+        "APrimalWeaponGrenade::",
+        "APrimalWheeledVehicleCharacter::",
         "ASOTFNotification::",
         "AShooterCharacter::",
         "AShooterGameState::",
@@ -681,9 +687,11 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AShooterWeapon_Placer::",
         "AShooterWeapon_PlacerTransGPS::",
         "AShooterWeapon_Projectile::",
+        "ASupplyCrateSpawningSettings::",
         "ATestBeaconClient::",
         "UActorComponent::",
         "UBTDecorator_BlueprintBase::",
+        "UBeamWeaponComponent::",
         "UBoxComponent::",
         "UBrainComponent::",
         "UCapsuleComponent::",
@@ -698,9 +706,11 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UPawnAction_BlueprintBase::",
         "UPrimalAIState::",
         "UPrimalAIStateBPBase::",
+        "UPrimalAIStateDinoMeleeState::",
         "UPrimalAbility::",
         "UPrimalCharacterStatusComponent::",
         "UPrimalEngramEntry::",
+        "UPrimalHarvestingComponent::",
         "UPrimalInventoryComponent::",
         "UPrimalItem::",
         "UPrimalShipAbilityComponent::",
@@ -827,6 +837,30 @@ pub fn native_scene_is_visible(visible: bool, hidden_in_game: bool) -> Option<bo
 pub fn native_scene_is_visible_in_editor(visible: bool) -> Option<bool> {
     let frame = "member|.bVisible=${if visible { "T" } else { "F" }}"
     match answer_server_native_frame("USceneComponent::IsVisibleInEditor", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates grenade cooked projectile lifetime via `APrimalWeaponGrenade::ApplyWeaponConfig`.
+pub fn native_grenade_cooked_life(max_life: f32, cooking_time: f32, initial_life: f32) -> Option<str> {
+    let frame = "member|(FProjectileWeaponData ProjectileLife=${frame_f32(initial_life)})|.MaxGrenadeLife=${frame_f32(max_life)}|.CookingTime=${frame_f32(cooking_time)}"
+    answer_server_native_frame("APrimalWeaponGrenade::ApplyWeaponConfig", frame)
+}
+
+/// Evaluates whether a dino may enter melee AI state via `UPrimalAIStateDinoMeleeState::CanUseState`.
+pub fn native_dino_melee_state_can_use(use_bp_can_use: bool, can_attack_flying: bool, is_flying: bool) -> Option<bool> {
+    let frame = "member|.bBPCanUseState=${if use_bp_can_use { "T" } else { "F" }}|.bCanAttackWhileFlying=${if can_attack_flying { "T" } else { "F" }}|.Pawn.bIsFlying=${if is_flying { "T" } else { "F" }}"
+    match answer_server_native_frame("UPrimalAIStateDinoMeleeState::CanUseState", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates whether a harvesting component should attach via `UPrimalHarvestingComponent::ShouldAddToActorComponents`.
+pub fn native_harvesting_should_attach(is_default: bool) -> Option<bool> {
+    let frame = "member|.bIsDefaultHarvestingComponent=${if is_default { "T" } else { "F" }}"
+    match answer_server_native_frame("UPrimalHarvestingComponent::ShouldAddToActorComponents", frame) {
         .Some(out) => .Some(out.starts_with("T"))
         .None => .None
     }
