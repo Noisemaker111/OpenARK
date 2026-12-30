@@ -609,14 +609,22 @@ priv fn handle_island_ui_input(
                     if slot_idx < cur_ui.items.len() {
                         let it = cur_ui.items[slot_idx]
                         if (pst.key_mask & WIN_KEY_SHIFT) != 0u32 {
-                            let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, 0i32)
-                            write_line("ui_action: split_half_shift_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
+                            let (keep_q, split_q) = split_stack_half_qty(it.quantity)
+                            if split_q > 0u32 {
+                                let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, 0i32)
+                                write_line("ui_action: split_half_shift_t slot=$slot_idx name='${it.name}' keep=$keep_q split=$split_q rpc_sent=$sent")
+                            }
                         } else if (pst.key_mask & WIN_KEY_DOWN) != 0u32 {
-                            let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, 1i32)
-                            write_line("ui_action: split_one_ctrl_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
+                            if it.quantity > 1u32 {
+                                let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, 1i32)
+                                write_line("ui_action: split_one_ctrl_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
+                            }
                         } else if rguid != 0u32 {
-                            let sent = sess.send_transfer_to_remote_rpc(rguid, it.item_id1, it.item_id2, false, it.quantity.to_i32())
-                            write_line("ui_action: quick_transfer_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
+                            let xfer_q = compute_transfer_qty(it.quantity, it.quantity, false)
+                            if xfer_q > 0u32 {
+                                let sent = sess.send_transfer_to_remote_rpc(rguid, it.item_id1, it.item_id2, false, xfer_q.to_i32())
+                                write_line("ui_action: quick_transfer_t slot=$slot_idx name='${it.name}' qty=$xfer_q rpc_sent=$sent")
+                            }
                         }
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
