@@ -8,15 +8,35 @@ permissions:
   contents: read
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
-  GIT_HTTP_LOW_SPEED_TIME: 30
+  GIT_HTTP_LOW_SPEED_TIME: 120
 jobs:
   verify:
     permissions:
       contents: read
+    outputs:
+      check_failed: ${{ steps.record.outputs.check_failed }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 20
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: | # all but the server's answers (349 MB), keeping only the four files its tests read
+            /*
+            !/stock-answers/answers/
+            /stock-answers/answers/targets.tsv
+            /stock-answers/answers/angry_targets.tsv
+            /stock-answers/answers/attacks.tsv
+            /stock-answers/answers/hurt.tsv
+      - name: Checkout (retry after transient network failure)
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v5
         with:
           fetch-depth: 20
           filter: blob:none
@@ -138,6 +158,7 @@ jobs:
           key: bun-cache-${{ hashFiles('bun.lock', 'ark-render/bun.lock') }}
           restore-keys: bun-cache-
       - name: Hygiene and anti-gaming gate
+        id: hygiene
         run: |
           command -v rg || curl -fsSL --retry 6 --retry-all-errors https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 --wildcards "*/rg"
           bun tools/openark.ts hygiene-check
@@ -164,6 +185,7 @@ jobs:
           key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
           restore-keys: client-linux-for-
       - if: steps.changed.outputs.native_cli == 'true'
+        id: native_cli
         name: Native CLI integration
         # Before game-file setup creates /srv/ark: the test's InstaBox worker-checkout
         # detection treats a host with /srv/ark as OVH and would pick the stale image CLI.
@@ -178,6 +200,7 @@ jobs:
         name: Set up wgpu-native and software Vulkan
         run: bash tools/gpu-setup.sh
       - name: Affected TypeScript and Blood checks
+        id: checks
         if: steps.changed.outputs.ts == 'true' || steps.changed.outputs.blood == 'true'
         env:
           TS: ${{ steps.changed.outputs.ts }}
@@ -264,10 +287,26 @@ jobs:
             cat "$RUNNER_TEMP/ts.log"
           fi
           exit $fail
+      - name: Record verification outcome
+        id: record
+        if: ${{ always() }}
+        env:
+          LOCKED: ${{ steps.changed.outcome }}
+          HYGIENE: ${{ steps.hygiene.outcome }}
+          NATIVE: ${{ steps.native_cli.outcome }}
+          CHECKS: ${{ steps.checks.outcome }}
+        run: |
+          if [ "$LOCKED" = failure ] || [ "$HYGIENE" = failure ] || [ "$NATIVE" = failure ] || [ "$CHECKS" = failure ]; then
+            echo "check_failed=true" >> "$GITHUB_OUTPUT"
+            echo "Verification check failed (locked=$LOCKED hygiene=$HYGIENE native=$NATIVE checks=$CHECKS)"
+          else
+            echo "check_failed=false" >> "$GITHUB_OUTPUT"
+            echo "No verification check failed (locked=${LOCKED:-skipped} hygiene=${HYGIENE:-skipped} native=${NATIVE:-skipped} checks=${CHECKS:-skipped})"
+          fi
 
   auto-revert:
     needs: verify
-    if: ${{ failure() && !startsWith(github.event.head_commit.message, 'Revert "') }}
+    if: ${{ failure() && needs.verify.outputs.check_failed == 'true' && !startsWith(github.event.head_commit.message, 'Revert "') }}
     permissions:
       contents: write
     concurrency:
