@@ -130,7 +130,7 @@ if [ -n "$ask" ] && ! command -v openark >/dev/null; then
 fi
 if [ -n "$ask" ] && ! command -v binary-decompile >/dev/null; then
   git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$cache/binary-decompile"
-  (cd "$cache/binary-decompile" && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$HOME/.local/bin/binary-decompile" >&2)
+  (cd "$cache/binary-decompile" && blood pkg update >/dev/null 2>&1 && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$HOME/.local/bin/binary-decompile" >&2)
 fi
 
 if [ -n "$number" ]; then
