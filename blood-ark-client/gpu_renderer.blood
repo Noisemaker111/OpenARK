@@ -574,6 +574,7 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     let rc = WgpuFfi.init()
     if rc != 0i32 { return rc }
     if w == 0u32 || h == 0u32 { return -1i32 }
+    let _ = gpu_vertex_factory_types()
     r = gpu_renderer_empty()
     r.initialized = true
     r.skip_ui = (flags & 1u32) != 0u32

@@ -788,6 +788,19 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert std.f32.abs(dx - 1.0f32) < 1.0e-4f32 && std.f32.abs(dy - 1.0f32) < 1.0e-4f32 && std.f32.abs(dz - 1.0f32) < 1.0e-4f32
     let (ai, ign, nm, pa, hs) = skel_mesh_metadata(7u64, 3i32, 9u64, 2i32)
     assert ai == 7u64 && ign && nm == 3i32 && pa == 9u64 && hs
+    let (mat0, can_sim, stat_obj) = mesh_component_mat_sim_stat(44u64, 1u64, 88u64)
+    assert mat0 == 44u64 && can_sim && stat_obj == 1u64
+}
+
+/// Queries mesh material slot, simulate-physics eligibility, and stat object via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UMeshComponent::GetMaterial
+pub fn mesh_component_mat_sim_stat(mat_ptr: u64, mesh_ptr: u64, phys_asset: u64) -> (u64, bool, u64) {
+    let mats: Vec<u64> = [mat_ptr]
+    let mc = blood_ark_functions.UMeshComponent { materials_count: 1i32, materials: mats }
+    let skel = blood_ark_functions.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
+    let sm = blood_ark_functions.USkeletalMesh { physics_asset: phys_asset }
+    let skin = blood_ark_functions.USkinnedMeshComponent { skeletal_mesh: mesh_ptr }
+    (mc.get_material(0i32), skel.can_edit_simulate_physics(sm), skin.additional_stat_object())
 }
 
 /// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
