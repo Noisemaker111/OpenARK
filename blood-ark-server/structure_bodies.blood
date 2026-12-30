@@ -368,11 +368,10 @@ priv fn ArkServer.drop_structure_body(mut srv: ArkServer, mut rt: ServerBpRuntim
 /// What a script did to body `k` that cannot cross to the world; none when all of it can.
 priv fn ArkServer.stays_undone(srv: ArkServer, rt: ServerBpRuntime, k: u64) -> Option<str> {
     let b = srv.structure_scripts.bodies[k]
-    if !rt.host.is_valid_object(b.object) { return .Some("its script takes it down") }
     if bag_counts(rt, b.bag) != b.items { return .Some("its script moves items") }
     for i in 0..b.native.len() {
         let name = b.native[i].0
-        if name == "bIsLocked" || name == "bIsPinLocked" { continue }
+        if name == "bIsLocked" || name == "bIsPinLocked" || name == "CurrentVariant" || name == "TribeGroupStructureRank" || name == "TribeGroupInventoryRank" { continue }
         if rt.host.held(b.object, name) != b.native[i].1 { return .Some("its script changes $name") }
     }
     .None
@@ -402,6 +401,9 @@ priv fn ArkServer.take_structure_changes(mut srv: ArkServer, mut rt: ServerBpRun
     let (locked, pinned) = (rt.host.held(object, "bIsLocked").as_bool(), rt.host.held(object, "bIsPinLocked").as_bool())
     if srv.structures.structures[si].inventory.is_some() && locked != srv.structures.structures[si].locked { srv.structures.structures[si].locked = locked; srv.multicast_structure_flag(si, "bIsLocked") }
     if srv.structures.structures[si].inventory.is_some() && pinned != srv.structures.structures[si].pin_locked { srv.structures.structures[si].pin_locked = pinned; srv.multicast_structure_flag(si, "bIsPinLocked") }
+    if rt.host.held(object, "CurrentVariant") is .Int(variant) && variant != srv.structures.structures[si].look { srv.structures.structures[si].look = variant; srv.structures.rep_revision += 1u64; srv.multicast_structure_value(si, "CurrentVariant", ws_bytes_i32(variant)) }
+    if rt.host.held(object, "TribeGroupStructureRank") is .Byte(use_rank) && use_rank != srv.structures.structures[si].use_rank { srv.structures.structures[si].use_rank = use_rank; srv.structures.rep_revision += 1u64; srv.multicast_structure_value(si, "TribeGroupStructureRank", [use_rank]) }
+    if srv.structures.structures[si].inventory.is_some() && rt.host.held(object, "TribeGroupInventoryRank") is .Byte(open_rank) && open_rank != srv.structures.structures[si].open_rank { srv.structures.structures[si].open_rank = open_rank; srv.structures.rep_revision += 1u64; srv.multicast_structure_value(si, "TribeGroupInventoryRank", [open_rank]) }
     let mark = "multicast:${object.id}:"
     let said = Vec.new<str>()
     for i in 0..rt.host.replication_events.len() {
@@ -428,6 +430,13 @@ fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u6
         rt.host.unsay(srv.structure_scripts.bodies[k].object)
         srv.drop_structure_body(mut rt, k)
         return false
+    }
+    if !rt.host.is_valid_object(srv.structure_scripts.bodies[k].object) {
+        srv.structures.structures[si].destroyed = true
+        srv.structures.rep_revision += 1u64
+        rt.host.replication_events.clear()
+        srv.drop_structure_body(mut rt, k)
+        return true
     }
     srv.take_structure_changes(mut rt, k, si)
     true

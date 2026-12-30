@@ -67,3 +67,53 @@ test "a Structures Plus fence hides for its owner and offers a stranger nothing"
         assert srv.scripted_value(si, "IsHidden") == .Some(.Bool { v: true })
     }
 }
+
+test "settle_structure syncs variant, tribe ranks, and destruction without clobbering unset look" {
+    let srv = ArkServer.new("ScriptSync", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    let set = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_STORAGE_BOX, build_location: Vec3.zero(), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+    }, "Builder", "", srv.collision, mut srv.guid_cache)
+    let .Placed { structure_idx: si, .. } = set else { assert false; return }
+    let sid = srv.structures.structures[si].structure_id
+    srv.structures.structures[si].look = -1i32
+    srv.structures.structures[si].use_rank = 0u8
+    srv.structures.structures[si].open_rank = 0u8
+
+    let rt = srv.script_runtime()
+    rt.host.memory.register_class(blood_ark_bpvm.ClassDef.new("ScriptBox_C", .None))
+    let obj = rt.host.spawn_actor_at("ScriptBox_C", blood_ark_bpvm.Vec3.zero(), .None)
+    let bag = rt.host.spawn_actor_at("ScriptBox_C", blood_ark_bpvm.Vec3.zero(), .None)
+    srv.structure_scripts.bodies.push(StructureBody {
+        id: sid, at: si, waits: true, object: obj, bag,
+        own: Vec.new<blood_ark_bpvm.Value>(),
+        native: [("CurrentVariant", blood_ark_bpvm.Value.Int(-1i32)), ("TribeGroupStructureRank", blood_ark_bpvm.Value.Byte(0u8)), ("TribeGroupInventoryRank", blood_ark_bpvm.Value.Byte(0u8))].to_vec(),
+        items: Vec.new<(str, u32)>(),
+    })
+
+    // Absent properties must never clobber look = -1i32.
+    assert srv.settle_structure(mut rt, 0u64, si)
+    assert srv.structures.structures[si].look == -1i32
+    assert srv.structures.structures[si].use_rank == 0u8
+    assert srv.structures.structures[si].open_rank == 0u8
+
+    // Explicit mutations sync cleanly to world state and bump rep_revision.
+    let rev0 = srv.structures.rep_revision
+    rt.host.keep(obj, "CurrentVariant", .Int(2i32))
+    rt.host.keep(obj, "TribeGroupStructureRank", .Byte(3u8))
+    rt.host.keep(obj, "TribeGroupInventoryRank", .Byte(4u8))
+    assert srv.settle_structure(mut rt, 0u64, si)
+    assert srv.structures.structures[si].look == 2i32
+    assert srv.structures.structures[si].use_rank == 3u8
+    assert srv.structures.structures[si].open_rank == 4u8
+    assert srv.structures.rep_revision > rev0
+
+    // Script destroying its actor destroys the structure and drops the script body.
+    let rev1 = srv.structures.rep_revision
+    rt.host.destroy_actor(obj)
+    assert srv.settle_structure(mut rt, 0u64, si)
+    assert srv.structures.structures[si].destroyed
+    assert srv.structures.rep_revision == rev1 + 1u64
+    assert srv.structure_scripts.bodies.is_empty()
+}
