@@ -175,6 +175,7 @@ class Ask:
         if self.a.default_at is not None:
             self.a.make_default = self.default
         self.a.make_new = self.new
+        self.a.is_actor = self.is_actor
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, self.trace.stack_access,
@@ -216,6 +217,12 @@ class Ask:
         if kind.startswith("/"):
             raise Unanswered(f"a new {kind}, whose file is not here")
         return construct(self.a, kind)
+
+    def is_actor(self, cls):
+        kind = self.a.class_names.get(cls, "")
+        return bool(kind) and not kind.startswith("/") and (
+            kind == "AActor" or (0, "AActor") in self.a.layouts.of(kind)[2]
+        )
 
     def default(self, cls):
         """Publish a default object before its own constructor asks for it."""
@@ -834,7 +841,7 @@ class Ask:
 
     def observe(self, args, probe=None):
         a = self.a
-        self.budget = 4096
+        self.budget = 16384
         self.path, self.reads, self.last = set(), set(), 0
         mark = a.mark()
         self.trace.reset()

@@ -115,6 +115,34 @@ class Level:
             a.set(engine, "UEngine", "GameViewport", viewport)
             a.set(context, "FWorldContext", "GameViewport", viewport)
             self.objects[viewport] = "viewport", "UShooterGameViewportClient"
+            # Client gameplay methods also consult GameSingleton->PrimalGameData and owner/pawn/inventory/controller/HUD links.
+            game_data = construct(a, "UPrimalGameData")
+            for idx in range(3):
+                snd = a.alloc(a.layouts.size("USoundBase"), "USoundBase")
+                a.set(snd, "UObject", "Class", class_of(a, "USoundBase"))
+                a.set(game_data, "UPrimalGameData", "Sound_TamedDinos", snd, idx)
+                self.objects[snd] = f"tame_sound_{idx}", "USoundBase"
+            qsz = a.layouts.size("FPrimalItemQuality")
+            qualities = a.alloc(qsz * 2, note="item quality definitions")
+            a.write(qualities, struct.pack("<4f", 1.0, 0.0, 0.0, 1.0) + bytes(qsz - 16)
+                    + struct.pack("<4f", 0.0, 1.0, 0.0, 1.0) + bytes(qsz - 16))
+            a.set(game_data, "UPrimalGameData", "ItemQualityDefinitions", struct.pack("<Qii", qualities, 2, 2))
+            singleton_obj = construct(a, "UPrimalGlobals")
+            a.set(singleton_obj, "UPrimalGlobals", "PrimalGameData", game_data)
+            a.set(singleton_obj, "UPrimalGlobals", "PrimalGameDataOverride", 0)
+            a.set(engine, "UEngine", "GameSingleton", singleton_obj)
+            self.objects[game_data] = "game_data", "UPrimalGameData"
+            self.objects[singleton_obj] = "singleton", "UPrimalGlobals"
+            self.pawn = construct(a, "AShooterCharacter", before=place)
+            self.objects[self.pawn] = "pawn", "AShooterCharacter"
+            self.status = construct(a, "UPrimalCharacterStatusComponent")
+            self.objects[self.status] = "status", "UPrimalCharacterStatusComponent"
+            self.inventory = construct(a, "UPrimalInventoryComponent")
+            for field, value in (("CachedOwner", self.pawn), ("bHasCachedOwner", 1), ("World", world)):
+                a.set(self.inventory, "UPrimalInventoryComponent", field, value)
+            self.objects[self.inventory] = "inventory", "UPrimalInventoryComponent"
+            self.controller = construct(a, "APrimalDinoAIController", before=place)
+            self.objects[self.controller] = "controller", "APrimalDinoAIController"
         else:
             # Server setting methods consult GEngine->GameSingleton->PrimalGameData and GEngine->GameViewport.
             game_data = construct(a, "UPrimalGameData")

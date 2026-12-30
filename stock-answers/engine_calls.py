@@ -813,10 +813,13 @@ def install(a):
     # Everything here runs on the game's own thread, as in a server.
     a.set_global("GGameThreadId", struct.pack("<I", 1))
     a.set_global("GIsGameThreadIdInitialized", b"\1")
-    for n in ("InitializeCriticalSection", "SetCriticalSectionSpinCount", "DeleteCriticalSection", "EnterCriticalSection", "LeaveCriticalSection"):
+    a.initialized_locks = set()
+    a.handlers["KERNEL32!InitializeCriticalSection"] = lambda a: a.initialized_locks.add(a.arg(0))
+    a.handlers["KERNEL32!InitializeCriticalSectionAndSpinCount"] = lambda a: a.initialized_locks.add(a.arg(0)) or 1
+    a.handlers["KERNEL32!DeleteCriticalSection"] = lambda a: a.initialized_locks.discard(a.arg(0))
+    for n in ("SetCriticalSectionSpinCount", "EnterCriticalSection", "LeaveCriticalSection"):
         a.handlers[f"KERNEL32!{n}"] = lambda a: None
-    for n in ("InitializeCriticalSectionAndSpinCount", "TryEnterCriticalSection"):
-        a.handlers[f"KERNEL32!{n}"] = lambda a: 1
+    a.handlers["KERNEL32!TryEnterCriticalSection"] = lambda a: 1
     a.handlers[f"{c}!_onexit"] = lambda a: a.arg(0)
     a.answer("FMemory::Malloc", _malloc)
     a.answer("FMemory::Realloc", _realloc)

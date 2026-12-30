@@ -307,12 +307,14 @@ class Calls:
                 return
             elif self.shared_slots(address-BASE, stack):
                 return
+            elif self.folded_printf(address-BASE, stack, last):
+                return
             elif address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
                 self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
                 return
             else:
                 raise
-        if name == "FDebug::AssertFailed":
+        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal"):
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
         try:
@@ -417,6 +419,23 @@ class Calls:
         if common == max(sizes) or max(sizes) <= 4:
             return common, max(sizes), frozenset(scalars)
 
+    def folded_printf(self, r, stack, last):
+        """ICF-folded `FString::Printf<...>` instantiations all share `(FString *sret, wchar_t const *fmt, ...)`."""
+        aliases = self.p.aliases(r)
+        if not aliases or not all(n == "FString::Printf" or n.startswith("FString::Printf<") for n, _ in aliases):
+            return False
+        from native_program import Signature
+        from native_outside import wide_format
+        _, types = wide_format(self.p, self.a.arg(1))
+        for slot, t in enumerate(types, 2):
+            if slot < 4 and t == "double" and self.a.arg(slot) != self.a.uc.reg_read(XMM[slot]) & ((1 << 64)-1):
+                raise Unanswered("inconsistent promoted float")
+        sig = Signature(False, "FString", ("wchar_t *", *types))
+        self.entered.append((stack, r, None))
+        args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)
+        self.heard.append(">" + quoted("FString::Printf") + "(" + ",".join(args) + ")")
+        return True
+
     def shared_slots(self, r, stack):
         bounds = self.slot_bounds(r)
         if not bounds:
@@ -472,8 +491,14 @@ class Calls:
         if ops[0].op_str == "rax, rcx":
             arg = self.frame.describe("void *", value)
             kind = "pointer"
-        elif ops[0].op_str == "eax, ecx" and value in self.names:
-            arg = self.names[value]
+        elif ops[0].op_str == "eax, ecx":
+            if value in self.names:
+                arg = self.names[value]
+            else:
+                value &= 0xffffffff
+                if HEAP <= value < HEAP + HEAP_SIZE:
+                    raise Unanswered("possible heap address in folded scalar")
+                arg = str(value)
             kind = "low32"
         else:
             return False

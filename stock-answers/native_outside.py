@@ -113,12 +113,16 @@ class Outside:
     def allocation(self, at):
         """Use the allocation itself as the lifetime token. A later arena can reuse its address."""
         a = self.ark
-        if HEAP <= at < HEAP + HEAP_SIZE and a.layouts.known("_RTL_CRITICAL_SECTION"):
-            size = a.layouts.size("_RTL_CRITICAL_SECTION")
+        if not a.layouts.known("_RTL_CRITICAL_SECTION"):
+            return None
+        size = a.layouts.size("_RTL_CRITICAL_SECTION")
+        if HEAP <= at < HEAP + HEAP_SIZE:
             for objects in (a.objects, a.lasting):
                 for obj in reversed(objects):
                     if obj[0] <= at and at+size <= obj[0]+obj[1]:
                         return obj
+        elif a.data_from <= at and at+size <= a.data_from + len(a.set_globals):
+            return ("global", at)
         return None
 
     def reply(self, frame, name):
@@ -431,6 +435,9 @@ class Outside:
     def install(self, frame):
         # Constructors keep the world's own services. During an actual question every
         # import goes through the table, even if a constructor has used it before.
+        for lock in getattr(self.ark, "initialized_locks", ()):
+            if owner := self.allocation(lock):
+                self.constructed[lock] = owner
         beside = getattr(self.ark, "beside_handlers", ())
         for name in set(self.ark.traps):
             if "!" not in name or name in beside:
