@@ -927,10 +927,23 @@ pub fn route_actor(
         }
         "setskeletalmesh" | "setmasterposecomponent"
         | "settextureparametervalue" | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
-        | "play" | "stop" | "fadein" | "fadeout"
+        | "fadein" | "fadeout"
         | "setsound" | "setlightcolor" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
         | "bpdrawtextcentered" | "setdrawcolor" => .None
+        // AMatineeActor::Play / Stop toggle bIsPlaying.
+        "play" => {
+            if target is .Some(id) && host.is_a(id, "MatineeActor") {
+                host.keep(id, "bIsPlaying", .Bool(true))
+            }
+            .None
+        }
+        "stop" => {
+            if target is .Some(id) && host.is_a(id, "MatineeActor") {
+                host.keep(id, "bIsPlaying", .Bool(false))
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb ULightComponent::SetIntensity (0x25daee0)
         "setintensity" => {
             if target is .Some(id) {

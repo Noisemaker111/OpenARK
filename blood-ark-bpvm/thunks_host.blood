@@ -1916,6 +1916,12 @@ priv fn ensure_cdo_subobjects(mut host: ArkNativeHost, id: ObjectId, short: str)
         if host.held(id, "CharacterMovement").as_object().is_none() {
             let cm = host.memory.spawn_object("${short}.CharacterMovement", "ShooterCharacterMovement")
             host.owners.insert(cm.id, id)
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter:
+            // CharacterMovement->MaxAcceleration = 10000.0 (0x461c4000), MaxStepHeight = 70.0 (0x428c0000)
+            if host.is_a(id, "PrimalDinoCharacter") {
+                let _ = host.memory.try_set_property(cm, "MaxAcceleration", .Float(10000.0f32))
+                let _ = host.memory.try_set_property(cm, "MaxStepHeight", .Float(70.0f32))
+            }
             let _ = host.memory.try_set_property(id, "CharacterMovement", .Object(.Some(cm)))
         }
         if host.held(id, "Mesh").as_object().is_none() {
@@ -1949,6 +1955,16 @@ priv fn ensure_cdo_subobjects(mut host: ArkNativeHost, id: ObjectId, short: str)
             ]
             for i in 0..pdc_ones.len() { set_cdo_default_if_unset(mut host, id, pdc_ones[i], .Float(1.0f32)) }
             set_cdo_default_if_unset(mut host, id, "bCanBeOrdered", .Bool(true))
+        }
+    }
+    if host.is_a(id, "ShooterProjectile") {
+        // @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile: InitialSpeed = MaxSpeed = 2000.0 (0x44fa0000)
+        if host.held(id, "MovementComp").as_object().is_none() {
+            let mc = host.memory.spawn_object("${short}.MovementComp", "ProjectileMovementComponent")
+            host.owners.insert(mc.id, id)
+            let _ = host.memory.try_set_property(mc, "InitialSpeed", .Float(2000.0f32))
+            let _ = host.memory.try_set_property(mc, "MaxSpeed", .Float(2000.0f32))
+            let _ = host.memory.try_set_property(id, "MovementComp", .Object(.Some(mc)))
         }
     }
 }

@@ -88,7 +88,7 @@ priv fn plain_native_rules(lower: str) -> Vec<PlainRule> {
         ]
         "reregisterallcomponents" => [PlainRule { cls: "Actor", op: .Void }]
         "setallbodiesphysicsblendweight" => [PlainRule { cls: "PrimitiveComponent", op: .Void }]
-        "setanchorsinviewport" => [PlainRule { cls: "Object", op: .Void }]
+        "setalignmentinviewport" | "setanchorsinviewport" => [PlainRule { cls: "Object", op: .Void }]
         "settickgroupbp" => [PlainRule { cls: "Object", op: .Void }]
         "setviewtargetwithblend" => [PlainRule { cls: "PlayerController", op: .Void }]
         "showpinentryui" => [PlainRule { cls: "Object", op: .Void }]

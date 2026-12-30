@@ -335,6 +335,9 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
         if host.held(whose, "MovementComp").as_object().is_none() {
             let mc = host.memory.spawn_object("MovementComp of ${whose.id}", "ProjectileMovementComponent")
             host.owners.insert(mc.id, whose)
+            // @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile: InitialSpeed = MaxSpeed = 2000.0 (0x44fa0000)
+            host.keep(mc, "InitialSpeed", .Float(2000.0f32))
+            host.keep(mc, "MaxSpeed", .Float(2000.0f32))
             host.keep(whose, "MovementComp", .Object(.Some(mc)))
         }
         if host.held(whose, "CollisionComp").as_object().is_none() {

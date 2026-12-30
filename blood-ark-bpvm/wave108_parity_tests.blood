@@ -36,3 +36,53 @@ test "wave108 struct_member_context_on_null_context_returns_zero" {
     let res = vm.exec_function(mut host, actor, func, mut args)?
     assert res.return_value.as_f32() == 0.0f32
 }
+
+test "wave108 nobody_does_not_leak_into_sibling_call_arg_struct_member" {
+    let host = MemoryHost.new()
+    let actor = host.spawn_object("Dino", "Actor")
+    // StructMemberContext on a .None local/default after an EX_Context on .None must
+    // still evaluate struct_start (ChanceToOccur == 1.0f32), NOT Value.None.
+    let tbl = make_syms([
+        (1i32, SymbolRef.with_owner("WeaponConfig", "ShooterProjectile")),
+        (2i32, SymbolRef.with_owner("ChanceToOccur", "CompanionReactionData")),
+        (3i32, SymbolRef.with_owner("EqualEqual_FloatFloat", "KismetMathLibrary")),
+    ], [])
+    let func = roundtrip_and_compile(
+        "TestNobodyLeakSiblingArg",
+        "Actor",
+        [],
+        [],
+        [
+            ex(OP_RETURN, [
+                ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(3i32),
+                    .Exprs([
+                        RawExpr {
+                            token: OP_CONTEXT,
+                            args: [
+                                ex_arg(OP_NO_OBJECT, []),
+                                .U32(0u32),
+                                .Obj(1i32),
+                                .U8(0u8),
+                                ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                            ],
+                        },
+                        RawExpr {
+                            token: OP_STRUCT_MEMBER_CONTEXT,
+                            args: [
+                                .Obj(2i32),
+                                ex_arg(OP_NOTHING, []),
+                            ],
+                        },
+                        RawExpr { token: OP_END_FUNCTION_PARMS, args: [] },
+                    ]),
+                ]),
+            ]),
+        ],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, actor, func, mut args)?
+    assert res.return_value == .Bool(false)
+}

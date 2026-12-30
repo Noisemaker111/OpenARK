@@ -104,3 +104,42 @@ test "macro move 2 missing native thunks are supported and update real fields" {
     assert call_plain_native(mut host, light, "setbrightness", [.Float(4.5f32)]) == .Some(.None)
     assert host.held(light, "Brightness") == .Float(4.5f32)
 }
+
+test "macro move 3 cdo subobject defaults, matinee bIsPlaying, and setalignmentinviewport" {
+    assert is_plain_native("setalignmentinviewport")
+    assert is_supported_thunk(.None, "SetAlignmentInViewport")
+    assert is_supported_thunk(.None, "UpdateBabyCuddling")
+    assert is_supported_thunk(.None, "AddTickPrerequisiteComponent")
+
+    let host = ArkNativeHost.new()
+    // UCharacterMovementComponent constructor defaults
+    let cm = host.memory.spawn_object("TestCMC", "CharacterMovementComponent")
+    assert host.held(cm, "MaxAcceleration") == .Float(2048.0f32)
+    assert host.held(cm, "RotationBraking") == .Float(2000.0f32)
+    assert host.held(cm, "AngleToStartRotationBraking") == .Float(30.0f32)
+
+    // APrimalDinoCharacter CDO CharacterMovement subobject overrides
+    let dino_cdo = host.memory.spawn_object("Default__TestDino_C", "PrimalDinoCharacter")
+    host.memory.named_objects.insert("default__testdino_c", dino_cdo)
+    let _ = host.resolve_object("Default__TestDino_C")
+    let dino_cm = host.held(dino_cdo, "CharacterMovement").as_object() ?? ObjectId { id: 0u64 }
+    assert host.held(dino_cm, "MaxAcceleration") == .Float(10000.0f32)
+    assert host.held(dino_cm, "MaxStepHeight") == .Float(70.0f32)
+
+    // AShooterProjectile CDO MovementComp defaults
+    let proj_cdo = host.memory.spawn_object("Default__TestProj_C", "ShooterProjectile")
+    host.memory.named_objects.insert("default__testproj_c", proj_cdo)
+    let _ = host.resolve_object("Default__TestProj_C")
+    let proj_mc = host.held(proj_cdo, "MovementComp").as_object() ?? ObjectId { id: 0u64 }
+    assert host.held(proj_mc, "InitialSpeed") == .Float(2000.0f32)
+    assert host.held(proj_mc, "MaxSpeed") == .Float(2000.0f32)
+
+    // AMatineeActor::Play / Stop toggle bIsPlaying
+    let mat = host.memory.spawn_object("TestMatinee", "MatineeActor")
+    let play_args: Vec<Value> = [.Float(0.0f32), .Bool(true)]
+    let _ = host.call_native(.Some(mat), .Some("MatineeActor"), "Play", mut play_args)?
+    assert host.held(mat, "bIsPlaying") == .Bool(true)
+    let stop_args: Vec<Value> = []
+    let _ = host.call_native(.Some(mat), .Some("MatineeActor"), "Stop", mut stop_args)?
+    assert host.held(mat, "bIsPlaying") == .Bool(false)
+}

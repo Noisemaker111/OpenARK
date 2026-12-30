@@ -2015,7 +2015,9 @@ fn eval_node(
         0x42u8 => {
             let member = extra_sym(func, node, 0, "EX_StructMemberContext")?
             frames[depth].most_recent_lvalue = .None
+            frames[depth].nobody = false
             let struct_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let was_nobody = std.mem.replace(mut frames[depth].nobody, false)
             let base_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
             match base_opt {
                 .Some(base) => {
@@ -2025,7 +2027,7 @@ fn eval_node(
                 }
                 .None => {
                     let raw = if struct_val is .None {
-                        if frames[depth].nobody {
+                        if was_nobody {
                             Value.None
                         } else {
                             struct_start(ascii_lower(member.owner ?? ""), ascii_lower(member.name)) ?? .None
@@ -2254,7 +2256,10 @@ fn eval_node(
                 _ => .None
             }
             match target_obj {
-                .Some(id) => eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
+                .Some(id) => {
+                    frames[depth].nobody = false
+                    eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
+                }
                 .None => {
                     frames[depth].most_recent_lvalue = .None
                     let cleared = rval_prop_default(func, node)
@@ -2525,6 +2530,7 @@ priv fn eval_call_args(
             }
         }
         frames[depth].most_recent_lvalue = .None
+        frames[depth].nobody = false
         let val = eval_node(vm, mut host, mut frames, mut steps, depth, caller_obj, func, pe_id)?
         let lval = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
         call_args.push(move val)
