@@ -127,3 +127,49 @@ pub fn HandsAnim.pose(h: HandsAnim, clips: HandsClips, bones: [SkelBone]) -> Vec
     if h.states.shows(HANDS_SPRINT) { poses.push(evaluate_anim_pose_local(bones, clips.sprint, h.sprint_s)) } else { poses.push([]) }
     h.states.pose(poses.view_of())
 }
+
+/// First-person weapon action animation state machine (`0`=idle, `1`=equip, `2`=swing/fire, `3`=reload, `4`=sprint-lowered).
+@derive(Copy, Eq, Show)
+pub struct WeaponActionState {
+    pub state: u8 = 0u8
+    pub duration_s: f32 = 0.0f32
+    pub time_left_s: f32 = 0.0f32
+    pub progress: f32 = 0.0f32
+}
+
+pub fn WeaponActionState.idle() -> WeaponActionState {
+    WeaponActionState {}
+}
+
+pub fn WeaponActionState.is_busy(w: WeaponActionState) -> bool {
+    w.state == 1u8 || w.state == 2u8 || w.state == 3u8
+}
+
+pub fn WeaponActionState.trigger(mut w: WeaponActionState, next_state: u8, duration_s: f32) {
+    if duration_s <= 0.0f32 || next_state < 1u8 || next_state > 3u8 { return }
+    w.state = next_state
+    w.duration_s = duration_s
+    w.time_left_s = duration_s
+    w.progress = 0.0f32
+}
+
+/// Advances the active weapon action timer and returns normalized progress in `[0.0, 1.0]`.
+@budget(max_heap_allocs: 0)
+pub fn WeaponActionState.step(mut w: WeaponActionState, dt: f32, sprinting: bool) -> f32 {
+    if dt <= 0.0f32 { return w.progress }
+    if w.is_busy() {
+        w.time_left_s -= dt
+        if w.time_left_s <= 0.0f32 {
+            w.time_left_s = 0.0f32
+            w.duration_s = 0.0f32
+            w.progress = 0.0f32
+            w.state = if sprinting { 4u8 } else { 0u8 }
+        } else if w.duration_s > 0.0f32 {
+            w.progress = std.f32.clamp(1.0f32 - w.time_left_s / w.duration_s, 0.0f32, 1.0f32)
+        }
+        return w.progress
+    }
+    w.state = if sprinting { 4u8 } else { 0u8 }
+    w.progress = if sprinting { 1.0f32 } else { 0.0f32 }
+    w.progress
+}

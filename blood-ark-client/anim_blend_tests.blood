@@ -102,3 +102,26 @@ test "lifted UAnimMontage, UAnimSequence, UBlendSpace, and FCompressedOffsetData
     assert blend_space_grid_sample_ptr(100u64, 4i32, 1i32) == 124u64
     assert blend_space_grid_sample_ptr(100u64, 4i32, 9i32) == 0u64
 }
+
+test "WeaponActionState transitions equip, swing, reload lock, and sprint lowering cleanly" {
+    let w = WeaponActionState.idle()
+    assert w.state == 0u8 && !w.is_busy()
+    // Sprint lowers idle weapon
+    let p_spr = w.step(0.1f32, true)
+    assert w.state == 4u8 && near(p_spr, 1.0f32)
+    // Equip locks out sprint lowering until finished
+    w.trigger(1u8, 0.4f32)
+    assert w.is_busy() && w.state == 1u8
+    let p_mid = w.step(0.2f32, true)
+    assert w.state == 1u8 && near(p_mid, 0.5f32)
+    // Completing equip while sprinting returns to sprint-lowered
+    let _ = w.step(0.25f32, true)
+    assert !w.is_busy() && w.state == 4u8
+    // Swing completes back to idle when not sprinting
+    w.trigger(2u8, 0.3f32)
+    let _ = w.step(0.35f32, false)
+    assert w.state == 0u8 && near(w.progress, 0.0f32)
+    // Reload locks busy flag
+    w.trigger(3u8, 1.0f32)
+    assert w.is_busy() && w.state == 3u8
+}
