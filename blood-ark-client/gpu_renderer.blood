@@ -1018,14 +1018,13 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             0i32
         }
     }
-    fn set_sky_clouds(fmt: u32, width: u32, height: u32, pixels: [u8], cr: f32, cg: f32, cb: f32, cl: f32, es: f32) -> i32 {
-        let (_, _, _, cov, sharp) = clamp_sky_cloud_params(cr, cg, cb, cl, es)
+    fn set_sky_clouds(fmt: u32, width: u32, height: u32, pixels: [u8], _cr: f32, _cg: f32, _cb: f32, _cl: f32, _es: f32) -> i32 {
         state.with { mut r =>
             let (t, v, _sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, false)
             if t == 0u64 { return -2i32 }
             if r.sky_clouds_view != 0u64 { let _ = WgpuFfi.release(r.sky_clouds_view) }
             if r.sky_clouds_tex != 0u64 { let _ = WgpuFfi.release(r.sky_clouds_tex) }
-            r.sky_clouds_tex = t; r.sky_clouds_view = v; r.sky_clouds_ready = cov >= 0.0f32 && sharp >= 0.0f32
+            r.sky_clouds_tex = t; r.sky_clouds_view = v; r.sky_clouds_ready = true
             gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
             0i32
         }
