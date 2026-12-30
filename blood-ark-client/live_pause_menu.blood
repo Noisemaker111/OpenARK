@@ -717,3 +717,69 @@ pub fn umg_rhi_window_draw_cycle() -> bool {
     p.end_drawing_windows()
     true
 }
+
+/// Evaluates inventory item crafting/repairing/spoiling progress-bar visibility and folder drag rules via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UDataListEntryButton_PrimalItem::IsCraftingBarVisible
+@budget(max_heap_allocs: 0)
+pub fn umg_item_bar_visibility(craft_queue: u16, repairing: bool, spoil_time: f32, is_bp: bool, folder_type: u8, btn_enabled: bool) -> (bool, bool, bool, bool, bool) {
+    let btn = blood_ark_functions.UDataListEntryButton_PrimalItem {}
+    let item = blood_ark_functions.UPrimalItem {
+        craft_queue,
+        b_is_repairing: repairing,
+        spoiling_time: spoil_time,
+        b_is_blueprint: is_bp,
+    }
+    let folder = blood_ark_functions.UDataListEntryButton_PrimalFolder { folder_type }
+    let eb = blood_ark_functions.UDataListEntryButton {}
+    eb.set_enabled(btn_enabled)
+    (
+        btn.is_crafting_bar_visible(item),
+        btn.is_repairing_bar_visible(item),
+        btn.is_spoiling_bar_visible(item),
+        folder.allow_dragging(),
+        eb.is_enabled(),
+    )
+}
+
+/// Queries engram entry level/capacity, tribe member index, and mission dispatcher distance via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UDataListEntryEngramList::GetEngramLevel
+@budget(max_heap_allocs: 0)
+pub fn umg_engram_tribe_mission_widgets(level: i32, count: i32, limit: i32, member_idx: i32, dist: f32) -> (i32, bool, i32, f32) {
+    let e = blood_ark_functions.UDataListEntryEngramList { engram_level: level, entry_count: count, widget_limit: limit }
+    let tm = blood_ark_functions.UTribeMemberButtonWidget {}
+    tm.set_index(member_idx)
+    let ml = blood_ark_functions.UMissionListEntryWidget {}
+    ml.set_distance_to_dispatcher(dist)
+    (e.get_engram_level(), e.is_full(), tm.get_index(), ml.get_distance_to_dispatcher())
+}
+
+/// Reads and updates display resolution, fullscreen mode, audio volumes, and post-processing quality via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UGameUserSettings::GetScreenResolution
+@budget(max_heap_allocs: 0)
+pub fn umg_user_settings_display_audio(w: i32, h: i32, mode: u32, master_vol: f32, amb_vol: f32, pp_qual: i32) -> (i32, i32, i32, u32, f32, f32, i32) {
+    let gus = blood_ark_functions.UGameUserSettings {}
+    gus.set_screen_resolution(blood_ark_functions.FIntPoint { x: w, y: h })
+    gus.set_fullscreen_mode(mode)
+    let res = gus.get_screen_resolution()
+    let sus = blood_ark_functions.UShooterGameUserSettings {
+        master_audio_volume: master_vol,
+        ambient_sound_volume: amb_vol,
+        scalability_quality_post_process_quality: pp_qual,
+    }
+    (res.x, res.y, gus.fullscreen_mode, sus.get_current_fullscreen_mode(), sus.get_master_audio_volume(), sus.get_ambient_sound_volume(), sus.get_quality_level_postprocessing())
+}
+
+/// Reads inventory panel sub-widget pointers via lifted `ShooterGame.exe` `UInventoryPanelWidget`.
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetInventoryDataList
+@budget(max_heap_allocs: 0)
+pub fn umg_inventory_panel_widgets(creatures: u64, craft: u64, inv: u64, search: u64, sort_btn: u64, tooltip_btn: u64) -> (u64, u64, u64, u64, u64, u64) {
+    let p = blood_ark_functions.UInventoryPanelWidget {
+        ark_creatures_panel: creatures,
+        crafting_data_list: craft,
+        inventory_data_list: inv,
+        search_text_box: search,
+        sort_menu_button: sort_btn,
+        tooltip_toggle_button: tooltip_btn,
+    }
+    (p.get_ark_creatures_panel(), p.get_crafting_data_list(), p.get_inventory_data_list(), p.get_search_text_box(), p.get_sort_menu_button(), p.get_tooltip_toggle_button())
+}

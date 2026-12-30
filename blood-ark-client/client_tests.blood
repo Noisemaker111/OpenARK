@@ -365,5 +365,13 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(hn && hp && !hw && ilf && inm && itn)
     let (fd, fr, fst, fnd, fssr, fts, fraa, flpv, fsm) = material_render_feature_flags(true, false, true, false, true, true, false, true, true)
     assert(fd && !fr && fst && !fnd && fssr && fts && !fraa && flpv && fsm)
+    let (cb_v, rb_v, sb_v, fd_v, eb_v) = umg_item_bar_visibility(2u16, true, 30.0f32, false, 2u8, true)
+    assert(cb_v && rb_v && sb_v && fd_v && eb_v)
+    let (el, ef, ti, md) = umg_engram_tribe_mission_widgets(15i32, 10i32, 10i32, 3i32, 42.5f32)
+    assert(el == 15i32 && ef && ti == 3i32 && std.f32.abs(md - 42.5f32) < 1.0e-3f32)
+    let (rw, rh, fm, cfm, mv, av, ppq) = umg_user_settings_display_audio(1920i32, 1080i32, 1u32, 0.8f32, 0.4f32, 3i32)
+    assert(rw == 1920i32 && rh == 1080i32 && fm == 1i32 && cfm == 2u32 && std.f32.abs(mv - 0.8f32) < 1.0e-4f32 && std.f32.abs(av - 0.4f32) < 1.0e-4f32 && ppq == 3i32)
+    let (ip0, ip1, ip2, ip3, ip4, ip5) = umg_inventory_panel_widgets(1u64, 2u64, 3u64, 4u64, 5u64, 6u64)
+    assert(ip0 == 1u64 && ip1 == 2u64 && ip2 == 3u64 && ip3 == 4u64 && ip4 == 5u64 && ip5 == 6u64)
     assert(umg_rhi_window_draw_cycle())
 }
