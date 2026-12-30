@@ -129,6 +129,7 @@ pub struct LiveDinoMeshPart {
     pub bind_cs: Vec<SkelTransform>
     pub anim: Option<DecodedAnimSequence>
     pub anim_move: Option<DecodedAnimSequence>
+    pub anim_tr: DinoAnimTransition = DinoAnimTransition.idle()
 }
 
 /// Bitmask bit for one `DINO_SPECIES_*` id (`0..31`) used to skip CPU reskinning on zero-instance species.
@@ -539,10 +540,12 @@ pub fn LiveDinoBank.reskin_live(
                 if as_st > best_state { best_state = as_st; best_rate = rate }
             }
         }
-        let use_move = best_state == DINO_ANIM_WALK || best_state == DINO_ANIM_RUN || best_state == DINO_ANIM_ATTACK
+        let (tr_st, _, tr_alpha) = p.anim_tr.step(best_state, 0.016f32)
+        let use_move = tr_st == DINO_ANIM_WALK || tr_st == DINO_ANIM_RUN || tr_st == DINO_ANIM_ATTACK
         let clip_opt = if use_move && p.anim_move.is_some() { p.anim_move } else { p.anim }
+        let eff_rate = best_rate * (0.5f32 + 0.5f32 * tr_alpha)
         if clip_opt is .Some(a) {
-            let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t * best_rate)
+            let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t * eff_rate)
             let (psx, _, _) = skel_mesh_scale_multiplier(1u64, p.scale, p.scale, p.scale)
             let gb = pack_animated_skeletal_mesh_section_to_gpu(
                 p.sk, p.bind_cs.view_of(), pcs.view_of(),
