@@ -1947,6 +1947,13 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
         return .Some(host.singleton_game_data)
     }
     let low_short = ascii_lower(short)
+    if host.memory.choices.contains(low_short) {
+        let id = host.memory.spawn_object(short, "UserDefinedEnum")
+        host.memory.named_objects.insert(ascii_lower(path), id)
+        host.memory.named_objects.insert(low_short, id)
+        if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
+        return .Some(id)
+    }
     if host.memory.classes.contains(low_short) || native_super_class(canonical_class_key(short)).is_some() {
         let id = host.memory.spawn_object(short, short)
         host.memory.named_objects.insert(ascii_lower(path), id)

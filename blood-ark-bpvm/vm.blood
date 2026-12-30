@@ -1920,7 +1920,26 @@ fn eval_node(
                     .None => host.memory.resolve_object(sym.name)
                 }
             }
-            .Object(resolved)
+            let final_obj: Option<ObjectId> = match resolved {
+                .Some(id) => .Some(id)
+                .None => {
+                    let is_enum = eq_ignore_ascii_case(sym.class_name, "UserDefinedEnum")
+                        || eq_ignore_ascii_case(sym.class_name, "Enum")
+                    if !sym.name.is_empty() && (is_enum || (sym.package_index != 0i32 && sym.full_path.starts_with("/Game/"))) {
+                        let cls = if !sym.class_name.is_empty() { sym.class_name.clone() } else { sym.name.clone() }
+                        let id = host.memory.spawn_object(sym.name, cls)
+                        if !sym.full_path.is_empty() {
+                            host.memory.named_objects.insert(ascii_lower(sym.full_path), id)
+                            if sym.full_path.starts_with("/Game/") { host.actor_paths.insert(id.id, sym.full_path.clone()) }
+                        }
+                        host.memory.named_objects.insert(ascii_lower(sym.name), id)
+                        .Some(id)
+                    } else {
+                        .None
+                    }
+                }
+            }
+            .Object(final_obj)
         }
 
         0x29u8 => {

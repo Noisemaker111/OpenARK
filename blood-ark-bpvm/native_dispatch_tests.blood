@@ -80,3 +80,142 @@ test "native_table_gen refuses duplicate (owner, method) and unknown PDB symbols
     }
     assert bad_pdb.is_err()
 }
+
+test "GetAnimInstance returns AnimScriptInstance or null without fabricating" {
+    let host = ArkNativeHost.new()
+    let mesh = host.memory.spawn_object("Mesh0", "SkeletalMeshComponent")
+    let empty: Vec<Value> = []
+    let before = host.call_native(.Some(mesh), .None, "GetAnimInstance", mut empty) catch { _ => .None }
+    assert before == .Some(.Object(.None))
+    let anim = host.memory.spawn_object("Rockwell_AnimBP_Inst", "AnimInstance")
+    host.keep(mesh, "AnimScriptInstance", .Object(.Some(anim)))
+    let empty2: Vec<Value> = []
+    let after = host.call_native(.Some(mesh), .None, "GetAnimInstance", mut empty2) catch { _ => .None }
+    assert after == .Some(.Object(.Some(anim)))
+}
+
+test "GetMovementComponent returns CharacterMovement instead of actor" {
+    let host = ArkNativeHost.new()
+    let dino = host.memory.spawn_object("Dodo_Character_BP", "PrimalDinoCharacter")
+    let empty0: Vec<Value> = []
+    assert (host.call_native(.Some(dino), .None, "GetMovementComponent", mut empty0) catch { _ => .None }) == .Some(.Object(.None))
+    let cm = host.memory.spawn_object("Dodo_Character_BP.CharacterMovement", "ShooterCharacterMovement")
+    host.keep(dino, "CharacterMovement", .Object(.Some(cm)))
+    let empty1: Vec<Value> = []
+    assert (host.call_native(.Some(dino), .None, "GetMovementComponent", mut empty1) catch { _ => .None }) == .Some(.Object(.Some(cm)))
+}
+
+test "IsActive defaults to false on ActorComponent and preserves MissionType state" {
+    let host = ArkNativeHost.new()
+    let comp = host.memory.spawn_object("ZiplineFX", "ParticleSystemComponent")
+    let empty0: Vec<Value> = []
+    assert (host.call_native(.Some(comp), .None, "IsActive", mut empty0) catch { _ => .None }) == .Some(.Bool(false))
+    let set_args: Vec<Value> = [.Bool(true)]
+    let _ = host.call_native(.Some(comp), .None, "SetActive", mut set_args) catch { _ => .None }
+    let empty1: Vec<Value> = []
+    assert (host.call_native(.Some(comp), .None, "IsActive", mut empty1) catch { _ => .None }) == .Some(.Bool(true))
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let empty2: Vec<Value> = []
+    assert (host.call_native(.Some(mission), .None, "IsActive", mut empty2) catch { _ => .None }) == .Some(.Bool(false))
+    host.keep(mission, "MissionState", .Byte(1u8))
+    let empty3: Vec<Value> = []
+    assert (host.call_native(.Some(mission), .None, "IsActive", mut empty3) catch { _ => .None }) == .Some(.Bool(true))
+}
+
+test "GetShooterHUD and GetHUD return MyHUD when set" {
+    let host = ArkNativeHost.new()
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let e0: Vec<Value> = []
+    let e1: Vec<Value> = []
+    assert (host.call_native(.Some(pc), .None, "GetHUD", mut e0) catch { _ => .None }) == .Some(.Object(.None))
+    assert (host.call_native(.Some(pc), .None, "GetShooterHUD", mut e1) catch { _ => .None }) == .Some(.Object(.None))
+    let hud = host.spawn_actor_at("ShooterHUD", Vec3.zero(), .None)
+    host.keep(pc, "MyHUD", .Object(.Some(hud)))
+    let e2: Vec<Value> = []
+    let e3: Vec<Value> = []
+    assert (host.call_native(.Some(pc), .None, "GetHUD", mut e2) catch { _ => .None }) == .Some(.Object(.Some(hud)))
+    assert (host.call_native(.Some(pc), .None, "GetShooterHUD", mut e3) catch { _ => .None }) == .Some(.Object(.Some(hud)))
+}
+
+test "EX_ObjectConst and resolve_object resolve UserDefinedEnum assets" {
+    let host = ArkNativeHost.new()
+    let enum_path = "/Game/Aberration/Boss/Rockwell/E_BossHealthLevelEvents_Rockwell.E_BossHealthLevelEvents_Rockwell"
+    host.memory.choices.insert("e_bosshealthlevelevents_rockwell", Choices {
+        names: ["NewEnumerator0", "NewEnumerator1"],
+        shown: ["Phase0", "Phase1"],
+    })
+    let resolved = host.resolve_object(enum_path)
+    assert resolved.is_some()
+    let .Some(eid) = resolved else { return }
+    assert host.memory.get_object_name(eid) == .Some("E_BossHealthLevelEvents_Rockwell")
+
+    // Also verify EX_ObjectConst resolves UserDefinedEnum imports directly in the VM
+    let sym = SymbolRef {
+        package_index: -1i32,
+        name: "E_GliderStates",
+        owner: .None,
+        class_name: "UserDefinedEnum",
+        full_path: "/Game/Aberration/CoreBlueprints/E_GliderStates.E_GliderStates",
+        is_class: false,
+    }
+    let fn_def = CompiledFunction {
+        name: "TestEnumConst",
+        owner_class: "EnumTestActor",
+        function_flags: 0u32,
+        params: [],
+        locals: [],
+        memory_size: 2u32,
+        slot_names: [],
+        slot_defaults: [],
+        nodes: [
+            ExprNode {
+                token: OP_RETURN,
+                mem_offset: 0u32,
+                child0: 1i32,
+                child1: -1i32,
+                child2: -1i32,
+                list_start: 0u32,
+                list_len: 0u32,
+                args_start: 0u32,
+                args_len: 0u32,
+                fast_i32: -1i32,
+                fast_u32: 0u32,
+                fast_u64: 0u64,
+                fast_u16: 0u16,
+                fast_u8: 0u8,
+            },
+            ExprNode {
+                token: OP_OBJECT_CONST,
+                mem_offset: 1u32,
+                child0: -1i32,
+                child1: -1i32,
+                child2: -1i32,
+                list_start: 0u32,
+                list_len: 0u32,
+                args_start: 0u32,
+                args_len: 1u32,
+                fast_i32: -1i32,
+                fast_u32: 0u32,
+                fast_u64: 0u64,
+                fast_u16: 0u16,
+                fast_u8: 0u8,
+            },
+        ],
+        child_ids: [],
+        extra_args: [.Sym(move sym)],
+        stmts: [0u32],
+        offset_to_stmt: Map.new(),
+    }
+    host.memory.register_class(ClassDef.new("EnumTestActor", .Some("Actor")))
+    let _ = host.memory.add_blueprint_function("EnumTestActor", move fn_def)
+    let actor = host.spawn_actor_at("EnumTestActor", Vec3.zero(), .None)
+    let vm = Vm.new()
+    let empty: Vec<Value> = []
+    let res = vm.call_by_name_native(mut host, actor, "TestEnumConst", mut empty) catch { _ => fail_val_call() }
+    let .Object(.Some(got_id)) = res.return_value else { assert false; return }
+    assert host.memory.get_object_name(got_id) == .Some("E_GliderStates")
+}
+
+priv fn fail_val_call() -> CallResult {
+    CallResult { return_value: .None, out_params: Map.new(), steps: 0u64 }
+}

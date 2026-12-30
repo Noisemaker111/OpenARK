@@ -628,7 +628,7 @@ pub fn route_actor(
             if args.len() > 1 { args[1] = .Rotator(rot) }
             .None
         }
-        "gethud" => .Some(.Object(.None))
+        "gethud" => .Some(.Object(match target { .Some(id) => host.held(id, "MyHUD").as_object(), .None => .None }))
         "getplayerowner" => .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         "deprojectscreenpositiontoworld" => {
             if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
@@ -752,7 +752,13 @@ pub fn route_actor(
         }
         "getsocketlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
         "getsockettransform" => .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
-        "getmovementcomponent" => .Some(.Object(target))
+        "getmovementcomponent" => .Some(.Object(match target {
+            .Some(id) => match host.held(id, "CharacterMovement").as_object() {
+                .Some(cm) => .Some(cm)
+                .None => host.held(id, "MovementComponent").as_object()
+            }
+            .None => .None
+        }))
         "launchcharacter" => {
             let vel = arg_at(args, 0).as_vector()
             let xy_ov = arg_at(args, 1).as_bool()
@@ -816,7 +822,7 @@ pub fn route_actor(
                 .Some(id) => if host.is_a(id, "MissionType") {
                     host.held(id, "MissionState").as_u8() == 1u8
                 } else {
-                    match host_get_prop_opt(host, id, "bIsActive") { .Some(pv) => pv.as_bool(), .None => true }
+                    match host_get_prop_opt(host, id, "bIsActive") { .Some(pv) => pv.as_bool(), .None => false }
                 }
                 .None => false
             }
@@ -936,16 +942,9 @@ pub fn route_actor(
         }
         "getmaterial" => .Some(.Object(match target { .Some(id) => host.material_at(id, arg_at(args, 0).as_i32()), .None => .None }))
         "getbasematerial" => .Some(.Object(target))
-        // Its own where the part tells of one, and otherwise one made when first asked for.
+        // Returns AnimScriptInstance when set, or null without fabricating one.
         "getaniminstance" => .Some(.Object(match target {
-            .Some(id) => match host.held(id, "AnimScriptInstance") {
-                .Object(own) => own
-                _ => {
-                    let made = host.spawn_actor_at("AnimInstance", Vec3.zero(), .Some(id))
-                    host_set_prop_quiet(mut host, id, "AnimScriptInstance", .Object(.Some(made)))
-                    .Some(made)
-                }
-            }
+            .Some(id) => host.held(id, "AnimScriptInstance").as_object()
             .None => .None
         }))
         "getowningactor" => .Some(.Object(match target { .Some(id) => somebody_with(host, id), .None => .None }))

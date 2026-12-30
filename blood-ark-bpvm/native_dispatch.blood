@@ -225,6 +225,13 @@ pub fn dispatch_canonical_native(
         let ok = if args.is_empty() { false } else { match args[0].as_object() { .Some(id) => host.is_valid_object(id), .None => false } }
         return .Some(.Some(.Bool(ok)))
     }
+    // PDB-derived plain field readers/constants run before generic route fallbacks;
+    // subclasses with complex logic explicitly `.Defer` in `plain_natives.blood`.
+    if is_plain_native(lower) {
+        if target is .Some(whose) {
+            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }
+        }
+    }
     let (lo, hi) = lookup_native_range(lower)
     if lo < hi {
         // 1. Owner-specific matches first via unified native_hierarchy.blood.
@@ -262,11 +269,6 @@ pub fn dispatch_canonical_native(
     }
     if handed_on(lower).is_some() && target is .Some(id) {
         if ArkNativeHost.modular_part(mut host, id, lower, mut args) is .Some(res) { return .Some(res) }
-    }
-    if is_plain_native(lower) {
-        if target is .Some(whose) {
-            if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }
-        }
     }
     if has_builtin_native(func_name) {
         if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(res) { return .Some(res) }

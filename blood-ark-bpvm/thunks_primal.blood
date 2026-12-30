@@ -437,7 +437,7 @@ pub fn route_primal(
             }
             .Some(.Object(ctrl))
         }
-        "getshooterhud" => .Some(.Object(.None))
+        "getshooterhud" => .Some(.Object(match target { .Some(id) => host.held(id, "MyHUD").as_object(), .None => .None }))
         "getpawnowner" => .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         "gettargetingteam" => {
             let team = match target {
