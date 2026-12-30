@@ -1,4 +1,4 @@
-6750 scripts: 6387 exact, 168 partly, 105 differs, 0 missing, 90 unasked
+6750 scripts: 6386 exact, 169 partly, 105 differs, 0 missing, 90 unasked
 62	differs	a step without a call	/Game/Abyss/UI/PressureGame GetMarkerPlace GetMarkerPlace:102: ARK fbf3504f3, ours Value.Float { 0: 0.0 }
 39	partly	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	/Game/PrimalEarth/UI/ClusterListSessions SetButtonStyle 
 22	partly	4 values ARK's side could not show	/Game/Mods/Shiny/Items/Tracker/UI/WidgetShinyTracker OnKeyDown OnKeyDown:86 a step without a call: (EventReply NativeReply=(Reply RequestedMousePos=?,EventHandler=-,MouseCaptor=-,JoystickCaptor=-,FocusRecipient=-,MouseLockWidget=-,DetectDragForWidget=-,DetectDragForMouseButton=(Key KeyName=nNone;,KeyDetails=-),DragDropContent=-,FocusChangeReason=?,bIsHandled=F,bReleaseMouseCapture=F,bReleaseJoystickCapture=F,bAllJoysticks=F,bShouldReleaseMouseLock=F,bUseHighPrecisionMouse=F,bPreventThrottling=F,bEndDragDrop=F))
@@ -57,5 +57,5 @@
 1	partly	Less_IntInt is never true	/Game/Fjordur/Dinos/Desmodus/Buff_EcholocationDetect BuffTickClient 
 1	differs	handed to BPProjectWorldToScreenPositionRaw	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Mounted_Buff DrawBuffFloatingHUD DrawBuffFloatingHUD:1868 argument 3: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f49742400,Y=f4b189680), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 0.0 } }] }
 1	unasked	AddComponent: read of asset SkeletalMesh'/Game/Fjordur/Dinos/Fenrir/Fenrir_Spines.Fenrir_Spines'.0x228, which nothing filled, by USkeletalMeshComponent::CalcNewComponentToWorld+0x21	/Game/Fjordur/Dinos/HatiSkoll/BossSpawnEmitterFJ_FenrirMiniBoss SetupSpawnMesh 
+1	partly	Array_Get: still going when its time was up	/Game/Fjordur/Dinos/Steinbjorn/BossSpawnEmitterFJ_Steinbjorn SetupSMAttachments 
 1	partly	IsGamePadConnected: access of 0x80 by UVictoryCore::IsGamePadConnected+0x29	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA BuffTickClient 
-1	partly	its own K2Node_DynamicCast25_CastSuccess is never true	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA ClientGen2IntroFinished 
