@@ -1099,3 +1099,41 @@ pub fn math_segment_plane_intersection(a: math.Vec3, b: math.Vec3, nx: f32, ny: 
     )
     (ok, math.Vec3.new(hit.x, hit.y, hit.z))
 }
+
+/// Resets movement context timestamps via lifted `ShooterGame.exe` `UCharacterMovementComponent::ContextMoveReset`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::ContextMoveReset
+@budget(max_heap_allocs: 0)
+pub fn movement_context_reset() -> (f32, f64) {
+    let mc = blood_ark_functions.UCharacterMovementComponent { last_time_stamp: 5.0f32, last_move_at_time: 10.0f64 }
+    mc.context_move_reset()
+    (mc.last_time_stamp, mc.last_move_at_time)
+}
+
+/// Checks client/server prediction data flags via lifted `ShooterGame.exe` `UCharacterMovementComponent`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Client
+@budget(max_heap_allocs: 0)
+pub fn movement_has_prediction_data(phys_mat_idx: i32, actor_idx: i32) -> (bool, bool) {
+    let mc = blood_ark_functions.UCharacterMovementComponent {
+        current_floor_hit_result_phys_material_object_index: phys_mat_idx,
+        current_floor_hit_result_actor_object_index: actor_idx,
+    }
+    (mc.has_prediction_data_client(), mc.has_prediction_data_server())
+}
+
+/// Tests sphere physics volume containment via lifted `ShooterGame.exe` `ASpherePhysicsVolume::EncompassesPoint`.
+/// @derived ShooterGame.exe ASpherePhysicsVolume::EncompassesPoint
+@budget(max_heap_allocs: 0)
+pub fn sphere_volume_encompasses(pt: math.Vec3, center: math.Vec3, radius: f32) -> bool {
+    let vol = blood_ark_functions.ASpherePhysicsVolume { sphere_component_object: 1u64 }
+    let sc = blood_ark_functions.USphereComponent {
+        component_to_world_translation_x: center.x,
+        component_to_world_translation_y: center.y,
+        component_to_world_translation_z: center.z,
+        component_to_world_scale3_d_x: 1.0f32,
+        component_to_world_scale3_d_y: 1.0f32,
+        component_to_world_scale3_d_z: 1.0f32,
+        sphere_radius: radius,
+    }
+    let out_d = 0.0f32
+    vol.encompasses_point(blood_ark_functions.FVector { x: pt.x, y: pt.y, z: pt.z }, 0.0f32, 0u64, 0u64, mut out_d, sc)
+}

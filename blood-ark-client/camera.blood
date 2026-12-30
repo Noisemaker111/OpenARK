@@ -1871,6 +1871,19 @@ pub fn text_render_proxy_can_be_occluded(disable_depth_test: bool) -> bool {
     blood_ark_functions.FTextRenderSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
 }
 
+/// Queries material decal response, dev shader compile flag, and translucent backscattering exponent via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FMaterialResource::GetMaterialDecalResponse
+@budget(max_heap_allocs: 0)
+pub fn material_resource_extras(decal_resp: u8, allow_dev: bool, backscatter: f32) -> (u32, bool, f32) {
+    let mr = blood_ark_functions.FMaterialResource {}
+    let mat = blood_ark_functions.UMaterial {
+        material_decal_response: decal_resp,
+        b_allow_development_shader_compile: allow_dev,
+        translucent_backscattering_exponent: backscatter,
+    }
+    (mr.get_material_decal_response(mat), mr.get_allow_development_shader_compile(mat), mr.get_translucent_backscattering_exponent(mat))
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

@@ -352,4 +352,10 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     let (ma, pt, rm) = movement_max_accel_and_perch(2000.0f32, 1.5f32, 12.0f32, true)
     assert std.f32.abs(ma - 3000.0f32) < 1.0e-2f32 && std.f32.abs(pt - 12.0f32) < 1.0e-4f32 && rm
     assert body_is_simulating_physics(true, 1u64, 0u64) && !body_is_simulating_physics(true, 0u64, 0u64)
+    let (ts, mt) = movement_context_reset()
+    assert std.f32.abs(ts + 1.0f32) < 1.0e-4f32 && std.f64.abs(mt + 1.0f64) < 1.0e-6f64
+    let (pc, ps) = movement_has_prediction_data(1i32, 0i32)
+    assert pc && !ps
+    assert sphere_volume_encompasses(math.Vec3.new(1.0f32, 0.0f32, 0.0f32), math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 5.0f32)
+    assert !sphere_volume_encompasses(math.Vec3.new(6.0f32, 0.0f32, 0.0f32), math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 5.0f32)
 }

@@ -346,4 +346,6 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(cbt == 1u32 && std.f32.abs(ow - 4.0f32) < 1.0e-4f32 && std.f32.abs(tp - 6.0f32) < 1.0e-4f32)
     let (tk, rd, bl, mh, ft) = umg_slate_input_state(12.5f64, true, 3i16, 256u32, 77u64)
     assert(std.f64.abs(tk - 12.5f64) < 1.0e-6f64 && rd && bl == 3i16 && mh == 256u32 && ft == 93u64)
+    let (mdr, mdev, mbs) = material_resource_extras(2u8, true, 16.0f32)
+    assert(mdr == 2u32 && mdev && std.f32.abs(mbs - 16.0f32) < 1.0e-4f32)
 }
