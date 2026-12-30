@@ -85,3 +85,14 @@ test "WeaponSfxTracker emits equip, fire, water splash, and hit-confirm transiti
     assert(tr.poll_event(0u32, 1u64, true, true) == 4u8)
     assert(tr.events_triggered == 4u64)
 }
+
+test "compute_underwater_audio_mix crossfades surface gain and ambient water gain smoothly" {
+    let (dry_s, dry_a) = compute_underwater_audio_mix(0.0f32)
+    assert(std.f32.abs(dry_s - 1.0f32) < 1.0e-4f32 && dry_a == 0.0f32)
+    let (mid_s, mid_a) = compute_underwater_audio_mix(0.5f32)
+    assert(mid_s < dry_s && mid_a > dry_a)
+    let (sub_s, sub_a) = compute_underwater_audio_mix(1.0f32)
+    assert(std.f32.abs(sub_s - 0.35f32) < 1.0e-4f32 && std.f32.abs(sub_a - 0.85f32) < 1.0e-4f32)
+    let (nan_s, nan_a) = compute_underwater_audio_mix(0.0f32 / 0.0f32)
+    assert(std.f32.abs(nan_s - 1.0f32) < 1.0e-4f32 && nan_a == 0.0f32)
+}

@@ -249,3 +249,16 @@ pub fn weapon_sfx_property_name(ev: u8, is_projectile: bool) -> str {
     else if ev == 2u8 { if is_projectile { "FireProjectileSound" } else { "FireSound" } }
     else { "" }
 }
+
+/// Computes `(surface_sfx_gain, underwater_ambient_gain)` clamped to `[0, 1]` from submersion factor.
+@budget(max_heap_allocs: 0)
+pub fn compute_underwater_audio_mix(underwater_factor: f32) -> (f32, f32) {
+    let uw = if std.f32.is_finite(underwater_factor) {
+        std.f32.clamp(underwater_factor, 0.0f32, 1.0f32)
+    } else {
+        0.0f32
+    }
+    let surface_gain = 1.0f32 - uw * 0.65f32
+    let ambient_gain = uw * 0.85f32
+    (surface_gain, ambient_gain)
+}
