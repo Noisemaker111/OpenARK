@@ -119,6 +119,8 @@ pub struct HudUiState {
     pub diag_open: bool
     pub diag_text: str
     pub combat_fb: CombatFeedbackState
+    pub radial: HudRadialState
+    pub radial_sel: i32
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
@@ -160,6 +162,8 @@ pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar:
         diag_open: false
         diag_text: ""
         combat_fb: CombatFeedbackState.new()
+        radial: HudRadialState.new()
+        radial_sel: 0i32
     }
 }
 
@@ -615,6 +619,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
     }
     if st.map_state.open && doc.root_id is .Some(rid) {
         hud_append_map_overlay(mut doc, rid, st.map_state)
+    }
+    if st.radial.is_open() && doc.root_id is .Some(rid) {
+        hud_append_radial_overlay(mut doc, rid, st.radial, st.radial_sel)
     }
     if !st.toasts.is_empty() && doc.root_id is .Some(rid) {
         hud_append_toast_overlay(mut doc, rid, st.toasts.view_of())

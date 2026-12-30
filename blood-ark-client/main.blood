@@ -1939,7 +1939,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             let dt = if dt_raw > 0.05f64 { 0.05f32 } else if dt_raw < 0.001f64 { 0.001f32 } else { dt_raw.to_f32() }
             last_ns = now_ns; last_dt = dt; sim_t += dt
 
-            let cam_pst = filter_world_cam_input(pst, inv_ui_on, live_chat.open, pause_menu)
+            let cam_pst = filter_world_cam_input(pst, inv_ui_on || umg_hud.hud_state.radial.is_open(), live_chat.open, pause_menu)
 
             if flyer_ctrl.mounted {
                 flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
