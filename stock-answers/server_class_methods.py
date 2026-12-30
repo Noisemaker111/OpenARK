@@ -60,7 +60,7 @@ def bound_inputs(row, settings, layouts=None):
     names = {k.partition("::")[2] for k in touched(row, layouts, settings)}
     for raw_path, lkind in row.reads:
         path = raw_path.removeprefix(".")
-        if "." not in path:
+        if path.count(".") != 1:
             continue
         root = path.partition(".")[0]
         if root not in names:
