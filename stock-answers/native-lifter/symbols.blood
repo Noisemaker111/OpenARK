@@ -7,20 +7,47 @@ pub struct SymEntry {
     pub mangled: str
 }
 
-/// Pure-Blood symbol table mapping RVAs <-> function names & sizes.
+/// Pure-Blood symbol table mapping RVAs <-> function names, sizes, vtables, and key globals.
 pub struct SymbolTable {
     pub by_rva: Map<u64, SymEntry>
     pub by_name: Map<str, Vec<SymEntry>>
+    pub vtables: Map<str, u64>
+    pub gmalloc_rva: u64
 }
 
 pub fn SymbolTable.empty() -> SymbolTable {
     SymbolTable {
         by_rva: Map.new<u64, SymEntry>()
         by_name: Map.new<str, Vec<SymEntry>>()
+        vtables: Map.new<str, u64>()
+        gmalloc_rva: 0u64
     }
 }
 
+fn extract_vtable_class(mangled: str) -> Option<str> {
+    // Matches MSVC primary vtable mangling: ??_7ClassName@@6B@ or ??_7ClassName@@6BBase@@@
+    if !mangled.starts_with("??_7") { return .None }
+    let at = mangled.find("@@6B") catch { _ => return .None }
+    let b = std.bytes.of_str(mangled)
+    let cls = std.text.from_utf8_slice(b.view_of()[4u64..at]) catch { _ => return .None }
+    if cls.is_empty() { return .None }
+    // Skip secondary interface vtables (??_7Class@@6BIInterface@@@)
+    let tail = std.text.from_utf8_slice(b.view_of()[at + 4u64..b.len()]) catch { _ => "" }
+    if tail.len() >= 2u64 && tail.byte(0u64) == 73u8 && tail.byte(1u64) >= 65u8 && tail.byte(1u64) <= 90u8 {
+        return .None
+    }
+    .Some(cls)
+}
+
 pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, mangled: str) {
+    if name == "GMalloc" {
+        st.gmalloc_rva = rva
+    }
+    if extract_vtable_class(mangled.clone()) is .Some(cls) {
+        if !st.vtables.contains(cls.clone()) || mangled.ends_with("@@6B@") {
+            st.vtables.insert(cls, rva)
+        }
+    }
     let entry = SymEntry { rva: rva, size: size, name: name.clone(), mangled: mangled.clone() }
     if !st.by_rva.contains(rva) {
         st.by_rva.insert(rva, entry.clone())
@@ -28,6 +55,10 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
     let lst = st.by_name.lookup(name.clone()) ?? Vec.new<SymEntry>()
     lst.push(entry)
     st.by_name.insert(name.clone(), lst)
+}
+
+pub fn SymbolTable.vtable_of(st: SymbolTable, cls: str) -> Option<u64> {
+    st.vtables.lookup(cls)
 }
 
 /// Loads a TSV symbol table (`name\trva_hex\tsize_hex[\tmangled]`).

@@ -134,3 +134,18 @@ test "sym_reader handles FMemory Malloc/Realloc/Free prefix preservation" {
     let got = r.fetch_mem(PeImage.empty(), p2_plus2, 2u32, s) catch { _ => 0u32 }
     assert(got == r.arena.ext(val, 0u32, 16u32))
 }
+
+test "symbol_table indexes primary vtables, skips interface vtables, and tracks GMalloc" {
+    let st = SymbolTable.empty()
+    st.insert(0x1000u64, 8u64, "GMalloc", "?GMalloc@@3PEAVFMalloc@@EA")
+    st.insert(0x2000u64, 64u64, "AActor::`vftable'", "??_7AActor@@6B@")
+    st.insert(0x2100u64, 32u64, "AActor::`vftable'", "??_7AActor@@6BINetInterface@@@")
+    assert(st.gmalloc_rva == 0x1000u64)
+    assert(st.vtable_of("AActor") is .Some(0x2000u64))
+}
+
+test "emit_frame_binding produces typed Frame dispatch lines" {
+    let lines = emit_frame_binding("AActor::GetHealth", "AActor", false, "f32")
+    assert(lines[0u64] == "let this = AActor {}")
+    assert(lines[4u64] == "f.write_f32(a_actor_get_health(this, arg1, arg2, arg3))")
+}
