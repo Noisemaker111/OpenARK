@@ -102,7 +102,7 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     if sess.stage != 4u8 || sess.rpc_events.held_weapon_ch == 0u32 || family == 0u8 { return false }
     let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
     if len <= 1.0e-5f32 { return false }
-    let nx = dx / len; let ny = dy / len; let nz = dz / len
+    let (nx, ny, nz) = projectile_receive_velocity(dx / len, dy / len, dz / len)
     let body = if family == 3u8 {
         build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, speed, seed)
     } else {
@@ -134,4 +134,56 @@ test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
     assert plain.num_bits > 144u64
     let ex = build_weapon_fire_projectile_ex_rpc_bunch(100.0f32, 200.0f32, 300.0f32, 0.0f32, 1.0f32, 0.0f32, 3000.0f32, 7i32)
     assert ex.num_bits > plain.num_bits
+    let (vx, vy, vz) = projectile_receive_velocity(1.0f32, 2.0f32, 3.0f32)
+    assert std.f32.abs(vx - 1.0f32) < 1.0e-4f32 && std.f32.abs(vy - 2.0f32) < 1.0e-4f32 && std.f32.abs(vz - 3.0f32) < 1.0e-4f32
+    assert swarm_boids_in_flight(2u64) == 2i32
+    let (ms, sm) = turret_mesh_and_socket(66u64)
+    assert ms == 0x8000023eu64 && sm == 66u64
+    assert bear_trap_is_prepared(false) && !bear_trap_is_prepared(true)
+    assert controller_clear_3d_dirty(true) && !controller_clear_3d_dirty(false)
+}
+
+/// Applies replicated projectile velocity via lifted `ShooterGame.exe` `AShooterProjectile::PostNetReceiveVelocity`.
+/// @derived ShooterGame.exe AShooterProjectile::PostNetReceiveVelocity
+@budget(max_heap_allocs: 0)
+pub fn projectile_receive_velocity(vx: f32, vy: f32, vz: f32) -> (f32, f32, f32) {
+    let proj = blood_ark_functions.AShooterProjectile { movement_comp_object: 1u64 }
+    let mv = blood_ark_functions.UProjectileMovementComponent {}
+    proj.post_net_receive_velocity(blood_ark_functions.FVector { x: vx, y: vy, z: vz }, mut mv)
+    (mv.velocity_x, mv.velocity_y, mv.velocity_z)
+}
+
+/// Counts alive boids via lifted `ShooterGame.exe` `AShooterProjectile_Swarm::GetNumberOfBoidsInFlight`.
+/// @derived ShooterGame.exe AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
+pub fn swarm_boids_in_flight(alive_count: u64) -> i32 {
+    let boids: Vec<blood_ark_functions.FBoid> = []
+    for _ in 0u64..alive_count {
+        boids.push(blood_ark_functions.FBoid { b_is_alive: true })
+    }
+    blood_ark_functions.AShooterProjectile_Swarm { swarm_data_count: boids.len().to_i32(), swarm_data: boids }.get_number_of_boids_in_flight()
+}
+
+/// Reads turret muzzle flash socket and skeletal mesh component handles via lifted `ShooterGame.exe` `APrimalStructureTurret`.
+/// @derived ShooterGame.exe APrimalStructureTurret::GetMuzzleFlashSocketName
+@budget(max_heap_allocs: 0)
+pub fn turret_mesh_and_socket(mesh_ptr: u64) -> (u64, u64) {
+    let t = blood_ark_functions.APrimalStructureTurret { my_skeletal_mesh_comp: mesh_ptr }
+    (t.get_muzzle_flash_socket_name(), t.get_skeletal_mesh_component())
+}
+
+/// Checks whether a placed bear trap is armed (not a preview) via lifted `ShooterGame.exe` `APrimalStructureBearTrap::IsTrapPrepared`.
+/// @derived ShooterGame.exe APrimalStructureBearTrap::IsTrapPrepared
+@budget(max_heap_allocs: 0)
+pub fn bear_trap_is_prepared(is_preview: bool) -> bool {
+    blood_ark_functions.APrimalStructureBearTrap { b_is_preview_structure: is_preview }.is_trap_prepared(0.0f32)
+}
+
+/// Checks and clears the controller 3D-values-dirty flag via lifted `ShooterGame.exe` `AShooterPlayerController`.
+/// @derived ShooterGame.exe AShooterPlayerController::Get3DValuesAreDirty
+@budget(max_heap_allocs: 0)
+pub fn controller_clear_3d_dirty(was_dirty: bool) -> bool {
+    let pc = blood_ark_functions.AShooterPlayerController { cached_position_m_dirty: was_dirty }
+    let before = pc.get3_d_values_are_dirty()
+    pc.clear3_d_values_are_dirty()
+    before && !pc.get3_d_values_are_dirty()
 }

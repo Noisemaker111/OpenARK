@@ -42,7 +42,9 @@ pub const DINO_ANIM_UNCONSCIOUS: u8 = 4u8
 /// replicated velocity (`vx, vy`) and combat/health state (`hurt_seq`, `health / max_health`).
 /// @derived APrimalDinoCharacter::Tick, UAnimInstance::NativeUpdateAnimation (ShooterGame.pdb)
 pub fn classify_dino_anim_state(st: ReplicatedActorState) -> (u8, f32) {
-    let hp_pct = if st.max_health > 0.0f32 { hud_percent_status_value(st.health, st.max_health) } else { 1.0f32 }
+    let cur_hp = primal_char_current_status_value(0u32, st.health, 0.0f32)
+    let max_hp = primal_char_max_status_value(0u32, st.max_health)
+    let hp_pct = if max_hp > 0.0f32 { hud_percent_status_value(cur_hp, max_hp) } else { 1.0f32 }
     if st.hurt_seq > 0u32 && hp_pct <= 0.25f32 {
         return (DINO_ANIM_UNCONSCIOUS, 0.15f32)
     }
@@ -758,4 +760,91 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert classify_local_human_anim_state(0.0f32).0 == DINO_ANIM_IDLE
     assert classify_local_human_anim_state(1.8f32).0 == DINO_ANIM_WALK
     assert classify_local_human_anim_state(5.0f32).0 == DINO_ANIM_RUN
+    assert std.f32.abs(primal_char_current_status_value(0u32, 80.0f32, 5.0f32) - 85.0f32) < 1.0e-4f32
+    assert std.f32.abs(primal_char_max_status_value(0u32, 120.0f32) - 120.0f32) < 1.0e-4f32
+    assert primal_char_movement_mode(1u64, 3u8) == 3u32 && primal_char_movement_mode(0u64, 3u8) == 0u32
+    assert primal_char_flags(true, 1u8, 10000i32) == (true, true, true)
+    assert primal_char_flags(false, 3u8, 50000i32) == (false, false, false)
+    assert dino_reset_current_attack_index(2u8) == 255u8
+    assert actor_is_pending_kill_pending(true, 0u32) && actor_is_pending_kill_pending(false, 0x4000u32) && !actor_is_pending_kill_pending(false, 0u32)
+    let (sx, sy, sz) = actor_scale_3d(1.5f32, 2.0f32, 2.5f32)
+    assert std.f32.abs(sx - 1.5f32) < 1.0e-4f32 && std.f32.abs(sy - 2.0f32) < 1.0e-4f32 && std.f32.abs(sz - 2.5f32) < 1.0e-4f32
+    assert primal_char_biome_zone(77u64) == 77u64
+}
+
+/// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
+/// @derived ShooterGame.exe APrimalCharacter::GetCurrentStatusValue
+@budget(max_heap_allocs: 0)
+pub fn primal_char_current_status_value(idx: u32, base_val: f32, add_val: f32) -> f32 {
+    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {
+        current_status_values_0: base_val,
+        additional_status_values_0: add_val,
+    }
+    blood_ark_functions.APrimalCharacter {}.get_current_status_value(idx, sc)
+}
+
+/// Reads max status value via lifted `ShooterGame.exe` `APrimalCharacter::GetMaxStatusValue`.
+/// @derived ShooterGame.exe APrimalCharacter::GetMaxStatusValue
+@budget(max_heap_allocs: 0)
+pub fn primal_char_max_status_value(idx: u32, max_val: f32) -> f32 {
+    let sc = blood_ark_functions.UPrimalCharacterStatusComponent { max_status_values_0: max_val }
+    blood_ark_functions.APrimalCharacter {}.get_max_status_value(idx, sc)
+}
+
+/// Reads movement mode via lifted `ShooterGame.exe` `APrimalCharacter::GetPrimalCharMovementMode`.
+/// @derived ShooterGame.exe APrimalCharacter::GetPrimalCharMovementMode
+@budget(max_heap_allocs: 0)
+pub fn primal_char_movement_mode(comp_ptr: u64, mode: u8) -> u32 {
+    let ch = blood_ark_functions.APrimalCharacter { character_movement_object: comp_ptr }
+    let mc = blood_ark_functions.UCharacterMovementComponent { movement_mode: mode }
+    ch.get_primal_char_movement_mode(mc)
+}
+
+/// Reads biome zone volume handle via lifted `ShooterGame.exe` `APrimalCharacter::GetMyBiomeZoneVolume`.
+/// @derived ShooterGame.exe APrimalCharacter::GetMyBiomeZoneVolume
+@budget(max_heap_allocs: 0)
+pub fn primal_char_biome_zone(zone_ptr: u64) -> u64 {
+    blood_ark_functions.APrimalCharacter { my_biome_zone_volume: zone_ptr }.get_my_biome_zone_volume()
+}
+
+/// Queries dragging, simulated, and wild-slow character flags via lifted `ShooterGame.exe` `APrimalCharacter`.
+/// @derived ShooterGame.exe APrimalCharacter::IsDraggingCharacter
+@budget(max_heap_allocs: 0)
+pub fn primal_char_flags(dragging: bool, role: u8, targeting_team: i32) -> (bool, bool, bool) {
+    let ch = blood_ark_functions.APrimalCharacter {
+        b_is_dragging: dragging,
+        role,
+        targeting_team,
+    }
+    (ch.is_dragging_character(), ch.is_simulated(), ch.is_wild_slow())
+}
+
+/// Resets a dino's current attack index to `255` via lifted `ShooterGame.exe` `APrimalDinoCharacter::ResetCurrentAttackIndex`.
+/// @derived ShooterGame.exe APrimalDinoCharacter::ResetCurrentAttackIndex
+@budget(max_heap_allocs: 0)
+pub fn dino_reset_current_attack_index(initial: u8) -> u8 {
+    let d = blood_ark_functions.APrimalDinoCharacter { current_attack_index: initial }
+    d.reset_current_attack_index()
+    d.current_attack_index
+}
+
+/// Checks pending-kill status via lifted `ShooterGame.exe` `AActor::IsPendingKillPending`.
+/// @derived ShooterGame.exe AActor::IsPendingKillPending
+@budget(max_heap_allocs: 0)
+pub fn actor_is_pending_kill_pending(pending_flag: bool, object_flags: u32) -> bool {
+    blood_ark_functions.AActor { b_pending_kill_pending: pending_flag, object_flags }.is_pending_kill_pending()
+}
+
+/// Reads an actor's 3D root scale via lifted `ShooterGame.exe` `AActor::GetActorScale3D`.
+/// @derived ShooterGame.exe AActor::GetActorScale3D
+@budget(max_heap_allocs: 0)
+pub fn actor_scale_3d(sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
+    let a = blood_ark_functions.AActor { root_component: 1u64 }
+    let rc = blood_ark_functions.USceneComponent {
+        component_to_world_scale3_d_x: sx,
+        component_to_world_scale3_d_y: sy,
+        component_to_world_scale3_d_z: sz,
+    }
+    let v = a.get_actor_scale3_d(rc)
+    (v.x, v.y, v.z)
 }
