@@ -259,7 +259,7 @@ pub fn sync_hud_from_live_session(
         hud.hud_state.most = status.most()
         hud.hud_state.torpor = status.current_torpor
         hud.hud_state.max_torpor = status.max_torpor
-        hud.hud_state.torpor_pct = if status.max_torpor > 0.0f32 { status.current_torpor / status.max_torpor } else { 0.0f32 }
+        hud.hud_state.torpor_pct = hud_percent_status_value(status.current_torpor, status.max_torpor)
         let total_lvl = status.base_level + status.extra_level.to_i32()
         let lvl = if total_lvl > 0i32 { total_lvl.to_f32() } else { 1.0f32 }
         let xp_next = 10.0f32 * lvl * lvl
