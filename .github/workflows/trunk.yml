@@ -1,0 +1,319 @@
+name: trunk
+# Linear-trunk verifier + auto-revert + debounced list/script scoring.
+# Runs on push to main ONLY — zero pull_request triggers, zero workflow_run storms.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+jobs:
+  verify:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 20
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: | # all but the server's answers (349 MB), keeping only the four files its tests read
+            /*
+            !/stock-answers/answers/
+            /stock-answers/answers/targets.tsv
+            /stock-answers/answers/angry_targets.tsv
+            /stock-answers/answers/attacks.tsv
+            /stock-answers/answers/hurt.tsv
+      - name: Compute changed files and run locked-path protect gate
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          base="$BEFORE"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base="HEAD~1"
+          fi
+          git diff --name-only "$base"..HEAD > "$RUNNER_TEMP/diff_files.txt"
+          echo "Changed files ($(wc -l < "$RUNNER_TEMP/diff_files.txt")):"
+          head -40 "$RUNNER_TEMP/diff_files.txt"
+
+          # Locked-path protect gate (reads truthPack[].locked from door.json).
+          # Skips Revert commits so auto-revert can always heal trunk.
+          python3 - "$RUNNER_TEMP/diff_files.txt" <<'PY'
+          import fnmatch, json, os, re, sys
+
+          msg = os.environ.get("HEAD_MSG", "")
+          if msg.startswith('Revert "'):
+              print("protect: revert commit, skipping locked-path check")
+              sys.exit(0)
+
+          with open("door.json", "r", encoding="utf-8") as f:
+              door = json.load(f)
+
+          locked_patterns = []
+          for pack in door.get("truthPack", []):
+              locked_patterns.extend(pack.get("locked", []))
+
+          def expand_braces(pat):
+              m = re.search(r"\{([^}]+)\}", pat)
+              if not m:
+                  return [pat]
+              out = []
+              for part in m.group(1).split(","):
+                  out.extend(expand_braces(pat[:m.start()] + part + pat[m.end():]))
+              return out
+
+          def matches_locked(path):
+              for raw in locked_patterns:
+                  for pat in expand_braces(raw):
+                      if pat.endswith("/**"):
+                          prefix = pat[:-3]
+                          if path == prefix or path.startswith(prefix + "/"):
+                              return True
+                      elif fnmatch.fnmatch(path, pat):
+                          return True
+              return False
+
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              files = [line.strip() for line in f if line.strip()]
+
+          locked_hits = [p for p in files if matches_locked(p)]
+          if not locked_hits:
+              print("protect: ok (no locked paths touched)")
+              sys.exit(0)
+
+          builder_prefixes = (
+              "blood-ark-server/",
+              "blood-ark-client/",
+              "blood-ark-bpvm/",
+              "blood-ark-core/",
+              "openark-blood-ui/",
+              "openark-blood-studio/",
+              "blood-mods/",
+          )
+          non_locked_builder = [
+              p for p in files
+              if not matches_locked(p) and p.startswith(builder_prefixes)
+          ]
+          if non_locked_builder:
+              print(f"protect: FAIL — commit mixes locked paths ({locked_hits[:5]}) with builder code ({non_locked_builder[:5]})", file=sys.stderr)
+              sys.exit(1)
+
+          recorder_ok = re.match(r"^(recorder|client recorder|record |chore\(hardening\))", msg, re.IGNORECASE) or "[recorder]" in msg.lower() or "[unlock]" in msg.lower()
+          if not recorder_ok:
+              print(f"protect: FAIL — locked paths touched without recorder/hardening marker: {locked_hits[:10]}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"protect: ok (recorder/hardening commit touched {len(locked_hits)} locked path(s))")
+          PY
+
+          files=$(cat "$RUNNER_TEMP/diff_files.txt")
+          if grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server|client)/|blood-mods/|openark-blood-studio/|openark-mod-check/|blood/cli/|ark-(server|client)-list/|\.github/workflows/trunk\.yml)' <<<"$files"; then
+            echo "blood=true" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(workspace\.blood|package\.lock|blood/cli/|blood-ark-core/|tools/openark\.ts|tools/openark-native(\.(test|integration))?\.ts|\.github/workflows/trunk\.yml)' <<<"$files"; then
+            echo "native_cli=true" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '(^|/)(package\.json|bun\.lock|tsconfig\.json)$|\.(ts|tsx|mjs)$' <<<"$files"; then
+            echo "ts=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-cache-${{ hashFiles('bun.lock', 'ark-render/bun.lock') }}
+          restore-keys: bun-cache-
+      - name: Hygiene and anti-gaming gate
+        run: |
+          command -v rg || curl -fsSL --retry 6 --retry-all-errors https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 --wildcards "*/rg"
+          bun tools/openark.ts hygiene-check
+      - if: steps.changed.outputs.blood == 'true' || steps.changed.outputs.native_cli == 'true'
+        name: Date each file by its content
+        run: git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - if: steps.changed.outputs.blood == 'true' || steps.changed.outputs.native_cli == 'true'
+        uses: ./.github/actions/setup-blood
+      - if: steps.changed.outputs.blood == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/blood
+            blood-ark-server/.blood
+            blood-ark-bpvm/.blood
+          key: server-blood-for-${{ github.sha }}
+          restore-keys: server-blood-for-
+      - if: steps.changed.outputs.blood == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/blood
+            blood-ark-client/.blood
+          key: client-linux-for-${{ github.sha }}
+          restore-keys: client-linux-for-
+      - name: Affected TypeScript and Blood checks
+        if: steps.changed.outputs.ts == 'true' || steps.changed.outputs.blood == 'true' || steps.changed.outputs.native_cli == 'true'
+        env:
+          TS: ${{ steps.changed.outputs.ts }}
+          BLOOD: ${{ steps.changed.outputs.blood }}
+          NATIVE_CLI: ${{ steps.changed.outputs.native_cli }}
+        run: |
+          set -o pipefail
+          fail=0
+          ts_pid=""
+          if [ -n "$TS" ]; then
+            (
+              bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) &&
+              bun tools/check.ts --no-rust
+            ) > "$RUNNER_TEMP/ts.log" 2>&1 & ts_pid=$!
+          fi
+          if [ -n "$NATIVE_CLI" ]; then
+            echo "=== openark-native integration ==="
+            bun test ./tools/openark-native.integration.ts --timeout 120000 || fail=1
+          fi
+          if [ -n "$BLOOD" ]; then
+            run_pkg() {
+              local dir=$1
+              echo "=== blood test: $dir ==="
+              (
+                cd "$dir"
+                took=0; timeout 150 blood test --skip-tag game-files . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
+                if [ $took != 0 ] && ! grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests"; then
+                  timeout 90 blood check . || true
+                  exit 1
+                fi
+              ) || fail=1
+            }
+            diff_files=$(cat "$RUNNER_TEMP/diff_files.txt")
+            all_pkgs=false
+            grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$' <<<"$diff_files" && all_pkgs=true
+            if $all_pkgs || grep -qE '^(blood-ark-(server|bpvm|core)/|blood-ark-client/mod-host/)' <<<"$diff_files"; then
+              run_pkg blood-ark-server
+              (cd blood-ark-server &&
+                blood build --dev -o "$RUNNER_TEMP/server" &&
+                timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >"$RUNNER_TEMP/served" 2>&1 ||
+                { fail=1; echo "The server does not build, or does not start:"; tail -30 "$RUNNER_TEMP/served"; }
+            fi
+            if $all_pkgs || grep -qE '^blood-ark-bpvm/' <<<"$diff_files"; then run_pkg blood-ark-bpvm; fi
+            if $all_pkgs || grep -qE '^blood-ark-core/' <<<"$diff_files"; then run_pkg blood-ark-core; fi
+            if $all_pkgs || grep -qE '^(ark-server-list|blood-ark-core|blood-ark-bpvm)/' <<<"$diff_files"; then run_pkg ark-server-list; fi
+            if $all_pkgs || grep -qE '^(ark-client-list|ark-server-list|blood-ark-core)/' <<<"$diff_files"; then run_pkg ark-client-list; fi
+            if $all_pkgs || grep -qE '^(openark-blood-studio|blood-ark-core)/' <<<"$diff_files"; then run_pkg openark-blood-studio; fi
+            if $all_pkgs || grep -qE '^(openark-mod-check|blood-ark-core|blood-ark-client/mod-host)/' <<<"$diff_files"; then run_pkg openark-mod-check; fi
+            if $all_pkgs || grep -qE '^(blood/cli|blood-ark-core)/' <<<"$diff_files"; then run_pkg blood/cli; fi
+            if $all_pkgs || grep -qE '^blood-ark-client/mod-host/' <<<"$diff_files"; then run_pkg blood-ark-client/mod-host; fi
+            if $all_pkgs || grep -qE '^blood-ark-client/functions/' <<<"$diff_files"; then run_pkg blood-ark-client/functions; fi
+            if $all_pkgs || grep -qE '^blood-ark-client/compare/' <<<"$diff_files"; then run_pkg blood-ark-client/compare; fi
+            if $all_pkgs || grep -qE '^blood-ark-client/' <<<"$diff_files"; then
+              echo "=== blood build: blood-ark-client ==="
+              (cd blood-ark-client && timeout 150 blood build --dev -o "$RUNNER_TEMP/client") || fail=1
+            fi
+            if $all_pkgs || grep -qE '^blood-mods/' <<<"$diff_files"; then
+              (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
+            fi
+          fi
+          if [ -n "$ts_pid" ]; then
+            wait "$ts_pid" || fail=1
+            cat "$RUNNER_TEMP/ts.log"
+          fi
+          exit $fail
+
+  auto-revert:
+    needs: verify
+    if: ${{ failure() && !startsWith(github.event.head_commit.message, 'Revert "') }}
+    permissions:
+      contents: write
+    concurrency:
+      group: trunk-revert
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 50
+          token: ${{ github.token }}
+      - name: Revert broken commit on main
+        env:
+          BAD_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          if git log --format=%B -n 20 origin/main | grep -Fq "This reverts commit ${BAD_SHA}"; then
+            echo "Commit ${BAD_SHA} was already reverted on main."
+            exit 0
+          fi
+          if git revert --no-edit "$BAD_SHA"; then
+            git push origin HEAD:main
+            echo "Auto-reverted ${BAD_SHA} on main."
+          else
+            git revert --abort || true
+            echo "::error::Could not cleanly auto-revert ${BAD_SHA} on main (conflict with newer commits). Manual fix needed."
+            exit 1
+          fi
+
+  score:
+    needs: verify
+    if: ${{ success() }}
+    permissions:
+      contents: write
+      actions: write
+    concurrency:
+      group: trunk-score
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            docs
+          persist-credentials: false
+      - name: Dispatch debounced list, script, and warm runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rested() {
+            local at
+            at=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/clock/$1" --jq ".[] | select(.ref == \"refs/clock/$1\") | .object.sha") || return 1
+            [ -z "$at" ] || at=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$at" --jq '.committer.date | fromdate') || return 1
+            [ $(($(date +%s) - ${at:-0})) -ge "$2" ]
+          }
+          started() {
+            local now
+            now=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f message="$1 started" -f tree="$(git rev-parse HEAD:docs)" --jq .sha) || return 1
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/clock/$1" -f sha="$now" -F force=true --silent 2>/dev/null ||
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/clock/$1" -f sha="$now" --silent
+          }
+          git fetch -q origin main whole-list client-list script-verdicts || git fetch -q origin main whole-list client-list
+          moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
+
+          scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status != "completed") | .id][-1] // ""')
+          if [ -z "$scripts" ]; then
+            if rested script-verdicts 2400 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv ark-client-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then
+              gh workflow run scripts.yml --ref main
+            fi
+          fi
+
+          sides=""
+          if rested whole-list 600 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers && started whole-list; then sides='"server"'; fi
+          if rested client-list 600 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers && started client-list; then sides=$sides${sides:+,}'"client"'; fi
+          if [ -n "$sides" ]; then
+            gh workflow run server-list.yml --ref main -f sides="[$sides]"
+          fi
+
+          if rested warm 3600 && started warm; then
+            gh workflow run warm.yml --ref main -f hourly=yes
+          fi

@@ -5,7 +5,7 @@ name: server-list
 # Uses warmed `--release` Blood caches, content-hashed per-file verdict caching, and parallel 4-core sharding on merges,
 # with a full nightly sweep to guarantee zero drift.
 on:
-  workflow_dispatch: # queue.yml starts it for a list whose sources a merge touched, at most every ten minutes
+  workflow_dispatch: # trunk.yml starts it for a list whose sources a push to main touched, at most every ten minutes
     inputs:
       sides:
         description: which lists to mark
@@ -26,7 +26,7 @@ jobs:
         side: ${{ github.event_name == 'schedule' && fromJSON('["server","client"]') || fromJSON(inputs.sides) }}
     concurrency:
       group: ${{ matrix.side }}-list
-      cancel-in-progress: false # merges come faster than a run ends: a newer one waits, and marks the newest trunk
+      cancel-in-progress: true # supersede stale in-progress scoring runs when a newer push to main arrives
     runs-on: ubuntu-24.04
     env:
       BRANCH: ${{ matrix.side == 'server' && 'whole-list' || 'client-list' }}

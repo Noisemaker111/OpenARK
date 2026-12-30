@@ -3,7 +3,7 @@ name: warm
 # source only: no game file, recording or secret comes near it. Not a check: nobody waits for it
 # and nothing reads its result.
 on:
-  workflow_dispatch: # queue.yml starts it at most once an hour, never per merge: a pull request's checks need the machines more
+  workflow_dispatch: # trunk.yml starts it at most once an hour, never per push
     inputs:
       hourly: # the queue's tool starts this file after every merge as well; without this word GitHub refuses that
         required: true
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CARGO_PROFILE_FAST_OPT_LEVEL: "0" # as queue.yml judges
+      CARGO_PROFILE_FAST_OPT_LEVEL: "0" # unoptimized tests compile in a third of the time
     steps:
       - uses: actions/checkout@v5
         with:
