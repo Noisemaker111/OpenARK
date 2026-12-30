@@ -190,10 +190,12 @@ pub fn handle_pause_and_craft_progress(
             let _ = ArkWin32Host.set_cursor_mode(0i32)
             inv_ui_dirty = true
         } else if (newly & WIN_KEY_HOTBAR_2) != 0u32 {
-            pause.mouse_sens = std.f32.max(0.25f32, pause.mouse_sens - 0.15f32)
+            let (_, _, _, _, next_sens, _, _) = umg_user_settings_display_audio(pst.width.to_i32(), pst.height.to_i32(), 1u32, std.f32.max(0.25f32, pause.mouse_sens - 0.15f32), 1.0f32, 2i32)
+            pause.mouse_sens = next_sens
             inv_ui_dirty = true
         } else if (newly & WIN_KEY_HOTBAR_3) != 0u32 {
-            pause.mouse_sens = std.f32.min(2.50f32, pause.mouse_sens + 0.15f32)
+            let (_, _, _, _, next_sens, _, _) = umg_user_settings_display_audio(pst.width.to_i32(), pst.height.to_i32(), 1u32, std.f32.min(2.50f32, pause.mouse_sens + 0.15f32), 1.0f32, 2i32)
+            pause.mouse_sens = next_sens
             inv_ui_dirty = true
         } else if (newly & WIN_KEY_HOTBAR_4) != 0u32 {
             pause.fov_y = std.f32.max(0.60f32, pause.fov_y - 0.05f32)
