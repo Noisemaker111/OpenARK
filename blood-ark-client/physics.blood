@@ -136,10 +136,11 @@ pub fn sample_support_y(
 ) -> f32 {
     let best = terrain.sample_y_m(wx, wz)
     let reach = feet_y + step_height
+    let perch_r = movement_valid_perch_radius(radius, 1.0f32, 0.0f32)
     for i in 0..colliders.len() {
         let b = colliders[i]
         if !b.walkable_top { continue }
-        if wx >= b.min_x - radius && wx <= b.max_x + radius && wz >= b.min_z - radius && wz <= b.max_z + radius {
+        if wx >= b.min_x - perch_r && wx <= b.max_x + perch_r && wz >= b.min_z - perch_r && wz <= b.max_z + perch_r {
             if b.max_y <= reach && b.max_y > best {
                 best = b.max_y
             }
@@ -217,8 +218,11 @@ pub fn resolve_horizontal_colliders(
     for i in 0..colliders.len() {
         let b = colliders[i]
         if b.max_y <= body_bot || b.min_y >= body_top { continue }
-        let cx = if x < b.min_x { b.min_x } else if x > b.max_x { b.max_x } else { x }
-        let cz = if z < b.min_z { b.min_z } else if z > b.max_z { b.max_z } else { z }
+        let (_, hx, _, hz) = collision_shape_box((b.max_x - b.min_x) * 0.5f32, (b.max_y - b.min_y) * 0.5f32, (b.max_z - b.min_z) * 0.5f32)
+        let mid_x = (b.min_x + b.max_x) * 0.5f32
+        let mid_z = (b.min_z + b.max_z) * 0.5f32
+        let cx = if x < mid_x - hx { mid_x - hx } else if x > mid_x + hx { mid_x + hx } else { x }
+        let cz = if z < mid_z - hz { mid_z - hz } else if z > mid_z + hz { mid_z + hz } else { z }
         let dx = x - cx
         let dz = z - cz
         let d2 = dx * dx + dz * dz
