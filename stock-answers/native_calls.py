@@ -74,6 +74,7 @@ class Calls:
         self.service_reads = set()
         self.fresh = self.a.top
         self.released = {}
+        self.realloc_old = None
         self.pending = {}
         self.saves = {}
         self.spilled = {}
@@ -92,7 +93,7 @@ class Calls:
         if not self.fresh <= ptr < self.a.top:
             return
         size = next((size for p, size, _, note in reversed(self.a.objects)
-                     if p == ptr and note == "memory ARK allocated"), None)
+                     if p == ptr and note in ("memory ARK allocated", "text")), None)
         if not size or ptr in self.released:
             raise Unanswered("unknown or repeated free")
         self.released[ptr] = size
@@ -124,6 +125,8 @@ class Calls:
         self.heard.append(">FMalloc::" + name + "(" + ",".join(args) + ")")
         if name == "Free":
             self.release(a.arg(1))
+        elif name == "Realloc" and a.arg(1):
+            self.realloc_old = a.arg(1)
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -225,6 +228,9 @@ class Calls:
             raise Unanswered(next(iter(self.spilled.values())))
 
     def block(self, address, length):
+        if self.realloc_old and address < TRAPS:
+            old, self.realloc_old = self.realloc_old, None
+            self.release(old)
         if self.saves or address >= TRAPS:
             self.check_saved()
         self.enter(address, length)
@@ -272,6 +278,8 @@ class Calls:
             raise Unanswered("no call signature for " + self.a.name_of(address))
         if address - BASE == self.a.first_bytes.get("FMemory::Free", (None,))[0]:
             self.release(self.a.arg(0))
+        elif address - BASE == self.a.first_bytes.get("FMemory::Realloc", (None,))[0] and self.a.arg(0):
+            self.realloc_old = self.a.arg(0)
         # The compiler's own checks have no C++ type records. They still run
         # inside the image. Keep their actual arguments without publishing the
         # runtime cookie, whose identity is verified against this image.

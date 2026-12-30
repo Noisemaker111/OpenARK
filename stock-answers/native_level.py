@@ -36,6 +36,9 @@ class Level:
         # This world is running. It is neither loading a save nor writing a package.
         for flag in ("GWorldIsLoadingSaveGame", "GWorldIsSaveGame", "GIsSavingPackage"):
             a.set_global(flag, bytes(1))
+        for ptr_name in ("TempOwnerInventory",):
+            if ptr_name in a.by_name:
+                a.set_global(ptr_name, bytes(8))
         # Initialize UE4's static Blueprint event FName globals (`SHOOTERGAME_<Event>`).
         for sym, places in a.by_name.items():
             if sym.startswith("SHOOTERGAME_") and not sym.endswith("$initializer$"):
@@ -168,8 +171,6 @@ class Level:
             for container in ("NetworkActors", "PlayerControllerList"):
                 if container in a.layouts.of("UWorld")[1]:
                     a.set(world, "UWorld", container, bytes(a.layouts.field("UWorld", container)[1]))
-            from engine_calls import name_bytes
-            a.set(world, "UObjectBase", "Name", name_bytes(a, "World"))
         else:
             # Server setting methods consult GEngine->GameSingleton->PrimalGameData and GEngine->GameViewport.
             game_data = construct(a, "UPrimalGameData")

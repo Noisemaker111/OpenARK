@@ -916,6 +916,9 @@ class Ask:
                 if result.endswith(("*", "&")) and ptr <= raw < ptr+length:
                     raise Unanswered("returned released storage")
                 self.payloads.add((ptr, length))
+            for ptr, length, _, note in a.objects[mark[1]:]:
+                if note == "text":
+                    self.payloads.add((ptr, length))
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}

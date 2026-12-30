@@ -117,6 +117,8 @@ def controls(fn, bound, kind, field, layouts, program, configured=False, length=
         if lkind not in ("bool", "u8", "u16", "i32", "u32", "f32"):
             continue
         seen.add(name)
+        if name not in layouts.of(kind)[1]:
+            continue
         at, size, bit, width, decl = layouts.field(kind, name)
         bits = width or size * 8
         if lkind == "bool":
