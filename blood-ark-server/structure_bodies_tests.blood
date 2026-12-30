@@ -117,3 +117,46 @@ test "settle_structure syncs variant, tribe ranks, and destruction without clobb
     assert srv.structures.rep_revision == rev1 + 1u64
     assert srv.structure_scripts.bodies.is_empty()
 }
+
+test "sync_survivor_bag and sync_structure_bag commit script item moves to world inventories" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("BagSync", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        let (meat_id, _, _) = srv.inventories[0].add_item(ITEM_RAW_MEAT, 5u32, -1i32)
+        let set = srv.structures.place_structure(PlaceStructureRequest {
+            kind: STRUCT_STORAGE_BOX, build_location: Vec3.zero(), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+        }, "Builder", "", srv.collision, mut srv.guid_cache)
+        let .Placed { structure_idx: si, .. } = set else { assert false; return }
+        let .Some(s_inv) = std.mem.take(mut srv.structures.structures[si].inventory) else { assert false; return }
+        let (wood_id, _, _) = s_inv.add_item(ITEM_WOOD, 10u32, -1i32)
+        srv.structures.structures[si].inventory = .Some(move s_inv)
+
+        let rt = srv.script_runtime()
+        rt.host.memory.register_class(blood_ark_bpvm.ClassDef.new("ScriptBox_C", .None))
+        let obj = rt.host.spawn_actor_at("ScriptBox_C", blood_ark_bpvm.Vec3.zero(), .None)
+        let bag = rt.host.spawn_actor_at("ScriptBox_C", blood_ark_bpvm.Vec3.zero(), .None)
+        let (surv_items, _) = srv.entries_of(srv.inventories[0])
+        surv_items[0].quantity = 2u32
+        rt.host.inventories.insert(obj.id, blood_ark_bpvm.InventoryState { max_slots: 300u64, max_weight: 100.0f32, next_item_id: blood_ark_bpvm.FIRST_NEW_ITEM, items: surv_items, equipped: Vec.new<blood_ark_bpvm.PrimalItemEntry>() })
+        srv.sync_survivor_bag(rt, obj, 0u64)
+        assert srv.inventories[0].count_kind(ITEM_RAW_MEAT) == 2u32
+        assert srv.inventories[0].find_by_id(meat_id).is_some()
+
+        let st_inv_now = srv.structures.structures[si].inventory ?? return
+        let (st_items, _) = srv.entries_of(st_inv_now)
+        st_items[0].quantity = 4u32
+        rt.host.inventories.insert(bag.id, blood_ark_bpvm.InventoryState { max_slots: 300u64, max_weight: 100.0f32, next_item_id: blood_ark_bpvm.FIRST_NEW_ITEM, items: st_items, equipped: Vec.new<blood_ark_bpvm.PrimalItemEntry>() })
+        srv.structure_scripts.bodies.push(StructureBody {
+            id: srv.structures.structures[si].structure_id, at: si, waits: true, object: obj, bag,
+            own: Vec.new<blood_ark_bpvm.Value>(),
+            native: Vec.new<(str, blood_ark_bpvm.Value)>(),
+            items: Vec.new<(str, u32)>(),
+        })
+        srv.sync_structure_bag(rt, 0u64, si)
+        let after = srv.structures.structures[si].inventory ?? return
+        assert after.count_kind(ITEM_WOOD) == 4u32
+        assert after.find_by_id(wood_id).is_some()
+        assert !srv.structure_scripts.bodies[0].items.is_empty()
+    }
+}

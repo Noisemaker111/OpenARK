@@ -461,6 +461,27 @@ fn ArkServer.settle_structures(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     }
 }
 
+/// Syncs a survivor's script bag changes back into the world inventory.
+fn ArkServer.sync_survivor_bag(mut srv: ArkServer, rt: ServerBpRuntime, body: blood_ark_bpvm.ObjectId, ai: u64) needs { std.sys.Fs } {
+    let left = match rt.host.inventories.get_view(body.id) {
+        .Some(inv) => inv.items.clone()
+        .None => Vec.new<blood_ark_bpvm.PrimalItemEntry>()
+    }
+    srv.take_bag_changes(ai, left)
+}
+
+/// Syncs a structure script bag's item changes back into the structure's world inventory.
+fn ArkServer.sync_structure_bag(mut srv: ArkServer, rt: ServerBpRuntime, k: u64, si: u64) needs { std.sys.Fs } {
+    let bag = srv.structure_scripts.bodies[k].bag
+    let .Some(had) = srv.structures.structures[si].inventory else { return }
+    let left = match rt.host.inventories.get_view(bag.id) {
+        .Some(inv) => inv.items.clone()
+        .None => Vec.new<blood_ark_bpvm.PrimalItemEntry>()
+    }
+    srv.take_carried(.Structure { i: si }, had.clone(), left)
+    srv.structure_scripts.bodies[k].items = bag_counts(rt, bag)
+}
+
 /// Gives pick `index` on a structure to its class's scripts. False when they do not offer it.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460), APrimalStructure::TryMultiUse (0x0094f790), AActor::TryMultiUse (0x02474cd0)
 /// @runs APrimalStructure::BPGetMultiUseEntries APrimalStructure::BPTryMultiUse APrimalStructure::BPOverrideAllowStructureAccess
@@ -483,12 +504,12 @@ fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, 
         offered = blood_ark_bpvm.is_offered(rt.host.script_picks(object, player), index)
         goes_on = offered && rt.host.take_pick(object, player, index)
         if offered && bag_counts(rt, body) != carried {
-            srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "its script moves the survivor's items, which does not reach the world yet, so nothing it did does")
-            rt.host.replication_events.clear()
-            rt.host.unsay(srv.structure_scripts.bodies[k].object)
-            srv.drop_structure_body(mut rt, k)
-            goes_on = false
-        } else if !srv.settle_structure(mut rt, k, si) { goes_on = false }
+            srv.sync_survivor_bag(rt, body, ai)
+        }
+        if bag_counts(rt, srv.structure_scripts.bodies[k].bag) != srv.structure_scripts.bodies[k].items {
+            srv.sync_structure_bag(rt, k, si)
+        }
+        if !srv.settle_structure(mut rt, k, si) { goes_on = false }
         srv.take_body_changes(mut rt, me)
     }
     srv.creature_scripts.rt = .Some(move rt)
@@ -517,10 +538,17 @@ fn ArkServer.structure_command(mut srv: ArkServer, pi: u64, ai: u64, target: Net
     let body = srv.creature_scripts.bodies[survivor].object
     let carried = bag_counts(rt, body)
     if srv.structure_script_object(si) is .Some(object) { let _ = rt.host.raise(object, "BPServerHandleNetExecCommand", [.Object(.Some(player)), .Name(command.clone()), move params]) }
-    let moved = bag_counts(rt, body) != carried
-    if moved { srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "its script moves the survivor's items, which does not reach the world yet, so nothing it did does") }
+    if bag_counts(rt, body) != carried {
+        srv.sync_survivor_bag(rt, body, ai)
+    }
     for i in 0..asked.len() {
-        if moved { srv.forget_structure_script(mut rt, asked[i]) } else { let _ = srv.close_structure(mut rt, asked[i]) }
+        let id = srv.structures.structures[asked[i]].structure_id
+        for k in 0..srv.structure_scripts.bodies.len() {
+            if srv.structure_scripts.bodies[k].id == id && bag_counts(rt, srv.structure_scripts.bodies[k].bag) != srv.structure_scripts.bodies[k].items {
+                srv.sync_structure_bag(rt, k, asked[i])
+            }
+        }
+        let _ = srv.close_structure(mut rt, asked[i])
     }
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)

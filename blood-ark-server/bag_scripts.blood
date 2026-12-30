@@ -157,7 +157,7 @@ priv fn ArkServer.own_bag_object(mut srv: ArkServer, mut rt: ServerBpRuntime, at
 
 /// Does to the inventory at `at` what a script did to it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoveItem, IncrementItemTemplateQuantity, UPrimalItem::AddNewItem
-priv fn ArkServer.take_carried(mut srv: ArkServer, at: InventoryRef, had: ActorInventory, left: Vec<blood_ark_bpvm.PrimalItemEntry>) needs { std.sys.Fs } {
+fn ArkServer.take_carried(mut srv: ArkServer, at: InventoryRef, had: ActorInventory, left: Vec<blood_ark_bpvm.PrimalItemEntry>) needs { std.sys.Fs } {
     let same = for i in 0..had.items.len() {
         if had.items[i].is_engram || had.items[i].is_blueprint { continue }
         let key = blood_ark_bpvm.combine_item_id(had.items[i].id.item_id1, had.items[i].id.item_id2)

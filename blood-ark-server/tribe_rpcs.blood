@@ -102,12 +102,19 @@ pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index:
         let _ = srv.send_char_rpc(q, "ClientNotifyTribeRequest", args)
     } else if use_index == MULTI_USE_TRIBE_ACCEPT {
         let .Some(tid) = srv.tribes.tribe_id_for_player(them) else { return }
-        if srv.tribes.tribe_id_for_player(me) is .Some(_) {
-            srv.not_1to1("tribe-merge", "a survivor already in a tribe cannot join another")
-            return
+        if srv.tribes.tribe_id_for_player(me).is_some() {
+            let .Ok((old_tid, tname, moved)) = srv.tribes.merge_into_tribe(me, tid) else { return }
+            srv.hand_over_property(old_tid, tid, .None, tname.clone())
+            for m in 0..moved.len() {
+                for p in 0..srv.peers.len() {
+                    if srv.player_id(p) == moved[m].0 { srv.sync_peer_tribe_membership(p, tid, tname.clone()) }
+                }
+            }
+            srv.add_tribe_log(tid, "<RichColor Color=\"0, 1, 1, 1\">$my_name's Tribe merged into the Tribe (invited by $their_name)!</>")
+        } else {
+            if srv.tribes.accept_invite(me, my_name, tid) is .Err(_) { return }
+            srv.joined_tribe(pi, tid, "<RichColor Color=\"0, 1, 1, 1\">$my_name was added to the Tribe by $their_name!</>")
         }
-        if srv.tribes.accept_invite(me, my_name, tid) is .Err(_) { return }
-        srv.joined_tribe(pi, tid, "<RichColor Color=\"0, 1, 1, 1\">$my_name was added to the Tribe by $their_name!</>")
     } else if use_index == MULTI_USE_TRIBE_REMOVE {
         srv.remove_tribe_member(pi, them)
     } else if use_index == MULTI_USE_TRIBE_PROMOTE {

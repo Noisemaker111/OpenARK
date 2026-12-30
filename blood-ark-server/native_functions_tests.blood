@@ -862,3 +862,18 @@ test "weapon spread progression and targeting scaling match lifted formulas" {
     assert current_weapon_spread(1.0f32, 0.5f32, false, 0.5f32, 2.0f32) == 3.0f32
     assert current_weapon_spread(1.0f32, 0.5f32, true, 0.5f32, 2.0f32) == 1.5f32
 }
+
+test "TribeManager.merge_into_tribe moves members into target tribe on valid invite" {
+    let tm = TribeManager.new("TheIsland")
+    let .Ok(t1) = tm.create_tribe(101u32, "Alice", "Alpha") else { assert false; return }
+    let .Ok(t2) = tm.create_tribe(202u32, "Bob", "Beta") else { assert false; return }
+    assert tm.merge_into_tribe(202u32, t1) is .Err { .. }
+    let .Ok(_) = tm.invite_player(101u32, 202u32, true) else { assert false; return }
+    let .Ok((old_tid, target_name, moved)) = tm.merge_into_tribe(202u32, t1) else { assert false; return }
+    assert old_tid == t2
+    assert target_name == "Alpha"
+    assert moved.len() == 1u64 && moved[0].0 == 202u32
+    assert tm.tribe_id_for_player(202u32) == .Some(t1)
+    assert tm.member_ids(t2).is_empty()
+    assert tm.member_ids(t1).len() == 2u64
+}

@@ -399,8 +399,8 @@ pub fn TribeManager.invite_player(
     let .Some(tid) = tm.tribe_id_for_player(inviter_id) else {
         return .Err("inviter is not in a tribe")
     }
-    if tm.tribe_id_for_player(target_player_id).is_some() {
-        return .Err("target player is already in a tribe")
+    if tm.tribe_id_for_player(target_player_id) == .Some(tid) {
+        return .Err("target player is already in this tribe")
     }
     let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
     let is_admin = for m in 0..tm.tribes[ti].members.len() {
@@ -470,6 +470,58 @@ pub fn TribeManager.accept_invite(
     }
     tm.tribes[ti].dirty = true
     .Ok(tm.tribes[ti].tribe_name.clone())
+}
+
+/// Merges `player_id`'s current tribe into `target_tribe_id` when accepting a pending invite.
+/// Moves every member into the target tribe and empties the old tribe so property can be handed over.
+pub fn TribeManager.merge_into_tribe(
+    mut tm: TribeManager,
+    player_id: u32,
+    target_tribe_id: i32,
+) -> Result<(i32, str, Vec<(u32, str)>), str> {
+    let .Some(old_tid) = tm.tribe_id_for_player(player_id) else { return .Err("not in a tribe") }
+    if old_tid == target_tribe_id { return .Err("already in target tribe") }
+    let found_inv = false
+    let kept = Vec.with_capacity<PendingTribeInvite>(tm.pending_invites.len())
+    for k in 0..tm.pending_invites.len() {
+        let inv = tm.pending_invites[k]
+        if inv.tribe_id == target_tribe_id && inv.target_player_id == player_id {
+            found_inv = true
+        } else {
+            kept.push(inv)
+        }
+    }
+    if !found_inv { return .Err("no pending invite for that tribe") }
+    let .Some(old_ti) = tm.find_tribe_idx(old_tid) else { return .Err("source tribe no longer exists") }
+    let .Some(new_ti) = tm.find_tribe_idx(target_tribe_id) else { return .Err("target tribe no longer exists") }
+    tm.pending_invites = move kept
+    let moved = Vec.new<(u32, str)>()
+    for m in 0..tm.tribes[old_ti].members.len() {
+        let pid = tm.tribes[old_ti].members[m].player_data_id
+        let pname = tm.tribes[old_ti].members[m].player_name.clone()
+        moved.push((pid, pname.clone()))
+        let _ = try {
+            let _ = tm.tribes[old_ti].ark_tribe.remove_member(pid)?
+            true
+        } catch { SaveError { .. } => false }
+        tm.tribes[new_ti].members.push(TribeMemberInfo {
+            player_data_id: pid,
+            player_name: pname.clone(),
+            is_admin: false,
+        })
+        let _ = try {
+            tm.tribes[new_ti].ark_tribe.add_member(pid, pname)?
+            true
+        } catch { SaveError { .. } => false }
+        let _ = try {
+            tm.tribes[new_ti].ark_tribe.pad_member_ranks()?
+            true
+        } catch { SaveError { .. } => false }
+    }
+    tm.tribes[old_ti].members.clear()
+    tm.tribes[old_ti].dirty = true
+    tm.tribes[new_ti].dirty = true
+    .Ok((old_tid, tm.tribes[new_ti].tribe_name.clone(), move moved))
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState::IsTribeAdmin (0x00efc120)
