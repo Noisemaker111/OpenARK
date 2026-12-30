@@ -136,7 +136,8 @@ pub fn sample_support_y(
 ) -> f32 {
     let best = terrain.sample_y_m(wx, wz)
     let reach = feet_y + step_height
-    let perch_r = movement_valid_perch_radius(radius, 1.0f32, 0.0f32)
+    let perch_thresh = movement_perch_radius_threshold(0.0f32)
+    let perch_r = movement_valid_perch_radius(radius, 1.0f32, perch_thresh)
     for i in 0..colliders.len() {
         let b = colliders[i]
         if !b.walkable_top { continue }
