@@ -2116,7 +2116,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             umg_inv.minimap = .Some(MinimapPose { map_name: active_map_name.clone(), ue_x: map_x, ue_y: map_y, yaw_deg: map_yaw, hours: cfg.time_of_day, day: map_day })
 
             umg_hud.step(sim_t, last_dt)
-            if inv_ui_dirty {
+            if inv_ui_dirty || umg_hud.dirty {
                 let ui_st = if live_sess_opt is .Some(ls) {
                     let base_ui = build_inventory_ui_state(
                         ls.player_name, active_map_name, ls.stage == 4u8,
@@ -2151,6 +2151,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 }
                 let _ = umg_inv.sync_gpu_ui(umg_hud, hud_icons_loaded > 0u32, ui_st, inv_ui_on, cur_w, cur_h)
                 inv_ui_dirty = false
+                umg_hud.dirty = false
             }
 
             let cam = if flyer_ctrl.mounted {

@@ -125,7 +125,11 @@ pub fn handle_pause_and_craft_progress(
         }
         // Held, not switched: ARK's own setting for switching is off unless a player asks for it.
         // @derived AShooterPlayerController::OnExtendedInfoPress, AShooterPlayerController::OnExtendedInfoRelease (ShooterGame.pdb)
-        if h_up { umg_hud.hud_state.more_info = false } else if saw_h && !inv_ui_on && !pause.open { umg_hud.hud_state.more_info = true }
+        let want_more = if h_up { false } else if saw_h && !inv_ui_on && !pause.open { true } else { umg_hud.hud_state.more_info }
+        if want_more != umg_hud.hud_state.more_info {
+            umg_hud.hud_state.more_info = want_more
+            inv_ui_dirty = true
+        }
         if saw_z && !inv_ui_on && !pause.open && !surv.swimming {
             surv.stance = if surv.stance == 2u8 { 0u8 } else { 2u8 }
             write_line("stance_prone: stance=${surv.stance}")
