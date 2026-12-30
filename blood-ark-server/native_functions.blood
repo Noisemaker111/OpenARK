@@ -235,6 +235,22 @@ pub fn NativeServerRuntime.schedule_timer(
     rt.timers.push(NativeTimer { actor_guid, callback: callback.clone(), fire_at })
 }
 
+/// Cancels any pending native timer callback matching `(actor_guid, callback)` (`FTimerManager::ClearTimer`).
+pub fn NativeServerRuntime.cancel_timer(
+    mut rt: NativeServerRuntime,
+    actor_guid: NetworkGuid,
+    callback: str,
+) {
+    let i = 0u64
+    while i < rt.timers.len() {
+        if rt.timers[i].actor_guid == actor_guid && rt.timers[i].callback == callback {
+            let _ = rt.timers.swap_remove(i) catch { std.NotFound { .. } => return }
+            return
+        }
+        i += 1u64
+    }
+}
+
 /// Fires every native timer whose time has come.
 /// @derived ShooterGameServer.pdb FTimerManager::Tick
 pub fn NativeServerRuntime.step_timers(mut rt: NativeServerRuntime, now_secs: f64) {

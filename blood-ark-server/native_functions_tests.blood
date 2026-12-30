@@ -276,3 +276,120 @@ test "BPGetFuelConsumptionMultiplier scales container processor fuel burn" {
     assert srv.structures.structures[0].step_processor(spec, book, mods, 5.0, false)
     assert f32_abs(srv.structures.structures[0].processor.fuel_remaining.to_f32() - 20.0f32) < 0.01f32
 }
+
+test "step_turret schedules FinishWarning and clears stale warning state on power-off and expiry" {
+    let srv = ArkServer.new("TurretWarnTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let col = CollisionWorld.build_island_beach_fixture()
+    let placed = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_AUTO_TURRET_TEK,
+        build_location: Vec3.new(600.0f32, 0.0f32, 180.0f32),
+        build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32,
+        want_snap: false,
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32,
+        owner_steam_id: 1u64,
+    }, "Jon", "Tribe of Jon", col, mut srv.guid_cache)
+    assert placed is .Placed { .. }
+    let k = STRUCT_AUTO_TURRET_TEK.to_u64()
+    while srv.devices.len() <= k {
+        srv.devices.push(DeviceSpec {
+            requires_power: false,
+            is_junction: false,
+            can_toggle: true,
+            power_range: 1000.0f32,
+            snap_type: 0u32,
+            snaps: Vec.new<SnapPoint>(),
+            insulation_range: 0.0f32,
+            hypo_insulation: 0.0f32,
+            hyper_insulation: 0.0f32,
+            turret: .None,
+            warnings: ("", ""),
+            always_water: false,
+            water_check: Vec3.zero(),
+            water_range: 0.0f32,
+            max_water: 0.0f32,
+            rain_water_per_sec: 2.0f32,
+            uses_greenhouse: false,
+            max_greenhouse: 20u32,
+            greenhouse_growth: 4.0f32,
+            switch: SwitchSpec {
+                takes_battery: false,
+                battery: "",
+                battery_per_sec: 0.0f32,
+                check_min: 1.0f32,
+                check_max: 2.0f32,
+                on_when_powered: false,
+                may_start_itself: false,
+                burns_without_power: false,
+                tells_times: false,
+                tells_fuel: false,
+            },
+            activation_cooldown: 0.4,
+        })
+    }
+    srv.devices[k].turret = .Some(TurretSpec {
+        ammo_kind: ITEM_SIMPLE_BULLET,
+        bullets: 1u32,
+        interval: 0.35f32,
+        near_cm: 1500.0f32,
+        mid_cm: 4000.0f32,
+        far_cm: 6000.0f32,
+        damage: 80.0f32,
+        warning_expiry: 5.0f32,
+        no_warning: false,
+        no_ammo: true,
+        box_ammo: false,
+        fires_all_round: true,
+        turn_rate: 60.0f32,
+        yaw_slack: 8.0f32,
+        up_slack: 10.0f32,
+        rest: TurretAim { yaw: 0.0f32, up: 0.0f32 },
+        fast_over: 300.0f32,
+        pivot: Vec3.zero(),
+        muzzle: Vec3.zero(),
+    })
+    let turret_guid = srv.structures.structures[0].actor_guid
+    srv.structures.structures[0].processor.active = true
+    srv.structures.structures[0].turret.warning = 1u8
+    srv.structures.structures[0].turret.target = .Some(0u64)
+    srv.actors.px[0] = 650.0f32
+    srv.actors.py[0] = 0.0f32
+    srv.actors.pz[0] = 180.0f32
+    srv.gameplay.targeting_team[0] = TEAM_PLAYER_BASE + 2i32
+    srv.tick_count = 1u64
+
+    // First tick with a target starts the short warning and schedules FinishWarning.
+    srv.step_turret(0u64, 1.0f32 / 30.0f32)
+    assert !srv.structures.structures[0].turret.warned
+    assert srv.structures.structures[0].turret.warned_at > 0.0
+    assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("F")
+
+    // Powering off mid-warning clears warned_at, bWarned, and cancels the pending FinishWarning timer.
+    srv.structures.structures[0].processor.active = false
+    srv.step_turret(0u64, 1.0f32 / 30.0f32)
+    assert !srv.structures.structures[0].turret.warned
+    assert srv.structures.structures[0].turret.warned_at == 0.0
+    assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("F")
+    assert srv.native_runtime.timers.is_empty()
+
+    // Power back on, trigger warning again, advance past SHORT_WARNING (2.0s), and fire native timer.
+    srv.structures.structures[0].processor.active = true
+    srv.structures.structures[0].turret.target = .Some(0u64)
+    srv.step_turret(0u64, 1.0f32 / 30.0f32)
+    assert srv.structures.structures[0].turret.warned_at > 0.0
+    srv.tick_count = 90u64
+    srv.step_native_timers()
+    assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("T")
+    srv.step_turret(0u64, 1.0f32 / 30.0f32)
+    assert srv.structures.structures[0].turret.warned
+    assert srv.structures.structures[0].turret.warned_at == 0.0
+
+    // Lose target (move out of range) and pass warning_expiry (5.0s): both warned and bWarned clear.
+    srv.actors.px[0] = 99999.0f32
+    srv.structures.structures[0].turret.target = .None
+    srv.tick_count = 300u64
+    srv.step_turret(0u64, 1.0f32 / 30.0f32)
+    assert !srv.structures.structures[0].turret.warned
+    assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("F")
+}

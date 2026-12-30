@@ -261,9 +261,17 @@ fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
     let now = srv.world_time_secs()
     srv.count_turret_rounds(si, spec)
     let loaded = spec.no_ammo || srv.structures.structures[si].turret.rounds >= spec.bullets.to_i32()
+    let turret_guid = srv.structures.structures[si].actor_guid
     if !on {
         srv.set_turret_target(si, .None)
+        if srv.structures.structures[si].turret.warned_at > 0.0 {
+            srv.native_runtime.cancel_timer(turret_guid, "APrimalStructureTurret::FinishWarning")
+        }
+        if srv.structures.structures[si].turret.warned || srv.structures.structures[si].turret.warned_at > 0.0 {
+            srv.native_runtime.set_field(turret_guid, "bWarned", "F")
+        }
         srv.structures.structures[si].turret.warned = false
+        srv.structures.structures[si].turret.warned_at = 0.0
     } else if !loaded {
         srv.set_turret_target(si, .None)
     } else if srv.structures.structures[si].turret.target.is_some() || (srv.tick_count + si) % 2u64 == 0u64 {
@@ -275,14 +283,19 @@ fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
     if t.warned_at > 0.0 && now >= t.warned_at {
         t.warned = true
         t.warned_at = 0.0
+        srv.native_runtime.set_field(turret_guid, "bWarned", "T")
     }
     let aim = t.aim ?? spec.rest
     let fires = false
     if t.target is .Some(j) {
         t.last_warning = now
-        if !t.warned && t.warning == 0u8 { t.warned = true }
-        else if !t.warned && t.warned_at == 0.0 && !spec.no_warning {
-            t.warned_at = now + if t.warning == 1u8 { SHORT_WARNING } else { LONG_WARNING }
+        if !t.warned && t.warning == 0u8 {
+            t.warned = true
+            srv.native_runtime.set_field(turret_guid, "bWarned", "T")
+        } else if !t.warned && t.warned_at == 0.0 && !spec.no_warning {
+            let delay = if t.warning == 1u8 { SHORT_WARNING } else { LONG_WARNING }
+            t.warned_at = now + delay
+            srv.schedule_turret_warning_finish(turret_guid, delay)
             srv.show_turret_warning(si, spec, aim, t.warning)
         }
         let (center, _) = srv.body_of(j)
@@ -296,6 +309,7 @@ fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
         }
     } else if t.warned && now - t.last_warning > spec.warning_expiry.to_f64() {
         t.warned = false
+        srv.native_runtime.set_field(turret_guid, "bWarned", "F")
     }
     let targeting = t.target.is_some() && (t.warned || spec.no_warning)
     let changed = targeting != t.targeting
