@@ -1,0 +1,271 @@
+/// Cooked Blueprint `UTimelineTemplate` loading and 30 Hz `UTimelineComponent` ticking for the live server.
+/// Reads `TimelineGuid`, `TimelineLength`, `LengthMode`, `bAutoPlay`, `bLoop`, `bReplicated`, `bValidatedAsWired`,
+/// and `EventTracks` from cooked `.uasset` `TimelineTemplate` exports, deduplicating inherited templates by
+/// `TimelineGuid` and dispatching `*__UpdateFunc`, `*__EventFunc`, and `*__FinishedFunc` into `ServerBpRuntime`.
+namespace blood_ark_server
+
+/// One event keyframe track inside a `UTimelineTemplate`.
+/// @derived UE4.5 FTTEventTrack FunctionName, CurveKeys
+@derive(Eq, Show)
+pub struct TimelineEventTrack {
+    pub function_name: str
+    pub trigger_times: Vec<f32>
+}
+
+/// Cooked `UTimelineTemplate` metadata extracted from a Blueprint package.
+/// @derived ShooterGameServer.pdb UTimelineTemplate TimelineGuid, TimelineLength, LengthMode, bAutoPlay, bLoop, bReplicated, bValidatedAsWired, EventTracks
+@derive(Eq, Show)
+pub struct CookedTimelineTemplate {
+    pub name: str
+    pub timeline_guid: str
+    pub length: f32
+    pub length_mode: i32
+    pub auto_play: bool
+    pub looping: bool
+    pub replicated: bool
+    pub validated_as_wired: bool
+    pub update_func: str
+    pub finished_func: str
+    pub event_tracks: Vec<TimelineEventTrack>
+}
+
+/// One live `UTimelineComponent` instance bound to a scripted actor.
+/// @derived ShooterGameServer.pdb UTimelineComponent::TickComponent (0x02460000) TheTimeline
+pub struct ActiveTimeline {
+    pub object: blood_ark_bpvm.ObjectId
+    pub timeline_guid: str
+    pub position: f32
+    pub length: f32
+    pub play_rate: f32
+    pub looping: bool
+    pub playing: bool
+    pub update_func: str
+    pub finished_func: str
+    pub event_tracks: Vec<TimelineEventTrack>
+}
+
+/// Server-wide registry of cached cooked `UTimelineTemplate`s and active ticking timelines.
+pub struct ScriptTimelines {
+    pub by_package: Map<str, Vec<CookedTimelineTemplate>>
+    pub active: Vec<ActiveTimeline>
+}
+
+/// @derived ShooterGameServer.pdb UWorld::UWorld: no timelines active at boot
+pub fn ScriptTimelines.empty() -> ScriptTimelines {
+    ScriptTimelines {
+        by_package: Map.new<str, Vec<CookedTimelineTemplate>>(),
+        active: Vec.new<ActiveTimeline>(),
+    }
+}
+
+/// Formats a cooked `FGuid` setting (4 binary u32/f32 words or `{A,B,C,D}` struct fields) as a canonical key.
+/// @derived UE4.5 FGuid::Serialize A, B, C, D
+pub fn format_timeline_guid(v: Setting) -> str {
+    match v {
+        .List { items } => {
+            if items.len() == 4u64 {
+                let a = items[0].as_number().to_bits()
+                let b = items[1].as_number().to_bits()
+                let c = items[2].as_number().to_bits()
+                let d = items[3].as_number().to_bits()
+                return "${a}:${b}:${c}:${d}"
+            }
+            ""
+        }
+        .Row { fields } => {
+            let (a, b, c, d) = (0i32, 0i32, 0i32, 0i32)
+            for i in 0..fields.len() {
+                match fields[i].0 {
+                    "A" => { a = fields[i].1.as_whole() }
+                    "B" => { b = fields[i].1.as_whole() }
+                    "C" => { c = fields[i].1.as_whole() }
+                    "D" => { d = fields[i].1.as_whole() }
+                    _ => {}
+                }
+            }
+            if a == 0i32 && b == 0i32 && c == 0i32 && d == 0i32 { "" } else { "${a}:${b}:${c}:${d}" }
+        }
+        .Text { v: s } => s.clone()
+        _ => ""
+    }
+}
+
+/// Reads one `CookedTimelineTemplate` from a map of cooked `UTimelineTemplate` property values.
+/// @derived ShooterGameServer.pdb UTimelineTemplate::PostLoad TimelineGuid, TimelineLength, LengthMode, bAutoPlay, bLoop, bReplicated, bValidatedAsWired, EventTracks
+pub fn read_timeline_template_from_map(name: str, vals: Map<str, Setting>) -> CookedTimelineTemplate {
+    let guid = match vals.lookup("TimelineGuid") {
+        .Some(v) => format_timeline_guid(v)
+        .None => ""
+    }
+    let length = match vals.lookup("TimelineLength") {
+        .Some(v) => v.as_number()
+        .None => 5.0f32
+    }
+    let length_mode = match vals.lookup("LengthMode") {
+        .Some(v) => v.as_whole()
+        .None => 0i32
+    }
+    let auto_play = match vals.lookup("bAutoPlay") { .Some(.Flag { v }) => v, _ => false }
+    let looping = match vals.lookup("bLoop") { .Some(.Flag { v }) => v, _ => false }
+    let replicated = match vals.lookup("bReplicated") { .Some(.Flag { v }) => v, _ => false }
+    let validated = match vals.lookup("bValidatedAsWired") { .Some(.Flag { v }) => v, _ => false }
+    let update_name = match vals.lookup("UpdateFunctionName") { .Some(v) => v.as_text(), .None => "" }
+    let finished_name = match vals.lookup("FinishedFunctionName") { .Some(v) => v.as_text(), .None => "" }
+    let base = if name.ends_with("_Template") { name[0u64..name.len() - 9u64].clone() } else { name.clone() }
+    let update_func = if !update_name.is_empty() && update_name != "None" { update_name } else { "${base}__UpdateFunc" }
+    let finished_func = if !finished_name.is_empty() && finished_name != "None" { finished_name } else { "${base}__FinishedFunc" }
+    let event_tracks = Vec.new<TimelineEventTrack>()
+    let raw_events = match vals.lookup("EventTracks") { .Some(.List { items }) => items, _ => Vec.new<Setting>() }
+    for i in 0..raw_events.len() {
+        let fn_name = raw_events[i].field("FunctionName").as_text()
+        if fn_name.is_empty() || fn_name == "None" { continue }
+        let times = Vec.new<f32>()
+        let curve = raw_events[i].field("CurveKeys")
+        let keys = curve.field("Keys")
+        if keys is .List { items } {
+            for k in 0..items.len() {
+                times.push(items[k].field("Time").as_number())
+            }
+        }
+        event_tracks.push(TimelineEventTrack { function_name: fn_name, trigger_times: move times })
+    }
+    CookedTimelineTemplate {
+        name: name.clone(),
+        timeline_guid: guid,
+        length,
+        length_mode,
+        auto_play,
+        looping,
+        replicated,
+        validated_as_wired: validated,
+        update_func,
+        finished_func,
+        event_tracks: move event_tracks,
+    }
+}
+
+/// Reads all `UTimelineTemplate` exports across `package`'s Blueprint inheritance chain,
+/// deduplicating inherited templates by `TimelineGuid` (child overrides parent).
+/// @derived UE4.5 UBlueprintGeneratedClass::CreateComponentsForActor TimelineGuid
+pub fn read_package_timelines(roots: ArkMapRoots, package: str) -> Vec<CookedTimelineTemplate> needs { std.sys.Fs } {
+    let out = Vec.new<CookedTimelineTemplate>()
+    if package.is_empty() || roots.content_root.is_empty() { return out }
+    let links = blueprint_line(roots, package)
+    for k in 0..links.len() {
+        let from = links[links.len() - 1u64 - k]
+        let _ = roots.with_open_package(from) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                if pkg.class_of(pkg.exports[i]) != "TimelineTemplate" { continue }
+                let .Some(props) = cooked_export_props(pkg, raw, i) else { continue }
+                let vals = Map.new<str, Setting>()
+                for n in 0..props.props.len() {
+                    let p = props.props[n]
+                    vals.insert(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+                }
+                let tpl = read_timeline_template_from_map(pkg.name(pkg.exports[i].object_name), vals)
+                // Deduplicate by TimelineGuid when non-empty, else by template name.
+                let replaced = false
+                for j in 0..out.len() {
+                    let same_guid = !tpl.timeline_guid.is_empty() && out[j].timeline_guid == tpl.timeline_guid
+                    if same_guid || out[j].name == tpl.name {
+                        out[j] = tpl.clone()
+                        replaced = true
+                        break
+                    }
+                }
+                if !replaced { out.push(move tpl) }
+            }
+        }
+    }
+    out
+}
+
+/// Loads (with caching) and activates any `bAutoPlay` cooked timelines for a newly started Blueprint actor.
+/// @derived UE4.5 UBlueprintGeneratedClass::CreateComponentsForActor, UTimelineComponent::BeginPlay bAutoPlay
+pub fn ArkServer.start_actor_timelines(mut srv: ArkServer, object: blood_ark_bpvm.ObjectId, package: str) needs { std.sys.Fs } {
+    if package.is_empty() { return }
+    let templates = match srv.timelines.by_package.lookup(package) {
+        .Some(cached) => cached
+        .None => {
+            let loaded = read_package_timelines(srv.dino_registry.roots.clone(), package)
+            srv.timelines.by_package.insert(package.clone(), loaded.clone())
+            loaded
+        }
+    }
+    for i in 0..templates.len() {
+        let t = templates[i]
+        if !t.auto_play { continue }
+        srv.timelines.active.push(ActiveTimeline {
+            object,
+            timeline_guid: t.timeline_guid.clone(),
+            position: 0.0f32,
+            length: if t.length > 0.0f32 { t.length } else { 5.0f32 },
+            play_rate: 1.0f32,
+            looping: t.looping,
+            playing: true,
+            update_func: t.update_func.clone(),
+            finished_func: t.finished_func.clone(),
+            event_tracks: t.event_tracks.clone(),
+        })
+    }
+}
+
+/// Stops and removes any active timelines owned by a destroyed actor.
+pub fn ArkServer.stop_actor_timelines(mut srv: ArkServer, object: blood_ark_bpvm.ObjectId) {
+    if srv.timelines.active.is_empty() { return }
+    let kept = Vec.with_capacity<ActiveTimeline>(srv.timelines.active.len())
+    for i in 0..srv.timelines.active.len() {
+        if srv.timelines.active[i].object.id != object.id {
+            kept.push(srv.timelines.active[i].clone())
+        }
+    }
+    srv.timelines.active = move kept
+}
+
+/// Advances one active timeline by `dt` seconds and returns the ordered list of callback function names to dispatch:
+/// crossed `*__EventFunc` tracks, `*__UpdateFunc`, and `*__FinishedFunc` when reaching `length`.
+/// @derived ShooterGameServer.pdb FTimeline::TickTimeline (0x0245e800)
+pub fn ActiveTimeline.advance(mut t: ActiveTimeline, dt: f32) -> Vec<str> {
+    let fire = Vec.new<str>()
+    if !t.playing || dt <= 0.0f32 { return fire }
+    let prev = t.position
+    let next = prev + dt * t.play_rate
+    let finished = next >= t.length
+    let clamped = if finished { t.length } else { next }
+    // Fire any event keyframes crossed in (prev, clamped]
+    for i in 0..t.event_tracks.len() {
+        let tr = t.event_tracks[i]
+        for k in 0..tr.trigger_times.len() {
+            let at = tr.trigger_times[k]
+            if at > prev && at <= clamped {
+                fire.push(tr.function_name.clone())
+            }
+        }
+    }
+    t.position = clamped
+    if !t.update_func.is_empty() { fire.push(t.update_func.clone()) }
+    if finished {
+        if t.looping {
+            t.position = 0.0f32
+        } else {
+            t.playing = false
+            if !t.finished_func.is_empty() { fire.push(t.finished_func.clone()) }
+        }
+    }
+    fire
+}
+
+/// Advances all active cooked server timelines by `dt` and dispatches their Blueprint callbacks into `ServerBpRuntime`.
+/// @derived ShooterGameServer.pdb UTimelineComponent::TickComponent, FTimeline::TickTimeline
+pub fn ArkServer.step_script_timelines(mut srv: ArkServer, dt: f32) {
+    if srv.timelines.active.is_empty() { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    for i in 0..srv.timelines.active.len() {
+        let calls = srv.timelines.active[i].advance(dt)
+        let obj = srv.timelines.active[i].object
+        for k in 0..calls.len() {
+            let _ = rt.host.raise(obj, calls[k], [])
+        }
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}

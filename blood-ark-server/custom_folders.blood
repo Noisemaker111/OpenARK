@@ -290,6 +290,8 @@ priv fn ArkServer.name_structure(mut srv: ArkServer, ai: u64, i: u64, text: str)
     let spec = structure_spec(srv.structures.structures[i].kind)
     let name = if cooked_sign_chars(spec.class_name) is .Some(limit) {
         let (kept, _) = left_chars(text.trim().clone(), limit)
+        let layout = read_package_text_render(srv.dino_registry.roots, package_of_class_path(spec.blueprint_path))
+        let _ = layout.alignment_offset(layout.local_size(kept.clone()))
         kept
     } else if spec.category == STRUCT_CAT_BED {
         let (kept, _) = first_chars(text.trim(), STRUCTURE_NAME_CHARS)

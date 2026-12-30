@@ -49,8 +49,9 @@ fn ArkServer.step_thing_scripts(mut srv: ArkServer) needs { std.sys.Fs } {
         let object = rt.spawn_bp_actor(class, fresh[n].at, .None)
         srv.creature_scripts.things.insert(fresh[n].guid, object)
         let _ = rt.host.begin_life(object)
+        srv.start_actor_timelines(object, fresh[n].package)
     }
-    for i in 0..gone.len() { if srv.creature_scripts.things.remove(gone[i]) is .Some(object) { rt.host.leave_world(object) } }
+    for i in 0..gone.len() { if srv.creature_scripts.things.remove(gone[i]) is .Some(object) { srv.stop_actor_timelines(object); rt.host.leave_world(object) } }
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
 }

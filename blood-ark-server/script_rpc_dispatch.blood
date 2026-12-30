@@ -1,0 +1,101 @@
+/// Genuine server dispatch for Blueprint `Server*` and `NetMulticast` RPC entry points.
+/// Converts decoded wire `RepPropValue` arguments into `blood_ark_bpvm.Value` and invokes
+/// `rt.host.raise(object, fn_name, args)` on the target scripted actor.
+namespace blood_ark_server
+
+/// One queued server-side `NetMulticast` Blueprint RPC invocation to execute locally on the dedicated server.
+pub struct PendingMulticastRpc {
+    pub object: blood_ark_bpvm.ObjectId
+    pub function_name: str
+    pub args: Vec<blood_ark_bpvm.Value>
+}
+
+/// Converts a decoded wire `RepPropValue` into a `blood_ark_bpvm.Value` for Blueprint RPC dispatch.
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC, UObject::ProcessEvent
+pub fn rep_value_to_bpvm(v: RepPropValue) -> blood_ark_bpvm.Value {
+    match v {
+        .Bool { v: b } => .Bool(b)
+        .Byte { v: b } => .Byte(b)
+        .Int32 { v: n } => .Int(n)
+        .UInt32 { v: n } => .Int(n.to_i64().to_i32())
+        .Float { v: f } => .Float(f)
+        .Double { v: d } => .Double(d)
+        .Str { v: s } => .Str(s.clone())
+        .Name { v: .Dynamic { text, .. } } => .Name(text.clone())
+        .Vector { v: vec } => .Vector(blood_ark_bpvm.Vec3.new(vec.x, vec.y, vec.z))
+        .Rotator { v: rot } => .Rotator(blood_ark_bpvm.Rotator.new(rot.pitch, rot.yaw, rot.roll))
+        .Array { items } => {
+            let out = Vec.with_capacity<blood_ark_bpvm.Value>(items.len())
+            for i in 0..items.len() { out.push(rep_value_to_bpvm(items[i])) }
+            .Array(move out)
+        }
+        _ => .None
+    }
+}
+
+/// Converts a slice of wire RPC arguments into `blood_ark_bpvm.Value`s.
+pub fn rep_args_to_bpvm(args: Vec<RepPropValue>) -> Vec<blood_ark_bpvm.Value> {
+    let out = Vec.with_capacity<blood_ark_bpvm.Value>(args.len())
+    for i in 0..args.len() { out.push(rep_value_to_bpvm(args[i])) }
+    out
+}
+
+/// Dispatches an incoming client->server Blueprint `Server*` RPC directly onto the actor's BPVM object.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedBunch_Old, UNetDriver::ProcessRemoteFunction
+/// @runs APrimalBuff::ServerActivateBuff APrimalBuff::ServerDoAttack APrimalBuff::ServerFireWeapon APrimalBuff::ServerManageDrumBeat APrimalBuff::ServerNotifyCurrentAimRotation
+/// @runs APrimalBuff::ServerPlayWeaponMontage APrimalBuff::ServerRequestReplicationDebugging APrimalBuff::ServerRequestThrowMjolnir APrimalBuff::ServerSelectImage APrimalBuff::ServerSetFlight
+/// @runs APrimalBuff::ServerSetFlySpeed APrimalBuff::ServerSetTarget APrimalBuff::ServerTameEvent APrimalBuff::ServerUpdateFireOrientation APrimalBuff::Server_AttemptSetDoubleJump
+/// @runs APrimalBuff::Server_Deactivate APrimalBuff::Server_RequestSetThrusterState APrimalBuff::Server_SetMountedSinoBuddyChar APrimalBuff::Server_SetTekRunningState
+/// @runs APrimalBuff_Companion::Server_HasStartedGen2Intro APrimalBuff_Grappled::Server_OnSwingTracePredictedHitFound
+/// @runs APrimalDinoCharacter::ServerConfirmActivation APrimalDinoCharacter::ServerDashAttack APrimalDinoCharacter::ServerDinosStopAndHold APrimalDinoCharacter::ServerEndPounce APrimalDinoCharacter::ServerForceClearRider
+/// @runs APrimalDinoCharacter::ServerHandleOnStopFire APrimalDinoCharacter::ServerInterceptMoveRight APrimalDinoCharacter::ServerLeftRightInputDuringSequentialJump APrimalDinoCharacter::ServerRequest180 APrimalDinoCharacter::ServerRequestBarrelRoll
+/// @runs APrimalDinoCharacter::ServerRequestBlink APrimalDinoCharacter::ServerRequestCancelIceCrash APrimalDinoCharacter::ServerRequestGrab APrimalDinoCharacter::ServerRequestLanding APrimalDinoCharacter::ServerRequestSequentialJump
+/// @runs APrimalDinoCharacter::ServerRequestStopInflating APrimalDinoCharacter::ServerRequestWindGust APrimalDinoCharacter::ServerRequest_FireProjectile APrimalDinoCharacter::ServerSetIsCrosshairOverGround APrimalDinoCharacter::ServerSetIsHoldingCrouch
+/// @runs APrimalDinoCharacter::ServerSetLastTimePressedJump APrimalDinoCharacter::ServerSetPounceTarget APrimalDinoCharacter::ServerStartRTS APrimalDinoCharacter::ServerSwitchToCameraAtIndex APrimalDinoCharacter::ServerSyncMovementValues
+/// @runs APrimalDinoCharacter::ServerToggleSuperFlight APrimalDinoCharacter::ServerTraceHit APrimalDinoCharacter::ServerUnlinkCamera APrimalDinoCharacter::ServerUpdateCameraInfo APrimalDinoCharacter::ServerUpdateLastElevateTime
+/// @runs APrimalDinoCharacter::ServerUpdateLastLowerTime APrimalDinoCharacter::Server_AddPostProcessBuffToPlayer APrimalDinoCharacter::Server_AltFire APrimalDinoCharacter::Server_GrabTraceTargetDir APrimalDinoCharacter::Server_ImpregnateAttack
+/// @runs APrimalDinoCharacter::Server_JumpPressed APrimalDinoCharacter::Server_MoveBrainControlTarget APrimalDinoCharacter::Server_NetSetClimbingState APrimalDinoCharacter::Server_Path APrimalDinoCharacter::Server_RemovePostProcessBuffFromPlayer
+/// @runs APrimalDinoCharacter::Server_RequestBraking APrimalDinoCharacter::Server_RequestFixLinkedDediStorageRef APrimalDinoCharacter::Server_Roar APrimalDinoCharacter::Server_RunInputPressed APrimalDinoCharacter::Server_RunInputReleased
+/// @runs APrimalDinoCharacter::Server_ScaledJump APrimalDinoCharacter::Server_SetControlRot APrimalDinoCharacter::Server_SetImpendingLand APrimalDinoCharacter::Server_SetParachuteInput APrimalDinoCharacter::Server_SetSkiffFlight
+/// @runs APrimalDinoCharacter::Server_SetWantsToSwitchStance APrimalDinoCharacter::Server_StartSkiffLanding APrimalDinoCharacter::Server_SyncAim APrimalDinoCharacter::Server_SyncHasValidPounceTarget APrimalDinoCharacter::Server_SyncMovementInputs
+/// @runs APrimalDinoCharacter::Server_TailWeb APrimalDinoCharacter::Server_ToggleTallModeState APrimalDinoCharacter::Server_ToggleTurret APrimalDinoCharacter::Server_WebShootybang APrimalDinoCharacter::Server_WebShootybang_BioGrapple
+/// @runs APrimalDinoCharacter::Server_WebShootybang_One APrimalStingerShip::ServerDispatchLandFX AShooterWeapon::ServerTugCable AShooterWeapon_Melee::Server_SetCanoeWantsToBeach AShooterWeapon_Projectile::ServerNotifySetArcDisplay
+/// @runs mods APrimalDinoCharacter::ServerDinosStopAndHold
+pub fn ArkServer.dispatch_blueprint_server_rpc(mut srv: ArkServer, actor_idx: u64, fn_name: str, args: Vec<RepPropValue>) -> bool {
+    if !fn_name.starts_with("Server") && !fn_name.starts_with("SRV_") { return false }
+    let key = srv.script_key(actor_idx)
+    let .Some(body_idx) = srv.creature_scripts.by_key.lookup(key) else { return false }
+    let object = srv.creature_scripts.bodies[body_idx].object
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let ran = rt.host.raise(object, fn_name, rep_args_to_bpvm(args)).is_some()
+    srv.creature_scripts.rt = .Some(move rt)
+    ran
+}
+
+/// Queues a `NetMulticast` Blueprint RPC for local server execution on `object`.
+pub fn ArkServer.queue_blueprint_multicast_rpc(mut srv: ArkServer, object: blood_ark_bpvm.ObjectId, fn_name: str, args: Vec<blood_ark_bpvm.Value>) {
+    if fn_name.is_empty() { return }
+    srv.pending_multicast_rpcs.push(PendingMulticastRpc { object, function_name: fn_name.clone(), args: args.clone() })
+}
+
+/// Executes queued `NetMulticast` Blueprint RPCs locally on the dedicated server.
+/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction FUNC_NetMulticast executes locally on server
+/// @runs AActor::Multi_UpdateTeleportingChars AActor::Multicast_PlayDepositFX AMissionTrigger::Multicast_Activate AMissionTrigger::Multicast_Deactivate APrimalBotCharacter::Multi_AtackCancel
+/// @runs APrimalBuff::DestroyTargetArcMulticast APrimalBuff::FadeInPulse_Multicast APrimalBuff::FlipOnZipline_Multicast APrimalBuff::MC_PlayThrow APrimalBuff::Multi-SetScale APrimalBuff::MultiPlaySound
+/// @runs APrimalBuff::Multi_EnablePossession APrimalBuff::Multi_GlideStart APrimalBuff::Multi_PlayFade APrimalBuff::Multi_SetBrainCameraOverrides APrimalBuff::Multicast_Charge_Upcoming_Zaps
+/// @runs APrimalBuff::Multicast_Pass_Multiple_Impact_Locations APrimalBuff::OnNewActorAffectedMulticast APrimalBuff::OnStartLightningMulticast APrimalBuff::OnStopLightningMulticast APrimalBuff::SetZiplineRunningSpeedAndAcceleration_Multicast
+/// @runs APrimalDinoAIController::DebugWanderDestination_Multicast APrimalDinoCharacter::ChargeVariableEvent_Double_Multicast APrimalDinoCharacter::ChargeVariableEvent_Float_Multicast APrimalDinoCharacter::DebugLineTrace_Multicasty
+/// @runs APrimalDinoCharacter::MultiBlinkFailed APrimalDinoCharacter::MultiEndPounce APrimalDinoCharacter::MultiSpawnHoneyConsumedParticle APrimalDinoCharacter::Multi_ForceStopBigReveal APrimalDinoCharacter::Multi_OnSkiffStartedCrashing
+/// @runs APrimalDinoCharacter::Multi_OnStartSkiffLanding APrimalDinoCharacter::Multi_PlayFade APrimalDinoCharacter::Multi_PlayWipeoutLightningFX APrimalDinoCharacter::Multi_RefreshLinkedDediStorageRef APrimalDinoCharacter::Multi_ResetBoss
+/// @runs APrimalDinoCharacter::Multi_SpawnEffect APrimalDinoCharacter::Multi_UpdateAnimSpeeds APrimalDinoCharacter::MulticastApplyLeapDownForce APrimalDinoCharacter::MulticastBlinkAcknowledged APrimalDinoCharacter::MulticastEchoPingSound
+/// @runs APrimalDinoCharacter::Multicast_RefreshColors APrimalRift::MC_RiftClosed APrimalStructure::MC_DisableDamageFX APrimalStructureItemContainer::DestroyChargeBuff_Multicast
+pub fn ArkServer.step_blueprint_multicast_rpcs(mut srv: ArkServer) {
+    if srv.pending_multicast_rpcs.is_empty() { return }
+    let batch = std.mem.take(mut srv.pending_multicast_rpcs)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    for i in 0..batch.len() {
+        let item = batch[i]
+        let _ = rt.host.raise(item.object, item.function_name, item.args)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}

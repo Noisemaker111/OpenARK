@@ -1,0 +1,62 @@
+/// Unit tests for cooked `UTimelineTemplate` (`TimelineGuid`) parsing and `ActiveTimeline` server stepping.
+namespace blood_ark_server
+
+test "timeline template reads TimelineGuid, length, flags, and event tracks" {
+    let vals = Map.new<str, Setting>()
+    vals.insert("TimelineGuid", .Row { fields: [
+        ("A", Setting.Whole { v: 0x11223344i32 }),
+        ("B", Setting.Whole { v: 0x55667788i32 }),
+        ("C", Setting.Whole { v: 0x12345678i32 }),
+        ("D", Setting.Whole { v: 0x09abcdefi32 }),
+    ].to_vec() })
+    vals.insert("TimelineLength", .Number { v: 2.0f32 })
+    vals.insert("bAutoPlay", .Flag { v: true })
+    vals.insert("bLoop", .Flag { v: false })
+    vals.insert("bReplicated", .Flag { v: true })
+    vals.insert("EventTracks", .List { items: [
+        Setting.Row { fields: [
+            ("FunctionName", Setting.Text { v: "DoorTimeline__Halfway__EventFunc" }),
+            ("CurveKeys", Setting.Row { fields: [
+                ("Keys", Setting.List { items: [
+                    Setting.Row { fields: [("Time", Setting.Number { v: 1.0f32 })].to_vec() },
+                ].to_vec() }),
+            ].to_vec() }),
+        ].to_vec() },
+    ].to_vec() })
+
+    let tpl = read_timeline_template_from_map("DoorTimeline_Template", vals)
+    assert !tpl.timeline_guid.is_empty()
+    assert tpl.length == 2.0f32
+    assert tpl.auto_play && !tpl.looping && tpl.replicated
+    assert tpl.update_func == "DoorTimeline__UpdateFunc"
+    assert tpl.finished_func == "DoorTimeline__FinishedFunc"
+    assert tpl.event_tracks.len() == 1u64
+    assert tpl.event_tracks[0].function_name == "DoorTimeline__Halfway__EventFunc"
+
+    let active = ActiveTimeline {
+        object: blood_ark_bpvm.ObjectId { id: 42u64 },
+        timeline_guid: tpl.timeline_guid.clone(),
+        position: 0.0f32,
+        length: tpl.length,
+        play_rate: 1.0f32,
+        looping: tpl.looping,
+        playing: true,
+        update_func: tpl.update_func.clone(),
+        finished_func: tpl.finished_func.clone(),
+        event_tracks: tpl.event_tracks.clone(),
+    }
+    let step1 = active.advance(0.5f32)
+    assert step1.len() == 1u64 && step1[0] == "DoorTimeline__UpdateFunc"
+    assert active.playing && active.position == 0.5f32
+
+    let step2 = active.advance(0.75f32)
+    assert step2.len() == 2u64
+    assert step2[0] == "DoorTimeline__Halfway__EventFunc"
+    assert step2[1] == "DoorTimeline__UpdateFunc"
+
+    let step3 = active.advance(1.0f32)
+    assert step3.len() == 2u64
+    assert step3[0] == "DoorTimeline__UpdateFunc"
+    assert step3[1] == "DoorTimeline__FinishedFunc"
+    assert !active.playing
+}

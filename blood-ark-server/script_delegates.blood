@@ -1,0 +1,77 @@
+/// Genuine server dispatch for bound Blueprint delegate callbacks (`On*`, `Handle*`, `*Event`, `Proxy_*`)
+/// and `ALevelScriptActor` remote/console/Matinee events (`cheat ce <EventName>`).
+namespace blood_ark_server
+
+/// One queued Blueprint delegate callback to invoke on a live scripted actor.
+pub struct PendingDelegateCall {
+    pub object: blood_ark_bpvm.ObjectId
+    pub function_name: str
+    pub args: Vec<blood_ark_bpvm.Value>
+}
+
+/// Queues a bound Blueprint delegate callback for execution during the current server tick.
+pub fn ArkServer.queue_delegate_callback(mut srv: ArkServer, object: blood_ark_bpvm.ObjectId, fn_name: str, args: Vec<blood_ark_bpvm.Value>) {
+    if fn_name.is_empty() { return }
+    srv.pending_delegates.push(PendingDelegateCall { object, function_name: fn_name.clone(), args: args.clone() })
+}
+
+/// Dispatches all queued Blueprint delegate callbacks into `ServerBpRuntime`.
+/// @derived ShooterGameServer.pdb FScriptDelegate::ProcessDelegate, UObject::ProcessEvent
+/// @runs AEmitter::InitHologram_Event AEmitter::SelectRandomMesh_Event APrimalBuff::BuffTickClientEvent APrimalBuff::OnActorCustomEvent_Event APrimalBuff::OnAmmoTypeSelected
+/// @runs APrimalBuff::OnAmmoTypeUnloaded APrimalBuff::OnFinishedApplyingBonus_Event APrimalBuff::OnInputsPrevented APrimalBuff::OnPlayerJump_Pressed APrimalBuff::OnPlayerJump_Released
+/// @runs APrimalBuff::OnPlayerToggleCrouch_Pressed APrimalBuff::OnPlayerToggleCrouch_Released APrimalBuff::OnReactionPlayed_Delegate_Event APrimalBuff::OnReactionStopped_Delegate_Event APrimalBuff::OnSuperPunch_Released
+/// @runs APrimalBuff::Proxy_AltFire_HoldTimer APrimalBuff::Proxy_Fire_HoldTimer APrimalBuff::Proxy_Gamepad_Left_Trigger APrimalBuff::Proxy_Gamepad_Left_Trigger_Hold APrimalBuff::Proxy_Gamepad_Right_Trigger
+/// @runs APrimalBuff::Proxy_Gamepad_Right_Trigger_Hold APrimalBuff::Proxy_InputAction_AltFire APrimalBuff::Proxy_InputAction_AltFire_Hold APrimalBuff::Proxy_InputAction_Fire APrimalBuff::Proxy_InputAction_Fire_Hold
+/// @runs APrimalBuff::Proxy_InputAction_Targeting APrimalBuff::Proxy_InputAction_Targeting_Hold APrimalBuff::Proxy_LeftTrigger_HoldTimer APrimalBuff::Proxy_RightTrigger_HoldTimer APrimalBuff::Proxy_Targeting_HoldTimer
+/// @runs APrimalDinoAIController::OnUberpounceStateChanged APrimalDinoCharacter::DeleteSmallsEvent APrimalDinoCharacter::HandleThrusterSFX APrimalDinoCharacter::OnActorCustomEvent_Event APrimalDinoCharacter::OnBola
+/// @runs APrimalDinoCharacter::OnCarriedCharacterDeath APrimalDinoCharacter::OnCarriedStruggle APrimalDinoCharacter::OnDied_Event APrimalDinoCharacter::OnDiveSwipe APrimalDinoCharacter::OnSittingEvent
+/// @runs APrimalDinoCharacter::OnThrowMudEvent APrimalDinoCharacter::OnTryWebShootyBang APrimalDinoCharacter::QueueSequentialJumpEvent APrimalDinoCharacter::SetGroupsOnServerEvent APrimalDinoCharacter::StartBerzerkEvent
+/// @runs APrimalRaft::HandleFX APrimalStingerShip::HandleHeadlights_BP APrimalStingerShip::NotifyFlyerLanded__DelegateSignature_Event APrimalStructureItemContainer::HandleConsolidate AShooterGameMode::OnShooterCharacterSpawned_Event
+/// @runs AShooterWeapon::OnRGKeySuccess AShooterWeapon::ReelingGameFinishedEvent ASkeletalMeshActor::OnDied_Event UPrimalGlobalUIData::BPGetHUDElements_Module_FuelOrAmmo UPrimalGlobalUIData::BPGetHUDElements_Module_FuelOrAmmo_ExtraBar
+/// @runs UPrimalGlobalUIData::BPGetHUDElements_Module_Struggle
+/// @runs mods APrimalBuff::ChangeModeEvent APrimalBuff::DoInventoryCleanEvent APrimalBuff::OnAltFirePressed__DelegateSignature APrimalBuff::RemoveBuffEvent APrimalBuff::UpdatePullListFromServerEvent
+/// @runs mods APrimalDinoCharacter::SetGroupsOnServerEvent APrimalStructureElevatorPlatform::HandleRequestStop APrimalStructureItemContainer::HandleMutatorPulse APrimalStructureItemContainer::ShowTeleportSelectEvent APrimalStructureItemContainer::StopRingsEvent
+/// @runs mods AShooterWeapon_Instant::AllowGunEvent AShooterWeapon_Instant::CycleGunModeEvent AShooterWeapon_Instant::FiredEvent AShooterWeapon_Instant::HandleAltFire AShooterWeapon_Instant::HandleBasicTransfer
+/// @runs mods AShooterWeapon_Instant::HandleClientFire AShooterWeapon_Instant::HandleFiredEvent AShooterWeapon_Instant::HandleMode_-_Advanced AShooterWeapon_Instant::HandleMode_-_Basic AShooterWeapon_Instant::HandleMode_-_Dino
+/// @runs mods AShooterWeapon_Instant::HandleMode_-_Info AShooterWeapon_Instant::HandleMode_-_Inventory AShooterWeapon_Instant::HandleMode_-_Light AShooterWeapon_Instant::HandleMode_-_Model AShooterWeapon_Instant::HandleMode_-_Pillar
+/// @runs mods AShooterWeapon_Instant::HandleMode_-_RTS AShooterWeapon_Instant::HandleMode_-_Remote AShooterWeapon_Instant::HandleMode_-_Repair AShooterWeapon_Instant::HandleMode_-_Scan AShooterWeapon_Instant::HandleMode_-_Structure
+/// @runs mods AShooterWeapon_Instant::HandleMode_-_Teleport AShooterWeapon_Instant::HandleMode_-_Transparency AShooterWeapon_Instant::HandleMode_-_Turret AShooterWeapon_Instant::HandleMode_-_Upload AShooterWeapon_Instant::HandleMode_-_Vacuum
+/// @runs mods AShooterWeapon_Instant::HandleMode_-_Visibility AShooterWeapon_Instant::TameDinoEvent AShooterWeapon_Instant::TransformDinoEvent AShooterWeapon_Projectile::HandleRegionToggle
+pub fn ArkServer.step_script_delegates(mut srv: ArkServer) {
+    if srv.pending_delegates.is_empty() { return }
+    let batch = std.mem.take(mut srv.pending_delegates)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    for i in 0..batch.len() {
+        let item = batch[i]
+        let _ = rt.host.raise(item.object, item.function_name, item.args)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Dispatches an `ALevelScriptActor` remote/console/Matinee event (`cheat ce <EventName>`) to every loaded level script actor.
+/// @derived ShooterGameServer.pdb ALevelScriptActor::RemoteEvent, UCheatManager::CheatScript
+/// @runs ALevelScriptActor::Ascend1 ALevelScriptActor::Ascend2 ALevelScriptActor::AsyncAssetLoadedDelegate__ExplorerNoteAudio ALevelScriptActor::BoopMatinees ALevelScriptActor::CancelWeatherMatinee
+/// @runs ALevelScriptActor::DomeToggles ALevelScriptActor::EnableEndBossArena ALevelScriptActor::EndBossDied ALevelScriptActor::EndBossDoorOpen ALevelScriptActor::End_Volcano
+/// @runs ALevelScriptActor::FindRockwellBoss ALevelScriptActor::FinishShot6 ALevelScriptActor::ForceUnloadCine ALevelScriptActor::HideLandscape ALevelScriptActor::HideLevelFlare
+/// @runs ALevelScriptActor::Hide_B1_Far_Foliage ALevelScriptActor::Hide_Landscape ALevelScriptActor::IceMountainEntered ALevelScriptActor::IceMountainEntered_Exit ALevelScriptActor::IsReallyUnderwater
+/// @runs ALevelScriptActor::KingKaijuDefeatMatinee ALevelScriptActor::KingKaijuSummonMatinee ALevelScriptActor::LightVis ALevelScriptActor::MemTestTP ALevelScriptActor::PLAY_STINGER
+/// @runs ALevelScriptActor::PlayAscensionMatinee ALevelScriptActor::PlayCredits ALevelScriptActor::PlayRockwellGen2RevealMatinee ALevelScriptActor::PlayRockwellGen2RoarMatinee ALevelScriptActor::PlayShot1
+/// @runs ALevelScriptActor::PlayShot2 ALevelScriptActor::PlayShot3 ALevelScriptActor::PlayShot4 ALevelScriptActor::PlayShot5 ALevelScriptActor::PlayShot6
+/// @runs ALevelScriptActor::PreLoadAscension ALevelScriptActor::Refresh_Volcano ALevelScriptActor::ResetDeath ALevelScriptActor::ResetEndBoss ALevelScriptActor::ResetIntro
+/// @runs ALevelScriptActor::ResetWarp ALevelScriptActor::Reset_Volcano ALevelScriptActor::SetLightVis ALevelScriptActor::SetPlayerDetails ALevelScriptActor::SetTrueskyHeight
+/// @runs ALevelScriptActor::SetWaterLine ALevelScriptActor::SetWaterplaneVis ALevelScriptActor::Set_Ash ALevelScriptActor::ShowLandscape ALevelScriptActor::ShowLevelFlare
+/// @runs ALevelScriptActor::Show_B1_Far_Foliage ALevelScriptActor::Show_Landscape ALevelScriptActor::SpawnAscenionRift ALevelScriptActor::SpawnLootCrates ALevelScriptActor::StartBoss
+/// @runs ALevelScriptActor::Start_Volcano ALevelScriptActor::StopKKMatinees ALevelScriptActor::StopVolcanoEruption ALevelScriptActor::TestNorthernLights ALevelScriptActor::TriggerVolcano
+/// @runs ALevelScriptActor::UnHideLandscape ALevelScriptActor::UpdateSkylght ALevelScriptActor::VolcanoErupted ALevelScriptActor::bossdied ALevelScriptActor::bossrevealed
+/// @runs ALevelScriptActor::coldfront ALevelScriptActor::fogitup ALevelScriptActor::heatwave ALevelScriptActor::makeitrain ALevelScriptActor::resetboss
+pub fn ArkServer.dispatch_level_script_event(mut srv: ArkServer, event_name: str) -> u64 {
+    if event_name.is_empty() { return 0u64 }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return 0u64 }
+    let fired = 0u64
+    for i in 0..srv.creature_scripts.placed_actors.len() {
+        let obj = srv.creature_scripts.placed_actors[i]
+        if rt.host.raise(obj, event_name, []).is_some() { fired += 1u64 }
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    fired
+}

@@ -1,0 +1,23 @@
+/// Unit tests for cooked `RepNotifyFunc` resolution and live `OnRep_*` dispatch.
+namespace blood_ark_server
+
+test "resolve_rep_notify_func prefers cooked table entry and falls back to OnRep_ prefix" {
+    let table = Map.new<str, str>()
+    table.insert("bIsOpen", "OnRep_bIsOpen")
+    table.insert("ScanRadius", "OnRep_ScanRadius")
+    assert resolve_rep_notify_func(table, "bIsOpen") == "OnRep_bIsOpen"
+    assert resolve_rep_notify_func(table, "ScanRadius") == "OnRep_ScanRadius"
+    assert resolve_rep_notify_func(table, "bHasLanded") == "OnRep_bHasLanded"
+    assert resolve_rep_notify_func(table, "OnRep_PounceStateReplicated") == "OnRep_PounceStateReplicated"
+}
+
+test "queue_rep_notify and step_script_rep_notifies drain pending notifications cleanly" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("RepNotify")
+        srv.creature_scripts.rt = .Some(ServerBpRuntime.new(false))
+        srv.queue_rep_notify(blood_ark_bpvm.ObjectId { id: 1u64 }, "", "bIsOpen")
+        assert srv.rep_notifies.pending.len() == 1u64
+        srv.step_script_rep_notifies()
+        assert srv.rep_notifies.pending.is_empty()
+    }
+}

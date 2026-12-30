@@ -71,12 +71,21 @@ fn ArkServer.mission_admin(mut srv: ArkServer, pi: u64, line: str) -> bool needs
     let lower = ascii_lower_str(first)
     let (command, args) = if lower == "cheat" || lower == "admincheat" { rcon_split_first_word(words) } else { (first, words) }
     let verb = ascii_lower_str(command)
+    if verb == "ce" {
+        let (ev_name, _) = rcon_split_first_word(args)
+        let _ = srv.dispatch_level_script_event(ev_name)
+        return true
+    }
     if verb != "forcestartmission" && verb != "mission" && verb != "leavemission" && verb != "deactivatemission" { return false }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
     if srv.is_spectator(pi) || srv.survivor_is_dead(pi) { return true }
     let (name, rest) = rcon_split_first_word(args)
     if verb == "forcestartmission" {
-        let .Some(package) = srv.mission_named(name) else {
+        let package_opt: Option<str> = match srv.mission_named(name) {
+            .Some(p) => .Some(p)
+            .None => srv.companion_boss_fight_package(ai, name)
+        }
+        let .Some(package) = package_opt else {
             srv.console_line(pi, "No missions found matching tag '$name'")
             return true
         }

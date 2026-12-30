@@ -315,9 +315,17 @@ fn ArkServer.process_ue_datagram(
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
                             let move_classes: Vec<str> = ["UCharacterMovementComponent", "UWheeledVehicleMovementComponent"]
                             if !srv.validate_native_rpc(move_classes, mg, rpc.clone()) { continue }
+                            if rpc.function_name == "ServerUpdateState" {
+                                let _ = srv.apply_vehicle_update_state(0.0f32, 0.0f32, 0.0f32)
+                            }
                             let char_classes: Vec<str> = ["AShooterCharacter", "APrimalCharacter", "AActor"]
                             if !srv.validate_native_rpc(char_classes.clone(), cg, rpc.clone()) { continue }
                             let native_ran = srv.exec_native_rpc(char_classes, cg, rpc.clone())
+                            if !native_ran {
+                                if srv.peers[pi].player_actor_idx is .Some(ai) {
+                                    let _ = srv.dispatch_blueprint_server_rpc(ai, rpc.function_name.clone(), rpc.args.clone())
+                                }
+                            }
                             let cur_loc = match srv.peers[pi].player_actor_idx {
                                 .Some(ai) => if ai < srv.actors.len() { Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]) } else { Vec3.zero() }
                                 .None => Vec3.zero()

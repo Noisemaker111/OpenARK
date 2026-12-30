@@ -1,0 +1,24 @@
+/// Unit tests for `UTextRenderComponent` cooked layout reading and bounds math.
+namespace blood_ark_server
+
+test "text render layout reads alignment, scale, and spacing and computes bounds" {
+    let vals = Map.new<str, Setting>()
+    vals.insert("HorizontalAlignment", .Text { v: "EHTA_Center" })
+    vals.insert("VerticalAlignment", .Text { v: "EVRTA_TextCenter" })
+    vals.insert("XScale", .Number { v: 1.5f32 })
+    vals.insert("YScale", .Number { v: 2.0f32 })
+    vals.insert("HorizSpacingAdjust", .Number { v: 1.0f32 })
+    vals.insert("WorldSize", .Number { v: 20.0f32 })
+
+    let layout = read_text_render_from_map(vals)
+    assert layout.horizontal_alignment == EHTA_CENTER
+    assert layout.vertical_alignment == EVRTA_TEXT_CENTER
+    assert layout.x_scale == 1.5f32
+    assert layout.y_scale == 2.0f32
+    assert layout.horiz_spacing_adjust == 1.0f32
+
+    let sz = layout.local_size("ARK\nOPEN")
+    assert sz.y > 0.0f32 && sz.z == 80.0f32
+    let off = layout.alignment_offset(sz)
+    assert off.y == -0.5f32 * sz.y && off.z == -40.0f32
+}

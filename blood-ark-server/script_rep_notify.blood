@@ -1,0 +1,114 @@
+/// Cooked `UProperty::RepNotifyFunc` extraction and live server `OnRep_*` dispatch for Blueprint actors.
+/// Reads `RepNotifyFunc` (`FName` at offset +28 in UE 4.5 `UProperty::Serialize`) from cooked
+/// `BlueprintGeneratedClass` packages and invokes `rt.host.raise(object, notify_fn, [])` whenever a
+/// replicated Blueprint property changes on a live scripted actor.
+namespace blood_ark_server
+
+/// Pending `(object, package, property_name)` notification queued when a replicated Blueprint property changes.
+@derive(Eq, Show)
+pub struct PendingRepNotify {
+    pub object: blood_ark_bpvm.ObjectId
+    pub package: str
+    pub property_name: str
+}
+
+/// Server-wide cache of cooked `property -> RepNotifyFunc` maps and pending notifications.
+pub struct ScriptRepNotifies {
+    pub by_package: Map<str, Map<str, str>>
+    pub pending: Vec<PendingRepNotify>
+}
+
+/// @derived ShooterGameServer.pdb UWorld::UWorld: no pending RepNotify callbacks at boot
+pub fn ScriptRepNotifies.empty() -> ScriptRepNotifies {
+    ScriptRepNotifies {
+        by_package: Map.new<str, Map<str, str>>(),
+        pending: Vec.new<PendingRepNotify>(),
+    }
+}
+
+/// Reads all `CPF_Net` properties with a non-`None` `RepNotifyFunc` from a cooked Blueprint package.
+/// @derived UE4.5 UProperty::Serialize (ArrayDim +16, PropertyFlags +20, RepNotifyFunc FName +28)
+pub fn read_rep_notify_funcs(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    let class: Option<u64> = for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) == "BlueprintGeneratedClass" { break .Some(i) }
+    } else { .None }
+    let .Some(owner) = class else { return out }
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let kind = pkg.class_of(e)
+        if e.outer != (owner + 1u64).to_i32() || !kind.ends_with("Property") { continue }
+        let at = e.serial_offset.to_u64()
+        let end = at + e.serial_size.to_u64()
+        if end > raw.len() || at + 36u64 > end { continue }
+        let flags = std.bytes.load_u64_le(raw, at + 20u64)
+        if (flags & CPF_NET) == 0u64 { continue }
+        let name_idx = std.bytes.load_i32_le(raw, at + 28u64)
+        if name_idx < 0i32 || name_idx.to_u64() >= pkg.names.len() { continue }
+        let notify = pkg.names.text(name_idx.to_u64())
+        if notify.is_empty() || notify == "None" { continue }
+        out.insert(pkg.name(e.object_name), notify)
+    }
+    out
+}
+
+/// Loads (with caching) the `property -> RepNotifyFunc` table across `package`'s Blueprint inheritance chain.
+/// @derived UE4.5 UClass::SetUpRuntimeReplicationData RepNotifyFunc
+pub fn ArkServer.rep_notify_map(mut srv: ArkServer, package: str) -> Map<str, str> needs { std.sys.Fs } {
+    if package.is_empty() { return Map.new<str, str>() }
+    if srv.rep_notifies.by_package.lookup(package) is .Some(cached) { return cached }
+    let merged = Map.new<str, str>()
+    let roots = srv.dino_registry.roots.clone()
+    if !roots.content_root.is_empty() {
+        let line = blueprint_line(roots, package)
+        for k in 0..line.len() {
+            let from = line[line.len() - 1u64 - k]
+            let _ = roots.with_open_package(from) { raw, pkg =>
+                let own = read_rep_notify_funcs(pkg, raw)
+                let keys = own.keys_view()
+                for i in 0..keys.len() {
+                    if own.lookup(keys[i]) is .Some(fn_name) {
+                        merged.insert(keys[i].clone(), fn_name)
+                    }
+                }
+            }
+        }
+    }
+    srv.rep_notifies.by_package.insert(package.clone(), merged.clone())
+    merged
+}
+
+/// Resolves the cooked `RepNotifyFunc` name for `property_name`, falling back to `OnRep_<property_name>`.
+/// @derived ShooterGameServer.pdb FRepLayout::CallRepNotifies
+pub fn resolve_rep_notify_func(table: Map<str, str>, property_name: str) -> str {
+    if table.lookup(property_name) is .Some(fn_name) && !fn_name.is_empty() { return fn_name }
+    if property_name.starts_with("OnRep_") { return property_name.clone() }
+    "OnRep_${property_name}"
+}
+
+/// Queues a `RepNotifyFunc` dispatch for `object` after `property_name` changed.
+pub fn ArkServer.queue_rep_notify(mut srv: ArkServer, object: blood_ark_bpvm.ObjectId, package: str, property_name: str) {
+    if property_name.is_empty() { return }
+    srv.rep_notifies.pending.push(PendingRepNotify { object, package: package.clone(), property_name: property_name.clone() })
+}
+
+/// Dispatches all queued cooked `RepNotifyFunc` callbacks into `ServerBpRuntime`.
+/// @derived ShooterGameServer.pdb FRepLayout::CallRepNotifies, UObject::ProcessEvent
+/// @runs AActor::OnRep_IsTriggered AActor::OnRep_ParticleScale AActor::OnRep_TekParticleTemplate AActor::OnRep_TekSoundRef AActor::OnRep_bParticlesOn AActor::OnRep_bSoundOn
+/// @runs AHierarchicalInstancedStaticMeshActor::OnRep_EndVineLocation ALevelScriptActor::OnRep_CurrentTekCaveDifficulty ALevelScriptActor::OnRep_Erupting ALevelScriptActor::OnRep_bInCave ALevelScriptActor::OnRep_bIsRaining
+/// @runs APrimalBuff::OnRep_IsAlertActive APrimalDinoCharacter::OnRep_InitialDamageState APrimalDinoCharacter::OnRep_IsDoingAoe APrimalDinoCharacter::OnRep_IsVis APrimalDinoCharacter::OnRep_LastSuperFlightQuickTurn
+/// @runs APrimalDinoCharacter::OnRep_LatchingSurfaceNormal APrimalDinoCharacter::OnRep_LowStamina APrimalDinoCharacter::OnRep_PounceStateReplicated APrimalDinoCharacter::OnRep_UTurnTargetRot APrimalDinoCharacter::OnRep_isUnderground
+/// @runs APrimalStructure::OnRep_bAlarmActivated APrimalStructure::OnRep_bIsOpen APrimalStructureItemContainer_HordeCrate::OnRep_bHasLanded APrimalStructureMovingContainer::OnRep_LocationString
+/// @runs mods APrimalStructureItemContainer::OnRep_ScanRadius
+pub fn ArkServer.step_script_rep_notifies(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.rep_notifies.pending.is_empty() { return }
+    let batch = std.mem.take(mut srv.rep_notifies.pending)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    for i in 0..batch.len() {
+        let item = batch[i]
+        let table = srv.rep_notify_map(item.package)
+        let notify_fn = resolve_rep_notify_func(table, item.property_name)
+        let _ = rt.host.raise(item.object, notify_fn, [])
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}

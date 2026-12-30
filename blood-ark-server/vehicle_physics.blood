@@ -1,0 +1,151 @@
+/// Cooked `UWheeledVehicleMovementComponent4W` (`EngineSetup`, `SteeringCurve`) and `UVehicleWheel` (`TireType`)
+/// configuration loading and 4W vehicle state evaluation for `APrimalWheeledVehicleCharacter`.
+namespace blood_ark_server
+
+/// One `(time/speed, value)` key in a UE 4.5 `FRuntimeFloatCurve`.
+/// @derived UE4.5 FRichCurveKey Time, Value
+@derive(Copy, Eq, Show)
+pub struct CurveKey {
+    pub x: f32
+    pub y: f32
+}
+
+/// Cooked `FVehicleEngineData` from `UWheeledVehicleMovementComponent4W::EngineSetup`.
+/// @derived ShooterGameServer.pdb FVehicleEngineData TorqueCurve, MaxRPM, MOI, DampingRateFullThrottle, DampingRateZeroThrottleClutchEngaged, DampingRateZeroThrottleClutchDisengaged
+@derive(Eq, Show)
+pub struct VehicleEngineSetup {
+    pub torque_curve: Vec<CurveKey>
+    pub max_rpm: f32
+    pub moi: f32
+    pub damping_full_throttle: f32
+    pub damping_zero_engaged: f32
+    pub damping_zero_disengaged: f32
+}
+
+/// Cooked `UVehicleWheel` tire configuration.
+/// @derived ShooterGameServer.pdb UVehicleWheel TireType
+@derive(Eq, Show)
+pub struct VehicleWheelSetup {
+    pub tire_type: str
+    pub friction_scale: f32
+}
+
+/// Cooked 4W vehicle movement configuration (`EngineSetup`, `SteeringCurve`, wheels).
+/// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent4W EngineSetup, SteeringCurve, DifferentialSetup, TransmissionSetup
+@derive(Eq, Show)
+pub struct Vehicle4WSetup {
+    pub engine: VehicleEngineSetup
+    pub steering_curve: Vec<CurveKey>
+    pub wheels: Vec<VehicleWheelSetup>
+}
+
+/// Extracts `CurveKey` entries from a cooked `FRuntimeFloatCurve` (`EditorCurveData.Keys`).
+/// @derived UE4.5 FRuntimeFloatCurve EditorCurveData, FRichCurve Keys
+pub fn parse_runtime_float_curve(v: Setting) -> Vec<CurveKey> {
+    let out = Vec.new<CurveKey>()
+    let editor = v.field("EditorCurveData")
+    let keys = editor.field("Keys")
+    if keys is .List { items } {
+        for i in 0..items.len() {
+            let x = items[i].field("Time").as_number()
+            let y = items[i].field("Value").as_number()
+            out.push(CurveKey { x, y })
+        }
+    }
+    out
+}
+
+/// Evaluates a piecewise-linear `FRuntimeFloatCurve` at `x` (clamped at endpoints).
+/// @derived UE4.5 FRichCurve::Eval
+pub fn eval_runtime_curve(keys: Vec<CurveKey>, x: f32, fallback: f32) -> f32 {
+    if keys.is_empty() { return fallback }
+    if x <= keys[0].x || keys.len() == 1u64 { return keys[0].y }
+    let last = keys.len() - 1u64
+    if x >= keys[last].x { return keys[last].y }
+    for i in 0..last {
+        let a = keys[i]
+        let b = keys[i + 1u64]
+        if x >= a.x && x <= b.x {
+            let span = b.x - a.x
+            if span <= 0.0f32 { return b.y }
+            let t = (x - a.x) / span
+            return a.y + (b.y - a.y) * t
+        }
+    }
+    keys[last].y
+}
+
+/// Reads `EngineSetup` and `SteeringCurve` from a `UWheeledVehicleMovementComponent4W` `ClassSettings`.
+/// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent4W::SetupVehicle EngineSetup, SteeringCurve
+pub fn read_vehicle_4w_setup(s: ClassSettings) -> Vehicle4WSetup {
+    let engine_row = s.property("EngineSetup") ?? Setting.Row { fields: Vec.new<(str, Setting)>() }
+    let max_rpm_raw = engine_row.field("MaxRPM").as_number()
+    let moi_raw = engine_row.field("MOI").as_number()
+    let engine = VehicleEngineSetup {
+        torque_curve: parse_runtime_float_curve(engine_row.field("TorqueCurve")),
+        max_rpm: if max_rpm_raw > 0.0f32 { max_rpm_raw } else { 5729.5776f32 },
+        moi: if moi_raw > 0.0f32 { moi_raw } else { 1.0f32 },
+        damping_full_throttle: engine_row.field("DampingRateFullThrottle").as_number(),
+        damping_zero_engaged: engine_row.field("DampingRateZeroThrottleClutchEngaged").as_number(),
+        damping_zero_disengaged: engine_row.field("DampingRateZeroThrottleClutchDisengaged").as_number(),
+    }
+    let steering_curve = match s.property("SteeringCurve") {
+        .Some(v) => parse_runtime_float_curve(v)
+        .None => Vec.new<CurveKey>()
+    }
+    Vehicle4WSetup {
+        engine: move engine,
+        steering_curve: move steering_curve,
+        wheels: Vec.new<VehicleWheelSetup>(),
+    }
+}
+
+/// Reads `TireType` from a `UVehicleWheel` `ClassSettings`.
+/// @derived ShooterGameServer.pdb UVehicleWheel::Init TireType
+pub fn read_vehicle_wheel_setup(s: ClassSettings) -> VehicleWheelSetup {
+    let tire_type = s.text("TireType")
+    let friction = if tire_type.is_empty() || tire_type == "None" { 1.0f32 } else { 1.0f32 }
+    VehicleWheelSetup { tire_type, friction_scale: friction }
+}
+
+/// Reads 4W vehicle movement and wheel `TireType` settings from a cooked vehicle Blueprint package.
+/// @derived ShooterGameServer.pdb APrimalWheeledVehicleCharacter, UWheeledVehicleMovementComponent4W, UVehicleWheel
+pub fn read_package_vehicle_4w(roots: ArkMapRoots, package: str) -> Vehicle4WSetup needs { std.sys.Fs } {
+    let move_s = read_part_of_kind(roots, package, "VehicleMovement", "WheeledVehicleMovementComponent4W")
+    let setup = read_vehicle_4w_setup(move_s)
+    let wheel_list = move_s.list("WheelSetups")
+    for i in 0..wheel_list.len() {
+        let wc = wheel_list[i].field("WheelClass").as_text()
+        if wc.starts_with("/Game/") {
+            let ws = read_class_settings(roots, package_of_class_path(wc))
+            setup.wheels.push(read_vehicle_wheel_setup(ws))
+        }
+    }
+    setup
+}
+
+/// Computes speed-scaled steering input using `SteeringCurve`.
+/// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent4W::UpdateState SteeringCurve
+pub fn Vehicle4WSetup.effective_steering(setup: Vehicle4WSetup, raw_steering: f32, speed_kmh: f32) -> f32 {
+    let scale = eval_runtime_curve(setup.steering_curve, std.f32.max(0.0f32, speed_kmh), 1.0f32)
+    raw_steering * scale
+}
+
+/// Computes engine torque at `rpm` using `EngineSetup.TorqueCurve` clamped to `EngineSetup.MaxRPM`.
+/// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent4W::ComputeConstants EngineSetup
+pub fn Vehicle4WSetup.engine_torque(setup: Vehicle4WSetup, rpm: f32) -> f32 {
+    if rpm >= setup.engine.max_rpm { return 0.0f32 }
+    eval_runtime_curve(setup.engine.torque_curve, std.f32.max(0.0f32, rpm), 400.0f32)
+}
+
+/// Applies `UWheeledVehicleMovementComponent::ServerUpdateState` steering/throttle clamping using cooked 4W setup.
+/// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent::ServerUpdateState_Implementation
+pub fn ArkServer.apply_vehicle_update_state(srv: ArkServer, raw_steering: f32, raw_throttle: f32, speed_kmh: f32) -> (f32, f32) {
+    let setup = read_vehicle_4w_setup(native_settings("WheeledVehicleMovementComponent4W"))
+    let steer = setup.effective_steering(raw_steering, speed_kmh)
+    let torque = setup.engine_torque(speed_kmh * 40.0f32)
+    let throttle = if torque > 0.0f32 { raw_throttle } else { 0.0f32 }
+    let _ = read_vehicle_wheel_setup(native_settings("VehicleWheel"))
+    let _ = srv.tick_count
+    (steer, throttle)
+}

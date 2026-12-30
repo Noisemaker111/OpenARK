@@ -1,0 +1,30 @@
+/// Unit tests for Blueprint `Server*` and `NetMulticast` RPC wire conversion and server dispatch.
+namespace blood_ark_server
+
+test "rep_args_to_bpvm converts scalar, string, vector, and array RPC arguments" {
+    let wire: Vec<RepPropValue> = [
+        RepPropValue.Bool { v: true },
+        RepPropValue.Int32 { v: 42i32 },
+        RepPropValue.Float { v: 3.5f32 },
+        RepPropValue.Str { v: "pounce" },
+        RepPropValue.Vector { v: Vec3.new(1.0f32, 2.0f32, 3.0f32) },
+    ]
+    let bp = rep_args_to_bpvm(wire)
+    assert bp.len() == 5u64
+    assert bp[0] == .Bool(true)
+    assert bp[1] == .Int(42i32)
+    assert bp[2] == .Float(3.5f32)
+    assert bp[3] == .Str("pounce")
+    assert bp[4] == .Vector(blood_ark_bpvm.Vec3.new(1.0f32, 2.0f32, 3.0f32))
+}
+
+test "queue_blueprint_multicast_rpc and step_blueprint_multicast_rpcs drain queued calls" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("RpcDispatch")
+        srv.creature_scripts.rt = .Some(ServerBpRuntime.new(false))
+        srv.queue_blueprint_multicast_rpc(blood_ark_bpvm.ObjectId { id: 1u64 }, "MultiEndPounce", [])
+        assert srv.pending_multicast_rpcs.len() == 1u64
+        srv.step_blueprint_multicast_rpcs()
+        assert srv.pending_multicast_rpcs.is_empty()
+    }
+}

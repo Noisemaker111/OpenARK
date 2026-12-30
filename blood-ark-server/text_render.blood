@@ -1,0 +1,150 @@
+/// Cooked `UTextRenderComponent` layout reading and local/world text bounds calculation for signs
+/// and world text actors (`APrimalStructureSign`, `Text_Actor`, `BP_OverseerText`).
+namespace blood_ark_server
+
+/// UE 4.5 `EHorizTextAligment` values.
+/// @derived UE4.5 Engine/Classes/Components/TextRenderComponent.h EHorizTextAligment
+pub const EHTA_LEFT: i32 = 0i32
+pub const EHTA_CENTER: i32 = 1i32
+pub const EHTA_RIGHT: i32 = 2i32
+
+/// UE 4.5 `EVerticalTextAligment` values.
+/// @derived UE4.5 Engine/Classes/Components/TextRenderComponent.h EVerticalTextAligment
+pub const EVRTA_TEXT_TOP: i32 = 0i32
+pub const EVRTA_TEXT_CENTER: i32 = 1i32
+pub const EVRTA_TEXT_BOTTOM: i32 = 2i32
+pub const EVRTA_QUAD_TOP: i32 = 3i32
+
+/// Cooked layout settings of a `UTextRenderComponent`.
+/// @derived ShooterGameServer.pdb UTextRenderComponent HorizontalAlignment, VerticalAlignment, XScale, YScale, HorizSpacingAdjust, WorldSize
+@derive(Eq, Show)
+pub struct TextRenderLayout {
+    pub text: str
+    pub world_size: f32
+    pub horizontal_alignment: i32
+    pub vertical_alignment: i32
+    pub x_scale: f32
+    pub y_scale: f32
+    pub horiz_spacing_adjust: f32
+}
+
+/// @derived ShooterGameServer.pdb UTextRenderComponent::UTextRenderComponent defaults
+pub fn TextRenderLayout.default() -> TextRenderLayout {
+    TextRenderLayout {
+        text: "",
+        world_size: 30.0f32,
+        horizontal_alignment: EHTA_LEFT,
+        vertical_alignment: EVRTA_TEXT_BOTTOM,
+        x_scale: 1.0f32,
+        y_scale: 1.0f32,
+        horiz_spacing_adjust: 0.0f32,
+    }
+}
+
+priv fn parse_horiz_align(v: Setting) -> i32 {
+    match v {
+        .Whole { v: n } => n
+        .Text { v: s } => match s {
+            "EHTA_Center" => EHTA_CENTER
+            "EHTA_Right" => EHTA_RIGHT
+            _ => EHTA_LEFT
+        }
+        _ => EHTA_LEFT
+    }
+}
+
+priv fn parse_vert_align(v: Setting) -> i32 {
+    match v {
+        .Whole { v: n } => n
+        .Text { v: s } => match s {
+            "EVRTA_TextTop" => EVRTA_TEXT_TOP
+            "EVRTA_TextCenter" => EVRTA_TEXT_CENTER
+            "EVRTA_QuadTop" => EVRTA_QUAD_TOP
+            _ => EVRTA_TEXT_BOTTOM
+        }
+        _ => EVRTA_TEXT_BOTTOM
+    }
+}
+
+/// Extracts `UTextRenderComponent` layout settings from a cooked property map over UE 4.5 defaults.
+/// @derived ShooterGameServer.pdb UTextRenderComponent HorizontalAlignment, VerticalAlignment, XScale, YScale, HorizSpacingAdjust, WorldSize, Text
+pub fn read_text_render_from_map(vals: Map<str, Setting>) -> TextRenderLayout {
+    let text = match vals.lookup("Text") { .Some(v) => v.as_text(), .None => "" }
+    let world_size = match vals.lookup("WorldSize") { .Some(v) => v.as_number(), .None => 30.0f32 }
+    let horizontal_alignment = match vals.lookup("HorizontalAlignment") {
+        .Some(v) => parse_horiz_align(v)
+        .None => EHTA_LEFT
+    }
+    let vertical_alignment = match vals.lookup("VerticalAlignment") {
+        .Some(v) => parse_vert_align(v)
+        .None => EVRTA_TEXT_BOTTOM
+    }
+    let x_scale = match vals.lookup("XScale") { .Some(v) => v.as_number(), .None => 1.0f32 }
+    let y_scale = match vals.lookup("YScale") { .Some(v) => v.as_number(), .None => 1.0f32 }
+    let horiz_spacing_adjust = match vals.lookup("HorizSpacingAdjust") { .Some(v) => v.as_number(), .None => 0.0f32 }
+    TextRenderLayout {
+        text,
+        world_size,
+        horizontal_alignment,
+        vertical_alignment,
+        x_scale,
+        y_scale,
+        horiz_spacing_adjust,
+    }
+}
+
+/// Reads the first `UTextRenderComponent` template in `package`'s Blueprint inheritance chain.
+/// @derived UE4.5 UBlueprintGeneratedClass default subobjects of UTextRenderComponent
+pub fn read_package_text_render(roots: ArkMapRoots, package: str) -> TextRenderLayout needs { std.sys.Fs } {
+    let vals = Map.new<str, Setting>()
+    if !package.is_empty() && !roots.content_root.is_empty() {
+        let links = blueprint_line(roots, package)
+        for k in 0..links.len() {
+            let from = links[links.len() - 1u64 - k]
+            let _ = roots.with_open_package(from) { raw, pkg =>
+                for i in 0..pkg.exports.len() {
+                    if pkg.class_of(pkg.exports[i]) != "TextRenderComponent" { continue }
+                    let .Some(props) = cooked_export_props(pkg, raw, i) else { continue }
+                    for n in 0..props.props.len() {
+                        let p = props.props[n]
+                        vals.insert(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+                    }
+                }
+            }
+        }
+    }
+    read_text_render_from_map(vals)
+}
+
+/// Computes local text extents `(0, width, height)` for `override_text` (or the component's cooked `text`).
+/// @derived ShooterGameServer.pdb UTextRenderComponent::GetTextLocalSize
+pub fn TextRenderLayout.local_size(layout: TextRenderLayout, override_text: str) -> Vec3 {
+    let body = if !override_text.is_empty() { override_text } else { layout.text.clone() }
+    if body.is_empty() { return Vec3.zero() }
+    let lines = body.split("\n")
+    let max_cols = 0u64
+    for i in 0..lines.len() {
+        if lines[i].len() > max_cols { max_cols = lines[i].len() }
+    }
+    let glyph_w = layout.world_size * 0.6f32 * layout.x_scale + layout.horiz_spacing_adjust
+    let step_w = if glyph_w > 0.0f32 { glyph_w } else { 0.0f32 }
+    let width = max_cols.to_f64().to_f32() * step_w
+    let height = lines.len().to_f64().to_f32() * layout.world_size * layout.y_scale
+    Vec3.new(0.0f32, width, height)
+}
+
+/// Computes the local alignment anchor offset for `size` according to `HorizontalAlignment` and `VerticalAlignment`.
+/// @derived ShooterGameServer.pdb UTextRenderComponent::CalcBounds
+pub fn TextRenderLayout.alignment_offset(layout: TextRenderLayout, size: Vec3) -> Vec3 {
+    let y = match layout.horizontal_alignment {
+        1i32 => -0.5f32 * size.y
+        2i32 => -size.y
+        _ => 0.0f32
+    }
+    let z = match layout.vertical_alignment {
+        0i32 | 3i32 => -size.z
+        1i32 => -0.5f32 * size.z
+        _ => 0.0f32
+    }
+    Vec3.new(0.0f32, y, z)
+}

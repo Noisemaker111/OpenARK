@@ -40,3 +40,50 @@ fn ArkServer.handle_dino_stats_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     let _ = srv.send_pc_rpc(pi, "ClientReceiveDinoCharStats", [RepPropValue.Object { v: asked }, .Array { items: move now }, .Array { items: move most }].to_vec())
     true
 }
+
+/// Cooked final boss fight mission classes configured on `APrimalBuff_Companion` (e.g. Genesis 1 HLNA).
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion FinalBossFightEasy, FinalBossFightMed, FinalBossFightHard, FinalBossFightFlowTest
+@derive(Eq, Show)
+pub struct CompanionBossFights {
+    pub easy: str
+    pub med: str
+    pub hard: str
+    pub flow_test: str
+}
+
+/// Reads the four `FinalBossFight*` encounter references from an `APrimalBuff_Companion` `ClassSettings`.
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion FinalBossFightEasy, FinalBossFightMed, FinalBossFightHard, FinalBossFightFlowTest
+pub fn read_companion_boss_fights_from_settings(s: ClassSettings) -> CompanionBossFights {
+    CompanionBossFights {
+        easy: s.text("FinalBossFightEasy"),
+        med: s.text("FinalBossFightMed"),
+        hard: s.text("FinalBossFightHard"),
+        flow_test: s.text("FinalBossFightFlowTest"),
+    }
+}
+
+/// Selects the cooked final boss fight mission package for difficulty tier (`easy`, `med`, `hard`, `flowtest`).
+pub fn CompanionBossFights.for_tier(f: CompanionBossFights, tier: str) -> Option<str> {
+    let raw = match ascii_lower_str(tier) {
+        "easy" | "gamma" | "finalboss_easy" => f.easy.clone()
+        "med" | "beta" | "medium" | "finalboss_med" => f.med.clone()
+        "hard" | "alpha" | "finalboss_hard" => f.hard.clone()
+        "flowtest" | "finalboss_flowtest" => f.flow_test.clone()
+        _ => ""
+    }
+    if raw.is_empty() || raw == "None" { .None } else { .Some(package_of_class_path(raw)) }
+}
+
+/// Resolves the final boss fight mission package from survivor `ai`'s active `APrimalBuff_Companion` buff.
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion FinalBossFightEasy, FinalBossFightMed, FinalBossFightHard, FinalBossFightFlowTest
+pub fn ArkServer.companion_boss_fight_package(srv: ArkServer, ai: u64, tier: str) -> Option<str> needs { std.sys.Fs } {
+    if ai >= srv.gameplay.len() { return .None }
+    let buffs = srv.script_buff_packages(ai)
+    for k in 0..buffs.len() {
+        if native_class_of(srv.dino_registry.roots.clone(), buffs[k].clone()) == "PrimalBuff_Companion" {
+            let s = read_class_settings(srv.dino_registry.roots.clone(), buffs[k].clone())
+            if read_companion_boss_fights_from_settings(s).for_tier(tier) is .Some(pkg) { return .Some(pkg) }
+        }
+    }
+    .None
+}

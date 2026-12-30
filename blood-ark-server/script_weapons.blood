@@ -248,11 +248,15 @@ enum WeaponMoment { Fired, TriggerPulled, TriggerReleased, SecondAction, Reloads
 
 /// Tells the weapon in `ai`'s hands what befell it.
 /// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring, StartFire, StopFire, StartSecondaryAction, StartReload, StartUnequip_Implementation, OnStartTargeting, ToggleAccessory
+/// @runs APrimalWeaponGrenade::DoFireProjectileCustom
 fn ArkServer.tell_weapon(mut srv: ArkServer, pi: u64, ai: u64, what: WeaponMoment) needs { std.sys.Fs } {
     let .Some((rt, n)) = srv.take_up_script(ai) else { return }
     let object = srv.weapon_scripts.live[n].object
     match what {
-        .Fired => rt.host.weapon_fired(object)
+        .Fired => {
+            rt.host.weapon_fired(object)
+            let _ = rt.host.raise(object, "DoFireProjectileCustom", [])
+        }
         .TriggerPulled => rt.host.pull_weapon_trigger(object)
         .TriggerReleased => rt.host.release_weapon_trigger(object)
         .SecondAction => rt.host.weapon_second_action(object)

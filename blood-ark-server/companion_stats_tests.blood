@@ -15,3 +15,20 @@ test "a creature's stats go to a survivor with a companion, and to nobody else" 
         assert now[0] == .Float { v: srv.actors.health[dodo] }
     }
 }
+
+test "companion boss fights selects FinalBossFightEasy, Med, Hard, and FlowTest tiers" {
+    let s = native_settings("PrimalBuff_Companion")
+    let empty_fights = read_companion_boss_fights_from_settings(s)
+    assert empty_fights.for_tier("easy").is_none()
+    let fights = CompanionBossFights {
+        easy: "/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Easy.MissionType_VRBattle_Easy_C",
+        med: "/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Med.MissionType_VRBattle_Med_C",
+        hard: "/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Hard.MissionType_VRBattle_Hard_C",
+        flow_test: "/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FlowTest.MissionType_VRBattle_FlowTest_C",
+    }
+    assert fights.for_tier("easy") == .Some("/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Easy")
+    assert fights.for_tier("med") == .Some("/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Med")
+    assert fights.for_tier("hard") == .Some("/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Hard")
+    assert fights.for_tier("flowtest") == .Some("/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FlowTest")
+    assert fights.for_tier("unknown").is_none()
+}

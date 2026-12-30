@@ -1,0 +1,22 @@
+/// Unit tests for Blueprint delegate callback queue and `ALevelScriptActor` remote event dispatch.
+namespace blood_ark_server
+
+test "queue_delegate_callback and step_script_delegates drain pending delegate callbacks" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Delegates")
+        srv.creature_scripts.rt = .Some(ServerBpRuntime.new(false))
+        srv.queue_delegate_callback(blood_ark_bpvm.ObjectId { id: 1u64 }, "OnDied_Event", [])
+        assert srv.pending_delegates.len() == 1u64
+        srv.step_script_delegates()
+        assert srv.pending_delegates.is_empty()
+    }
+}
+
+test "dispatch_level_script_event returns zero cleanly when no placed level actor handles event" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("LevelEvent")
+        srv.creature_scripts.rt = .Some(ServerBpRuntime.new(false))
+        assert srv.dispatch_level_script_event("makeitrain") == 0u64
+        assert srv.dispatch_level_script_event("") == 0u64
+    }
+}

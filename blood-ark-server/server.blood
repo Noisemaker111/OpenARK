@@ -225,6 +225,10 @@ pub struct ArkServer {
     /// The part of the map `serve --around` loaded; survivors start in its middle.
     pub patch: MapPatch
     pub bp_runtime: ServerBpRuntime
+    pub timelines: ScriptTimelines = ScriptTimelines.empty()
+    pub rep_notifies: ScriptRepNotifies = ScriptRepNotifies.empty()
+    pub pending_multicast_rpcs: Vec<PendingMulticastRpc> = Vec.new<PendingMulticastRpc>()
+    pub pending_delegates: Vec<PendingDelegateCall> = Vec.new<PendingDelegateCall>()
     pub player_levels: Option<PlayerLevelRules>
     pub survivor_growth: GrowthRules
     pub guid_cache: NetGuidCache
@@ -1068,6 +1072,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
     }
     srv.step_bp_events()
+    srv.step_script_timelines(dt)
+    srv.step_script_rep_notifies()
+    srv.step_blueprint_multicast_rpcs()
+    srv.step_script_delegates()
     srv.step_native_timers()
     srv.tick_forced_player_falls(dt)
     let is_day = srv.day_clock.is_day(srv.day_time_secs)
