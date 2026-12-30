@@ -1698,6 +1698,57 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 380u64, fx.underwater_fog_density)
 }
 
+/// Lifted `ShooterGame.exe` `FCustomMeshSceneProxy::CanBeOccluded`.
+@budget(max_heap_allocs: 0)
+pub fn custom_mesh_can_be_occluded(disable_depth_test: bool) -> bool {
+    blood_ark_functions.FCustomMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+}
+
+/// Lifted `ShooterGame.exe` `FLandscapeComponentSceneProxy::CanBeOccluded`.
+@budget(max_heap_allocs: 0)
+pub fn landscape_proxy_can_be_occluded(disable_depth_test: bool) -> bool {
+    blood_ark_functions.FLandscapeComponentSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+}
+
+/// Lifted `ShooterGame.exe` `FDefaultMaterialInstance::GetDistanceFieldPenumbraScale`.
+@budget(max_heap_allocs: 0)
+pub fn default_material_df_penumbra_scale(scale: f32) -> f32 {
+    blood_ark_functions.FDefaultMaterialInstance { distance_field_penumbra_scale: scale }.get_distance_field_penumbra_scale()
+}
+
+/// Lifted `ShooterGame.exe` `FHierarchicalStaticMeshSceneProxy::AllowThreadedDynamicGet`.
+@budget(max_heap_allocs: 0)
+pub fn hism_allow_threaded_dynamic_get(is_ready: bool) -> bool {
+    blood_ark_functions.FHierarchicalStaticMeshSceneProxy { instanced_render_data_b_is_ready: is_ready }.allow_threaded_dynamic_get()
+}
+
+/// Lifted `ShooterGame.exe` `FHierarchicalStaticMeshSceneProxy::HasSubprimitiveOcclusionQueries`.
+@budget(max_heap_allocs: 0)
+pub fn hism_has_subprimitive_occlusion(bounds_count: i32) -> bool {
+    blood_ark_functions.FHierarchicalStaticMeshSceneProxy { occlusion_bounds_count: bounds_count }.has_subprimitive_occlusion_queries()
+}
+
+/// Lifted `ShooterGame.exe` `FInstancedStaticMeshSceneProxy::SingleInstanceLargestRadius`.
+@budget(max_heap_allocs: 0)
+pub fn ism_single_instance_largest_radius(radius: f32) -> f32 {
+    blood_ark_functions.FInstancedStaticMeshSceneProxy { largest_single_bounds: radius }.single_instance_largest_radius()
+}
+
+/// Lifted `ShooterGame.exe` `FLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects`.
+@budget(max_heap_allocs: 0)
+pub fn light_should_per_object_shadow_dynamic(static_shadowing: bool, static_lighting: bool) -> bool {
+    blood_ark_functions.FLightSceneProxy { b_static_shadowing: static_shadowing, b_static_lighting: static_lighting }.should_create_per_object_shadows_for_dynamic_objects()
+}
+
+/// Lifted `ShooterGame.exe` `FLightSceneProxy::GetLightShaftOcclusionParameters`.
+@budget(max_heap_allocs: 0)
+pub fn light_default_shaft_occlusion() -> (bool, f32, f32) {
+    let darkness = -1.0f32
+    let depth_range = -1.0f32
+    let on = blood_ark_functions.FLightSceneProxy {}.get_light_shaft_occlusion_parameters(mut darkness, mut depth_range)
+    (on, darkness, depth_range)
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

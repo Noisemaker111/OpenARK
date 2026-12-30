@@ -426,3 +426,84 @@ test "server_day_secs_to_hours wraps 24h day cycle and LivePauseMenu initializes
     let p = LivePauseMenu.new()
     assert !p.open && !p.want_disconnect && std.f32.abs(p.mouse_sens - 1.0f32) < 0.001f32
 }
+
+/// Converts a rotated rectangle into its axis-aligned bounding `UmgRect` via lifted `ShooterGame.exe` `FSlateRotatedRect::ToBoundingRect`.
+/// @derived ShooterGame.exe FSlateRotatedRect::ToBoundingRect
+@budget(max_heap_allocs: 0)
+pub fn UmgRect.from_rotated(tl_x: f32, tl_y: f32, ex_x: f32, ex_y: f32, ey_x: f32, ey_y: f32) -> UmgRect {
+    let rr = blood_ark_functions.FSlateRotatedRect {
+        top_left_x: tl_x, top_left_y: tl_y,
+        extent_x_x: ex_x, extent_x_y: ex_y,
+        extent_y_x: ey_x, extent_y_y: ey_y,
+    }.to_bounding_rect()
+    UmgRect.new(rr.left, rr.top, rr.right - rr.left, rr.bottom - rr.top)
+}
+
+/// Computes the clipping rectangle under a 2x2 render transform via lifted `ShooterGame.exe` `FGeometry::GetClippingRectWithRenderTransform`.
+/// @derived ShooterGame.exe FGeometry::GetClippingRectWithRenderTransform
+@budget(max_heap_allocs: 0)
+pub fn umg_clip_rect_with_transform(size_x: f32, size_y: f32, m0: f32, m1: f32, m2: f32, m3: f32, tx: f32, ty: f32) -> UmgRect {
+    let r = blood_ark_functions.FGeometry {
+        size_x, size_y,
+        accumulated_render_transform_m_m_0: m0,
+        accumulated_render_transform_m_m_1: m1,
+        accumulated_render_transform_m_m_2: m2,
+        accumulated_render_transform_m_m_3: m3,
+        accumulated_render_transform_trans_x: tx,
+        accumulated_render_transform_trans_y: ty,
+    }.get_clipping_rect_with_render_transform()
+    UmgRect.new(r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+/// Extracts pointer cursor delta via lifted `ShooterGame.exe` `FPointerEvent::GetCursorDelta`.
+/// @derived ShooterGame.exe FPointerEvent::GetCursorDelta
+@budget(max_heap_allocs: 0)
+pub fn umg_pointer_cursor_delta(dx: f32, dy: f32) -> (f32, f32) {
+    let d = blood_ark_functions.FPointerEvent { cursor_delta_x: dx, cursor_delta_y: dy }.get_cursor_delta()
+    (d.x, d.y)
+}
+
+/// Resolves a Slate specified color via lifted `ShooterGame.exe` `FSlateColor::GetSpecifiedColor`.
+/// @derived ShooterGame.exe FSlateColor::GetSpecifiedColor
+@budget(max_heap_allocs: 0)
+pub fn umg_slate_color_specified(r: f32, g: f32, b: f32, a: f32) -> (f32, f32, f32, f32) {
+    let c = blood_ark_functions.FSlateColor {
+        specified_color_r: r, specified_color_g: g, specified_color_b: b, specified_color_a: a,
+        linked_specified_color_object: 0u64,
+    }.get_specified_color(blood_ark_functions.FLinearColor {})
+    (c.r, c.g, c.b, c.a)
+}
+
+/// Repositions and queries a layout block via lifted `ShooterGame.exe` `FDefaultLayoutBlock` methods.
+/// @derived ShooterGame.exe FDefaultLayoutBlock::SetLocationOffset, FDefaultLayoutBlock::GetLocationOffset, FDefaultLayoutBlock::GetSize
+@budget(max_heap_allocs: 0)
+pub fn umg_layout_block_offset_and_size(ox: f32, oy: f32, sx: f32, sy: f32) -> (f32, f32, f32, f32) {
+    let blk = blood_ark_functions.FDefaultLayoutBlock { size_x: sx, size_y: sy }
+    blk.set_location_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
+    let off = blk.get_location_offset()
+    let sz = blk.get_size()
+    (off.x, off.y, sz.x, sz.y)
+}
+
+/// Sets and reads a hyperlink text range via lifted `ShooterGame.exe` `FSlateHyperlinkRun` methods.
+/// @derived ShooterGame.exe FSlateHyperlinkRun::SetTextRange, FSlateHyperlinkRun::GetTextRange
+@budget(max_heap_allocs: 0)
+pub fn umg_slate_hyperlink_text_range(begin_idx: i32, end_idx: i32) -> (i32, i32) {
+    let run = blood_ark_functions.FSlateHyperlinkRun {}
+    run.set_text_range(blood_ark_functions.FTextRange { begin_index: begin_idx, end_index: end_idx })
+    let r = run.get_text_range()
+    (r.begin_index, r.end_index)
+}
+
+/// Reads Slate application scale, delta time, and external UI state via lifted `ShooterGame.exe` `FSlateApplication` methods.
+/// @derived ShooterGame.exe FSlateApplication::GetApplicationScale, FSlateApplication::GetDeltaTime, FSlateApplication::IsExternalUIOpened
+@budget(max_heap_allocs: 0)
+pub fn umg_slate_app_state(scale: f32, dt: f32, external_ui_open: bool) -> (f32, f32, bool) {
+    let app = blood_ark_functions.FSlateApplication {
+        scale,
+        current_time: dt.to_f64(),
+        last_tick_time: 0.0f64,
+        b_is_external_ui_opened: external_ui_open,
+    }
+    (app.get_application_scale(), app.get_delta_time(), app.is_external_ui_opened())
+}
