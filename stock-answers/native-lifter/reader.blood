@@ -127,7 +127,7 @@ pub fn SymReader.eval_op(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut p
         return r.fetch_mem(pe, syms, mut pl, addr, nbytes, s) catch {
             LiftError.NullRead { addr: na } => fail .NotPlain { reason: "null read ${format_hex_u64(na)} at ${format_hex_u64(insn.addr)}" }
             LiftError.NotPlain { reason } => {
-                if reason.starts_with("heap read") {
+                if reason.starts_with("heap read") || reason.starts_with("reads computed") {
                     fail .NotPlain { reason: "${reason} at ${format_hex_u64(insn.addr)}" }
                 }
                 fail .NotPlain { reason: reason }
@@ -1951,7 +1951,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "rand" || cname == "GetModuleFileNameW" || cname == "GetModuleFileNameA"
         || cname == "_wcsnicmp" || cname == "_strnicmp" || cname == "wcsncmp" || cname == "strncmp"
         || cname == "_wcsicmp" || cname == "_stricmp" || cname == "wcscmp" || cname == "strcmp"
-        || cname == "wcsstr" || cname == "strstr" || cname == "wcschr" || cname == "strchr" {
+        || cname == "wcsstr" || cname == "strstr" || cname == "wcschr" || cname == "strchr"
+        || cname == "_wcstoi64" || cname == "_strtoi64" || cname == "wcstol" || cname == "strtol"
+        || cname == "wcstoul" || cname == "strtoul" || cname == "_wcstoui64" || cname == "_strtoui64" {
         if cname == "rand" || cname == "GetModuleFileNameW" || cname == "GetModuleFileNameA" {
             let args = Vec.new<u32>()
             s.calls.push(CallRecord.simple(">${cname}", args))
@@ -2154,11 +2156,17 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname.starts_with("FTimerManager::ClearTimer")
         || cname.starts_with("FTimerManager::ClearAllTimersForObject")
         || cname == "FTimerManager::RemoveActiveTimer"
+        || cname == "FTimerManager::FindTimerInList"
         || cname == "FTimerManager::PauseTimer"
         || cname == "FTimerManager::UnPauseTimer"
+        || cname == "TArray<FTimerData,TSizedDefaultAllocator<32> >::RemoveAtSwap"
+        || cname == "FTimerData::Clear"
+        || cname == "FActorTickFunction::ExecuteTick"
+        || cname == "AActor::PostInitializeComponents"
         || cname == "FLatentActionManager::ProcessLatentActions"
         || cname == "FLatentActionManager::TickLatentActionForObject"
         || cname == "UPrimitiveComponent::UnWeldFromParent"
+        || cname == "USphereComponent::SetSphereRadius"
         || cname == "UAnimInstance::UpdateAnimation"
         || cname == "AActor::SendExecCommand"
         || cname == "UShooterGameViewportClient::GetUISceneFromClass"
@@ -2168,9 +2176,15 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FBodyInstance::TermBody"
         || cname == "FBodyInstance::OverlapMulti"
         || cname == "FString::ReplaceInline"
+        || cname == "FPaths::MakePathRelativeTo"
+        || cname == "StaticFindObjectFastInternalThreadSafe"
         || (cname.starts_with("TTransArray<") && cname.ends_with("::AddUninitialized"))
+        || (cname.starts_with("TSet<TPair<TWeakObjectPtr<UObject") && cname.contains("::Emplace<"))
         || cname == "USkeletalMeshComponent::PutAllRigidBodiesToSleep"
         || cname == "USceneComponent::SetVisibility"
+        || cname == "USceneComponent::SetPhysicsVolume"
+        || cname == "FPostConstructInitializeProperties::~FPostConstructInitializeProperties"
+        || cname == "FTimerUnifiedDelegate::operator=="
         || cname == "APlayerCameraManager::AssignViewTarget"
         || cname.ends_with("::RemoveDelegateInstance") {
         let args = Vec.new<u32>()
@@ -2254,7 +2268,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, cp)
         return true
     }
-    if cname == "StaticConstructObject" || cname == "StaticConstructObject_Internal" || cname == "StaticAllocateObject" {
+    if cname == "StaticConstructObject" || cname == "StaticConstructObject_Internal"
+        || cname == "StaticAllocateObject" || cname == "StaticDuplicateObjectEx" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)
         let args = Vec.new<u32>()
@@ -2307,8 +2322,27 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, o)
         return true
     }
-    if cname == "IOnlineSubsystem::GetAsShared" {
-        // Returns TSharedRef<IOnlineSubsystem> (16B) via hidden sret pointer in RDX
+    if cname == "FBodyInstance::GetUnrealWorldTransform" {
+        // Returns FTransform (48B) via hidden sret pointer in RDX
+        let sret = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            let off = 0u64
+            while off < 48u64 {
+                let c = r.arena.const_u64(off, 64u32)
+                let dst = r.arena.add(sret, c)
+                r.store_mem(mut pl, dst, z64, mut s)?
+                off += 8u64
+            }
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, sret)
+        return true
+    }
+    if cname == "IOnlineSubsystem::GetAsShared" || cname == "UNetDriver::FindOrCreateRepChangedPropertyTracker" {
+        // Returns TSharedRef / TSharedPtr (16B) via hidden sret pointer in RDX
         let sret = s.get_reg(mut r.arena, REG_RDX)
         let z64 = r.arena.const_u64(0u64, 64u32)
         let _ = try {
@@ -2338,7 +2372,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, reg_f)
         return true
     }
-    if cname == "FCommandLine::Get" || cname == "LoadStringCacheProperty" {
+    if cname == "FCommandLine::Get" || cname == "LoadStringCacheProperty" || cname == "FGenericPlatformMisc::GameDir" {
         if cname == "LoadStringCacheProperty" {
             let args = Vec.new<u32>()
             args.push(s.get_reg(mut r.arena, REG_RCX))

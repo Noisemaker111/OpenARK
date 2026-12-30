@@ -436,12 +436,14 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
         hki += 1u64
     }
 
+    // A heap block is unconditionally freed after a branch merge only if both branches freed it.
     let fa = a.freed.items_view()
     let fi = 0u64
-    while fi < fa.len() { let _ = out.freed.insert(fa[fi]); fi += 1u64 }
-    let fb = b.freed.items_view()
-    let fj = 0u64
-    while fj < fb.len() { let _ = out.freed.insert(fb[fj]); fj += 1u64 }
+    while fi < fa.len() {
+        let fx = fa[fi]
+        if b.freed.contains(fx) { let _ = out.freed.insert(fx) }
+        fi += 1u64
+    }
 
     // Path facts: intersection of facts on both branches
     let fitems = a.facts.items_view()
