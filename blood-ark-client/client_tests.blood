@@ -467,3 +467,17 @@ test "LiveSubMenuState.selected_engram_kind maps all 6 rows to real cooked engra
         assert(cls is .Some(p) && p.contains("/Game/PrimalEarth/CoreBlueprints/"))
     }
 }
+
+test "WeatherVisualState smoothly blends rain/fog/clouds and darkens/hazes SkyParams" {
+    let w = WeatherVisualState.clear()
+    let base = SkyParams.from_map_settings(MapSkySettings.neutral(), 12.0f32, 0.0f32)
+    base.shadow_strength = 0.8f32
+    w.step(0.8f32, 0.6f32, 1.0f32)
+    assert(w.rain > 0.35f32 && w.rain < 0.45f32)
+    assert(w.fog > 0.25f32 && w.fog < 0.35f32)
+    assert(w.cloudiness >= w.rain)
+    let stormy = w.apply_to_sky(base)
+    assert(stormy.sun_r < base.sun_r)
+    assert(stormy.shadow_strength < base.shadow_strength)
+    assert(stormy.fog_density > base.fog_density)
+}

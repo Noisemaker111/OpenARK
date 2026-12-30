@@ -2221,3 +2221,55 @@ pub fn LiveCameraShake.apply_to_camera(s: LiveCameraShake, cam: Camera) -> (Came
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
     pack_frame_uniforms_with_fx_into(cam, sky, EnvironmentFx.none(), mut out)
 }
+
+/// Smoothly interpolates live rain, fog, and cloudiness visual intensity toward server weather targets.
+@derive(Copy, Eq, Show)
+pub struct WeatherVisualState {
+    pub rain: f32 = 0.0f32
+    pub fog: f32 = 0.0f32
+    pub cloudiness: f32 = 0.0f32
+}
+
+pub fn WeatherVisualState.clear() -> WeatherVisualState {
+    WeatherVisualState {}
+}
+
+/// Advances rain, fog, and cloudiness toward target `[0.0, 1.0]` values using exponential smoothing.
+@budget(max_heap_allocs: 0)
+pub fn WeatherVisualState.step(mut w: WeatherVisualState, target_rain: f32, target_fog: f32, dt: f32) {
+    if dt <= 0.0f32 { return }
+    let tr = std.f32.clamp(target_rain, 0.0f32, 1.0f32)
+    let tf = std.f32.clamp(target_fog, 0.0f32, 1.0f32)
+    let tc = std.f32.clamp(std.f32.max(tr, tf), 0.0f32, 1.0f32)
+    let alpha = std.f32.clamp(dt * 0.5f32, 0.0f32, 1.0f32)
+    w.rain += (tr - w.rain) * alpha
+    w.fog += (tf - w.fog) * alpha
+    w.cloudiness += (tc - w.cloudiness) * alpha
+}
+
+/// Applies smoothed rain/fog darkening and haze onto `SkyParams`.
+@budget(max_heap_allocs: 0)
+pub fn WeatherVisualState.apply_to_sky(w: WeatherVisualState, sky: SkyParams) -> SkyParams {
+    let dim = std.f32.clamp(1.0f32 - w.rain * 0.35f32 - w.fog * 0.25f32, 0.0f32, 1.0f32)
+    SkyParams {
+        sun_dir: sky.sun_dir,
+        sun_r: sky.sun_r * dim,
+        sun_g: sky.sun_g * dim,
+        sun_b: sky.sun_b * dim,
+        shadow_strength: sky.shadow_strength * dim,
+        horizon_r: sky.horizon_r * dim,
+        horizon_g: sky.horizon_g * dim,
+        horizon_b: sky.horizon_b * dim,
+        zenith_r: sky.zenith_r * dim,
+        zenith_g: sky.zenith_g * dim,
+        zenith_b: sky.zenith_b * dim,
+        fog_density: std.f32.clamp(sky.fog_density + w.fog * 0.5f32 + w.rain * 0.25f32, 0.0f32, 1.0f32),
+        exposure: sky.exposure,
+        time_sec: sky.time_sec,
+        time_of_day_hours: sky.time_of_day_hours,
+        mie_strength: sky.mie_strength,
+        rayleigh_strength: sky.rayleigh_strength,
+        ambient_scale: sky.ambient_scale,
+        shadow_half_extent: sky.shadow_half_extent,
+    }
+}
