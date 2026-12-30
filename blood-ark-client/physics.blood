@@ -613,9 +613,10 @@ pub fn MountedFlyerController.step(
     let ground_pre = ground_actor_y(terrain, colliders, f.x, f.z)
     if f.can_fly && space_down && !f.prev_space_down {
         if !f.airborne {
+            let (_, _, launch_vz, _) = movement_pending_launch(f.vx * 100.0f32, f.vz * 100.0f32, 650.0f32, true)
             f.airborne = true
             f.y = std.f32.max(f.y, ground_pre) + 1.5f32
-            f.vy = 6.5f32
+            f.vy = launch_vz * 0.01f32
         } else if f.y <= ground_pre + 4.0f32 {
             f.airborne = false
             f.y = ground_pre
@@ -627,11 +628,12 @@ pub fn MountedFlyerController.step(
         - (if (input.key_mask & (WIN_KEY_DOWN | WIN_KEY_C)) != 0u32 && f.airborne { 1.0f32 } else { 0.0f32 })
 
     let boosting = (input.key_mask & WIN_KEY_SHIFT) != 0u32 && f.stamina > 0.05f32 && f_in > 0.0f32
-    let spd = if f.airborne {
+    let raw_spd = if f.airborne {
         if boosting { f.sprint_speed } else { f.cruise_speed }
     } else {
         if boosting { 11.0f32 } else { 6.2f32 }
     }
+    let (spd, _, _) = movement_max_accel_and_perch(raw_spd, 1.0f32, 0.0f32, false)
     if boosting {
         f.stamina -= 0.085f32 * dt
         if f.stamina < 0.0f32 { f.stamina = 0.0f32 }
