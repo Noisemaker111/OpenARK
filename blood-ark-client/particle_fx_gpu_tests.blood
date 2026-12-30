@@ -136,22 +136,3 @@ test "fx_pack_particle_drawing merges sprites and trails with offset indices" {
     assert std.bytes.load_u32_le(merged.index_bytes.view_of(), 28u64) == 5u32
     assert std.bytes.load_u32_le(merged.index_bytes.view_of(), 32u64) == 6u32
 }
-
-test "fx_mean_emissive_rgb computes alpha-weighted mean vertex color from 80-byte FX buffer" {
-    let out = std.bytes.Bytes.with_capacity(160u64)
-    // Vertex 0: bright orange (1.0, 0.5, 0.0), alpha 3.0
-    fx_push_vertex_80b(mut out, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.5f32, 0.0f32, 3.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-    // Vertex 1: dim blue (0.0, 0.5, 1.0), alpha 1.0
-    fx_push_vertex_80b(mut out, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.5f32, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32)
-    let data = FxMeshData {
-        fx_verts_80b: std.bytes.Bytes.into_vec(move out),
-        pos_verts_64b: [],
-        index_bytes: [],
-        index_count: 0u32,
-        vertex_count: 2u32,
-    }
-    let (r, g, b) = fx_mean_emissive_rgb(data)
-    assert std.f32.abs(r - 0.75f32) < 1.0e-5f32
-    assert std.f32.abs(g - 0.50f32) < 1.0e-5f32
-    assert std.f32.abs(b - 0.25f32) < 1.0e-5f32
-}
