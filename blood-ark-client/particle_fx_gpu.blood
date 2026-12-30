@@ -384,6 +384,72 @@ pub fn fx_sprite_vertex_stride_lifted(pass_idx: u32) -> i32 {
     data.get_dynamic_vertex_stride(pass_idx)
 }
 
+/// Checks whether a ribbon emitter uses a prerender view via lifted `ShooterGame.exe`
+/// `FDynamicRibbonEmitterData::ShouldUsePrerenderView`.
+/// @derived ShooterGame.exe FDynamicRibbonEmitterData::ShouldUsePrerenderView
+@budget(max_heap_allocs: 0)
+pub fn fx_ribbon_uses_prerender_view(render_axis_option: u8) -> bool {
+    let data = blood_ark_functions.FDynamicRibbonEmitterData { render_axis_option }
+    data.should_use_prerender_view()
+}
+
+/// Checks whether an anim trail emitter has completed via lifted `ShooterGame.exe`
+/// `FParticleAnimTrailEmitterInstance::HasCompleted`.
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::HasCompleted
+@budget(max_heap_allocs: 0)
+pub fn fx_trail_has_completed(trail_enabled: bool, active_particles: i32) -> bool {
+    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance {
+        b_trail_enabled: trail_enabled,
+        active_particles,
+    }
+    inst.has_completed()
+}
+
+/// Queries particle emitter bounding box via lifted `ShooterGame.exe` `FParticleEmitterInstance::GetBoundingBox`.
+/// @derived ShooterGame.exe FParticleEmitterInstance::GetBoundingBox
+@budget(max_heap_allocs: 0)
+pub fn fx_emitter_bounds(min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: f32, max_z: f32, valid: bool) -> (f32, f32, f32, f32, f32, f32, bool) {
+    let inst = blood_ark_functions.FParticleEmitterInstance {
+        particle_bounding_box_min_x: min_x,
+        particle_bounding_box_min_y: min_y,
+        particle_bounding_box_min_z: min_z,
+        particle_bounding_box_max_x: max_x,
+        particle_bounding_box_max_y: max_y,
+        particle_bounding_box_max_z: max_z,
+        particle_bounding_box_is_valid: if valid { 1u8 } else { 0u8 },
+    }
+    let b = inst.get_bounding_box()
+    (b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z, b.is_valid != 0u8)
+}
+
+/// Toggles particle emitter spawn halting via lifted `ShooterGame.exe` `FParticleEmitterInstance::SetHaltSpawning`.
+/// @derived ShooterGame.exe FParticleEmitterInstance::SetHaltSpawning
+@budget(max_heap_allocs: 0)
+pub fn fx_emitter_halt_spawning(halt: bool) -> bool {
+    let inst = blood_ark_functions.FParticleEmitterInstance {}
+    inst.set_halt_spawning(halt)
+    inst.b_halt_spawning
+}
+
+/// Queries mesh emitter rotation state via lifted `ShooterGame.exe` `FParticleMeshEmitterInstance` methods.
+/// @derived ShooterGame.exe FParticleMeshEmitterInstance::IsMeshRotationActive
+@budget(max_heap_allocs: 0)
+pub fn fx_mesh_emitter_rotation(active: bool, offset: i32) -> (bool, i32) {
+    let inst = blood_ark_functions.FParticleMeshEmitterInstance {
+        mesh_rotation_active: active,
+        mesh_rotation_offset: offset,
+    }
+    (inst.is_mesh_rotation_active(), inst.get_mesh_rotation_offset())
+}
+
+/// Checks whether a particle system scene proxy can be occluded via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
+@budget(max_heap_allocs: 0)
+pub fn fx_proxy_can_be_occluded() -> bool {
+    let proxy = blood_ark_functions.FParticleSystemOcclusionSceneProxy {}
+    proxy.can_be_occluded()
+}
+
 /// Computes the alpha-weighted mean RGB emissive color across all 80-byte FX vertices
 /// so untextured `SLOT_KIND_BEAM` particle batches emit their real particle color in `ge_encode_fx`.
 @budget(max_heap_allocs: 0)

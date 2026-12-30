@@ -364,3 +364,14 @@ pub fn ts_external_tables(f: TsFrame, hours: f32) -> (u64, u64, f32) {
     let (_day, brightness) = ts_day(f.weather, hours)
     (f.faded[0u64].view, f.faded[1u64].view, brightness)
 }
+
+/// Configures TrueSKY rendering enabled state and cloud shadow render target via lifted
+/// `ShooterGame.exe` `FTrueSkyPlugin` methods (`blood_ark_functions`).
+/// @derived ShooterGame.exe FTrueSkyPlugin::SetRenderingEnabled
+@budget(max_heap_allocs: 0)
+pub fn ts_plugin_config(enabled: bool, cloud_shadow_rt: u64) -> (bool, u64) {
+    let plugin = blood_ark_functions.FTrueSkyPlugin {}
+    plugin.set_rendering_enabled(enabled)
+    plugin.set_cloud_shadow_render_target(cloud_shadow_rt)
+    (plugin.rendering_enabled, plugin.cloud_shadow_render_target)
+}
