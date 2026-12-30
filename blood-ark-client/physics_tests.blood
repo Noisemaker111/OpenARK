@@ -364,3 +364,20 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     let (_, ts_stale) = movement_base_and_verify_ts(88u64, 2.0f32, 1.5f32)
     assert !ts_stale
 }
+
+test "segment_hits_capsule handles direct hit, grazing hit, miss, and behind-ray via lifted SegmentDistToSegment" {
+    let cap_bot = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    let cap_top = math.Vec3.new(0.0f32, 2.0f32, 0.0f32)
+    // Direct center hit
+    let (h1, p1, d1) = segment_hits_capsule(math.Vec3.new(-3.0f32, 1.0f32, 0.0f32), math.Vec3.new(3.0f32, 1.0f32, 0.0f32), cap_bot, cap_top, 0.5f32)
+    assert h1 && std.f32.abs(p1.x) < 1.0e-3f32 && d1 < 1.0e-3f32
+    // Grazing edge hit (distance 0.45 <= 0.50)
+    let (h2, _, d2) = segment_hits_capsule(math.Vec3.new(-3.0f32, 1.0f32, 0.45f32), math.Vec3.new(3.0f32, 1.0f32, 0.45f32), cap_bot, cap_top, 0.5f32)
+    assert h2 && std.f32.abs(d2 - 0.45f32) < 1.0e-3f32
+    // Clear miss (distance 1.2 > 0.50)
+    let (h3, _, d3) = segment_hits_capsule(math.Vec3.new(-3.0f32, 1.0f32, 1.2f32), math.Vec3.new(3.0f32, 1.0f32, 1.2f32), cap_bot, cap_top, 0.5f32)
+    assert !h3 && d3 > 1.1f32
+    // Ray starting in front pointing away (behind-ray miss)
+    let (h4, _, d4) = segment_hits_capsule(math.Vec3.new(2.0f32, 1.0f32, 0.0f32), math.Vec3.new(6.0f32, 1.0f32, 0.0f32), cap_bot, cap_top, 0.5f32)
+    assert !h4 && d4 > 1.9f32
+}

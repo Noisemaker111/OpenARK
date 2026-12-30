@@ -1187,6 +1187,32 @@ pub fn movement_valid_perch_radius(capsule_radius: f32, scale: f32, threshold: f
     mc.get_valid_perch_radius(cap)
 }
 
+/// Tests whether a melee/weapon/interact ray segment `ray_a..ray_b` hits a vertical or tilted
+/// capsule `cap_bot..cap_top` with radius `radius` via lifted `ShooterGame.exe`
+/// `FMath::SegmentDistToSegment` and `FMath::ClosestPointOnSegment`.
+/// Returns `(hit, closest_ray_point, dist)`.
+/// @derived ShooterGame.exe FMath::SegmentDistToSegment
+@budget(max_heap_allocs: 0)
+pub fn segment_hits_capsule(
+    ray_a: math.Vec3,
+    ray_b: math.Vec3,
+    cap_bot: math.Vec3,
+    cap_top: math.Vec3,
+    radius: f32,
+) -> (bool, math.Vec3, f32) {
+    let (p_ray, p_cap) = math_segment_dist_to_segment(ray_a, ray_b, cap_bot, cap_top)
+    let p_check = math_closest_point_on_segment(p_ray, cap_bot, cap_top)
+    let dx = p_ray.x - p_cap.x
+    let dy = p_ray.y - p_cap.y
+    let dz = p_ray.z - p_cap.z
+    let cx = p_ray.x - p_check.x
+    let cy = p_ray.y - p_check.y
+    let cz = p_ray.z - p_check.z
+    let d2 = std.f32.min(dx * dx + dy * dy + dz * dz, cx * cx + cy * cy + cz * cz)
+    let d = std.f32.sqrt(d2)
+    (d <= radius, p_ray, d)
+}
+
 /// Reads movement base and verifies client timestamp via lifted `ShooterGame.exe` `UCharacterMovementComponent`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementBase
 @budget(max_heap_allocs: 0)
