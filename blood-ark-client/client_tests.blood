@@ -381,5 +381,9 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(p0 == 1u64 && p1 == 1u64 && p2 == 2u64 && p3 == 3u64 && p4 == 4u64 && p5 == 5u64)
     let (m0, m1, m2, m3, m4, m5, m6, mgp) = umg_misc_panel_handles(9u64, true, 12u64)
     assert(m0 == 12u64 && m1 == 12u64 && m2 == 9u64 && m3 == 0u64 && m4 == 12u64 && m5 == 12u64 && m6 > 0u64 && mgp)
+    let (dbm, mdm, rdb, tm, tdi, tlm, tss, tsd, tso) = material_translucency_and_domain_props(1u8, 2u8, 1u8, 3u8, 0.5f32, 1.5f32, 2.0f32, 1.25f32, 10.0f32)
+    assert(dbm == 2u32 && mdm == 1i32 && std.f32.abs(rdb - 0.5f32) < 1.0e-4f32 && tm == 1u32 && std.f32.abs(tdi - 1.5f32) < 1.0e-4f32 && tlm == 3u32 && std.f32.abs(tss - 2.0f32) < 1.0e-4f32 && std.f32.abs(tsd - 1.25f32) < 1.0e-4f32 && std.f32.abs(tso - 10.0f32) < 1.0e-3f32)
+    let (u0, u1, u2, u3, u4, u5, u6, u7) = material_usage_flags(1u8, true, false, true, false, false, true, true)
+    assert(u0 && u1 && !u2 && u3 && !u4 && !u5 && u6 && u7)
     assert(umg_rhi_window_draw_cycle())
 }

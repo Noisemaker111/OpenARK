@@ -2022,6 +2022,62 @@ pub fn material_render_feature_flags(distort: bool, rough: bool, sep_trans: bool
     )
 }
 
+/// Evaluates material decal, domain, refraction, tessellation, and translucency settings via lifted `ShooterGame.exe` `FMaterialResource`.
+/// @derived ShooterGame.exe FMaterialResource::GetTranslucencyLightingMode
+@budget(max_heap_allocs: 0)
+pub fn material_translucency_and_domain_props(domain: u8, decal_mode: u8, tess_mode: u8, trans_mode: u8, ref_bias: f32, dir_int: f32, self_sh: f32, sh_scale: f32, sh_off: f32) -> (u32, i32, f32, u32, f32, u32, f32, f32, f32) {
+    let mr = blood_ark_functions.FMaterialResource {}
+    let mat = blood_ark_functions.UMaterial {
+        material_domain: domain,
+        decal_blend_mode: decal_mode,
+        d3_d11_tessellation_mode: tess_mode,
+        translucency_lighting_mode: trans_mode,
+        refraction_depth_bias: ref_bias,
+        translucency_directional_lighting_intensity: dir_int,
+        translucent_self_shadow_density_scale: self_sh,
+        translucent_shadow_density_scale: sh_scale,
+        translucent_shadow_start_offset: sh_off,
+    }
+    (
+        mr.get_decal_blend_mode(mat),
+        mr.get_material_domain(mat),
+        mr.get_refraction_depth_bias_value(mat),
+        mr.get_tessellation_mode(mat),
+        mr.get_translucency_directional_lighting_intensity(mat),
+        mr.get_translucency_lighting_mode(mat),
+        mr.get_translucent_self_shadow_density_scale(mat),
+        mr.get_translucent_shadow_density_scale(mat),
+        mr.get_translucent_shadow_start_offset(mat),
+    )
+}
+
+/// Evaluates material usage flags (decal, morph targets, spline meshes, static lighting, UI, wireframe, LM directionality, vertex fog) via lifted `ShooterGame.exe` `FMaterialResource`.
+/// @derived ShooterGame.exe FMaterialResource::IsUsedWithStaticLighting
+@budget(max_heap_allocs: 0)
+pub fn material_usage_flags(domain: u8, morph: bool, spline: bool, static_lit: bool, ui: bool, wire: bool, lm_dir: bool, vfog: bool) -> (bool, bool, bool, bool, bool, bool, bool, bool) {
+    let mr = blood_ark_functions.FMaterialResource {}
+    let mat = blood_ark_functions.UMaterial {
+        material_domain: domain,
+        b_used_with_morph_targets: morph,
+        b_used_with_spline_meshes: spline,
+        b_used_with_static_lighting: static_lit,
+        b_used_with_ui: ui,
+        wireframe: wire,
+        b_use_lightmap_directionality: lm_dir,
+        b_use_translucency_vertex_fog: vfog,
+    }
+    (
+        mr.is_used_with_deferred_decal(mat),
+        mr.is_used_with_morph_targets(mat),
+        mr.is_used_with_spline_meshes(mat),
+        mr.is_used_with_static_lighting(mat),
+        mr.is_used_with_ui(mat),
+        mr.is_wireframe(mat),
+        mr.use_lm_directionality(mat),
+        mr.use_translucency_vertex_fog(mat),
+    )
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {

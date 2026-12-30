@@ -550,6 +550,7 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
             let eb = ms.emissive_b * ms.emissive_boost
             let (_, _, _) = material_resource_extras(0u8, false, ms.emissive_boost)
             let _ = material_render_feature_flags(false, rough >= 0.99f32, false, false, true, true, false, ms.emissive_boost > 0.001f32, true)
+            let _ = material_usage_flags(0u8, false, false, true, false, false, true, false)
             if !linear_color_is_almost_black(er, eg, eb) {
                 c3[0u64] = er; c3[1u64] = eg; c3[2u64] = eb
             }
