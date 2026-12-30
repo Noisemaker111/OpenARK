@@ -52,3 +52,18 @@ test "emit_call_stmts gates heard.call behind heard.on" {
     assert(stmts[1u64].contains("if heard.on && ("))
     assert(stmts[1u64].contains("heard.call(\">Foo::Baz($${heard.thing(arg0)})\")"))
 }
+
+test "emit_call_stmts wraps pointer, Registered, and arg0 nodes in heard.thing" {
+    let arena = ExprArena.new()
+    let w = ExprWriter.new()
+    let calls = Vec.new<CallRecord>()
+    let p_this = arena.named(64u32, "arg0")
+    let p_func = arena.registered(REG_FUNCTION, "UFunction")
+    let p_heap = arena.registered(REG_GMALLOC, "GMalloc")
+    calls.push(CallRecord.simple(">AActor::ProcessEvent", [p_this, p_func, p_heap]))
+    let stmts = emit_call_stmts(mut w, arena, calls)
+    assert(stmts.len() == 1u64)
+    assert(stmts[0u64].contains("heard.thing(arg0)"))
+    assert(stmts[0u64].contains("heard.thing(ark_place(3, 0))"))
+    assert(stmts[0u64].contains("heard.thing(ark_place(6, 0))"))
+}

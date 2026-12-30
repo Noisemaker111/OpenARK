@@ -148,8 +148,8 @@ test "symbol_table indexes primary vtables, skips interface vtables, and tracks 
 test "emit_frame_binding produces typed Frame dispatch lines" {
     let lines = emit_frame_binding("AActor::GetHealth", "AActor", false, "f32")
     assert(lines[0u64] == "let this = AActor {  }")
-    assert(lines[8u64] == "let given = a_actor_get_health(this, arg1, arg2, arg3, xmm0, xmm1, xmm2, xmm3, f.heard)")
-    assert(lines[9u64] == "f.give(f.heard.f32(given))")
+    assert(lines[1u64] == "let given = a_actor_get_health(this, f.heard)")
+    assert(lines[2u64] == "f.give(f.heard.f32(given))")
 }
 
 test "symbol_table prefers primary UObject/AActor vtables over mixin and single vtables" {
@@ -232,10 +232,11 @@ test "symbol_table call_display_name sorts ICF aliases and escapes special chars
     let st = SymbolTable.empty()
     st.insert(0x1000u64, 16u64, "FWeakObjectPtr::operator=", "")
     assert(st.call_display_name(0x1000u64, "FWeakObjectPtr::operator=") == "FWeakObjectPtr::operator%3d")
-    st.insert(0x2000u64, 16u64, "AActor::IsActorTickAllowed", "")
-    st.insert(0x2000u64, 16u64, "AActor::GetNetMode", "")
-    st.insert(0x2000u64, 16u64, "AActor::ZOther", "")
-    assert(st.call_display_name(0x2000u64, "AActor::IsActorTickAllowed") == "folded%5bAActor::GetNetMode/+2%5d")
+    st.insert(0x2000u64, 16u64, "AActor::IsActorTickAllowed", "?IsActorTickAllowed@AActor@@UEBA_NXZ")
+    st.insert(0x2000u64, 16u64, "AActor::GetNetMode", "?GetNetMode@AActor@@QEBA?AW4ENetMode@@XZ")
+    st.insert(0x2000u64, 16u64, "AActor::ZOther", "?ZOther@AActor@@QEAAXXZ")
+    st.insert(0x2000u64, 16u64, "AActor::ZOther __ptr64", "")
+    assert(st.call_display_name(0x2000u64, "AActor::IsActorTickAllowed") == "folded%5bAActor::ZOther/+2%5d")
 }
 
 test "join_states preserves common call prefix and guards diverging calls" {

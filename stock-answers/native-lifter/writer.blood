@@ -244,6 +244,8 @@ pub struct ExprWriter {
     pub named_b: Map<u32, str>
     pub leaf_names: Map<u32, str>
     pub leaf_kinds: Map<u32, str>
+    pub reg_class_idx: Map<u32, u32>
+    pub reg_sym_idx: Map<u32, u32>
     pub size: u64
 }
 
@@ -255,6 +257,8 @@ pub fn ExprWriter.new() -> ExprWriter {
         named_b: Map.new<u32, str>()
         leaf_names: Map.new<u32, str>()
         leaf_kinds: Map.new<u32, str>()
+        reg_class_idx: Map.new<u32, u32>()
+        reg_sym_idx: Map.new<u32, u32>()
         size: 0u64
     }
 }
@@ -309,10 +313,16 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
             let vname = "round${loop_id}_${slot}"
             turned(vname, "u64", t)
         }
-        .Registered { kind, .. } => {
-            if kind == REG_CLASS { "ark_place(5, 0)" }
-            else if kind == REG_GMALLOC { "ark_place(6, 0)" }
-            else { "ark_place(3, 0)" }
+        .Registered { kind, sym } => {
+            if kind == REG_CLASS {
+                let idx = ew.reg_class_idx.lookup(sym) ?? 0u32
+                "ark_place(5, ${idx})"
+            } else if kind == REG_GMALLOC {
+                "ark_place(6, 0)"
+            } else {
+                let idx = ew.reg_sym_idx.lookup(sym) ?? 0u32
+                "ark_place(3, ${idx})"
+            }
         }
         .Table { off, stride, idx, .. } => {
             let idx_s = ew.u(arena, idx)?

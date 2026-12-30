@@ -10,7 +10,7 @@ pub struct SymEntry {
 /// Pure-Blood symbol table mapping RVAs <-> function names, sizes, vtables, and key globals.
 pub struct SymbolTable {
     pub by_rva: Map<u64, SymEntry>
-    pub rva_names: Map<u64, Vec<str>>
+    pub rva_names: Map<u64, Vec<(str, bool)>>
     pub by_name: Map<str, Vec<SymEntry>>
     pub vtables: Map<str, u64>
     pub vtable_ranks: Map<str, u8>
@@ -19,12 +19,14 @@ pub struct SymbolTable {
     pub gmalloc_rva: u64
     pub gengine_rva: u64
     pub gworld_rva: u64
+    pub guobject_array_rva: u64
+    pub guobject_array_size: u64
 }
 
 pub fn SymbolTable.empty() -> SymbolTable {
     SymbolTable {
         by_rva: Map.new<u64, SymEntry>()
-        rva_names: Map.new<u64, Vec<str>>()
+        rva_names: Map.new<u64, Vec<(str, bool)>>()
         by_name: Map.new<str, Vec<SymEntry>>()
         vtables: Map.new<str, u64>()
         vtable_ranks: Map.new<str, u8>()
@@ -33,6 +35,8 @@ pub fn SymbolTable.empty() -> SymbolTable {
         gmalloc_rva: 0u64
         gengine_rva: 0u64
         gworld_rva: 0u64
+        guobject_array_rva: 0u64
+        guobject_array_size: 0u64
     }
 }
 
@@ -135,6 +139,9 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
         st.gengine_rva = rva
     } else if name == "GWorld" {
         st.gworld_rva = rva
+    } else if name == "GUObjectArray" {
+        st.guobject_array_rva = rva
+        st.guobject_array_size = if size > 0u64 { size } else { 0x60u64 }
     }
     if extract_vtable_class_and_rank(mangled.clone()) is .Some(pair) {
         let (cls, rank) = pair
@@ -171,34 +178,24 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
     if !st.by_rva.contains(rva) {
         st.by_rva.insert(rva, entry.clone())
     }
-    let rn = st.rva_names.lookup(rva) ?? Vec.new<str>()
-    let canon_name = name.replace(" __ptr64", "")
-    if rn.is_empty() {
-        rn.push(name.clone())
-        st.rva_names.insert(rva, rn)
-    } else if rn.len() == 1u64 {
-        let canon0 = rn[0u64].replace(" __ptr64", "")
-        if canon0 == canon_name {
-            // Same function listed with and without `__ptr64` in PDB: prefer the `__ptr64` spelling (matches MSVC/native_calls).
-            if name.contains(" __ptr64") && !rn[0u64].contains(" __ptr64") {
-                rn[0u64] = name.clone()
-                st.rva_names.insert(rva, rn)
-            }
-        } else if rn[0u64] != name {
-            if name < rn[0u64] {
-                let old = rn[0u64].clone()
-                rn[0u64] = name.clone()
-                rn.push(old)
-            } else {
-                rn.push(name.clone())
-            }
+    let has_mangled = !mangled.is_empty()
+    let rn = st.rva_names.lookup(rva) ?? Vec.new<(str, bool)>()
+    let found_idx = rn.len()
+    let rni = 0u64
+    while rni < rn.len() {
+        if rn[rni].0 == name {
+            found_idx = rni
+            break
+        }
+        rni += 1u64
+    }
+    if found_idx < rn.len() {
+        if has_mangled && !rn[found_idx].1 {
+            rn[found_idx] = (name.clone(), true)
             st.rva_names.insert(rva, rn)
         }
     } else {
-        if name < rn[0u64] {
-            rn[0u64] = name.clone()
-        }
-        rn.push("")
+        rn.push((name.clone(), has_mangled))
         st.rva_names.insert(rva, rn)
     }
     let lst = st.by_name.lookup(name.clone()) ?? Vec.new<SymEntry>()
@@ -249,14 +246,48 @@ fn escape_call_name(s: str) -> str {
     s.replace("=", "%3d").replace(",", "%2c").replace(">", "%3e")
 }
 
-/// Returns the URL-escaped display name for `rva` (formatting ICF-folded RVAs as `folded%5bA/B%5d` or `folded%5bA/+N%5d`).
+/// Returns the URL-escaped display name for `rva` (matching `native_program.py:aliases` + `folded_name`:
+/// drops unmangled aliases whose non-`__ptr64` spelling is published, sorts unique names, and for >2
+/// aliases picks the shortest name with lexicographical tie-break as `folded%5bShortest/+N%5d`).
 pub fn SymbolTable.call_display_name(st: SymbolTable, rva: u64, fallback: str) -> str {
     let .Some(rn) = st.rva_names.lookup(rva) else { return escape_call_name(fallback.clone()) }
-    if rn.len() <= 1u64 { return escape_call_name(fallback.clone()) }
-    if rn.len() == 2u64 {
-        return "folded%5b${escape_call_name(rn[0u64].clone())}/${escape_call_name(rn[1u64].clone())}%5d"
+    if rn.is_empty() { return escape_call_name(fallback.clone()) }
+    let published = Set.new<str>()
+    let i = 0u64
+    while i < rn.len() {
+        if rn[i].1 {
+            let _ = published.insert(rn[i].0.clone())
+        }
+        i += 1u64
     }
-    "folded%5b${escape_call_name(rn[0u64].clone())}/+${rn.len() - 1u64}%5d"
+    let unique = Set.new<str>()
+    let names = Vec.new<str>()
+    i = 0u64
+    while i < rn.len() {
+        let (k, has_m) = rn[i].clone()
+        i += 1u64
+        if !has_m && published.contains(k.replace(" __ptr64", "")) {
+            continue
+        }
+        if unique.insert(k.clone()) {
+            names.push(k)
+        }
+    }
+    if names.is_empty() { return escape_call_name(fallback.clone()) }
+    names.sort()
+    if names.len() == 1u64 { return escape_call_name(names[0u64].clone()) }
+    if names.len() == 2u64 {
+        return "folded%5b${escape_call_name(names[0u64].clone())}/${escape_call_name(names[1u64].clone())}%5d"
+    }
+    let shortest = names[0u64].clone()
+    i = 1u64
+    while i < names.len() {
+        if names[i].len() < shortest.len() {
+            shortest = names[i].clone()
+        }
+        i += 1u64
+    }
+    "folded%5b${escape_call_name(shortest)}/+${names.len() - 1u64}%5d"
 }
 
 /// Scans `Class::StaticClass` functions (`48 8B 05 <rel32>`) and `GetPrivateStaticClassBody<T>`
