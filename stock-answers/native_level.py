@@ -143,6 +143,27 @@ class Level:
             self.objects[self.inventory] = "inventory", "UPrimalInventoryComponent"
             self.controller = construct(a, "APrimalDinoAIController", before=place)
             self.objects[self.controller] = "controller", "APrimalDinoAIController"
+            # Offline headless UWorld fields that client scene/physics/component queries check.
+            air = construct(a, "APhysicsVolume", before=place)
+            self.objects[air] = "default_physics_volume", "APhysicsVolume"
+            for field, value in (
+                ("Scene", 0),
+                ("PhysicsScene", 0),
+                ("DefaultPhysicsVolume", air),
+                ("InternalSpecializedPrimitiveOctree", 0),
+                ("WorldComposition", 0),
+                ("NavigationSystem", 0),
+                ("bIsWorldInitialized", 1),
+                ("FullPurgeTriggered", 0),
+                ("FeatureLevel", a.layouts.enum("ERHIFeatureLevel::Type")["SM5"]),
+            ):
+                if field in a.layouts.of("UWorld")[1]:
+                    a.set(world, "UWorld", field, value)
+            for container in ("NetworkActors", "PlayerControllerList"):
+                if container in a.layouts.of("UWorld")[1]:
+                    a.set(world, "UWorld", container, bytes(a.layouts.field("UWorld", container)[1]))
+            from engine_calls import name_bytes
+            a.set(world, "UObjectBase", "Name", name_bytes(a, "World"))
         else:
             # Server setting methods consult GEngine->GameSingleton->PrimalGameData and GEngine->GameViewport.
             game_data = construct(a, "UPrimalGameData")

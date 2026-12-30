@@ -76,6 +76,7 @@ def start(frame):
         "`dynamic initializer for 'GWhiteTexture''",
         "`dynamic initializer for 'GWhiteTextureCube''",
         "`dynamic initializer for 'GRenderTargetPool''",
+        "`dynamic initializer for 'GDistanceFieldVolumeTextureAtlas''",
     ):
         if init in a.by_name:
             rva = a.rva(init)

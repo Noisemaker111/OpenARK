@@ -1570,12 +1570,20 @@ def sheet(out, name, rows, total, covered):
 def warm_static_constants(a):
     """Initialize ARK's one-time guarded local static math/query constants and process-wide
     empty container globals by running ARK's own code once before any measured question."""
+    for bss in ("OverrideGameDir", "FPaths::GameProjectFilePath", "FPageAllocator::TheSmallAllocator"):
+        if bss in a.by_name:
+            sizes = {n for _, n, kind, _ in a.by_name[bss] if kind == "data" and n}
+            if len(sizes) == 1:
+                a.set_global(bss, bytes(sizes.pop()))
     for init in (
         "`dynamic initializer for 'FPackageName::TotalConversionMod''",
         "`dynamic initializer for 'FPackageName::ActiveMods''",
         "`dynamic initializer for 'actorCrossThreadProperties''",
         "`dynamic initializer for 'FPageAllocator::TheSmallAllocator''",
         "`anonymous namespace'::`dynamic initializer for 'UnusedCustomVersion''",
+        "`dynamic initializer for 'FMaterialShaderMap::AllMaterialShaderMaps''",
+        "`dynamic initializer for 'OverrideGameDir''",
+        "`dynamic initializer for 'FPaths::GameProjectFilePath''",
     ):
         if init in a.by_name:
             rva = a.rva(init)
@@ -1585,9 +1593,12 @@ def warm_static_constants(a):
     for flag in (
         "FVertexFactoryType::bInitializedSerializationHistory",
         "FShaderType::bInitializedSerializationHistory",
+        "GIsCriticalError",
     ):
         if flag in a.by_name:
             a.set_global(flag, bytes(1))
+    if "GSRandSeed" in a.by_name:
+        a.set_global("GSRandSeed", bytes(4))
     for tls in (
         "TThreadSingleton<FMemStack>::GetTlsSlot",
         "TThreadSingleton<FThreadIdleStats>::GetTlsSlot",
@@ -1595,6 +1606,15 @@ def warm_static_constants(a):
     ):
         if tls in a.by_name:
             a.call(tls)
+    if image.PROGRAM.name == "ShooterGame.exe" and "IConsoleManager::Get" in a.by_name:
+        for init in sorted(k for k in a.by_name if "dynamic initializer for 'CVar" in k or "dynamic initializer for 'r_" in k):
+            rva = a.rva(init)
+            if rva not in a.initialised:
+                try:
+                    a.call(BASE + rva)
+                    a.initialised.add(rva)
+                except FAULTS:
+                    pass
     scratch = a.alloc(128)
     if "FRotationMatrix::MakeFromYZ" in a.by_name:
         v1, v2 = a.alloc(16), a.alloc(16)

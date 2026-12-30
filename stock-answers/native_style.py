@@ -59,8 +59,10 @@ def start(frame, engine, fill, application=None):
     a = frame.a
     frame.budget = 4000000
     executable = PureWindowsPath(image.PROGRAM.resolve())
-    root = executable.parents[3] / "Engine"
+    depot = executable.parents[3]
+    root = depot / "Engine"
     engine = engine.resolve(strict=True)
+    app_root = application.resolve(strict=True) if application else None
 
     def module(a):
         raw = str(executable).encode("utf-16-le")
@@ -75,14 +77,25 @@ def start(frame, engine, fill, application=None):
         return 1
 
     def attributes(a):
-        relative = PureWindowsPath(a.wide(a.arg(0))).relative_to(root)
-        path = engine.joinpath(*relative.parts).resolve()
-        if path.is_relative_to(engine):
-            if path.is_dir():
-                return 0x10
-            if path.is_file():
-                return 0x80
-        raise Unanswered(f"need Engine/{relative.as_posix()} from the Steam depot")
+        target = PureWindowsPath(a.wide(a.arg(0)))
+        if target.is_relative_to(root):
+            relative = target.relative_to(root)
+            path = engine.joinpath(*relative.parts).resolve()
+            if path.is_relative_to(engine):
+                if path.is_dir():
+                    return 0x10
+                if path.is_file():
+                    return 0x80
+        if app_root is not None and target.is_relative_to(depot):
+            relative = target.relative_to(depot)
+            path = app_root.joinpath(*relative.parts).resolve()
+            if path.is_relative_to(app_root):
+                if path.is_dir():
+                    return 0x10
+                if path.is_file():
+                    return 0x80
+                return 0xFFFFFFFF
+        raise Unanswered(f"need {target.as_posix()} from the Steam depot")
 
     # The style copies obsolete fields (e.g. FSlateBrush::Tint_DEPRECATED) that were never initialized.
     # As in the screen comparison, every answer must repeat with a different initial allocation pattern.
@@ -95,9 +108,13 @@ def start(frame, engine, fill, application=None):
             return at
         return new
 
+    def find_first(a):
+        # Optional plugin/mod directory scans during FLongPackagePathsSingleton startup.
+        return 0xFFFFFFFFFFFFFFFF
+
     startup = {"KERNEL32!GetModuleFileNameW": module, "KERNEL32!SetCurrentDirectoryW": directory,
-               "KERNEL32!GetFileAttributesW": attributes, "GMalloc->Malloc": allocate(1),
-               "FMemory::Malloc": allocate(0)}
+               "KERNEL32!GetFileAttributesW": attributes, "KERNEL32!FindFirstFileW": find_first,
+               "GMalloc->Malloc": allocate(1), "FMemory::Malloc": allocate(0)}
     if application:
         from engine_calls import _realloc
         startup["FMemory::Realloc"] = lambda a: _realloc(a, 0, fill)
@@ -120,6 +137,8 @@ def start(frame, engine, fill, application=None):
             a.set_global(name, bytes(size))
         if application:
             start_application(frame, application)
+            if "FLongPackagePathsSingleton::Get" in a.by_name:
+                a.call("FLongPackagePathsSingleton::Get")
         else:
             a.call("FCoreStyle::ResetToDefault")
         if not a.u64(BASE + a.rva("FCoreStyle::Instance")):
@@ -144,6 +163,31 @@ def slate_settings(root):
                 yield section, key, value
 
 
+def config_entries(root, paths):
+    """Load real scalar INI settings from shipped Engine/ShooterGame config files in load order."""
+    entries = {}
+    for path in paths:
+        file = root / path
+        if not file.is_file():
+            continue
+        section = ""
+        for row in file.read_text(encoding="utf-8-sig").splitlines():
+            line = row.strip()
+            if not line or line.startswith(";"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1]
+                continue
+            key, sep, value = line.partition("=")
+            if not sep or not section:
+                continue
+            key = key.strip()
+            if key.startswith(("+", "-", "!", ".")):
+                continue
+            entries[section, key] = value.strip()
+    return entries
+
+
 def start_application(frame, root):
     """Run the client startup through publication of its own shared application.
     Stop before creating a native window or acquiring any platform objects."""
@@ -151,20 +195,17 @@ def start_application(frame, root):
     from engine_calls import name_index
     from virtual_keys import keyboard_character
     a = frame.a
-    frame.budget = 14000000
+    frame.budget = 25000000
     for key in ("GRemoteConfig", "GRemoteConfigIOManager"):
         a.call("`dynamic initializer for '" + key + "''")
-    # This is the input configuration of the boot sequence only. Never
-    # expose a partial settings cache to the functions being measured.
-    restore = {}
-    for key, n in (("GConfig", 8), ("GEngineIni", 16), ("GEditorKeyBindingsIni", 16)):
-        at = BASE+a.rva(key)
-        offset = at-a.data_from
-        restore[at] = a.read(at, n), bytes(a.set_globals[offset:offset+n])
     cache = frame.make("FConfigCacheIni")
     a.set_global("GConfig", struct.pack("<Q", cache))
     a.set_global("GEditorKeyBindingsIni", bytes(16))
     a.set_global("GEngineIni", cooked._string(a, "../../../ShooterGame/Saved/Config/WindowsNoEditor/Engine.ini"))
+    if "GGameIni" in a.by_name:
+        a.set_global("GGameIni", cooked._string(a, "../../../ShooterGame/Saved/Config/WindowsNoEditor/Game.ini"))
+    if "GGameUserSettingsIni" in a.by_name:
+        a.set_global("GGameUserSettingsIni", cooked._string(a, "../../../ShooterGame/Saved/Config/WindowsNoEditor/GameUserSettings.ini"))
 
     def chars(text):
         return struct.unpack("<Qii", cooked._string(a, text))[0]
@@ -172,9 +213,26 @@ def start_application(frame, root):
     settings = list(slate_settings(root))
     if not settings:
         raise Unanswered("no MobileSlateUI startup settings")
+    for (section, key), value in config_entries(root, (
+        "Engine/Config/BaseEngine.ini",
+        "ShooterGame/Config/DefaultEngine.ini",
+        "Engine/Config/Windows/WindowsEngine.ini",
+    )).items():
+        a.call("FConfigCacheIni::SetString", cache, chars(section), chars(key), chars(value), BASE + a.rva("GEngineIni"))
+    if "GGameIni" in a.by_name:
+        for (section, key), value in config_entries(root, (
+            "Engine/Config/BaseGame.ini",
+            "ShooterGame/Config/DefaultGame.ini",
+        )).items():
+            a.call("FConfigCacheIni::SetString", cache, chars(section), chars(key), chars(value), BASE + a.rva("GGameIni"))
+    if "GGameUserSettingsIni" in a.by_name:
+        for (section, key), value in config_entries(root, (
+            "Engine/Config/BaseGameUserSettings.ini",
+            "ShooterGame/Config/DefaultGameUserSettings.ini",
+        )).items():
+            a.call("FConfigCacheIni::SetString", cache, chars(section), chars(key), chars(value), BASE + a.rva("GGameUserSettingsIni"))
     for section, key, value in settings:
         group, field, path = chars(section), chars(key), BASE+a.rva("GEngineIni")
-        a.call("FConfigCacheIni::SetString", cache, group, field, chars(value), path)
         saved = a.alloc(16, "FString")
         if (not a.call("FConfigCacheIni::GetString", cache, group, field, saved, path, returns="bool")
                 or not a.u64(saved) or a.wide(a.u64(saved)) != value):
@@ -245,10 +303,9 @@ def start_application(frame, root):
     base = BASE+a.rva("FSlateApplicationBase::CurrentBaseApplication")
     if not reached or not app or not owner or app != a.u64(base) or owner != a.u64(base+8):
         raise Unanswered("application not published")
-    for at, (original, initialized) in restore.items():
-        a.write(at, original)
-        offset = at-a.data_from
-        a.set_globals[offset:offset+len(original)] = initialized
+    # Keep the fully loaded GConfig cache published for measured client functions.
+    frame.level.objects[cache] = "config", "FConfigCacheIni"
+    frame.level.regions.append((cache, a.layouts.size("FConfigCacheIni"), "config", "FConfigCacheIni"))
     # First contact sets both interaction clocks. Use the client's own
     # default key and release it again before any measured event.
     for event in ("ProcessKeyDownEvent", "ProcessKeyUpEvent"):
