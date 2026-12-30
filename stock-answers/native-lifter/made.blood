@@ -86,39 +86,6 @@ pub fn MadePackage.register_type(mut mp: MadePackage, cpp_kind: str) -> str {
     bname
 }
 
-/// Populates `mp.parents` from the PDB type index for every registered type and class,
-/// walking each ancestor chain up to its root.
-pub fn MadePackage.populate_parents(mut mp: MadePackage, mut pl: Places) {
-    let seeds = Vec.new<str>()
-    let tks = mp.types.keys_view()
-    let ti = 0u64
-    while ti < tks.len() {
-        let bname = tks[ti].clone()
-        let cpp = mp.types.lookup(bname) ?? ""
-        if !cpp.is_empty() { seeds.push(cpp) }
-        ti += 1u64
-    }
-    let ci = 0u64
-    while ci < mp.classes.len() {
-        seeds.push(mp.classes[ci].clone())
-        ci += 1u64
-    }
-    let si = 0u64
-    while si < seeds.len() {
-        let cur = seeds[si].clone()
-        si += 1u64
-        let hops = 0u32
-        while !cur.is_empty() && hops < 32u32 {
-            if mp.parents.contains(cur.clone()) { break }
-            let par = pl.primary_parent(cur.clone())
-            if par.is_empty() || par == cur { break }
-            mp.parents.insert(cur, par.clone())
-            cur = par
-            hops += 1u32
-        }
-    }
-}
-
 pub fn escape_blood_str(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len() + 8u64)
     out.push_byte(34u8) // '"'
@@ -144,7 +111,7 @@ pub fn escape_blood_str(s: str) -> str {
 }
 
 fn file_header(side: str, what: str, ns: str) -> str {
-    "/// Made by `stock-answers/native-lifter` from the machine code of ARK's own ${side}: ${what}.\n/// Do not edit: change the reader and run it again.\nnamespace ${ns}\n"
+    "// Read from ARK's ${side} machine code by native-lifter: ${what}.\nnamespace ${ns}\n"
 }
 
 /// Emits the complete multi-file Blood package (`classes.blood`, `symbols.blood`, `things.blood`,
@@ -232,10 +199,7 @@ pub fn MadePackage.emit_files(mp: MadePackage, include_lookup: bool) -> Map<str,
     par_buf.push_str("        _ => \"\"\n    }\n}\n")
     out.insert("parents.blood", par_buf.to_str() catch { _ => "" })
 
-    // 5. Group functions by family and shard each family by byte size (~380KB max per `.blood` file)
-    //    so no single generated file balloons. Single-shard families emit `<family>.blood`;
-    //    multi-shard families emit `<family>_0.blood`, `<family>_1.blood`, ...
-    let max_shard_bytes = 380000u64
+    // 5. Group functions by family -> <family>.blood & <family>_tied.blood
     let by_fam = Map.new<str, Vec<EmittedFunction>>()
     let fam_order = Vec.new<str>()
     let fi = 0u64
@@ -251,8 +215,7 @@ pub fn MadePackage.emit_files(mp: MadePackage, include_lookup: bool) -> Map<str,
     }
 
     let tie_fns = Vec.new<str>()
-    let tied_entries = Vec.new<(str, u64)>()
-    let seen_tied = Set.new<str>()
+    let all_names = Vec.new<str>()
     let foi = 0u64
     while foi < fam_order.len() {
         let fam = fam_order[foi].clone()
@@ -260,127 +223,92 @@ pub fn MadePackage.emit_files(mp: MadePackage, include_lookup: bool) -> Map<str,
         let flist = by_fam.lookup(fam.clone()) ?? Vec.new<EmittedFunction>()
         if flist.is_empty() { continue }
 
-        // Partition `flist` into size-bounded shards
-        let shards = Vec.new<Vec<EmittedFunction>>()
-        let cur_shard = Vec.new<EmittedFunction>()
-        let cur_bytes = 0u64
-        let si = 0u64
-        while si < flist.len() {
-            let ef = flist[si].clone()
-            let add_bytes = ef.text.len() + 2u64
-            if !cur_shard.is_empty() && cur_bytes + add_bytes > max_shard_bytes {
-                shards.push(cur_shard)
-                cur_shard = Vec.new<EmittedFunction>()
-                cur_bytes = 0u64
-            }
-            cur_shard.push(ef)
-            cur_bytes += add_bytes
-            si += 1u64
+        let fbuf = std.bytes.Bytes.with_capacity(1024u64)
+        fbuf.push_str(file_header(mp.side, "the functions of the part \"${fam}\"", mp.ns))
+        let j = 0u64
+        while j < flist.len() {
+            fbuf.push_str("\n${flist[j].text}\n")
+            all_names.push(flist[j].name.clone())
+            j += 1u64
         }
-        if !cur_shard.is_empty() {
-            shards.push(cur_shard)
-        }
+        out.insert("${fam}.blood", fbuf.to_str() catch { _ => "" })
 
-        let multi = shards.len() > 1u64
-        let shi = 0u64
-        while shi < shards.len() {
-            let sname = if multi { "${fam}_${shi}" } else { fam.clone() }
-            let sfuncs = shards[shi].clone()
-            shi += 1u64
-
-            let fbuf = std.bytes.Bytes.with_capacity(4096u64)
-            fbuf.push_str(file_header(mp.side, "the functions of the part \"${sname}\"", mp.ns))
-            let j = 0u64
-            while j < sfuncs.len() {
-                fbuf.push_str("\n${sfuncs[j].text.trim_end()}\n")
-                j += 1u64
-            }
-            out.insert("${sname}.blood", fbuf.to_str() catch { _ => "" })
-
-            let tbuf = std.bytes.Bytes.with_capacity(2048u64)
-            tbuf.push_str(file_header(mp.side, "how the general comparer calls the functions of the part \"${sname}\"", mp.ns))
-            let chunk_idx = 1u64
-            let off = 0u64
-            while off < sfuncs.len() {
-                let end = if off + 60u64 < sfuncs.len() { off + 60u64 } else { sfuncs.len() }
-                let group_id = tie_fns.len()
-                let tname = "${sname}_tied_${chunk_idx}"
-                tie_fns.push(tname.clone())
-                tbuf.push_str("\npriv fn ${tname}(function: str, mut f: Frame) -> bool {\n    match function {\n")
-                let k = off
-                while k < end {
-                    let ef = sfuncs[k].clone()
-                    if !seen_tied.contains(ef.name.clone()) {
-                        let _ = seen_tied.insert(ef.name.clone())
-                        tied_entries.push((ef.name.clone(), group_id))
-                    }
-                    tbuf.push_str("        \"${ef.name}\" => {\n")
-                    let bi = 0u64
-                    while bi < ef.binding.len() {
-                        tbuf.push_str("            ${ef.binding[bi]}\n")
-                        bi += 1u64
-                    }
-                    tbuf.push_str("        }\n")
-                    k += 1u64
+        let tbuf = std.bytes.Bytes.with_capacity(1024u64)
+        tbuf.push_str(file_header(mp.side, "how the general comparer calls the functions of the part \"${fam}\"", mp.ns))
+        let chunk_idx = 1u64
+        let off = 0u64
+        while off < flist.len() {
+            let end = if off + 60u64 < flist.len() { off + 60u64 } else { flist.len() }
+            let tname = "${fam}_tied_${chunk_idx}"
+            tie_fns.push(tname.clone())
+            tbuf.push_str("\npriv fn ${tname}(function: str, mut f: Frame) -> bool {\n    match function {\n")
+            let k = off
+            while k < end {
+                let ef = flist[k].clone()
+                tbuf.push_str("        \"${ef.name}\" => {\n")
+                let bi = 0u64
+                while bi < ef.binding.len() {
+                    tbuf.push_str("            ${ef.binding[bi]}\n")
+                    bi += 1u64
                 }
-                tbuf.push_str("        _ => return false\n    }\n    true\n}\n")
-                off = end
-                chunk_idx += 1u64
+                tbuf.push_str("        }\n")
+                k += 1u64
             }
-            out.insert("${sname}_tied.blood", tbuf.to_str() catch { _ => "" })
+            tbuf.push_str("        _ => return false\n    }\n    true\n}\n")
+            off = end
+            chunk_idx += 1u64
         }
+        out.insert("${fam}_tied.blood", tbuf.to_str() catch { _ => "" })
     }
 
-    // 6. tied.blood (O(log N) binary search over sorted `TIED_NAMES` + `TIED_GROUPS`)
-    tied_entries.sort_by { a, b =>
-        let (an, _) = a
-        let (bn, _) = b
-        if an < bn { Ordering.Less } else if an > bn { Ordering.Greater } else { Ordering.Equal }
-    }
-    let tied_buf = std.bytes.Bytes.with_capacity(4096u64)
+    // 6. tied.blood
+    let tied_buf = std.bytes.Bytes.with_capacity(1024u64)
     tied_buf.push_str(file_header(mp.side, "which function answers a frame", mp.ns))
-    let tn = tied_entries.len()
-    if tn > 0u64 {
-        tied_buf.push_str("\nconst TIED_NAMES: [str; ${tn}] = [\n")
-        let ni = 0u64
-        while ni < tn {
-            let (nm, _) = tied_entries[ni].clone()
-            tied_buf.push_str("    ${escape_blood_str(nm)},\n")
-            ni += 1u64
+    tied_buf.push_str("\npub fn tied_group(function: str) -> Option<u32> {\n    match function {\n")
+    let g_idx = 0u32
+    let gfi = 0u64
+    while gfi < fam_order.len() {
+        let fam = fam_order[gfi].clone()
+        gfi += 1u64
+        let flist = by_fam.lookup(fam.clone()) ?? Vec.new<EmittedFunction>()
+        let off = 0u64
+        while off < flist.len() {
+            let end = if off + 60u64 < flist.len() { off + 60u64 } else { flist.len() }
+            let k = off
+            while k < end {
+                tied_buf.push_str("        \"${flist[k].name}\" => .Some(${g_idx}u32)\n")
+                k += 1u64
+            }
+            g_idx += 1u32
+            off = end
         }
-        tied_buf.push_str("]\n\nconst TIED_GROUPS: [u64; ${tn}] = [\n")
-        let gi = 0u64
-        while gi < tn {
-            let (_, grp) = tied_entries[gi].clone()
-            tied_buf.push_str("    ${grp}u64,\n")
-            gi += 1u64
-        }
-        tied_buf.push_str("]\n")
-        tied_buf.push_str("\npub fn tied_group(function: str) -> Option<u64> {\n")
-        tied_buf.push_str("    let lo = 0u64\n")
-        tied_buf.push_str("    let hi = TIED_NAMES.len()\n")
-        tied_buf.push_str("    while lo < hi {\n")
-        tied_buf.push_str("        let mid = lo + (hi - lo) / 2u64\n")
-        tied_buf.push_str("        let cur = TIED_NAMES[mid]\n")
-        tied_buf.push_str("        if cur == function { return .Some(TIED_GROUPS[mid]) }\n")
-        tied_buf.push_str("        if cur < function { lo = mid + 1u64 } else { hi = mid }\n")
-        tied_buf.push_str("    }\n")
-        tied_buf.push_str("    .None\n}\n")
-    } else {
-        tied_buf.push_str("\npub fn tied_group(_function: str) -> Option<u64> { .None }\n")
     }
-    tied_buf.push_str("\npub fn tied(group: u64, function: str, mut f: Frame) -> bool {\n    match group {\n")
+    tied_buf.push_str("        _ => .None\n    }\n}\n")
+    tied_buf.push_str("\npub fn tied(group: u32, function: str, mut f: Frame) -> bool {\n    match group {\n")
     let tmi = 0u64
     while tmi < tie_fns.len() {
-        tied_buf.push_str("        ${tmi}u64 => ${tie_fns[tmi]}(function, mut f)\n")
+        tied_buf.push_str("        ${tmi}u32 => ${tie_fns[tmi]}(function, mut f)\n")
         tmi += 1u64
     }
     tied_buf.push_str("        _ => false\n    }\n}\n")
     tied_buf.push_str("\npub fn answer_frame(function: str, mut f: Frame) -> bool {\n")
-    tied_buf.push_str("    let .Some(g) = tied_group(function) else { return false }\n")
-    tied_buf.push_str("    tied(g, function, mut f)\n}\n")
+    let tfi = 0u64
+    while tfi < tie_fns.len() {
+        tied_buf.push_str("    if ${tie_fns[tfi]}(function, mut f) { return true }\n")
+        tfi += 1u64
+    }
+    tied_buf.push_str("    false\n}\n")
     if include_lookup {
-        tied_buf.push_str("\npub fn has_function(function: str) -> bool {\n    tied_group(function).is_some()\n}\n")
+        all_names.sort()
+        tied_buf.push_str("\npub fn has_function(function: str) -> bool {\n    match function {\n")
+        let ai = 0u64
+        while ai < all_names.len() {
+            if ai == 0u64 || all_names[ai] != all_names[ai - 1u64] {
+                tied_buf.push_str("        \"${all_names[ai]}\" => true\n")
+            }
+            ai += 1u64
+        }
+        tied_buf.push_str("        _ => false\n    }\n}\n")
     }
     out.insert("tied.blood", tied_buf.to_str() catch { _ => "" })
     out

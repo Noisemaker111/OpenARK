@@ -19,8 +19,6 @@ pub struct SymbolTable {
     pub gmalloc_rva: u64
     pub gengine_rva: u64
     pub gworld_rva: u64
-    pub guobject_array_rva: u64
-    pub guobject_array_size: u64
 }
 
 pub fn SymbolTable.empty() -> SymbolTable {
@@ -35,8 +33,6 @@ pub fn SymbolTable.empty() -> SymbolTable {
         gmalloc_rva: 0u64
         gengine_rva: 0u64
         gworld_rva: 0u64
-        guobject_array_rva: 0u64
-        guobject_array_size: 0u64
     }
 }
 
@@ -139,9 +135,6 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
         st.gengine_rva = rva
     } else if name == "GWorld" {
         st.gworld_rva = rva
-    } else if name == "GUObjectArray" {
-        st.guobject_array_rva = rva
-        st.guobject_array_size = if size > 0u64 { size } else { 0x60u64 }
     }
     if extract_vtable_class_and_rank(mangled.clone()) is .Some(pair) {
         let (cls, rank) = pair
