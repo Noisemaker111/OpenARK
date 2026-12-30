@@ -31,7 +31,5 @@ test "made_package emits multi-file Blood package with classes, symbols, things,
 
     let tied = files.lookup("tied.blood") ?? ""
     assert(tied.contains("server_call_tied_1(function, mut f)"))
-    assert(tied.contains("const TIED_NAMES: [str; 1]"))
-    assert(tied.contains("\"AActor::GetHealth\""))
-    assert(tied.contains("tied_group(function).is_some()"))
+    assert(tied.contains("\"AActor::GetHealth\" => true"))
 }

@@ -99,30 +99,14 @@ pub fn main() -> u8 {
             return 0u8
         }
         if cmd == "translate" && args.len() >= 6u64 {
-            let side = "server"
-            let pos = Vec.new<str>()
-            let ai = 1u64
-            while ai < args.len() {
-                if args[ai] == "--side" && ai + 1u64 < args.len() {
-                    side = args[ai + 1u64].clone()
-                    ai += 2u64
-                } else {
-                    pos.push(args[ai].clone())
-                    ai += 1u64
-                }
-            }
-            if pos.len() < 5u64 {
-                write_line("usage: native-lifter translate [--side server|client] <exe> <types> <syms> <targets> <out_dir> [cache_dir]")
-                return 1u8
-            }
-            let exe_path = pos[0u64].clone()
-            let types_path = pos[1u64].clone()
-            let syms_path = pos[2u64].clone()
-            let targets_path = pos[3u64].clone()
-            let out_dir = pos[4u64].clone()
-            let use_cache = pos.len() >= 6u64
-            let cache_dir = if use_cache { pos[5u64].clone() } else { "" }
-            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-${side}-v1")
+            let exe_path = args[1u64].clone()
+            let types_path = args[2u64].clone()
+            let syms_path = args[3u64].clone()
+            let targets_path = args[4u64].clone()
+            let out_dir = args[5u64].clone()
+            let use_cache = args.len() >= 7u64
+            let cache_dir = if use_cache { args[6u64].clone() } else { "" }
+            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-v1")
 
             let raw_exe = std.sys.Fs.read(exe_path) catch {
                 _ => { write_line("error: cannot read executable"); return 2u8 }
@@ -143,9 +127,7 @@ pub fn main() -> u8 {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
             }
 
-            let pdb_name = if side == "client" { "ShooterGame.pdb" } else { "ShooterGameServer.pdb" }
-            let pkg_ns = if side == "client" { "blood_ark_functions" } else { "blood_ark_server_functions" }
-            let mp = MadePackage.new(side, pdb_name, pkg_ns)
+            let mp = MadePackage.new("server", "ShooterGameServer.pdb", "blood_ark_server_functions")
             let ok_cnt = 0u64
             let stop_cnt = 0u64
             let hit_cnt = 0u64
@@ -186,23 +168,11 @@ pub fn main() -> u8 {
                 }
                 let r = SymReader.new()
                 let start = pe.image_base + rva
-                let (lift_name, owner, tied_key) = if name.contains("@") {
-                    let parts = name.split("@")
-                    let base_fn = parts[0u64].clone()
-                    let derived = parts[1u64].clone()
-                    let real_owner = if derived.ends_with("_self0") {
-                        derived[0u64..derived.len() - 6u64].clone()
-                    } else {
-                        derived.clone()
-                    }
-                    ("${derived}::${base_fn.replace("::", "_")}", real_owner, name.clone())
-                } else {
-                    (name.clone(), owner_class(name.clone()), name.clone())
-                }
-                let base_sn = snake(lift_name.clone())
+                let owner = owner_class(name.clone())
+                let base_sn = snake(name.clone())
                 let prev_ov = seen_snakes.lookup(base_sn.clone()) ?? 0u32
                 seen_snakes.insert(base_sn, prev_ov + 1u32)
-                let emit_name = if prev_ov == 0u32 { lift_name.clone() } else { "${lift_name}_ov${prev_ov + 1u32}" }
+                let emit_name = if prev_ov == 0u32 { name.clone() } else { "${name}_ov${prev_ov + 1u32}" }
                 let mangled = match syms.lookup_rva(rva) {
                     .Some(e) => e.mangled.clone()
                     .None => ""
@@ -223,7 +193,7 @@ pub fn main() -> u8 {
                         ok_cnt += 1u64
                         if use_cache { fc.put(emit_name.clone(), code.view_of(), fn_src.clone()) }
                         mp.functions.push(EmittedFunction {
-                            name: tied_key
+                            name: emit_name
                             family: family
                             text: fn_src.clone()
                             binding: bind_lines
@@ -236,7 +206,6 @@ pub fn main() -> u8 {
                     }
                 }
             }
-            mp.populate_parents(mut pl)
             std.sys.Fs.make_dir_all(out_dir.clone()) catch { _ => {} }
             let files = mp.emit_files(true)
             let fks = files.keys_view()
