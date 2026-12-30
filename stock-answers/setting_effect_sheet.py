@@ -11,7 +11,7 @@ import cooked
 import engine_calls
 from class_query_sheet import packages
 import ark_image as image
-from lifter_cli import ROOT, inspect_functions
+from lifter_cli import InspectRow, ROOT, inspect_functions
 from native_program import Program
 from native_questions import FAULTS, values
 from server_class_methods import bound_inputs, inputs, method_inputs
@@ -92,12 +92,14 @@ def controls(fn, bound, kind, field, layouts, program, configured=False, length=
         name = raw_path.removeprefix(".")
         if name == field or name in seen or (name in bound) != configured or not re.fullmatch(r"\w+", name):
             continue
-        if lkind not in ("bool", "u8", "i32", "u32", "f32"):
+        if lkind not in ("bool", "u8", "u16", "i32", "u32", "f32"):
             continue
         seen.add(name)
         at, size, bit, width, decl = layouts.field(kind, name)
         bits = width or size * 8
         if lkind == "bool":
+            yield name, (0, 1)
+        elif not configured and lkind == "u16":
             yield name, (0, 1)
         elif tag := re.search(r"\benum ([\w:]+)", decl):
             values = layouts.enum(tag[1]) or layouts.enum(tag[1] + "::Type")
@@ -488,10 +490,32 @@ def refresh_reason(reason_substr, linked=False, members=False, only=None):
         variants = {}
         key_by_root = {k.partition("::")[2]: k for k in keys}
         qs = []
+        extra_reads = list(row.reads)
         for label, field in items:
             root = field.partition(".")[0]
             if root in key_by_root:
                 qs.append((key_by_root[root], root, field, label))
+            else:
+                # Fallback when native-lifter inspect omits helper-inlined reads on an already-recorded header.
+                fallback = next((k for k in pairs if k.partition("::")[2] == root
+                                 and (k.partition("::")[0] == row.this_class
+                                      or (0, k.partition("::")[0]) in program.a.layouts.of(row.this_class)[2])), None)
+                if fallback:
+                    if not linked and not members and field == root and field not in bound:
+                        _, sz, _, bits, decl = program.a.layouts.field(fallback.partition("::")[0], root)
+                        lkind = ("bool" if bits or decl.startswith("bool ")
+                                 else "f32" if decl.startswith("float ")
+                                 else "i32" if decl.startswith("int ")
+                                 else "u8" if sz == 1
+                                 else "u16" if sz == 2
+                                 else "u32" if decl.startswith("unsigned int ") else None)
+                        if lkind:
+                            bound[field] = lkind
+                            extra_reads.append(("." + field, lkind))
+                    qs.append((fallback, root, field, label))
+        if extra_reads != list(row.reads):
+            row = InspectRow(row.name, row.ok, row.reason, row.this_class, row.ret_kind,
+                             row.param_count, row.write_count, tuple(extra_reads), row.calls)
         if qs:
             methods.append((row, bound, qs, variants))
     content = cooked.Cooked()
@@ -517,8 +541,6 @@ def refresh_reason(reason_substr, linked=False, members=False, only=None):
             for path, line_idx in sorted(retry[label].items()):
                 new_rows = []
                 try:
-                    if linked:
-                        check_registration(a.layouts, key, bound[field])
                     found = False
                     owner_found = False
                     for part, cls, props in subjects(content, path):
@@ -531,6 +553,8 @@ def refresh_reason(reason_substr, linked=False, members=False, only=None):
                         body, required = variants.get(kind, (fn, bound))
                         if field not in required:
                             continue
+                        if linked:
+                            check_registration(a.layouts, key, required[field])
                         found = True
                         if linked and required[field] == "asset" and props[field, 0]["value"] is None and key not in alternatives:
                             alternatives[key] = alternate_asset(content, a, pairs[key], key)

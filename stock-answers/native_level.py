@@ -160,8 +160,15 @@ class Level:
         if hasattr(self, "status") and (kind == "APrimalCharacter" or (0, "APrimalCharacter") in a.layouts.of(kind)[2]):
             if a.get(at, kind, "MyCharacterStatusComponent") == 0:
                 a.set(at, kind, "MyCharacterStatusComponent", self.status)
+
+    def after_place(self, a, kind, at):
+        """Post-constructor world wiring for fields overwritten or created by C++ constructors."""
         if hasattr(self, "inventory") and (kind == "UPrimalItem" or (0, "UPrimalItem") in a.layouts.of(kind)[2]):
             a.set(at, kind, "OwnerInventory", weak(a, self.inventory))
+        if kind == "ACharacter" or (0, "ACharacter") in a.layouts.of(kind)[2]:
+            mesh = a.get(at, kind, "Mesh")
+            if mesh:
+                a.set(mesh, "USkeletalMeshComponent", "LastMeshGameplayRelevantTime", a.get(self.world, "UWorld", "TimeSeconds"))
 
 
 def actor_components(a, first, actor, kind, level):
