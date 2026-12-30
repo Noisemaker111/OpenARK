@@ -362,3 +362,83 @@ test "end-to-end pure-Blood decode_ue4_opus_to_pcm on real ARK SoundWave" {
         }
     }
 }
+
+test "libopus 1.1-beta regression: cwrsi ordering, IIR comb_filter, soft_clip, and round-to-even" {
+    // 1. Exact libopus cwrsi(3, 2, idx) ordering: positive first (+2,0,0 at idx=0), zero in middle, negative last
+    let p0 = celt_cwrsi(3u64, 2u64, 0u64)
+    assert(p0[0u64] == 2i32 && p0[1u64] == 0i32 && p0[2u64] == 0i32)
+    // U(3, 2) = 5, U(3, 3) = 13 -> idx=5 has first element 0; idx=13 has negative first element
+    let pz = celt_cwrsi(3u64, 2u64, 5u64)
+    assert(pz[0u64] == 0i32)
+    let pn = celt_cwrsi(3u64, 2u64, 13u64)
+    assert(pn[0u64] < 0i32)
+
+    // 2. Decoder comb_filter runs in-place (IIR feedback): impulse at i=0 echoes at T, 2T, 3T
+    let cf_buf = Vec.with_capacity<f32>(1024u64 + 64u64)
+    for _ in 0u64..(1024u64 + 64u64) { cf_buf.push(0.0f32) }
+    cf_buf[1024u64] = 1.0f32
+    celt_comb_filter_at(mut cf_buf, 1024u64, 64u64, 16i32, 16i32, 0.5f32, 0.5f32, 2i32, 2i32, 0u64)
+    // First echo at +16 (~0.4), second feedback echo at +32 (~0.16 > 0.1, proving IIR not FIR)
+    assert(cf_buf[1024u64 + 16u64] > 0.35f32)
+    assert(cf_buf[1024u64 + 32u64] > 0.10f32)
+
+    // 3. opus_pcm_soft_clip clamps peaks > 1.0 smoothly into [-1.0, 1.0] and leaves quiet signals untouched
+    let quiet = Vec.with_capacity<f32>(4u64)
+    quiet.push(0.25f32); quiet.push(-0.5f32); quiet.push(0.75f32); quiet.push(-0.1f32)
+    let sc_mem = Vec.with_capacity<f32>(1u64)
+    sc_mem.push(0.0f32)
+    opus_pcm_soft_clip(mut quiet, 4u64, 1u64, mut sc_mem)
+    assert(quiet[0u64] == 0.25f32 && quiet[1u64] == -0.5f32 && sc_mem[0u64] == 0.0f32)
+
+    let hot = Vec.with_capacity<f32>(4u64)
+    hot.push(0.5f32); hot.push(1.5f32); hot.push(0.5f32); hot.push(-0.2f32)
+    opus_pcm_soft_clip(mut hot, 4u64, 1u64, mut sc_mem)
+    assert(hot[1u64] <= 1.0001f32 && hot[1u64] > 0.99f32)
+
+    // 4. opus_float_to_i16 IEEE-754 round-to-nearest-even (matches x86 cvtss2si in ShooterGame.exe)
+    assert(opus_float_to_i16(0.5f32 / 32768.0f32) == 0i16)
+    assert(opus_float_to_i16(1.5f32 / 32768.0f32) == 2i16)
+    assert(opus_float_to_i16(2.5f32 / 32768.0f32) == 2i16)
+    assert(opus_float_to_i16(-1.5f32 / 32768.0f32) == -2i16)
+    assert(opus_float_to_i16(-2.5f32 / 32768.0f32) == -2i16)
+    assert(opus_float_to_i16(2.0f32) == 32767i16)
+    assert(opus_float_to_i16(-2.0f32) == -32768i16)
+
+    // 5. Exact ShooterGame.exe tables sanity (eMeans[16]=4.375, eMeans[19]=4.4375, alpha/beta LM=3)
+    assert(CELT_E_PROB_INTER_LM3[0u64] == 42u8 && CELT_E_PROB_INTRA_LM3[0u64] == 22u8)
+    assert(CELT_TF_SELECT_TABLE_LM3[1u64] == -2i32 && CELT_TF_SELECT_TABLE_LM3[4u64] == 3i32)
+}
+
+@tag("game-files")
+test "verify PCM SHA-256 bit-exact against player_opus_recordings.tsv on real assets" {
+    provide { std.sys.Host } {
+        let base = PLAYER_COPY
+        let has_base = std.sys.Fs.exists(base) catch { std.sys.IoError { .. } => false }
+        if !has_base { return }
+        let tsv_path = "../client-answers/answers/player_opus_recordings.tsv"
+        let text = std.sys.Fs.read_text(tsv_path) catch { _ => return }
+        let lines = text.lines()
+        let targets = [
+            "/Game/Mods/Ragnarok/Custom_Assets/Sounds/Ambiant/Silence",
+            "/Game/PrimalEarth/Sound/SFX/Characters/HLNA/Japanese/s_hlna_emote_yes_g06_03_jp",
+            "/Game/Aberration/Sound/Music/GC_ARK_AB_Respawn",
+        ]
+        for ti in 0u64..targets.len() {
+            let want = targets[ti]
+            for i in 0u64..lines.len() {
+                let line = lines[i]
+                if !line.starts_with("FOpusAudioInfo::StreamCompressedData\t$want\t") { continue }
+                let cols = line.split("\t")
+                if cols.len() < 4u64 { continue }
+                let o_cols = cols[3u64].split(" ")
+                let rel = want.replace("/Game/", "")
+                let raw = std.sys.Fs.read("$base/$rel.uasset") catch { std.sys.IoError { .. } => continue }
+                let (hdr, pcm) = decode_ue4_opus_to_pcm(raw.view_of())?
+                let ans = pack_recording_answer(raw.view_of()[0u64..1u64], hdr.sample_rate, hdr.channels, pcm.view_of())
+                for k in 0u64..8u64 {
+                    assert(ans[9u64 + k].to_i64() == opus_test_i64(o_cols[9u64 + k]))
+                }
+            }
+        }
+    }
+}

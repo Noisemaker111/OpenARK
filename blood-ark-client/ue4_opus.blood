@@ -328,13 +328,7 @@ pub fn OpusAudioInfo.stream_compressed_data(mut info: OpusAudioInfo, want_sample
         let len_b = info.read_bytes(2u64)
         let plen = (len_b[0u64].to_u64()) | (len_b[1u64].to_u64() << 8u64)
         let pkt = info.read_bytes(plen)
-        let slices = split_opus_packet(pkt.view_of())?
-        let decoded = Vec.new<i16>()
-        for si in 0u64..slices.len() {
-            let sl = slices[si]
-            let fpcm = info.celt.decode_frame_20ms(pkt[sl.offset..(sl.offset + sl.length)])
-            for k in 0u64..fpcm.len() { decoded.push(fpcm[k]) }
-        }
+        let decoded = info.celt.decode_packet(pkt.view_of())?
         info.last_pcm = move decoded
         info.last_pcm_offset = 0u64
     }

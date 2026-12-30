@@ -1,21 +1,24 @@
-/// Pure-Blood RFC 6716 CELT 48 kHz bit allocation, fine energy, PVQ spherical decoding,
-/// IMDCT, Vorbis overlap-add, pitch postfilter, and de-emphasis PCM synthesis.
-/// @derived RFC 6716 Section 4.3; ShooterGame.pdb init_caps (0x84d0), compute_allocation (0x40c60),
-/// unquant_fine_energy (0x471e0), quant_all_bands (0x43790), denormalise_bands (0x42c00), comb_filter (0x7c50)
+/// Pure-Blood RFC 6716 / libopus 1.1-beta float CELT 48 kHz (LM=3) bit allocation, fine energy,
+/// PVQ spherical decoding (`quant_all_bands`), KISS-FFT IMDCT (`clt_mdct_backward`),
+/// pitch postfilter (`comb_filter`), de-emphasis, and `opus_pcm_soft_clip` + `FLOAT2INT16`.
+/// @derived RFC 6716 Section 4.3; ShooterGame.pdb celt_decode_with_ec (0x39db0), compute_allocation (0x40c60),
+/// interp_bits2pulses (0x41250), unquant_fine_energy (0x471e0), quant_all_bands (0x43790),
+/// alg_unquant (0x48890), denormalise_bands (0x42c00), clt_mdct_backward (0x3f670), comb_filter (0x7c50),
+/// opus_pcm_soft_clip (0x10280), opus_decode (0xe320)
 namespace blood_ark_client
 
-/// RFC 6716 Table 59: pitch postfilter comb taps for tapsets 0, 1, 2.
+/// RFC 6716 Table 59 / ShooterGame.exe (`0x143f8e110`): pitch postfilter comb taps for tapsets 0, 1, 2.
 const CELT_PF_GAINS: [f32; 9] = [
     0.3066406250f32, 0.2170410156f32, 0.1296386719f32,
     0.4638671875f32, 0.2680664062f32, 0.0000000000f32,
     0.7998046875f32, 0.1000976562f32, 0.0000000000f32
 ]
 
-/// RFC 6716 Section 4.3.2: mean band energies (in dB/6 units).
+/// RFC 6716 Section 4.3.2 / ShooterGame.exe (`0x143fe4f40`): mean band energies (in dB/6 units).
 const CELT_E_MEANS: [f32; 21] = [
     6.4375f32, 6.25f32, 5.75f32, 5.3125f32, 5.0625f32, 4.8125f32, 4.50f32,
     4.375f32, 4.875f32, 4.6875f32, 4.5625f32, 4.4375f32, 4.875f32, 4.625f32,
-    4.3125f32, 4.50f32, 4.625f32, 4.625f32, 4.75f32, 4.50f32, 3.75f32
+    4.3125f32, 4.50f32, 4.375f32, 4.625f32, 4.75f32, 4.4375f32, 3.75f32
 ]
 
 /// RFC 6716 Section 4.3.3 `LOG2_FRAC_TABLE[k]` = floor(8 * log2(k + 1)) for k = 0..21.
@@ -47,7 +50,327 @@ pub fn celt_init_caps_lm3(channels: i32) -> Vec<i32> {
     caps
 }
 
-/// RFC 6716 Section 4.3.3 `clt_compute_allocation` for 48 kHz 20 ms (LM=3, 21 bands).
+/// Exact `ShooterGame.exe` `interp_bits2pulses` (`0x41250`) for 48 kHz LM=3 (start=0, end=21).
+priv fn celt_interp_bits2pulses(
+    mut ec: EcDec,
+    has_ec: bool,
+    skip_start: i32,
+    bits1: [i32],
+    bits2: [i32],
+    thresh: [i32],
+    caps: [i32],
+    total_in: i32,
+    skip_rsv: i32,
+    intensity_rsv_in: i32,
+    dual_stereo_rsv: i32,
+    channels: i32,
+    fixed_intensity: i32,
+    fixed_dual_stereo: bool
+) -> CeltAllocation {
+    let nb = 21u64
+    let c_shift = if channels > 1i32 { 1i32 } else { 0i32 }
+    let alloc_floor = channels << 3i32
+    let total = total_in
+    let intensity_rsv = intensity_rsv_in
+
+    // 6-step binary search (`ALLOC_STEPS = 6`)
+    let lo = 0i32
+    let hi = 64i32
+    for _ in 0i32..6i32 {
+        let mid = (lo + hi) >> 1i32
+        let psum = 0i32
+        let done = false
+        let j = 21u64
+        while j > 0u64 {
+            j -= 1u64
+            let tmp = bits1[j] + ((mid * bits2[j]) >> 6i32)
+            if tmp >= thresh[j] || done {
+                done = true
+                psum += if tmp < caps[j] { tmp } else { caps[j] }
+            } else if tmp >= alloc_floor {
+                psum += alloc_floor
+            }
+        }
+        if psum > total { hi = mid } else { lo = mid }
+    }
+
+    let bits = Vec.with_capacity<i32>(nb)
+    for _ in 0u64..nb { bits.push(0i32) }
+    let psum = 0i32
+    let done = false
+    let j = 21u64
+    while j > 0u64 {
+        j -= 1u64
+        let tmp = bits1[j] + ((lo * bits2[j]) >> 6i32)
+        if tmp < thresh[j] && !done {
+            tmp = if tmp >= alloc_floor { alloc_floor } else { 0i32 }
+        } else {
+            done = true
+        }
+        tmp = if tmp < caps[j] { tmp } else { caps[j] }
+        bits[j] = tmp
+        psum += tmp
+    }
+
+    // Top-down band skipping (`sub_140041250` lines 105..165)
+    let coded_bands = 21i32
+    let skip_b = 20i32
+    let broke_early = false
+    while skip_b > skip_start {
+        let cb_u = coded_bands.to_u64()
+        let sb_u = skip_b.to_u64()
+        let left = total - psum
+        let denom = CELT_EBANDS_48K[cb_u] - CELT_EBANDS_48K[0u64]
+        let percoeff = left / denom
+        left -= denom * percoeff
+        let rem = std.num.max(left - (CELT_EBANDS_48K[sb_u] - CELT_EBANDS_48K[0u64]), 0i32)
+        let band_width = CELT_EBANDS_48K[cb_u] - CELT_EBANDS_48K[sb_u]
+        let band_bits = bits[sb_u] + percoeff * band_width + rem
+        let min_thresh = std.num.max(thresh[sb_u], alloc_floor + 8i32)
+        if band_bits >= min_thresh {
+            if has_ec {
+                if ec.dec_bit_logp(1u32) != 0u32 {
+                    broke_early = true
+                    break
+                }
+                psum += 8i32
+                band_bits -= 8i32
+            } else {
+                broke_early = true
+                break
+            }
+        }
+        psum -= bits[sb_u] + intensity_rsv
+        if intensity_rsv > 0i32 {
+            intensity_rsv = CELT_LOG2_FRAC_TABLE[sb_u]
+        }
+        psum += intensity_rsv
+        if band_bits >= alloc_floor {
+            bits[sb_u] = alloc_floor
+            psum += alloc_floor
+        } else {
+            bits[sb_u] = 0i32
+        }
+        coded_bands -= 1i32
+        skip_b -= 1i32
+    }
+    if !broke_early {
+        total += skip_rsv
+    }
+
+    let intensity = fixed_intensity
+    let dual_stereo = fixed_dual_stereo
+    if has_ec {
+        if intensity_rsv > 0i32 {
+            intensity = ec.dec_uint((coded_bands + 1i32).to_u32()).to_i32()
+        } else {
+            intensity = 0i32
+        }
+        if intensity > 0i32 {
+            if dual_stereo_rsv > 0i32 {
+                dual_stereo = ec.dec_bit_logp(1u32) != 0u32
+            } else {
+                dual_stereo = false
+            }
+        } else {
+            total += dual_stereo_rsv
+            dual_stereo = false
+        }
+    }
+
+    // Redistribute leftover bits proportionally across `0..coded_bands`
+    let left = total - psum
+    let cb_u = coded_bands.to_u64()
+    let denom = CELT_EBANDS_48K[cb_u] - CELT_EBANDS_48K[0u64]
+    let percoeff = left / denom
+    left -= denom * percoeff
+    for b in 0u64..cb_u {
+        bits[b] += (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) * percoeff
+    }
+    for b in 0u64..cb_u {
+        let add = std.num.min(left, CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b])
+        bits[b] += add
+        left -= add
+    }
+
+    let fine_bits = Vec.with_capacity<i32>(nb)
+    let fine_priority = Vec.with_capacity<i32>(nb)
+    for _ in 0u64..nb { fine_bits.push(0i32); fine_priority.push(0i32) }
+
+    let balance = 0i32
+    for b in 0u64..cb_u {
+        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
+        let bit = bits[b] + balance
+        let excess = 0i32
+        if n > 1i32 {
+            excess = std.num.max(bit - caps[b], 0i32)
+            bits[b] = bit - excess
+            let extra_c = if channels == 2i32 && n > 2i32 && !dual_stereo && b.to_i32() < intensity { 1i32 } else { 0i32 }
+            let den = channels * n + extra_c
+            let n_c_log_n = den * (CELT_LOGN_48K[b] + 24i32)
+            let offset = (n_c_log_n >> 1i32) - den * 21i32
+            if n == 2i32 { offset += (den << 3i32) >> 2i32 }
+            if bits[b] + offset < (den << 4i32) {
+                offset += n_c_log_n >> 2i32
+            } else if bits[b] + offset < den * 24i32 {
+                offset += n_c_log_n >> 3i32
+            }
+            let eb = std.num.max(0i32, (bits[b] + offset + (den << 2i32)) / (den << 3i32))
+            if (bits[b] >> 3i32) < eb * channels {
+                eb = (bits[b] >> c_shift) >> 3i32
+            }
+            if eb > 8i32 { eb = 8i32 }
+            fine_bits[b] = eb
+            fine_priority[b] = if (eb * den << 3i32) >= bits[b] + offset { 1i32 } else { 0i32 }
+            bits[b] -= channels * eb << 3i32
+        } else {
+            excess = std.num.max(0i32, bit - (channels << 3i32))
+            bits[b] = bit - excess
+            fine_bits[b] = 0i32
+            fine_priority[b] = 1i32
+        }
+        if excess > 0i32 {
+            let extra_fine = std.num.min(excess >> (c_shift + 3i32), 8i32 - fine_bits[b])
+            fine_bits[b] += extra_fine
+            let extra_bits = extra_fine * channels << 3i32
+            fine_priority[b] = if extra_bits >= excess - balance { 1i32 } else { 0i32 }
+            excess -= extra_bits
+        }
+        balance = excess
+    }
+
+    for b in cb_u..nb {
+        let eb = (bits[b] >> c_shift) >> 3i32
+        fine_bits[b] = eb
+        bits[b] = 0i32
+        fine_priority[b] = if eb < 1i32 { 1i32 } else { 0i32 }
+    }
+
+    CeltAllocation {
+        pulses: move bits,
+        fine_bits: move fine_bits,
+        fine_priority: move fine_priority,
+        coded_bands,
+        intensity,
+        dual_stereo,
+        balance,
+    }
+}
+
+/// Shared core of `compute_allocation` (`ShooterGame.exe` `0x40c60`) for LM=3 (48 kHz, 20 ms).
+priv fn celt_compute_allocation_impl(
+    mut ec: EcDec,
+    has_ec: bool,
+    total_q3_in: i32,
+    offsets: [i32],
+    alloc_trim: i32,
+    channels: i32,
+    fixed_intensity: i32,
+    fixed_dual_stereo: bool
+) -> CeltAllocation {
+    let total = std.num.max(0i32, total_q3_in)
+    let skip_rsv = if total >= 8i32 { 8i32 } else { 0i32 }
+    total -= skip_rsv
+    let intensity_rsv = 0i32
+    let dual_stereo_rsv = 0i32
+    if channels == 2i32 {
+        let ir = CELT_LOG2_FRAC_TABLE[21u64]
+        if ir <= total {
+            intensity_rsv = ir
+            total -= ir
+            if total >= 8i32 {
+                dual_stereo_rsv = 8i32
+                total -= 8i32
+            }
+        }
+    }
+    let caps = celt_init_caps_lm3(channels)
+    let nb = 21u64
+    let thresh = Vec.with_capacity<i32>(nb)
+    let trim_offset = Vec.with_capacity<i32>(nb)
+    for b in 0u64..nb {
+        let w25 = CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]
+        let th = std.num.max(channels << 3i32, ((w25 * 3i32 << 3i32) << 3i32) >> 4i32)
+        thresh.push(th)
+        // LM=3 -> (1<<LM)<<3 = 64; arithmetic right shift >> 6
+        let trim = (channels * w25 * 64i32 * (alloc_trim - 5i32 - 3i32) * (20i32 - b.to_i32())) >> 6i32
+        trim_offset.push(trim)
+    }
+
+    // Binary search over static allocation rows 1..10 (`compute_allocation.c` lines 142..188)
+    let lo = 1i32
+    let hi = 10i32
+    while lo <= hi {
+        let mid = (lo + hi) >> 1i32
+        let psum = 0i32
+        let done = false
+        let j = nb
+        while j > 0u64 {
+            j -= 1u64
+            let w25 = CELT_EBANDS_48K[j + 1u64] - CELT_EBANDS_48K[j]
+            let av = CELT_ALLOC_VECTORS[mid.to_u64() * 21u64 + j].to_i32()
+            let bitsj = (channels * w25 * av << 3i32) >> 2i32
+            if bitsj > 0i32 {
+                bitsj = std.num.max(0i32, bitsj + trim_offset[j])
+            }
+            bitsj += offsets[j]
+            if bitsj >= thresh[j] || done {
+                done = true
+                psum += std.num.min(bitsj, caps[j])
+            } else if bitsj >= (channels << 3i32) {
+                psum += channels << 3i32
+            }
+        }
+        if psum > total {
+            hi = mid - 1i32
+        } else {
+            lo = mid + 1i32
+        }
+    }
+    let lo_idx = lo - 1i32
+    let hi_idx = lo
+
+    let bits1 = Vec.with_capacity<i32>(nb)
+    let bits2 = Vec.with_capacity<i32>(nb)
+    let skip_start = 0i32
+    for j in 0u64..nb {
+        let w25 = CELT_EBANDS_48K[j + 1u64] - CELT_EBANDS_48K[j]
+        let av1 = CELT_ALLOC_VECTORS[lo_idx.to_u64() * 21u64 + j].to_i32()
+        let b1 = (channels * w25 * av1 << 3i32) >> 2i32
+        let b2 = if hi_idx < 11i32 {
+            let av2 = CELT_ALLOC_VECTORS[hi_idx.to_u64() * 21u64 + j].to_i32()
+            (channels * w25 * av2 << 3i32) >> 2i32
+        } else {
+            caps[j]
+        }
+        if b1 > 0i32 { b1 = std.num.max(0i32, b1 + trim_offset[j]) }
+        if b2 > 0i32 { b2 = std.num.max(0i32, b2 + trim_offset[j]) }
+        if lo_idx > 0i32 { b1 += offsets[j] }
+        if offsets[j] > 0i32 { skip_start = j.to_i32() }
+        let d2 = std.num.max(0i32, (b2 + offsets[j]) - b1)
+        bits1.push(b1)
+        bits2.push(d2)
+    }
+
+    celt_interp_bits2pulses(
+        mut ec,
+        has_ec,
+        skip_start,
+        bits1.view_of(),
+        bits2.view_of(),
+        thresh.view_of(),
+        caps.view_of(),
+        total,
+        skip_rsv,
+        intensity_rsv,
+        dual_stereo_rsv,
+        channels,
+        fixed_intensity,
+        fixed_dual_stereo
+    )
+}
+
+/// Offline bit allocation helper for unit tests (without live range decoder).
 pub fn celt_compute_allocation(
     total_q3: i32,
     offsets: [i32],
@@ -56,104 +379,12 @@ pub fn celt_compute_allocation(
     dual_stereo: bool,
     channels: i32
 ) -> CeltAllocation {
-    let caps = celt_init_caps_lm3(channels)
-    let nb = 21u64
-    let lo = 1i32
-    let hi = 10i32
-    let bits1 = Vec.with_capacity<i32>(nb)
-    let bits2 = Vec.with_capacity<i32>(nb)
-    let thresh = Vec.with_capacity<i32>(nb)
-    let trim_offset = Vec.with_capacity<i32>(nb)
-    for b in 0u64..nb {
-        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-        let th = std.num.max(channels * (n << 3i32) >> 4i32, channels * 3i32 << 3i32)
-        thresh.push(th)
-        let trim = channels * n * (alloc_trim - 5i32 - 3i32) * (20i32 - b.to_i32()) / 64i32
-        trim_offset.push(trim)
-        bits1.push(0i32)
-        bits2.push(0i32)
-    }
-
-    // Binary search over static allocation rows 0..10
-    let done = false
-    while hi - lo > 1i32 {
-        let mid = (lo + hi) >> 1i32
-        let psum = 0i32
-        for b in 0u64..nb {
-            let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-            let av = CELT_ALLOC_VECTORS[mid.to_u64() * 21u64 + b].to_i32()
-            let v = if av > 0i32 {
-                let raw = (channels * n * av) >> 2i32
-                std.num.max(0i32, std.num.min(caps[b], raw + trim_offset[b] + offsets[b]))
-            } else {
-                offsets[b]
-            }
-            if v >= thresh[b] {
-                psum += v
-            }
-        }
-        if psum > total_q3 {
-            hi = mid
-        } else {
-            lo = mid
-        }
-    }
-
-    // Interpolate between row `lo` and `lo + 1`
-    let psum_lo = 0i32
-    let psum_hi = 0i32
-    for b in 0u64..nb {
-        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-        let av1 = CELT_ALLOC_VECTORS[lo.to_u64() * 21u64 + b].to_i32()
-        let av2 = CELT_ALLOC_VECTORS[(lo + 1i32).to_u64() * 21u64 + b].to_i32()
-        let v1 = if av1 > 0i32 { std.num.max(0i32, std.num.min(caps[b], ((channels * n * av1) >> 2i32) + trim_offset[b] + offsets[b])) } else { offsets[b] }
-        let v2 = if av2 > 0i32 { std.num.max(0i32, std.num.min(caps[b], ((channels * n * av2) >> 2i32) + trim_offset[b] + offsets[b])) } else { offsets[b] }
-        bits1[b] = v1
-        bits2[b] = v2
-        if v1 >= thresh[b] { psum_lo += v1 }
-        if v2 >= thresh[b] { psum_hi += v2 }
-    }
-
-    let interp_den = std.num.max(1i32, psum_hi - psum_lo)
-    let interp_num = std.num.max(0i32, std.num.min(interp_den, total_q3 - psum_lo))
-    let pulses = Vec.with_capacity<i32>(nb)
-    let fine_bits = Vec.with_capacity<i32>(nb)
-    let fine_priority = Vec.with_capacity<i32>(nb)
-    let used = 0i32
-    let coded_bands = 0i32
-    for b in 0u64..nb {
-        let b_alloc = bits1[b] + ((bits2[b] - bits1[b]) * interp_num) / interp_den
-        let b_clamped = std.num.max(0i32, std.num.min(caps[b], b_alloc))
-        if b_clamped >= thresh[b] && used + b_clamped <= total_q3 + (64i32 << 3i32) {
-            let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-            let log_n = CELT_LOGN_48K[b] + 24i32 // + (LM << 3)
-            let eff_c = if channels == 2i32 && (dual_stereo || b.to_i32() < intensity) { 2i32 } else { 1i32 }
-            let eb = std.num.max(0i32, std.num.min(8i32, (b_clamped / (eff_c * 8i32)) - (log_n >> 3i32)))
-            let p_bits = std.num.max(0i32, b_clamped - (eb * eff_c << 3i32))
-            pulses.push(p_bits)
-            fine_bits.push(eb)
-            fine_priority.push(if eb < 8i32 { 1i32 } else { 0i32 })
-            used += b_clamped
-            coded_bands = b.to_i32() + 1i32
-        } else {
-            pulses.push(0i32)
-            fine_bits.push(0i32)
-            fine_priority.push(0i32)
-        }
-    }
-    CeltAllocation {
-        pulses: move pulses,
-        fine_bits: move fine_bits,
-        fine_priority: move fine_priority,
-        coded_bands,
-        intensity,
-        dual_stereo,
-        balance: total_q3 - used,
-    }
+    let dummy_ec = EcDec.init([0u8])
+    celt_compute_allocation_impl(mut dummy_ec, false, total_q3, offsets, alloc_trim, channels, intensity, dual_stereo)
 }
 
-/// RFC 6716 Section 4.3.3 `clt_compute_allocation` with live `EcDec` range decoding of
-/// `skip_rsv`, top-down band skipping, `intensity`, and `dual_stereo` (fixes stereo range-decoder sync).
+/// RFC 6716 Section 4.3.3 `compute_allocation` with live `EcDec` range decoding of
+/// `skip_rsv`, top-down band skipping, `intensity`, and `dual_stereo`.
 pub fn celt_compute_allocation_ec(
     mut ec: EcDec,
     total_q3_in: i32,
@@ -161,130 +392,7 @@ pub fn celt_compute_allocation_ec(
     alloc_trim: i32,
     channels: i32
 ) -> CeltAllocation {
-    let total_q3 = std.num.max(0i32, total_q3_in)
-    let skip_rsv = if total_q3 >= 8i32 { 8i32 } else { 0i32 }
-    total_q3 -= skip_rsv
-    let intensity_rsv = 0i32
-    let dual_stereo_rsv = 0i32
-    if channels == 2i32 {
-        let ir = CELT_LOG2_FRAC_TABLE[21u64]
-        if ir <= total_q3 {
-            intensity_rsv = ir
-            total_q3 -= ir
-            if total_q3 >= 8i32 {
-                dual_stereo_rsv = 8i32
-                total_q3 -= 8i32
-            }
-        }
-    }
-    let caps = celt_init_caps_lm3(channels)
-    let nb = 21u64
-    let thresh = Vec.with_capacity<i32>(nb)
-    let trim_offset = Vec.with_capacity<i32>(nb)
-    let skip_start = 0i32
-    for b in 0u64..nb {
-        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-        let th = std.num.max(channels * (n << 3i32) >> 4i32, channels * 3i32 << 3i32)
-        thresh.push(th)
-        let trim = channels * n * (alloc_trim - 5i32 - 3i32) * (20i32 - b.to_i32()) / 64i32
-        trim_offset.push(trim)
-        if offsets[b] > 0i32 { skip_start = b.to_i32() + 1i32 }
-    }
-    let lo = 1i32
-    let hi = 10i32
-    while hi - lo > 1i32 {
-        let mid = (lo + hi) >> 1i32
-        let psum = 0i32
-        for b in 0u64..nb {
-            let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-            let av = CELT_ALLOC_VECTORS[mid.to_u64() * 21u64 + b].to_i32()
-            let v = if av > 0i32 {
-                std.num.max(0i32, std.num.min(caps[b], ((channels * n * av) >> 2i32) + trim_offset[b] + offsets[b]))
-            } else { offsets[b] }
-            if v >= thresh[b] { psum += v }
-        }
-        if psum > total_q3 { hi = mid } else { lo = mid }
-    }
-    let bits1 = Vec.with_capacity<i32>(nb)
-    let bits2 = Vec.with_capacity<i32>(nb)
-    let psum_lo = 0i32
-    let psum_hi = 0i32
-    for b in 0u64..nb {
-        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
-        let av1 = CELT_ALLOC_VECTORS[lo.to_u64() * 21u64 + b].to_i32()
-        let av2 = CELT_ALLOC_VECTORS[(lo + 1i32).to_u64() * 21u64 + b].to_i32()
-        let v1 = if av1 > 0i32 { std.num.max(0i32, std.num.min(caps[b], ((channels * n * av1) >> 2i32) + trim_offset[b] + offsets[b])) } else { offsets[b] }
-        let v2 = if av2 > 0i32 { std.num.max(0i32, std.num.min(caps[b], ((channels * n * av2) >> 2i32) + trim_offset[b] + offsets[b])) } else { offsets[b] }
-        bits1.push(v1)
-        bits2.push(v2)
-        if v1 >= thresh[b] { psum_lo += v1 }
-        if v2 >= thresh[b] { psum_hi += v2 }
-    }
-    // Top-down band skipping (RFC 6716 Section 4.3.3)
-    let coded_bands = 21i32
-    let rem_skip = total_q3
-    let skip_b = 20i32
-    while skip_b >= skip_start && skip_b > 0i32 {
-        let sb = skip_b.to_u64()
-        let approx = bits1[sb]
-        if approx >= thresh[sb] { break }
-        if skip_rsv > 0i32 {
-            let stop_bit = ec.dec_bit_logp(1u32)
-            if stop_bit != 0u32 { break }
-            coded_bands = skip_b
-        } else {
-            coded_bands = skip_b
-        }
-        skip_b -= 1i32
-    }
-    // Decode intensity and dual_stereo using exact coded_bands
-    let intensity = coded_bands
-    let dual_stereo = false
-    if intensity_rsv > 0i32 {
-        intensity = ec.dec_uint((coded_bands + 1i32).to_u32()).to_i32()
-        if dual_stereo_rsv > 0i32 && intensity > 0i32 {
-            dual_stereo = ec.dec_bit_logp(1u32) != 0u32
-        }
-    }
-    let interp_den = std.num.max(1i32, psum_hi - psum_lo)
-    let interp_num = std.num.max(0i32, std.num.min(interp_den, rem_skip - psum_lo))
-    let pulses = Vec.with_capacity<i32>(nb)
-    let fine_bits = Vec.with_capacity<i32>(nb)
-    let fine_priority = Vec.with_capacity<i32>(nb)
-    let used = 0i32
-    for b in 0u64..nb {
-        if b.to_i32() >= coded_bands {
-            pulses.push(0i32)
-            fine_bits.push(0i32)
-            fine_priority.push(0i32)
-            continue
-        }
-        let b_alloc = bits1[b] + ((bits2[b] - bits1[b]) * interp_num) / interp_den
-        let b_clamped = std.num.max(0i32, std.num.min(caps[b], b_alloc))
-        if b_clamped >= thresh[b] {
-            let log_n = CELT_LOGN_48K[b] + 24i32
-            let eff_c = if channels == 2i32 && (dual_stereo || b.to_i32() < intensity) { 2i32 } else { 1i32 }
-            let eb = std.num.max(0i32, std.num.min(8i32, (b_clamped / (eff_c * 8i32)) - (log_n >> 3i32)))
-            let p_bits = std.num.max(0i32, b_clamped - (eb * eff_c << 3i32))
-            pulses.push(p_bits)
-            fine_bits.push(eb)
-            fine_priority.push(if eb < 8i32 { 1i32 } else { 0i32 })
-            used += b_clamped
-        } else {
-            pulses.push(0i32)
-            fine_bits.push(0i32)
-            fine_priority.push(0i32)
-        }
-    }
-    CeltAllocation {
-        pulses: move pulses,
-        fine_bits: move fine_bits,
-        fine_priority: move fine_priority,
-        coded_bands,
-        intensity,
-        dual_stereo,
-        balance: total_q3 - used,
-    }
+    celt_compute_allocation_impl(mut ec, true, total_q3_in, offsets, alloc_trim, channels, 21i32, false)
 }
 
 /// RFC 6716 Section 4.3.2.2 `unquant_fine_energy` (`ShooterGame.exe` `0x471e0`).
@@ -292,11 +400,11 @@ pub fn celt_unquant_fine_energy(mut ec: EcDec, mut energy: Vec<f32>, fine_bits: 
     for b in 0u64..21u64 {
         let fb = fine_bits[b]
         if fb <= 0i32 { continue }
-        let scale = (1i32 << (14i32 - fb)).to_f32() * 0.00006103515625f32
+        let scale = (1i32 << (14i32 - fb)).to_f32()
         for c in 0u64..channels {
             let q = ec.dec_bits(fb.to_u32()).to_f32()
             let idx = c * 21u64 + b
-            energy[idx] = energy[idx] + ((scale * (q + 0.5f32)) - 0.5f32)
+            energy[idx] = energy[idx] + ((scale * (q + 0.5f32) * 0.00006103515625f32) - 0.5f32)
         }
     }
 }
@@ -306,338 +414,231 @@ pub fn celt_unquant_energy_finalise(mut ec: EcDec, mut energy: Vec<f32>, fine_bi
     let rem = bits_left
     for prio in 0i32..2i32 {
         for b in 0u64..21u64 {
-            if rem < channels.to_i32() { return }
+            if rem < channels.to_i32() { break }
             if fine_priority[b] != prio || fine_bits[b] >= 8i32 { continue }
-            let offset = 0.5f32 / (1i32 << (fine_bits[b] + 1i32)).to_f32()
+            let scale = (1i32 << (13i32 - fine_bits[b])).to_f32()
             for c in 0u64..channels {
-                let bit = ec.dec_bits(1u32)
+                let bit = ec.dec_bits(1u32).to_f32()
+                rem -= 1i32
                 let idx = c * 21u64 + b
-                energy[idx] = energy[idx] + (if bit != 0u32 { offset } else { -offset })
+                energy[idx] = energy[idx] + scale * (bit - 0.5f32) * 0.00006103515625f32
             }
-            rem -= channels.to_i32()
         }
     }
 }
 
-/// RFC 6716 Section 4.3.4.2 PVQ combinatorial number `V(n, k)` (exact for small/medium n, k).
+// ---------------------------------------------------------------------------
+// RFC 6716 Section 4.3.4: Exact PVQ (`decode_pulses`, `cwrsi`, `alg_unquant`)
+// ---------------------------------------------------------------------------
+
+/// Integer square root `floor(sqrt(val))` matching `libopus` `isqrt32`.
+priv fn celt_isqrt32(val: u32) -> u32 {
+    let v = val
+    let g = 0u32
+    let bshift = (ec_ilog(v) - 1u32) >> 1u32
+    let b = 1u32 << bshift
+    while b > 0u32 {
+        let t = ((g << 1u32) + b) << bshift
+        if t <= v {
+            g += b
+            v -= t
+        }
+        b = b >> 1u32
+        if bshift > 0u32 { bshift -= 1u32 }
+    }
+    g
+}
+
+/// Computes `U(n, 0..=k+1)` for `n >= 2` (RFC 6716 Section 4.3.4.2 / `ncwrs_urow`).
+/// `V(n, k) = U(n, k) + U(n, k + 1)`.
+priv fn celt_ncwrs_urow(n: u64, k: u64) -> Vec<u32> {
+    let u = Vec.with_capacity<u32>(k + 2u64)
+    u.push(0u32)
+    u.push(1u32)
+    for j in 2u64..(k + 2u64) { u.push(1u32) }
+    if n <= 1u64 { return u }
+    // Row n = 2: U(2, j) = 2*j - 1 for j >= 1
+    for j in 1u64..(k + 2u64) { u[j] = (2u64 * j - 1u64).to_u32() }
+    for _ in 3u64..(n + 1u64) {
+        let prev = 0u32
+        let prev_diag = 0u32
+        for j in 1u64..(k + 2u64) {
+            let cur = u[j]
+            // U(r, j) = U(r-1, j) + U(r, j-1) + U(r-1, j-1)
+            let next_v = cur + prev + prev_diag
+            prev_diag = cur
+            prev = next_v
+            u[j] = next_v
+        }
+    }
+    u
+}
+
+/// RFC 6716 Section 4.3.4.2 PVQ combinatorial number `V(n, k) = U(n, k) + U(n, k + 1)`.
 pub fn celt_pvq_v(n: u64, k: u64) -> u64 {
     if k == 0u64 { return 1u64 }
     if n == 0u64 { return 0u64 }
     if n == 1u64 { return 2u64 }
-    let row = Vec.with_capacity<u64>(k + 1u64)
-    row.push(1u64)
-    for _ in 1u64..(k + 1u64) { row.push(2u64) }
-    for _ in 2u64..(n + 1u64) {
-        let prev_diag = 1u64
-        for j in 1u64..(k + 1u64) {
-            let old_j = row[j]
-            row[j] = row[j - 1u64] + old_j + prev_diag
-            prev_diag = old_j
-        }
-    }
-    row[k]
+    let u = celt_ncwrs_urow(n, k)
+    u[k].to_u64() + u[k + 1u64].to_u64()
 }
 
-/// RFC 6716 Section 4.3.4.2 `cwrsi(n, k, i)`: decodes a PVQ integer pulse vector of length `n` with L1 norm `k`.
+/// RFC 6716 Section 4.3.4.2 `cwrsi(n, k, idx)` matching `ShooterGame.exe` `sub_1400495b0`:
+/// exact libopus ordering (positive first, then zero, then negative).
 pub fn celt_cwrsi(n: u64, k: u64, idx: u64) -> Vec<i32> {
     let out = Vec.with_capacity<i32>(n)
     for _ in 0u64..n { out.push(0i32) }
     if k == 0u64 || n == 0u64 { return out }
-    let rem_k = k
-    let rem_i = idx
-    for j in 0u64..n {
-        let rem_n = n - j
-        if rem_k == 0u64 { break }
-        if rem_n == 1u64 {
-            let sign = if rem_i != 0u64 { -1i32 } else { 1i32 }
-            out[j] = sign * rem_k.to_i32()
-            break
-        }
-        let v_zero = celt_pvq_v(rem_n - 1u64, rem_k)
-        if rem_i < v_zero {
-            out[j] = 0i32
-            continue
-        }
-        rem_i -= v_zero
-        let neg = false
-        let mag = 1u64
-        while mag <= rem_k {
-            let v_m = celt_pvq_v(rem_n - 1u64, rem_k - mag)
-            if rem_i < 2u64 * v_m {
-                if rem_i >= v_m {
-                    neg = true
-                    rem_i -= v_m
-                }
-                break
-            }
-            rem_i -= 2u64 * v_m
-            mag += 1u64
-        }
-        out[j] = if neg { -(mag.to_i32()) } else { mag.to_i32() }
-        rem_k -= mag
+    if n == 1u64 {
+        out[0u64] = if idx != 0u64 { -(k.to_i32()) } else { k.to_i32() }
+        return out
     }
+    let u = celt_ncwrs_urow(n, k)
+    let i = idx.to_u32()
+    let rem_k = k.to_i32()
+    let pos = 0u64
+    let cur_n = n
+    while cur_n > 2u64 {
+        let ku = rem_k.to_u64()
+        let p = u[ku]
+        let q = u[ku + 1u64]
+        if i >= p && i < q {
+            // Zero entry: i -= U(cur_n, rem_k)
+            i -= p
+            out[pos] = 0i32
+        } else {
+            let neg = i >= q
+            if neg { i -= q }
+            // Find largest j < rem_k with u[j] <= i
+            let j = rem_k - 1i32
+            while j > 0i32 && i < u[j.to_u64()] {
+                j -= 1i32
+            }
+            i -= u[j.to_u64()]
+            let mag = rem_k - j
+            out[pos] = if neg { -mag } else { mag }
+            rem_k = j
+        }
+        // Step U from row `cur_n` down to `cur_n - 1` in-place:
+        // U(r-1, 0) = 0, U(r-1, 1) = 1, U(r-1, m) = U(r, m) - U(r, m-1) - U(r-1, m-1)
+        let lim = rem_k.to_u64() + 1u64
+        let prev_old = 0u32
+        let prev_new = 0u32
+        for m in 1u64..(lim + 1u64) {
+            let cur_old = u[m]
+            let cur_new = cur_old - prev_old - prev_new
+            u[m] = cur_new
+            prev_old = cur_old
+            prev_new = cur_new
+        }
+        pos += 1u64
+        cur_n -= 1u64
+    }
+    // Base case cur_n == 2 (`sub_1400495b0` lines 88..98)
+    let p2 = (rem_k * 2i32 + 1i32).to_u32()
+    let neg0 = i >= p2
+    if neg0 { i -= p2 }
+    let mag1 = ((i + 1u32) >> 1u32).to_i32()
+    let neg1 = if mag1 != 0i32 { (i.to_i32() - mag1 * 2i32 + 1i32) != 0i32 } else { false }
+    let mag0 = rem_k - mag1
+    out[pos] = if neg0 { -mag0 } else { mag0 }
+    out[pos + 1u64] = if neg1 { -mag1 } else { mag1 }
     out
 }
 
-/// Unit-norm L2 normalization of a PVQ pulse vector into `dst[off..off+n]`.
-pub fn celt_renormalise(pulses: [i32], mut dst: Vec<f32>, off: u64) {
-    let sum_sq = 0.0f32
-    for i in 0u64..pulses.len() {
-        let v = pulses[i].to_f32()
-        sum_sq += v * v
+/// Renormalizes `x[off..off+n]` to L2 norm `gain` (`ShooterGame.exe` `renormalise_vector`).
+pub fn celt_renormalise_vec(mut x: Vec<f32>, off: u64, n: u64, gain: f32) {
+    let e = 1e-15f32
+    for i in 0u64..n {
+        let v = x[off + i]
+        e += v * v
     }
-    if sum_sq <= 0.0f32 { return }
-    let inv = 1.0f32 / std.f32.sqrt(sum_sq)
-    for i in 0u64..pulses.len() {
-        dst[off + i] = pulses[i].to_f32() * inv
+    let g = gain * (1.0f32 / std.f64.sqrt(e.to_f64()).to_f32())
+    for i in 0u64..n {
+        x[off + i] = x[off + i] * g
     }
 }
 
-/// RFC 6716 Section 4.3.4.4 `exp_rotation`: Givens spreading rotation across a band of length `len`.
-pub fn celt_exp_rotation(mut x: Vec<f32>, off: u64, len: u64, stride: u64, k: i32, spread: i32) {
-    if spread == 0i32 || len < 2u64 || k <= 0i32 { return }
-    let factor = if spread == 1i32 { 15.0f32 } else if spread == 2i32 { 10.0f32 } else { 5.0f32 }
-    let gain = len.to_f32() / (len.to_f32() + factor * k.to_f32())
-    let theta = 0.5f32 * gain * gain
-    let pi_half = 1.5707963267948966
-    let c = std.f64.cos(pi_half * theta.to_f64()).to_f32()
-    let s = std.f64.sin(pi_half * theta.to_f64()).to_f32()
-    let st = if len >= 8u64 * stride { stride } else { 1u64 }
-    if len <= st { return }
-    // Forward pass
-    for i in 0u64..(len - st) {
+/// Exact `ShooterGame.exe` `exp_rotation1` (`0x48b90`): Givens rotation with stride.
+priv fn celt_exp_rotation1(mut x: Vec<f32>, off: u64, len: u64, stride: u64, c: f32, s: f32) {
+    if len <= stride { return }
+    // Forward pass: i = 0 .. len - stride
+    for i in 0u64..(len - stride) {
         let x1 = x[off + i]
-        let x2 = x[off + i + st]
-        x[off + i] = c * x1 + s * x2
-        x[off + i + st] = c * x2 - s * x1
+        let x2 = x[off + i + stride]
+        x[off + i + stride] = x2 * c + x1 * s
+        x[off + i] = x1 * c - x2 * s
     }
-    // Backward pass
-    if len > 2u64 * st {
-        let i = len - 2u64 * st
+    // Backward pass: i = len - 2*stride - 1 down to 0
+    if len > 2u64 * stride {
+        let i = len - 2u64 * stride
         while i > 0u64 {
             i -= 1u64
             let x1 = x[off + i]
-            let x2 = x[off + i + st]
-            x[off + i] = c * x1 + s * x2
-            x[off + i + st] = c * x2 - s * x1
+            let x2 = x[off + i + stride]
+            x[off + i + stride] = x2 * c + x1 * s
+            x[off + i] = x1 * c - x2 * s
         }
     }
 }
 
-/// RFC 6716 Section 4.3.6 `comb_filter` (`ShooterGame.exe` `0x7c50`): pitch postfilter with overlap crossfade.
-pub fn celt_comb_filter(
-    mut buf: Vec<f32>,
-    n: u64,
-    t0: i32,
-    t1: i32,
-    g0: f32,
-    g1: f32,
-    tapset0: i32,
-    tapset1: i32
-) {
-    if g0 == 0.0f32 && g1 == 0.0f32 { return }
-    let base = 1024u64
-    let ts0 = std.num.max(0i32, std.num.min(2i32, tapset0)).to_u64() * 3u64
-    let ts1 = std.num.max(0i32, std.num.min(2i32, tapset1)).to_u64() * 3u64
-    let g00 = g0 * CELT_PF_GAINS[ts0]
-    let g01 = g0 * CELT_PF_GAINS[ts0 + 1u64]
-    let g02 = g0 * CELT_PF_GAINS[ts0 + 2u64]
-    let g10 = g1 * CELT_PF_GAINS[ts1]
-    let g11 = g1 * CELT_PF_GAINS[ts1 + 1u64]
-    let g12 = g1 * CELT_PF_GAINS[ts1 + 2u64]
-    let p0 = std.num.max(15i32, std.num.min(1022i32, t0)).to_u64()
-    let p1 = std.num.max(15i32, std.num.min(1022i32, t1)).to_u64()
-    let overlap = if g0 == g1 && p0 == p1 && ts0 == ts1 { 0u64 } else { 120u64 }
-    for i in 0u64..overlap {
-        let f = celt_window120(i)
-        let f2 = f * f
-        let omf2 = 1.0f32 - f2
-        let pos = base + i
-        let y0 = g00 * buf[pos - p0]
-            + g01 * (buf[pos - p0 + 1u64] + buf[pos - p0 - 1u64])
-            + g02 * (buf[pos - p0 + 2u64] + buf[pos - p0 - 2u64])
-        let y1 = g10 * buf[pos - p1]
-            + g11 * (buf[pos - p1 + 1u64] + buf[pos - p1 - 1u64])
-            + g12 * (buf[pos - p1 + 2u64] + buf[pos - p1 - 2u64])
-        buf[pos] = buf[pos] + omf2 * y0 + f2 * y1
-    }
-    if g1 != 0.0f32 {
-        for i in overlap..n {
-            let pos = base + i
-            buf[pos] = buf[pos]
-                + g10 * buf[pos - p1]
-                + g11 * (buf[pos - p1 + 1u64] + buf[pos - p1 - 1u64])
-                + g12 * (buf[pos - p1 + 2u64] + buf[pos - p1 - 2u64])
+/// Exact `ShooterGame.exe` `exp_rotation` (`0x489d0`) for decoder (`dir = -1`).
+pub fn celt_exp_rotation(mut x: Vec<f32>, off: u64, len: u64, stride: u64, k: i32, spread: i32) {
+    if (2i32 * k >= len.to_i32()) || spread == 0i32 || stride == 0u64 { return }
+    let factor = if spread == 1i32 { 15i32 } else if spread == 2i32 { 10i32 } else { 5i32 }
+    let gain = len.to_f32() / (len.to_i32() + factor * k).to_f32()
+    let theta = 0.5f32 * gain * gain
+    let c = std.f64.cos((theta * 1.5707964f32).to_f64()).to_f32()
+    let s = std.f64.cos(((1.0f32 - theta) * 1.5707964f32).to_f64()).to_f32()
+    let stride2 = 0u64
+    if len >= 8u64 * stride {
+        stride2 = 1u64
+        while (stride2 * stride2 + stride2) * stride + (stride >> 2u64) < len {
+            stride2 += 1u64
         }
+    }
+    let sub_len = len / stride
+    for i in 0u64..stride {
+        let sub_off = off + i * sub_len
+        if stride2 != 0u64 {
+            celt_exp_rotation1(mut x, sub_off, sub_len, stride2, s, c)
+        }
+        celt_exp_rotation1(mut x, sub_off, sub_len, 1u64, c, s)
     }
 }
 
-/// RFC 6716 Section 4.3.6 Vorbis MDCT overlap window sample `window120[i]` for `i in 0..120`.
-pub fn celt_window120(i: u64) -> f32 {
-    let pi = 3.141592653589793
-    let s = std.f64.sin(pi * (i.to_f64() + 0.5) / 240.0)
-    std.f64.sin(0.5 * pi * s * s).to_f32()
+/// Exact `ShooterGame.exe` `extract_collapse_mask` (`0x48ef0`).
+priv fn celt_extract_collapse_mask(pulses: [i32], n: u64, b: u64) -> u32 {
+    if b <= 1u64 { return 1u32 }
+    let n0 = n / b
+    let mask = 0u32
+    for i in 0u64..b {
+        let nz = false
+        for j in 0u64..n0 {
+            if pulses[i * n0 + j] != 0i32 { nz = true }
+        }
+        if nz { mask = mask | (1u32 << i.to_u32()) }
+    }
+    mask
 }
 
-/// Mixed-radix (2, 3, 5) recursive Cooley-Tukey complex forward DFT:
-/// `out[m] = sum_{k=0}^{n-1} in[k] * exp(-i * 2*pi * m * k / n)`.
-/// Handles `n = 480 = 2^5 * 3 * 5` (960-bin long CELT IMDCT) and `n = 60 = 2^2 * 3 * 5` (120-bin short IMDCT)
-/// in `O(n log n)` (~600x faster than direct `O(n^2)` cosine evaluation).
-priv fn celt_fft_rec(re: [f64], im: [f64], off: u64, stride: u64, n: u64, mut out_re: Vec<f64>, mut out_im: Vec<f64>, out_off: u64) {
-    if n == 1u64 {
-        out_re[out_off] = re[off]
-        out_im[out_off] = im[off]
-        return
-    }
-    let two_pi = 6.283185307179586
-    if (n & 1u64) == 0u64 {
-        let half = n >> 1u64
-        celt_fft_rec(re, im, off, stride * 2u64, half, mut out_re, mut out_im, out_off)
-        celt_fft_rec(re, im, off + stride, stride * 2u64, half, mut out_re, mut out_im, out_off + half)
-        let step = -two_pi / n.to_f64()
-        for k in 0u64..half {
-            let ang = step * k.to_f64()
-            let wr = std.f64.cos(ang)
-            let wi = std.f64.sin(ang)
-            let er = out_re[out_off + k]
-            let ei = out_im[out_off + k]
-            let or = out_re[out_off + half + k]
-            let oi = out_im[out_off + half + k]
-            let tr = wr * or - wi * oi
-            let ti = wr * oi + wi * or
-            out_re[out_off + k] = er + tr
-            out_im[out_off + k] = ei + ti
-            out_re[out_off + half + k] = er - tr
-            out_im[out_off + half + k] = ei - ti
-        }
-        return
-    }
-    let radix = if n % 3u64 == 0u64 { 3u64 } else if n % 5u64 == 0u64 { 5u64 } else { n }
-    if radix == n {
-        // Prime base case (n = 3 or n = 5): direct DFT
-        let step = -two_pi / n.to_f64()
-        for m in 0u64..n {
-            let sr = 0.0
-            let si = 0.0
-            for k in 0u64..n {
-                let ang = step * (m * k).to_f64()
-                let wr = std.f64.cos(ang)
-                let wi = std.f64.sin(ang)
-                let xr = re[off + k * stride]
-                let xi = im[off + k * stride]
-                sr += xr * wr - xi * wi
-                si += xr * wi + xi * wr
-            }
-            out_re[out_off + m] = sr
-            out_im[out_off + m] = si
-        }
-        return
-    }
-    let sub = n / radix
-    for r in 0u64..radix {
-        celt_fft_rec(re, im, off + r * stride, stride * radix, sub, mut out_re, mut out_im, out_off + r * sub)
-    }
-    let tmp_r = Vec.with_capacity<f64>(radix)
-    let tmp_i = Vec.with_capacity<f64>(radix)
-    for _ in 0u64..radix { tmp_r.push(0.0); tmp_i.push(0.0) }
-    let step_n = -two_pi / n.to_f64()
-    let step_r = -two_pi / radix.to_f64()
-    for k in 0u64..sub {
-        for r in 0u64..radix {
-            let ang = step_n * (r * k).to_f64()
-            let wr = std.f64.cos(ang)
-            let wi = std.f64.sin(ang)
-            let xr = out_re[out_off + r * sub + k]
-            let xi = out_im[out_off + r * sub + k]
-            tmp_r[r] = xr * wr - xi * wi
-            tmp_i[r] = xr * wi + xi * wr
-        }
-        for q in 0u64..radix {
-            let sr = 0.0
-            let si = 0.0
-            for r in 0u64..radix {
-                let ang = step_r * (q * r).to_f64()
-                let wr = std.f64.cos(ang)
-                let wi = std.f64.sin(ang)
-                sr += tmp_r[r] * wr - tmp_i[r] * wi
-                si += tmp_r[r] * wi + tmp_i[r] * wr
-            }
-            out_re[out_off + q * sub + k] = sr
-            out_im[out_off + q * sub + k] = si
-        }
-    }
-}
-
-/// Evaluates the 4N-periodic even/odd extension of a length-`n` Type-IV DCT `dct4[0..n]` at index `u`.
-priv fn celt_dct4_ext(dct4: [f32], n: u64, u: u64) -> f32 {
-    let q = u % (4u64 * n)
-    if q < n {
-        dct4[q]
-    } else if q < 2u64 * n {
-        -dct4[2u64 * n - 1u64 - q]
-    } else if q < 3u64 * n {
-        -dct4[q - 2u64 * n]
-    } else {
-        dct4[4u64 * n - 1u64 - q]
-    }
-}
-
-/// Fast `O(n log n)` Inverse MDCT (Type-IV DCT synthesis via `n/2`-point mixed-radix FFT)
-/// of `n` frequency bins (`n = 960` long or `120` short) with Vorbis 120-sample overlap-add.
-/// Matches `clt_mdct_backward` (RFC 6716 Section 4.3.6 / `ShooterGame.exe` `0x16440`).
-pub fn celt_imdct_overlap_add(spec: [f32], n: u64, mut overlap_buf: Vec<f32>) -> Vec<f32> {
-    let pi = 3.141592653589793
-    let m = n >> 1u64
-    let n_f = n.to_f64()
-    let in_re = Vec.with_capacity<f64>(m)
-    let in_im = Vec.with_capacity<f64>(m)
-    let out_re = Vec.with_capacity<f64>(m)
-    let out_im = Vec.with_capacity<f64>(m)
-    // Pre-twiddle: z[k] = (X[2k] + i * X[N - 1 - 2k]) * exp(-i * pi * (k + 0.125) / N)
-    for k in 0u64..m {
-        let a = spec[2u64 * k].to_f64()
-        let b = spec[n - 1u64 - 2u64 * k].to_f64()
-        let ang = -pi * (k.to_f64() + 0.125) / n_f
-        let c = std.f64.cos(ang)
-        let s = std.f64.sin(ang)
-        in_re.push(a * c - b * s)
-        in_im.push(a * s + b * c)
-        out_re.push(0.0)
-        out_im.push(0.0)
-    }
-    celt_fft_rec(in_re.view_of(), in_im.view_of(), 0u64, 1u64, m, mut out_re, mut out_im, 0u64)
-    // Post-twiddle -> Type-IV DCT Y[0..n]: Y[2k] = Re(W[k]), Y[n-1-2k] = -Im(W[k])
-    let dct4 = Vec.with_capacity<f32>(n)
-    for _ in 0u64..n { dct4.push(0.0f32) }
-    let scale = 2.0 / n_f
-    for k in 0u64..m {
-        let ang = -pi * (k.to_f64() + 0.125) / n_f
-        let c = std.f64.cos(ang)
-        let s = std.f64.sin(ang)
-        let wr = out_re[k] * c - out_im[k] * s
-        let wi = out_re[k] * s + out_im[k] * c
-        dct4[2u64 * k] = (wr * scale).to_f32()
-        dct4[n - 1u64 - 2u64 * k] = (-wi * scale).to_f32()
-    }
-    // Unfold Y[0..n] into raw[t] = (2/N) * Y_ext[t + n/2] over the overlap+body window
-    let ov = 120u64
-    let half = n >> 1u64
-    let left_start = half - ov / 2u64
-    let out = Vec.with_capacity<f32>(n)
+/// Exact `ShooterGame.exe` `alg_unquant` (`0x48890`).
+priv fn celt_alg_unquant(mut ec: EcDec, mut x: Vec<f32>, off: u64, n: u64, k: u64, spread: i32, b: u64, gain: f32) -> u32 {
+    let u = celt_ncwrs_urow(n, k)
+    let v_nk = u[k] + u[k + 1u64]
+    let idx = ec.dec_uint(v_nk).to_u64()
+    let pulses = celt_cwrsi(n, k, idx)
+    let sum_sq = 0.0f32
     for i in 0u64..n {
-        let s = celt_dct4_ext(dct4.view_of(), n, left_start + i + half)
-        if i < ov {
-            let w = celt_window120(i)
-            let w_prev = celt_window120(ov - 1u64 - i)
-            out.push(overlap_buf[i] * w_prev + s * w)
-        } else {
-            out.push(s)
-        }
+        let vf = pulses[i].to_f32()
+        sum_sq += vf * vf
     }
-    for i in 0u64..ov {
-        overlap_buf[i] = celt_dct4_ext(dct4.view_of(), n, left_start + n + i + half)
+    let inv = (1.0f32 / std.f64.sqrt(sum_sq.to_f64()).to_f32()) * gain
+    for i in 0u64..n {
+        x[off + i] = pulses[i].to_f32() * inv
     }
-    out
+    celt_exp_rotation(mut x, off, n, b, k.to_i32(), spread)
+    celt_extract_collapse_mask(pulses.view_of(), n, b)
 }
 
 /// RFC 6716 Section 4.3.4.5 `haar1`: 1-level orthonormal Haar wavelet transform (in-place).
@@ -656,131 +657,1102 @@ pub fn celt_haar1(mut x: Vec<f32>, off: u64, n0: u64, stride: u64) {
     }
 }
 
-/// RFC 6716 Section 4.3.4.5 `stereo_merge`: recombines mid (`x`) and side (`y`) unit vectors
-/// into L/R normalized spectra with exact unit-energy renormalization.
+/// Exact `ShooterGame.exe` `deinterleave_hadamard` (`0x42900`).
+priv fn celt_deinterleave_hadamard(mut x: Vec<f32>, off: u64, n0: u64, stride: u64, hadamard: bool) {
+    let len = n0 * stride
+    let tmp = Vec.with_capacity<f32>(len)
+    for _ in 0u64..len { tmp.push(0.0f32) }
+    if hadamard {
+        for i in 0u64..stride {
+            let ord = CELT_ORDERY_TABLE[stride + i].to_u64()
+            for j in 0u64..n0 {
+                tmp[ord * n0 + j] = x[off + j * stride + i]
+            }
+        }
+    } else {
+        for i in 0u64..stride {
+            for j in 0u64..n0 {
+                tmp[i * n0 + j] = x[off + j * stride + i]
+            }
+        }
+    }
+    for i in 0u64..len { x[off + i] = tmp[i] }
+}
+
+/// Exact `ShooterGame.exe` `interleave_hadamard` (`0x432f0`).
+priv fn celt_interleave_hadamard(mut x: Vec<f32>, off: u64, n0: u64, stride: u64, hadamard: bool) {
+    let len = n0 * stride
+    let tmp = Vec.with_capacity<f32>(len)
+    for _ in 0u64..len { tmp.push(0.0f32) }
+    if hadamard {
+        for i in 0u64..stride {
+            let ord = CELT_ORDERY_TABLE[stride + i].to_u64()
+            for j in 0u64..n0 {
+                tmp[j * stride + i] = x[off + ord * n0 + j]
+            }
+        }
+    } else {
+        for i in 0u64..stride {
+            for j in 0u64..n0 {
+                tmp[j * stride + i] = x[off + i * n0 + j]
+            }
+        }
+    }
+    for i in 0u64..len { x[off + i] = tmp[i] }
+}
+
+/// Exact `ShooterGame.exe` `stereo_merge` (`0x45820`) with 4-way `dual_inner_prod` (`0x3e130`).
 pub fn celt_stereo_merge(mut x: Vec<f32>, mut y: Vec<f32>, off: u64, n: u64, mid: f32) {
-    let xp = 0.0f32
-    let side = 0.0f32
-    for i in 0u64..n {
+    let x0 = 0.0f32; let x1 = 0.0f32; let x2 = 0.0f32; let x3 = 0.0f32
+    let y0 = 0.0f32; let y1 = 0.0f32; let y2 = 0.0f32; let y3 = 0.0f32
+    let i = 0u64
+    while i + 4u64 <= n {
+        let a0 = x[off + i]; let a1 = x[off + i + 1u64]; let a2 = x[off + i + 2u64]; let a3 = x[off + i + 3u64]
+        let b0 = y[off + i]; let b1 = y[off + i + 1u64]; let b2 = y[off + i + 2u64]; let b3 = y[off + i + 3u64]
+        x0 = x0 + a0 * b0
+        x1 = x1 + a1 * b1
+        x2 = x2 + a2 * b2
+        x3 = x3 + a3 * b3
+        y0 = y0 + b0 * b0
+        y1 = y1 + b1 * b1
+        y2 = y2 + b2 * b2
+        y3 = y3 + b3 * b3
+        i += 4u64
+    }
+    let xp = (x0 + x2) + (x1 + x3)
+    let side = (y0 + y2) + (y1 + y3)
+    while i < n {
         let xi = x[off + i]
         let yi = y[off + i]
-        xp += xi * yi
-        side += yi * yi
+        xp = xi * yi + xp
+        side = yi * yi + side
+        i += 1u64
     }
-    let mid2 = mid * mid
-    let el = mid2 + side - 2.0f32 * xp * mid
-    let er = mid2 + side + 2.0f32 * xp * mid
-    let lgain = if el > 1e-12f32 { 1.0f32 / std.f32.sqrt(el) } else { 0.0f32 }
-    let rgain = if er > 1e-12f32 { 1.0f32 / std.f32.sqrt(er) } else { 0.0f32 }
-    for i in 0u64..n {
-        let l = mid * x[off + i]
-        let r = y[off + i]
-        x[off + i] = (l - r) * lgain
-        y[off + i] = (l + r) * rgain
+    let e_base = mid * mid + side
+    let cross = xp * mid * 2.0f32
+    let el = e_base - cross
+    let er = e_base + cross
+    if er < 0.0006f32 || el < 0.0006f32 {
+        for k in 0u64..n { y[off + k] = x[off + k] }
+        return
+    }
+    let lgain = 1.0f32 / std.f64.sqrt(el.to_f64()).to_f32()
+    let rgain = 1.0f32 / std.f64.sqrt(er.to_f64()).to_f32()
+    for k in 0u64..n {
+        let l = mid * x[off + k]
+        let r = y[off + k]
+        x[off + k] = (l - r) * lgain
+        y[off + k] = (r + l) * rgain
     }
 }
 
-/// RFC 6716 Section 4.3.4.3 PRNG (`celt_lcg_rand`) for uncoded-band folding/anti-collapse.
+/// RFC 6716 Section 4.3.4.3 PRNG (`celt_lcg_rand`).
 pub fn celt_lcg_rand(seed: u32) -> u32 {
     ((1664525u64 * seed.to_u64() + 1013904223u64) & 0xffffffffu64).to_u32()
 }
 
-/// Finds the largest pulse count `k >= 1` whose combinatorial codebook size `V(n, k)` fits in `max_bits`
-/// (and `u32` range) for a PVQ sub-vector of length `n`.
-priv fn celt_pulses_for_bits(n: u64, max_bits: i32) -> (u64, u64) {
-    if n < 2u64 || max_bits <= 0i32 { return (0u64, 1u64) }
-    let cap_bits = std.num.min(max_bits, 30i32)
-    let limit = 1u64 << cap_bits.to_u64()
-    let best_k = 0u64
-    let best_v = 1u64
-    let k = 1u64
-    while k <= 32u64 {
-        let v = celt_pvq_v(n, k)
-        if v == 0u64 || v > limit { break }
-        best_k = k
-        best_v = v
-        k += 1u64
+/// Exact `ShooterGame.exe` `bits2pulses` (`0x41e80`).
+priv fn celt_bits2pulses(band: i32, lm: i32, bits_in: i32) -> i32 {
+    let cidx = CELT_CACHE_INDEX[((lm + 1i32) * 21i32 + band).to_u64()].to_u64()
+    let bits = bits_in - 1i32
+    let lo = 0i32
+    let hi = CELT_CACHE_BITS[cidx].to_i32()
+    for _ in 0i32..6i32 {
+        let mid = (lo + hi + 1i32) >> 1i32
+        if CELT_CACHE_BITS[cidx + mid.to_u64()].to_i32() >= bits {
+            hi = mid
+        } else {
+            lo = mid
+        }
     }
-    (best_k, best_v)
+    let lo_v = if lo == 0i32 { -1i32 } else { CELT_CACHE_BITS[cidx + lo.to_u64()].to_i32() }
+    let hi_v = CELT_CACHE_BITS[cidx + hi.to_u64()].to_i32()
+    if bits - lo_v <= hi_v - bits { lo } else { hi }
 }
 
-/// RFC 6716 Section 4.3.4 `alg_unquant` + recursive band split for a unit-norm band `spec[off..off+n]`.
-priv fn celt_decode_band_pvq(
+/// Exact `ShooterGame.exe` `pulses2bits`.
+priv fn celt_pulses2bits(band: i32, lm: i32, pulses: i32) -> i32 {
+    if pulses == 0i32 { return 0i32 }
+    let cidx = CELT_CACHE_INDEX[((lm + 1i32) * 21i32 + band).to_u64()].to_u64()
+    CELT_CACHE_BITS[cidx + pulses.to_u64()].to_i32() + 1i32
+}
+
+/// Exact `libopus` `get_pulses(i)`.
+priv fn celt_get_pulses(i: i32) -> i32 {
+    if i < 8i32 { i } else { (8i32 + (i & 7i32)) << ((i >> 3i32) - 1i32) }
+}
+
+/// Exact `libopus` `bitexact_cos` (Q14 -> Q15) from `sub_140042160`.
+priv fn celt_bitexact_cos(x: i32) -> i32 {
+    let tmp = (4096i32 + x * x) >> 13i32
+    let x2 = tmp
+    let res = (32767i32 - x2) + ((x2 * (-7651i32 + ((x2 * (8277i32 + ((-626i32 * x2 + 16384i32) >> 15i32)) + 16384i32) >> 15i32)) + 16384i32) >> 15i32)
+    res + 1i32
+}
+
+/// Exact `libopus` `bitexact_log2tan` from `sub_140042160`.
+priv fn celt_bitexact_log2tan(isin: i32, icos: i32) -> i32 {
+    let lc = ec_ilog(icos.to_u32()).to_i32()
+    let ls = ec_ilog(isin.to_u32()).to_i32()
+    let ic = icos << (15i32 - lc)
+    let is_ = isin << (15i32 - ls)
+    let c_poly = ((ic * (((-2597i32 * ic + 16384i32) >> 15i32) + 7932i32)) + 16384i32) >> 15i32
+    let s_poly = ((is_ * (((-2597i32 * is_ + 16384i32) >> 15i32) + 7932i32)) + 16384i32) >> 15i32
+    (ls - lc) * 2048i32 + s_poly - c_poly
+}
+
+/// Mutable band decoding context matching `struct band_ctx` in `ShooterGame.exe` `quant_all_bands`.
+struct CeltBandCtx {
+    band: i32
+    intensity: i32
+    spread: i32
+    tf_change: i32
+    remaining_bits: i32
+    seed: u32
+}
+
+/// Split parameters returned by `celt_compute_theta` (`ShooterGame.exe` `sub_140042160`).
+struct CeltSplitCtx {
+    inv: bool
+    imid: i32
+    iside: i32
+    delta: i32
+    itheta: i32
+    qalloc: i32
+}
+
+/// Exact `ShooterGame.exe` `compute_theta` (`sub_140042160`) for decoder (`encode = 0`).
+priv fn celt_compute_theta(
     mut ec: EcDec,
-    mut spec: Vec<f32>,
-    off: u64,
-    n: u64,
-    bits_q3: i32,
-    spread: i32,
-    mut rng: u32
-) {
-    if n == 0u64 { return }
-    let bits = bits_q3 >> 3i32
-    if bits <= 0i32 {
-        // Uncoded band: RFC 6716 noise-fill with unit L2 norm
-        let sum_sq = 0.0f32
-        for i in 0u64..n {
-            rng = celt_lcg_rand(rng)
-            let s = if (rng & 0x80000000u32) != 0u32 { -1.0f32 } else { 1.0f32 }
-            spec[off + i] = s
-            sum_sq += 1.0f32
+    mut ctx: CeltBandCtx,
+    n: i32,
+    mut b: i32,
+    b_split: i32,
+    b0: i32,
+    lm: i32,
+    stereo: bool,
+    mut fill: u32
+) -> CeltSplitCtx {
+    let qb_logn = CELT_LOGN_48K[ctx.band.to_u64()] + (lm << 3i32)
+    let bias = if stereo && n == 2i32 { 16i32 } else { 4i32 }
+    let den = if stereo && n == 2i32 { 2i32 } else { 2i32 * n - 1i32 }
+    let qb = (b + den * ((qb_logn >> 1i32) - bias)) / den
+    let qb_cap = b - qb_logn - 32i32
+    if qb_cap < qb { qb = qb_cap }
+    if qb > 64i32 { qb = 64i32 }
+    let qn = if qb < 4i32 {
+        1i32
+    } else {
+        ((CELT_EXP2_TABLE8[(qb & 7i32).to_u64()] >> (14i32 - (qb >> 3i32))) + 1i32) & (-2i32)
+    }
+    if stereo && ctx.band >= ctx.intensity {
+        qn = 1i32
+    }
+
+    let tell = ec.tell_frac()
+    let inv = false
+    let itheta = 0i32
+    if qn == 1i32 {
+        if stereo {
+            if b > 16i32 && ctx.remaining_bits > 16i32 {
+                inv = ec.dec_bit_logp(2u32) != 0u32
+            }
+            itheta = 0i32
         }
-        let inv = 1.0f32 / std.f32.sqrt(sum_sq)
-        for i in 0u64..n { spec[off + i] = spec[off + i] * inv }
-        return
+    } else {
+        if stereo && n > 2i32 {
+            let p0 = 3i32
+            let x0 = qn / 2i32
+            let ft = p0 * (x0 + 1i32) + x0
+            let fs = ec.decode(ft.to_u32()).to_i32()
+            if fs < (x0 + 1i32) * p0 {
+                itheta = fs / p0
+            } else {
+                itheta = x0 + 1i32 + (fs - (x0 + 1i32) * p0)
+            }
+            if itheta <= x0 {
+                ec.update((itheta * p0).to_u32(), ((itheta + 1i32) * p0).to_u32(), ft.to_u32())
+            } else {
+                let fl = (x0 + 1i32) * p0 + (itheta - x0 - 1i32)
+                ec.update(fl.to_u32(), (fl + 1i32).to_u32(), ft.to_u32())
+            }
+        } else if b0 > 1i32 || stereo {
+            itheta = ec.dec_uint((qn + 1i32).to_u32()).to_i32()
+        } else {
+            let ft = ((qn >> 1i32) + 1i32) * ((qn >> 1i32) + 1i32)
+            let fm = ec.decode(ft.to_u32()).to_i32()
+            let half_ft = ((qn >> 1i32) * ((qn >> 1i32) + 1i32)) >> 1i32
+            let fl = 0i32
+            let fs = 0i32
+            if fm < half_ft {
+                itheta = (celt_isqrt32((8i32 * fm + 1i32).to_u32()).to_i32() - 1i32) >> 1i32
+                fs = itheta + 1i32
+                fl = (itheta * (itheta + 1i32)) >> 1i32
+            } else {
+                itheta = (2i32 * (qn + 1i32) - celt_isqrt32((8i32 * (ft - fm) - 7i32).to_u32()).to_i32()) >> 1i32
+                fs = qn + 1i32 - itheta
+                fl = ft - (((qn + 1i32 - itheta) * (qn + 2i32 - itheta)) >> 1i32)
+            }
+            ec.update(fl.to_u32(), (fl + fs).to_u32(), ft.to_u32())
+        }
+        itheta = (itheta << 14i32) / qn
     }
-    if n == 1u64 {
-        let sign = if ec.dec_bits(1u32) != 0u32 { -1.0f32 } else { 1.0f32 }
-        spec[off] = sign
-        return
+
+    let qalloc = ec.tell_frac() - tell
+    b -= qalloc
+    let imid = 0i32
+    let iside = 0i32
+    let delta = 0i32
+    if itheta == 0i32 {
+        imid = 32767i32
+        iside = 0i32
+        fill = fill & ((1u32 << b_split.to_u32()) - 1u32)
+        delta = -16384i32
+    } else if itheta == 16384i32 {
+        imid = 0i32
+        iside = 32767i32
+        fill = fill & (((1u32 << b_split.to_u32()) - 1u32) << b_split.to_u32())
+        delta = 16384i32
+    } else {
+        imid = celt_bitexact_cos(itheta)
+        iside = celt_bitexact_cos(16384i32 - itheta)
+        delta = ((n - 1i32) * 128i32 * celt_bitexact_log2tan(iside, imid) + 16384i32) >> 15i32
     }
-    // Split wide bands recursively (RFC 6716 `quant_band` split) so V(n, k) stays fast & in u32
-    if n >= 16u64 && bits >= 12i32 {
-        let half = n / 2u64
-        let q_bits = std.num.min(4i32, bits / 4i32)
-        let itheta_max = (1u32 << q_bits.to_u32()) + 1u32
-        let itheta = ec.dec_uint(itheta_max).to_f64() / (itheta_max - 1u32).to_f64()
-        let theta = itheta * 1.5707963267948966
-        let mid_g = std.f64.cos(theta).to_f32()
-        let side_g = std.f64.sin(theta).to_f32()
-        let rem_q3 = std.num.max(0i32, bits_q3 - (q_bits << 3i32))
-        let left_q3 = rem_q3 / 2i32
-        let right_q3 = rem_q3 - left_q3
-        celt_decode_band_pvq(mut ec, mut spec, off, half, left_q3, spread, mut rng)
-        celt_decode_band_pvq(mut ec, mut spec, off + half, n - half, right_q3, spread, mut rng)
-        for i in 0u64..half { spec[off + i] = spec[off + i] * mid_g }
-        for i in half..n { spec[off + i] = spec[off + i] * side_g }
-        return
-    }
-    let (k, v_nk) = celt_pulses_for_bits(n, bits)
-    if k == 0u64 || v_nk <= 1u64 {
-        spec[off] = 1.0f32
-        return
-    }
-    let idx = ec.dec_uint(v_nk.to_u32()).to_u64()
-    let pulses = celt_cwrsi(n, k, idx)
-    celt_renormalise(pulses.view_of(), mut spec, off)
-    celt_exp_rotation(mut spec, off, n, 1u64, k.to_i32(), spread)
+
+    CeltSplitCtx { inv, imid, iside, delta, itheta, qalloc }
 }
 
-/// 8x120-bin transient short-block IMDCT synthesis with Vorbis 120-sample overlap-add.
-pub fn celt_imdct_short_8x120(spec: [f32], mut overlap_buf: Vec<f32>) -> Vec<f32> {
-    let out = Vec.with_capacity<f32>(960u64)
-    let sub = Vec.with_capacity<f32>(120u64)
-    for _ in 0u64..120u64 { sub.push(0.0f32) }
-    for b in 0u64..8u64 {
-        // De-interleave 8 short MDCT blocks from the 960-bin transient spectrum
-        for k in 0u64..120u64 {
-            sub[k] = spec[k * 8u64 + b]
+/// Exact `ShooterGame.exe` `quant_band_n1` (`sub_140044540`).
+priv fn celt_quant_band_n1(
+    mut ec: EcDec,
+    mut ctx: CeltBandCtx,
+    mut x: Vec<f32>,
+    x_off: u64,
+    has_y: bool,
+    mut y: Vec<f32>,
+    y_off: u64,
+    has_lowband_out: bool,
+    mut lowband_out: Vec<f32>,
+    lbo_off: u64
+) -> u32 {
+    let ch_cnt = if has_y { 2i32 } else { 1i32 }
+    for c in 0i32..ch_cnt {
+        let sign = 0u32
+        if ctx.remaining_bits >= 8i32 {
+            sign = ec.dec_bits(1u32)
+            ctx.remaining_bits -= 8i32
         }
-        let seg = celt_imdct_overlap_add(sub.view_of(), 120u64, mut overlap_buf)
-        for i in 0u64..120u64 { out.push(seg[i]) }
+        let v = if sign != 0u32 { -1.0f32 } else { 1.0f32 }
+        if c == 0i32 { x[x_off] = v } else { y[y_off] = v }
     }
+    if has_lowband_out { lowband_out[lbo_off] = x[x_off] }
+    1u32
+}
+
+/// Exact `ShooterGame.exe` `quant_partition` (`sub_140044ca0`).
+priv fn celt_quant_partition(
+    mut ec: EcDec,
+    mut ctx: CeltBandCtx,
+    mut x: Vec<f32>,
+    x_off: u64,
+    n: i32,
+    b_in: i32,
+    b_blocks: i32,
+    has_lowband: bool,
+    lowband: [f32],
+    lb_off: u64,
+    lm: i32,
+    gain: f32,
+    fill_in: u32
+) -> u32 {
+    let cidx = CELT_CACHE_INDEX[((lm + 1i32) * 21i32 + ctx.band).to_u64()].to_u64()
+    let max_cached = CELT_CACHE_BITS[cidx + CELT_CACHE_BITS[cidx].to_u64()].to_i32()
+    let b = b_in
+    let fill = fill_in
+    if lm != -1i32 && b > max_cached + 12i32 && n > 2i32 {
+        let half = n >> 1i32
+        let lm_next = lm - 1i32
+        if b_blocks == 1i32 {
+            fill = (fill & 1u32) | (fill << 1u32)
+        }
+        let b_split = (b_blocks + 1i32) >> 1i32
+        let sctx = celt_compute_theta(mut ec, mut ctx, half, mut b, b_split, b_blocks, lm_next, false, mut fill)
+        let delta = sctx.delta
+        if b_blocks > 1i32 && (sctx.itheta & 0x3fffi32) != 0i32 {
+            if sctx.itheta > 8192i32 {
+                delta -= delta >> (4i32 - lm_next)
+            } else {
+                delta = std.num.min(0i32, delta + ((half << 3i32) >> (5i32 - lm_next)))
+            }
+        }
+        let mbits = std.num.max(0i32, std.num.min(b, (b - delta) / 2i32))
+        let sbits = b - mbits
+        ctx.remaining_bits -= sctx.qalloc
+        let rebalance = ctx.remaining_bits
+        let lb_right = lb_off + half.to_u64()
+        let shift_out = (b_blocks >> 1i32).to_u32()
+        let mid_g = sctx.imid.to_f32() * 0.000030517578125f32 * gain
+        let side_g = sctx.iside.to_f32() * 0.000030517578125f32 * gain
+        if mbits >= sbits {
+            let cm = celt_quant_partition(mut ec, mut ctx, mut x, x_off, half, mbits, b_split, has_lowband, lowband, lb_off, lm_next, mid_g, fill)
+            let rem = mbits - (rebalance - ctx.remaining_bits)
+            if rem > 24i32 && sctx.itheta != 0i32 {
+                sbits += rem - 24i32
+            }
+            let cm2 = celt_quant_partition(mut ec, mut ctx, mut x, x_off + half.to_u64(), half, sbits, b_split, has_lowband, lowband, lb_right, lm_next, side_g, fill >> b_split.to_u32())
+            return cm | (cm2 << shift_out)
+        } else {
+            let cm2 = celt_quant_partition(mut ec, mut ctx, mut x, x_off + half.to_u64(), half, sbits, b_split, has_lowband, lowband, lb_right, lm_next, side_g, fill >> b_split.to_u32())
+            let rem = sbits - (rebalance - ctx.remaining_bits)
+            if rem > 24i32 && sctx.itheta != 16384i32 {
+                mbits += rem - 24i32
+            }
+            let cm = celt_quant_partition(mut ec, mut ctx, mut x, x_off, half, mbits, b_split, has_lowband, lowband, lb_off, lm_next, mid_g, fill)
+            return cm | (cm2 << shift_out)
+        }
+    }
+
+    let q = celt_bits2pulses(ctx.band, lm, b)
+    let curr_bits = celt_pulses2bits(ctx.band, lm, q)
+    ctx.remaining_bits -= curr_bits
+    while ctx.remaining_bits < 0i32 && q > 0i32 {
+        ctx.remaining_bits += curr_bits
+        q -= 1i32
+        curr_bits = celt_pulses2bits(ctx.band, lm, q)
+        ctx.remaining_bits -= curr_bits
+    }
+    if q != 0i32 {
+        let k = celt_get_pulses(q).to_u64()
+        return celt_alg_unquant(mut ec, mut x, x_off, n.to_u64(), k, ctx.spread, b_blocks.to_u64(), gain)
+    }
+
+    // Uncoded band: folding or noise fill (`sub_140044ca0` lines 155..245)
+    let cm_mask = (1u32 << b_blocks.to_u32()) - 1u32
+    let cm = fill & cm_mask
+    if cm != 0u32 {
+        if !has_lowband {
+            for j in 0u64..n.to_u64() {
+                ctx.seed = celt_lcg_rand(ctx.seed)
+                x[x_off + j] = (ctx.seed.to_i32() >> 20i32).to_f32()
+            }
+            cm = cm_mask
+        } else {
+            for j in 0u64..n.to_u64() {
+                ctx.seed = celt_lcg_rand(ctx.seed)
+                let dither = if ((ctx.seed >> 15u32) & 1u32) != 0u32 { 0.00390625f32 } else { -0.00390625f32 }
+                x[x_off + j] = lowband[lb_off + j] + dither
+            }
+        }
+        celt_renormalise_vec(mut x, x_off, n.to_u64(), gain)
+        return cm
+    }
+    for j in 0u64..n.to_u64() { x[x_off + j] = 0.0f32 }
+    0u32
+}
+
+/// Exact `ShooterGame.exe` `quant_band` (`sub_140044000`).
+priv fn celt_quant_band(
+    mut ec: EcDec,
+    mut ctx: CeltBandCtx,
+    mut x: Vec<f32>,
+    x_off: u64,
+    n: i32,
+    b_bits: i32,
+    b_blocks_in: i32,
+    has_lowband: bool,
+    lowband_src: [f32],
+    lb_off_in: u64,
+    lm: i32,
+    has_lowband_out: bool,
+    mut lowband_out: Vec<f32>,
+    lbo_off: u64,
+    gain: f32,
+    has_scratch: bool,
+    fill_in: u32
+) -> u32 {
+    if n == 1i32 {
+        let empty_y = Vec.new<f32>()
+        return celt_quant_band_n1(mut ec, mut ctx, mut x, x_off, false, mut empty_y, 0u64, has_lowband_out, mut lowband_out, lbo_off)
+    }
+    let b_blocks = b_blocks_in
+    let fill = fill_in
+    let tf_change = ctx.tf_change
+    let long_blocks = b_blocks == 1i32
+    let n0 = n / b_blocks
+    let resynth_lb = Vec.new<f32>()
+    let use_scratch = false
+    let lb_off = lb_off_in
+
+    let tf_pos = if tf_change > 0i32 { tf_change } else { 0i32 }
+    if has_lowband && (tf_pos != 0i32 || ((n0 & 1i32) == 0i32 && tf_change < 0i32) || b_blocks > 1i32) {
+        use_scratch = true
+        for j in 0u64..n.to_u64() { resynth_lb.push(lowband_src[lb_off_in + j]) }
+        lb_off = 0u64
+    }
+    if tf_pos > 0i32 {
+        for i in 0i32..tf_pos {
+            if use_scratch {
+                celt_haar1(mut resynth_lb, 0u64, (n >> i).to_u64(), (1i32 << i).to_u64())
+            }
+            fill = (CELT_BIT_INTERLEAVE[(fill >> 4u32).to_u64()].to_u32() << 2u32)
+                | CELT_BIT_INTERLEAVE[(fill & 15u32).to_u64()].to_u32()
+        }
+    }
+    let n_eff = n0 << tf_pos
+    b_blocks = b_blocks >> tf_pos
+    let time_divide = 0i32
+    while (n_eff & 1i32) == 0i32 && tf_change < 0i32 {
+        if use_scratch {
+            celt_haar1(mut resynth_lb, 0u64, n_eff.to_u64(), b_blocks.to_u64())
+        }
+        fill = fill | (fill << b_blocks.to_u32())
+        b_blocks *= 2i32
+        n_eff = n_eff >> 1i32
+        time_divide += 1i32
+        tf_change += 1i32
+    }
+    if b_blocks > 1i32 && use_scratch {
+        celt_deinterleave_hadamard(mut resynth_lb, 0u64, (n_eff >> tf_pos).to_u64(), (b_blocks << tf_pos).to_u64(), long_blocks)
+    }
+
+    let cm = if use_scratch {
+        celt_quant_partition(mut ec, mut ctx, mut x, x_off, n, b_bits, b_blocks, true, resynth_lb.view_of(), 0u64, lm, gain, fill)
+    } else {
+        celt_quant_partition(mut ec, mut ctx, mut x, x_off, n, b_bits, b_blocks, has_lowband, lowband_src, lb_off, lm, gain, fill)
+    }
+
+    if b_blocks > 1i32 {
+        celt_interleave_hadamard(mut x, x_off, (n_eff >> tf_pos).to_u64(), (b_blocks << tf_pos).to_u64(), long_blocks)
+    }
+    for _ in 0i32..time_divide {
+        b_blocks = b_blocks >> 1i32
+        n_eff *= 2i32
+        cm = cm | (cm >> b_blocks.to_u32())
+        celt_haar1(mut x, x_off, n_eff.to_u64(), b_blocks.to_u64())
+    }
+    for i in 0i32..tf_pos {
+        cm = CELT_BIT_DEINTERLEAVE[(cm & 15u32).to_u64()].to_u32()
+        celt_haar1(mut x, x_off, (n >> i).to_u64(), (1i32 << i).to_u64())
+    }
+    if has_lowband_out {
+        let sc = std.f64.sqrt(n.to_f64()).to_f32()
+        for j in 0u64..n.to_u64() {
+            lowband_out[lbo_off + j] = x[x_off + j] * sc
+        }
+    }
+    cm & ((1u32 << (b_blocks << tf_pos).to_u32()) - 1u32)
+}
+
+/// Exact `ShooterGame.exe` `quant_band_stereo` (`sub_140044660`).
+priv fn celt_quant_band_stereo(
+    mut ec: EcDec,
+    mut ctx: CeltBandCtx,
+    mut x: Vec<f32>,
+    mut y: Vec<f32>,
+    off: u64,
+    n: i32,
+    b_bits_in: i32,
+    b_blocks: i32,
+    has_lowband: bool,
+    lowband: [f32],
+    lb_off: u64,
+    lm: i32,
+    has_lowband_out: bool,
+    mut lowband_out: Vec<f32>,
+    lbo_off: u64,
+    has_scratch: bool,
+    fill_in: u32
+) -> u32 {
+    if n == 1i32 {
+        return celt_quant_band_n1(mut ec, mut ctx, mut x, off, true, mut y, off, has_lowband_out, mut lowband_out, lbo_off)
+    }
+    let b_bits = b_bits_in
+    let fill = fill_in
+    let sctx = celt_compute_theta(mut ec, mut ctx, n, mut b_bits, b_blocks, b_blocks, lm, true, mut fill)
+    let mid = sctx.imid.to_f32() * 0.000030517578125f32
+    let side = sctx.iside.to_f32() * 0.000030517578125f32
+    let cm = 0u32
+    if n == 2i32 {
+        let sign_bits = if (sctx.itheta & 0x3fffi32) != 0i32 { 8i32 } else { 0i32 }
+        let rem_b = b_bits - sign_bits
+        ctx.remaining_bits -= sctx.qalloc + sign_bits
+        let sign = if sign_bits != 0i32 { ec.dec_bits(1u32).to_i32() } else { 0i32 }
+        let sgn = 1i32 - 2i32 * sign
+        if sctx.itheta > 8192i32 {
+            cm = celt_quant_band(mut ec, mut ctx, mut y, off, 2i32, rem_b, b_blocks, has_lowband, lowband, lb_off, lm, has_lowband_out, mut lowband_out, lbo_off, 1.0f32, has_scratch, fill)
+            x[off] = (-sgn).to_f32() * y[off + 1u64]
+            x[off + 1u64] = sgn.to_f32() * y[off]
+        } else {
+            cm = celt_quant_band(mut ec, mut ctx, mut x, off, 2i32, rem_b, b_blocks, has_lowband, lowband, lb_off, lm, has_lowband_out, mut lowband_out, lbo_off, 1.0f32, has_scratch, fill)
+            y[off] = (-sgn).to_f32() * x[off + 1u64]
+            y[off + 1u64] = sgn.to_f32() * x[off]
+        }
+        let x0 = mid * x[off]
+        let x1 = mid * x[off + 1u64]
+        let y0 = side * y[off]
+        let y1 = side * y[off + 1u64]
+        x[off] = x0 - y0
+        y[off] = x0 + y0
+        x[off + 1u64] = x1 - y1
+        y[off + 1u64] = x1 + y1
+    } else {
+        let mbits = std.num.max(0i32, std.num.min(b_bits, (b_bits - sctx.delta) / 2i32))
+        let sbits = b_bits - mbits
+        ctx.remaining_bits -= sctx.qalloc
+        let rebalance = ctx.remaining_bits
+        let empty_lb = Vec.new<f32>()
+        let empty_lbo = Vec.new<f32>()
+        if mbits >= sbits {
+            let cm1 = celt_quant_band(mut ec, mut ctx, mut x, off, n, mbits, b_blocks, has_lowband, lowband, lb_off, lm, has_lowband_out, mut lowband_out, lbo_off, 1.0f32, has_scratch, fill)
+            let rem = mbits - (rebalance - ctx.remaining_bits)
+            if rem > 24i32 && sctx.itheta != 0i32 { sbits += rem - 24i32 }
+            let cm2 = celt_quant_band(mut ec, mut ctx, mut y, off, n, sbits, b_blocks, false, empty_lb.view_of(), 0u64, lm, false, mut empty_lbo, 0u64, side, false, fill >> b_blocks.to_u32())
+            cm = cm1 | cm2
+        } else {
+            let cm2 = celt_quant_band(mut ec, mut ctx, mut y, off, n, sbits, b_blocks, false, empty_lb.view_of(), 0u64, lm, false, mut empty_lbo, 0u64, side, false, fill >> b_blocks.to_u32())
+            let rem = sbits - (rebalance - ctx.remaining_bits)
+            if rem > 24i32 && sctx.itheta != 16384i32 { mbits += rem - 24i32 }
+            let cm1 = celt_quant_band(mut ec, mut ctx, mut x, off, n, mbits, b_blocks, has_lowband, lowband, lb_off, lm, has_lowband_out, mut lowband_out, lbo_off, 1.0f32, has_scratch, fill)
+            cm = cm1 | cm2
+        }
+        celt_stereo_merge(mut x, mut y, off, n.to_u64(), mid)
+    }
+    if sctx.inv {
+        for j in 0u64..n.to_u64() { y[off + j] = -y[off + j] }
+    }
+    cm
+}
+
+/// Exact `ShooterGame.exe` `quant_all_bands` (`0x43790`) for 48 kHz LM=3 (start=0, end=21).
+priv fn celt_quant_all_bands(
+    mut ec: EcDec,
+    mut spec0: Vec<f32>,
+    mut spec1: Vec<f32>,
+    channels: u64,
+    mut collapse_masks: Vec<u8>,
+    pulses: [i32],
+    short_blocks: i32,
+    spread: i32,
+    dual_stereo_in: bool,
+    intensity: i32,
+    tf_res: [i32],
+    total_bits_q3: i32,
+    balance_in: i32,
+    coded_bands: i32,
+    mut seed: u32
+) {
+    let m = 8i32 // 1 << LM (LM=3)
+    let b_blocks = if short_blocks != 0i32 { m } else { 1i32 }
+    let norm_len = (CELT_EBANDS_48K[20u64] * m).to_u64() // 78 * 8 = 624
+    let norm0 = Vec.with_capacity<f32>(norm_len)
+    let norm1 = Vec.with_capacity<f32>(if channels >= 2u64 { norm_len } else { 0u64 })
+    for _ in 0u64..norm_len {
+        norm0.push(0.0f32)
+        if channels >= 2u64 { norm1.push(0.0f32) }
+    }
+    let dual_stereo = dual_stereo_in
+    let balance = balance_in
+    let update_lowband = true
+    let lowband_offset = 0i32
+    let ctx = CeltBandCtx {
+        band: 0i32,
+        intensity,
+        spread,
+        tf_change: 0i32,
+        remaining_bits: 0i32,
+        seed,
+    }
+    let full_mask = (1u32 << b_blocks.to_u32()) - 1u32
+
+    for i in 0u64..21u64 {
+        let last = i == 20u64
+        let b0 = CELT_EBANDS_48K[i] * m
+        let n = (CELT_EBANDS_48K[i + 1u64] - CELT_EBANDS_48K[i]) * m
+        ctx.band = i.to_i32()
+        let tell = ec.tell_frac()
+        if i != 0u64 { balance -= tell }
+        let remaining_bits = total_bits_q3 - tell - 1i32
+        ctx.remaining_bits = remaining_bits
+        let b_alloc = if i.to_i32() <= coded_bands - 1i32 {
+            let curr_bal = balance / std.num.min(3i32, coded_bands - i.to_i32())
+            std.num.max(0i32, std.num.min(16383i32, std.num.min(remaining_bits + 1i32, pulses[i] + curr_bal)))
+        } else {
+            0i32
+        }
+        if b0 - n >= 0i32 && (update_lowband || lowband_offset == 0i32) {
+            lowband_offset = i.to_i32()
+        }
+        ctx.tf_change = tf_res[i]
+        let effective_lowband = -1i32
+        let x_cm = 0u32
+        let y_cm = 0u32
+        if lowband_offset == 0i32 || (spread == 3i32 && b_blocks <= 1i32 && ctx.tf_change >= 0i32) {
+            x_cm = full_mask
+            y_cm = full_mask
+        } else {
+            effective_lowband = std.num.max(0i32, CELT_EBANDS_48K[lowband_offset.to_u64()] * m - n)
+            let fold_start = lowband_offset
+            while true {
+                fold_start -= 1i32
+                if fold_start <= 0i32 || CELT_EBANDS_48K[fold_start.to_u64()] * m <= effective_lowband { break }
+            }
+            let fold_end = lowband_offset - 1i32
+            while true {
+                fold_end += 1i32
+                if fold_end >= 21i32 || CELT_EBANDS_48K[fold_end.to_u64()] * m >= effective_lowband + n { break }
+            }
+            for fi in fold_start..fold_end {
+                x_cm = x_cm | collapse_masks[fi.to_u64() * channels].to_u32()
+                y_cm = y_cm | collapse_masks[fi.to_u64() * channels + channels - 1u64].to_u32()
+            }
+        }
+
+        if dual_stereo && i.to_i32() == intensity {
+            dual_stereo = false
+            for j in 0u64..b0.to_u64() {
+                norm0[j] = 0.5f32 * (norm0[j] + norm1[j])
+            }
+        }
+
+        let has_lb = effective_lowband != -1i32
+        let lb_off = if has_lb { effective_lowband.to_u64() } else { 0u64 }
+        let has_lbo = !last
+        let has_scr = !last
+        let cm_l = 0u32
+        let cm_r = 0u32
+        if dual_stereo {
+            let lb0_copy = norm0.clone()
+            cm_l = celt_quant_band(mut ec, mut ctx, mut spec0, b0.to_u64(), n, b_alloc / 2i32, b_blocks, has_lb, lb0_copy.view_of(), lb_off, 3i32, has_lbo, mut norm0, b0.to_u64(), 1.0f32, has_scr, x_cm)
+            let lb1_copy = norm1.clone()
+            cm_r = celt_quant_band(mut ec, mut ctx, mut spec1, b0.to_u64(), n, b_alloc / 2i32, b_blocks, has_lb, lb1_copy.view_of(), lb_off, 3i32, has_lbo, mut norm1, b0.to_u64(), 1.0f32, has_scr, y_cm)
+        } else if channels >= 2u64 {
+            let lb0_copy = norm0.clone()
+            cm_l = celt_quant_band_stereo(mut ec, mut ctx, mut spec0, mut spec1, b0.to_u64(), n, b_alloc, b_blocks, has_lb, lb0_copy.view_of(), lb_off, 3i32, has_lbo, mut norm0, b0.to_u64(), has_scr, x_cm | y_cm)
+            cm_r = cm_l
+        } else {
+            let lb0_copy = norm0.clone()
+            cm_l = celt_quant_band(mut ec, mut ctx, mut spec0, b0.to_u64(), n, b_alloc, b_blocks, has_lb, lb0_copy.view_of(), lb_off, 3i32, has_lbo, mut norm0, b0.to_u64(), 1.0f32, has_scr, x_cm | y_cm)
+            cm_r = cm_l
+        }
+        collapse_masks[i * channels] = (cm_l & 0xffu32).to_u8()
+        collapse_masks[i * channels + channels - 1u64] = (cm_r & 0xffu32).to_u8()
+        balance += pulses[i] + tell
+        update_lowband = b_alloc > (n << 3i32)
+    }
+    seed = ctx.seed
+}
+
+// ---------------------------------------------------------------------------
+// Exact ShooterGame.exe `opus_ifft` + `clt_mdct_backward` + `comb_filter`
+// ---------------------------------------------------------------------------
+
+/// RFC 6716 Section 4.3.6 Vorbis MDCT overlap window sample `window120[i]` for `i in 0..120`
+/// (exact `ShooterGame.exe` `f32` table).
+pub fn celt_window120(i: u64) -> f32 {
+    CELT_WINDOW120[i]
+}
+
+/// Exact `ShooterGame.exe` KISS-FFT inverse butterflies (`ki_bfly2/3/4/5`) in `f32`.
+priv fn celt_ki_bfly2(mut f_re: Vec<f32>, mut f_im: Vec<f32>, fstride: u64, m: u64, n_grp: u64, mm: u64) {
+    for g in 0u64..n_grp {
+        let base = g * mm
+        for k in 0u64..m {
+            let tw_i = k * fstride
+            let twr = CELT_FFT480_TWID_RE[tw_i]
+            let twi = CELT_FFT480_TWID_IM[tw_i]
+            let i0 = base + k
+            let i1 = i0 + m
+            let tr = f_re[i1] * twr + f_im[i1] * twi
+            let ti = f_im[i1] * twr - f_re[i1] * twi
+            let a0r = f_re[i0]
+            let a0i = f_im[i0]
+            f_re[i1] = a0r - tr
+            f_im[i1] = a0i - ti
+            f_re[i0] = a0r + tr
+            f_im[i0] = a0i + ti
+        }
+    }
+}
+
+priv fn celt_ki_bfly3(mut f_re: Vec<f32>, mut f_im: Vec<f32>, fstride: u64, m: u64, n_grp: u64, mm: u64) {
+    let m2 = 2u64 * m
+    let epi3_i = -CELT_FFT480_TWID_IM[fstride * m]
+    for g in 0u64..n_grp {
+        let base = g * mm
+        for k in 0u64..m {
+            let tw1 = k * fstride
+            let tw2 = tw1 * 2u64
+            let i0 = base + k
+            let i1 = i0 + m
+            let i2 = i0 + m2
+            let s1r = f_re[i1] * CELT_FFT480_TWID_RE[tw1] + f_im[i1] * CELT_FFT480_TWID_IM[tw1]
+            let s1i = f_im[i1] * CELT_FFT480_TWID_RE[tw1] - f_re[i1] * CELT_FFT480_TWID_IM[tw1]
+            let s2r = f_re[i2] * CELT_FFT480_TWID_RE[tw2] + f_im[i2] * CELT_FFT480_TWID_IM[tw2]
+            let s2i = f_im[i2] * CELT_FFT480_TWID_RE[tw2] - f_re[i2] * CELT_FFT480_TWID_IM[tw2]
+            let s3r = s1r + s2r
+            let s3i = s1i + s2i
+            let s0r = (s1r - s2r) * epi3_i
+            let s0i = (s1i - s2i) * epi3_i
+            let mid_r = f_re[i0] - 0.5f32 * s3r
+            let mid_i = f_im[i0] - 0.5f32 * s3i
+            f_re[i0] = f_re[i0] + s3r
+            f_im[i0] = f_im[i0] + s3i
+            f_re[i2] = mid_r + s0i
+            f_im[i2] = mid_i - s0r
+            f_re[i1] = mid_r - s0i
+            f_im[i1] = mid_i + s0r
+        }
+    }
+}
+
+priv fn celt_ki_bfly4(mut f_re: Vec<f32>, mut f_im: Vec<f32>, fstride: u64, m: u64, n_grp: u64, mm: u64) {
+    let m2 = 2u64 * m
+    let m3 = 3u64 * m
+    for g in 0u64..n_grp {
+        let base = g * mm
+        for k in 0u64..m {
+            let tw1 = k * fstride
+            let tw2 = tw1 * 2u64
+            let tw3 = tw1 * 3u64
+            let i0 = base + k
+            let i1 = i0 + m
+            let i2 = i0 + m2
+            let i3 = i0 + m3
+            let s0r = f_re[i1] * CELT_FFT480_TWID_RE[tw1] + f_im[i1] * CELT_FFT480_TWID_IM[tw1]
+            let s0i = f_im[i1] * CELT_FFT480_TWID_RE[tw1] - f_re[i1] * CELT_FFT480_TWID_IM[tw1]
+            let s1r = f_re[i2] * CELT_FFT480_TWID_RE[tw2] + f_im[i2] * CELT_FFT480_TWID_IM[tw2]
+            let s1i = f_im[i2] * CELT_FFT480_TWID_RE[tw2] - f_re[i2] * CELT_FFT480_TWID_IM[tw2]
+            let s2r = f_re[i3] * CELT_FFT480_TWID_RE[tw3] + f_im[i3] * CELT_FFT480_TWID_IM[tw3]
+            let s2i = f_im[i3] * CELT_FFT480_TWID_RE[tw3] - f_re[i3] * CELT_FFT480_TWID_IM[tw3]
+            let s5r = f_re[i0] - s1r
+            let s5i = f_im[i0] - s1i
+            let a0r = f_re[i0] + s1r
+            let a0i = f_im[i0] + s1i
+            let s3r = s0r + s2r
+            let s3i = s0i + s2i
+            let s4r = s0r - s2r
+            let s4i = s0i - s2i
+            f_re[i2] = a0r - s3r
+            f_im[i2] = a0i - s3i
+            f_re[i0] = a0r + s3r
+            f_im[i0] = a0i + s3i
+            f_re[i1] = s5r - s4i
+            f_im[i1] = s5i + s4r
+            f_re[i3] = s5r + s4i
+            f_im[i3] = s5i - s4r
+        }
+    }
+}
+
+priv fn celt_ki_bfly5(mut f_re: Vec<f32>, mut f_im: Vec<f32>, fstride: u64, m: u64, n_grp: u64, mm: u64) {
+    let ya_r = CELT_FFT480_TWID_RE[fstride * m]
+    let ya_i = CELT_FFT480_TWID_IM[fstride * m]
+    let yb_r = CELT_FFT480_TWID_RE[fstride * 2u64 * m]
+    let yb_i = CELT_FFT480_TWID_IM[fstride * 2u64 * m]
+    for g in 0u64..n_grp {
+        let base = g * mm
+        for k in 0u64..m {
+            let i0 = base + k
+            let i1 = i0 + m
+            let i2 = i0 + 2u64 * m
+            let i3 = i0 + 3u64 * m
+            let i4 = i0 + 4u64 * m
+            let tw1 = k * fstride
+            let tw2 = tw1 * 2u64
+            let tw3 = tw1 * 3u64
+            let tw4 = tw1 * 4u64
+            let s0r = f_re[i0]
+            let s0i = f_im[i0]
+            let s1r = f_re[i1] * CELT_FFT480_TWID_RE[tw1] + f_im[i1] * CELT_FFT480_TWID_IM[tw1]
+            let s1i = f_im[i1] * CELT_FFT480_TWID_RE[tw1] - f_re[i1] * CELT_FFT480_TWID_IM[tw1]
+            let s2r = f_re[i2] * CELT_FFT480_TWID_RE[tw2] + f_im[i2] * CELT_FFT480_TWID_IM[tw2]
+            let s2i = f_im[i2] * CELT_FFT480_TWID_RE[tw2] - f_re[i2] * CELT_FFT480_TWID_IM[tw2]
+            let s3r = f_re[i3] * CELT_FFT480_TWID_RE[tw3] + f_im[i3] * CELT_FFT480_TWID_IM[tw3]
+            let s3i = f_im[i3] * CELT_FFT480_TWID_RE[tw3] - f_re[i3] * CELT_FFT480_TWID_IM[tw3]
+            let s4r = f_re[i4] * CELT_FFT480_TWID_RE[tw4] + f_im[i4] * CELT_FFT480_TWID_IM[tw4]
+            let s4i = f_im[i4] * CELT_FFT480_TWID_RE[tw4] - f_re[i4] * CELT_FFT480_TWID_IM[tw4]
+            let s7r = s1r + s4r
+            let s7i = s1i + s4i
+            let s10r = s1r - s4r
+            let s10i = s1i - s4i
+            let s8r = s2r + s3r
+            let s8i = s2i + s3i
+            let s9r = s2r - s3r
+            let s9i = s2i - s3i
+            f_re[i0] = (s8r + s7r) + s0r
+            f_im[i0] = (s8i + s7i) + s0i
+            let s5r = (s7r * ya_r + s0r) + s8r * yb_r
+            let s5i = (s7i * ya_r + s0i) + s8i * yb_r
+            let s6r = -(s10i * ya_i) - s9i * yb_i
+            let s6i = s10r * ya_i + s9r * yb_i
+            f_re[i1] = s5r - s6r
+            f_im[i1] = s5i - s6i
+            f_re[i4] = s5r + s6r
+            f_im[i4] = s5i + s6i
+            let s11r = (s7r * yb_r + s0r) + s8r * ya_r
+            let s11i = (s7i * yb_r + s0i) + s8i * ya_r
+            let s12r = s10i * yb_i - s9i * ya_i
+            let s12i = s9r * ya_i - s10r * yb_i
+            f_re[i2] = s11r + s12r
+            f_im[i2] = s11i + s12i
+            f_re[i3] = s11r - s12r
+            f_im[i3] = s11i - s12i
+        }
+    }
+}
+
+/// Exact `ShooterGame.exe` `opus_ifft` (`0x3d970`) for N=480 (shift=0) or N=60 (shift=3).
+priv fn celt_opus_ifft(in_re: [f32], in_im: [f32], shift: u32, mut out_re: Vec<f32>, mut out_im: Vec<f32>) {
+    if shift == 0u32 {
+        // N = 480, factors: [(4,120), (4,30), (2,15), (3,5), (5,1)]
+        for i in 0u64..480u64 {
+            let dst = CELT_FFT480_BITREV[i].to_u64()
+            out_re[dst] = in_re[i]
+            out_im[dst] = in_im[i]
+        }
+        celt_ki_bfly5(mut out_re, mut out_im, 96u64, 1u64, 96u64, 5u64)
+        celt_ki_bfly3(mut out_re, mut out_im, 32u64, 5u64, 32u64, 15u64)
+        celt_ki_bfly2(mut out_re, mut out_im, 16u64, 15u64, 16u64, 30u64)
+        celt_ki_bfly4(mut out_re, mut out_im, 4u64, 30u64, 4u64, 120u64)
+        celt_ki_bfly4(mut out_re, mut out_im, 1u64, 120u64, 1u64, 480u64)
+    } else {
+        // N = 60, shift = 3 (twiddle stride << 3), factors: [(4,15), (3,5), (5,1)]
+        for i in 0u64..60u64 {
+            let dst = CELT_FFT60_BITREV[i].to_u64()
+            out_re[dst] = in_re[i]
+            out_im[dst] = in_im[i]
+        }
+        celt_ki_bfly5(mut out_re, mut out_im, 96u64, 1u64, 12u64, 5u64)
+        celt_ki_bfly3(mut out_re, mut out_im, 32u64, 5u64, 4u64, 15u64)
+        celt_ki_bfly4(mut out_re, mut out_im, 8u64, 15u64, 1u64, 60u64)
+    }
+}
+
+/// Exact `ShooterGame.exe` `clt_mdct_backward` (`0x3f670`) writing directly into `out[out_off..out_off+N2+overlap]`.
+/// `shift = 0` -> long block (`N = 1920`, `N2 = 960`, `N4 = 480`, `stride = 1`).
+/// `shift = 3` -> short block (`N = 240`, `N2 = 120`, `N4 = 60`, `stride = 8`).
+priv fn celt_mdct_backward_into(
+    spec: [f32],
+    spec_off: u64,
+    mut out: Vec<f32>,
+    out_off: u64,
+    shift: u32,
+    stride: u64
+) {
+    let n = 1920u64 >> shift.to_u64()
+    let n2 = n >> 1u64
+    let n4 = n >> 2u64
+    let overlap = 120u64
+    let sine = 0.7853982f32 / n.to_f32()
+    let f_re = Vec.with_capacity<f32>(n4)
+    let f_im = Vec.with_capacity<f32>(n4)
+    let fft_re = Vec.with_capacity<f32>(n4)
+    let fft_im = Vec.with_capacity<f32>(n4)
+    for i in 0u64..n4 {
+        let xp1 = spec[spec_off + (2u64 * i) * stride]
+        let xp2 = spec[spec_off + (n2 - 1u64 - 2u64 * i) * stride]
+        let t0 = CELT_MDCT_TRIG[(n4 - i) << shift.to_u64()]
+        let t1 = CELT_MDCT_TRIG[i << shift.to_u64()]
+        let re = xp1 * t0 - xp2 * t1
+        let im = -(xp2 * t0) - xp1 * t1
+        f_re.push(re - im * sine)
+        f_im.push(re * sine + im)
+        fft_re.push(0.0f32)
+        fft_im.push(0.0f32)
+    }
+    celt_opus_ifft(f_re.view_of(), f_im.view_of(), shift, mut fft_re, mut fft_im)
+
+    // Copy FFT output into `out[out_off + overlap/2 .. out_off + overlap/2 + n2]`
+    // and apply post-rotation in-place (`clt_mdct_backward.c` lines 113..228)
+    let base = out_off + (overlap >> 1u64)
+    for i in 0u64..n4 {
+        out[base + 2u64 * i] = fft_re[i]
+        out[base + 2u64 * i + 1u64] = fft_im[i]
+    }
+    let half_n4 = (n4 + 1u64) >> 1u64
+    for i in 0u64..half_n4 {
+        let p0 = base + 2u64 * i
+        let p1 = base + n2 - 2u64 - 2u64 * i
+        let yr0 = out[p0]
+        let yi0 = out[p0 + 1u64]
+        let yr1 = out[p1]
+        let yi1 = out[p1 + 1u64]
+        let t0 = CELT_MDCT_TRIG[i << shift.to_u64()]
+        let t1 = CELT_MDCT_TRIG[(n4 - i) << shift.to_u64()]
+        let re0 = t0 * yr0 - t1 * yi0
+        let im0 = t0 * yi0 + t1 * yr0
+        let a0 = -(re0 - im0 * sine)
+        let b1 = re0 * sine + im0
+        let t2 = CELT_MDCT_TRIG[(n4 - i - 1u64) << shift.to_u64()]
+        let t3 = CELT_MDCT_TRIG[(i + 1u64) << shift.to_u64()]
+        let re1 = t2 * yr1 - t3 * yi1
+        let im1 = t2 * yi1 + t3 * yr1
+        let a1 = -(re1 - im1 * sine)
+        let b0 = re1 * sine + im1
+        out[p0] = a0
+        out[p1 + 1u64] = b1
+        out[p1] = a1
+        out[p0 + 1u64] = b0
+    }
+
+    // Overlap-add windowing on `out[out_off .. out_off + overlap]` (`clt_mdct_backward.c` lines 230..308)
+    let half_ov = overlap >> 1u64
+    for i in 0u64..half_ov {
+        let x0 = out[out_off + i]
+        let x1 = out[out_off + overlap - 1u64 - i]
+        let w0 = CELT_WINDOW120[i]
+        let w1 = CELT_WINDOW120[overlap - 1u64 - i]
+        out[out_off + i] = x0 * w1 - x1 * w0
+        out[out_off + overlap - 1u64 - i] = x0 * w0 + x1 * w1
+    }
+}
+
+/// Exact `ShooterGame.exe` `comb_filter` (`0x7c50`): pitch postfilter on `buf[base..base+n]` with overlap crossfade.
+pub fn celt_comb_filter_at(
+    mut buf: Vec<f32>,
+    base: u64,
+    n: u64,
+    t0: i32,
+    t1: i32,
+    g0: f32,
+    g1: f32,
+    tapset0: i32,
+    tapset1: i32,
+    overlap: u64
+) {
+    if g0 == 0.0f32 && g1 == 0.0f32 { return }
+    let ts0 = std.num.max(0i32, std.num.min(2i32, tapset0)).to_u64() * 3u64
+    let ts1 = std.num.max(0i32, std.num.min(2i32, tapset1)).to_u64() * 3u64
+    let g00 = g0 * CELT_PF_GAINS[ts0]
+    let g01 = g0 * CELT_PF_GAINS[ts0 + 1u64]
+    let g02 = g0 * CELT_PF_GAINS[ts0 + 2u64]
+    let g10 = g1 * CELT_PF_GAINS[ts1]
+    let g11 = g1 * CELT_PF_GAINS[ts1 + 1u64]
+    let g12 = g1 * CELT_PF_GAINS[ts1 + 2u64]
+    let p0 = t0.to_u64()
+    let p1 = t1.to_u64()
+    let ov = if overlap > n { n } else { overlap }
+    // Decoder comb_filter runs in-place (`y == x`): IIR feedback reads already-filtered `buf[pos - p]`
+    // Exact ShooterGame.exe SSE2 parenthesization (`0x7f0f..0x7fac` and `0x848e..0x84ae`).
+    for i in 0u64..ov {
+        let f = CELT_WINDOW120[i]
+        let f2 = f * f
+        let omf2 = 1.0f32 - f2
+        let pos = base + i
+        let t0 = (omf2 * g00) * buf[pos - p0] + buf[pos]
+        let t1 = (buf[pos - p0 + 1u64] + buf[pos - p0 - 1u64]) * (omf2 * g01)
+        let t2 = (buf[pos - p0 - 2u64] + buf[pos - p0 + 2u64]) * (omf2 * g02)
+        let t3 = (f2 * g10) * buf[pos - p1]
+        let t4 = (f2 * g11) * (buf[pos - p1 - 1u64] + buf[pos - p1 + 1u64])
+        let t5 = (buf[pos - p1 + 2u64] + buf[pos - p1 - 2u64]) * (f2 * g12)
+        buf[pos] = ((((t0 + t1) + t2) + t3) + t4) + t5
+    }
+    if g1 != 0.0f32 {
+        for i in ov..n {
+            let pos = base + i
+            let t0 = buf[pos] + buf[pos - p1] * g10
+            let t1 = (buf[pos - p1 + 1u64] + buf[pos - p1 - 1u64]) * g11
+            let t2 = (buf[pos - p1 + 2u64] + buf[pos - p1 - 2u64]) * g12
+            buf[pos] = t0 + (t1 + t2)
+        }
+    }
+}
+
+/// Legacy wrapper for `celt_comb_filter` unit tests.
+pub fn celt_comb_filter(
+    mut buf: Vec<f32>,
+    n: u64,
+    t0: i32,
+    t1: i32,
+    g0: f32,
+    g1: f32,
+    tapset0: i32,
+    tapset1: i32
+) {
+    let p0 = std.num.max(15i32, std.num.min(1022i32, t0))
+    let p1 = std.num.max(15i32, std.num.min(1022i32, t1))
+    let ov = if g0 == g1 && p0 == p1 && tapset0 == tapset1 { 0u64 } else { 120u64 }
+    celt_comb_filter_at(mut buf, 1024u64, n, p0, p1, g0, g1, tapset0, tapset1, ov)
+}
+
+/// Standalone IMDCT with Vorbis 120-sample overlap-add (for unit tests).
+pub fn celt_imdct_overlap_add(spec: [f32], n: u64, mut overlap_buf: Vec<f32>) -> Vec<f32> {
+    let ov = 120u64
+    let shift = if n == 120u64 { 3u32 } else { 0u32 }
+    let tmp = Vec.with_capacity<f32>(n + ov)
+    for i in 0u64..ov { tmp.push(overlap_buf[i]) }
+    for _ in ov..(n + ov) { tmp.push(0.0f32) }
+    celt_mdct_backward_into(spec, 0u64, mut tmp, 0u64, shift, 1u64)
+    let scale = 2.0f32 / n.to_f32()
+    let out = Vec.with_capacity<f32>(n)
+    for i in 0u64..n { out.push(tmp[i] * scale) }
+    for i in 0u64..ov { overlap_buf[i] = tmp[n + i] }
     out
 }
 
-/// RFC 6716 Section 4.3.5 `anti_collapse`: injects floor energy into any collapsed short block
-/// of a transient 8x120 frame using 2-frame band energy history, then renormalizes the band.
+/// Exact `ShooterGame.exe` `anti_collapse` (`0x41ae0`) for LM=3 (start=0, end=21).
+pub fn celt_anti_collapse_exact(
+    mut spec0: Vec<f32>,
+    mut spec1: Vec<f32>,
+    collapse_masks: [u8],
+    channels: u64,
+    energy: [f32],
+    prev1: [f32],
+    prev2: [f32],
+    pulses: [i32],
+    seed_in: u32
+) {
+    let seed = seed_in
+    let lm = 3u32
+    let short_blocks = 8u64
+    for i in 0u64..21u64 {
+        let n0 = (CELT_EBANDS_48K[i + 1u64] - CELT_EBANDS_48K[i]).to_u64()
+        let n = n0 << lm.to_u64()
+        let depth = (1i32 + pulses[i]) / n.to_i32()
+        let thresh = 0.5f32 * std.f64.exp((-0.125f32 * depth.to_f32()).to_f64() * 0.6931471805599453).to_f32()
+        let sqrt_1 = 1.0f32 / std.f64.sqrt(n.to_f64()).to_f32()
+        let b0 = (CELT_EBANDS_48K[i] << 3i32).to_u64()
+        for c in 0u64..channels {
+            let idx = c * 21u64 + i
+            let p1 = prev1[idx]
+            let p2 = prev2[idx]
+            if channels == 1u64 {
+                if prev1[21u64 + i] > p1 { p1 = prev1[21u64 + i] }
+                if prev2[21u64 + i] > p2 { p2 = prev2[21u64 + i] }
+            }
+            let prev_min = if p1 < p2 { p1 } else { p2 }
+            let ediff = energy[idx] - prev_min
+            if ediff < 0.0f32 { ediff = 0.0f32 }
+            let r = 2.0f32 * std.f64.exp((-ediff).to_f64() * 0.6931471805599453).to_f32()
+            // LM == 3: multiply by sqrt(2)
+            r = r * 1.4142135f32
+            if thresh < r { r = thresh }
+            r = r * sqrt_1
+            let mask = collapse_masks[i * channels + c]
+            let renormalize = false
+            for k in 0u64..short_blocks {
+                if (mask & (1u8 << k.to_u8())) == 0u8 {
+                    for j in 0u64..n0 {
+                        seed = celt_lcg_rand(seed)
+                        let v = if ((seed >> 15u32) & 1u32) != 0u32 { r } else { -r }
+                        let pos = b0 + (j << 3u64) + k
+                        if c == 0u64 { spec0[pos] = v } else { spec1[pos] = v }
+                    }
+                    renormalize = true
+                }
+            }
+            if renormalize {
+                if c == 0u64 {
+                    celt_renormalise_vec(mut spec0, b0, n, 1.0f32)
+                } else {
+                    celt_renormalise_vec(mut spec1, b0, n, 1.0f32)
+                }
+            }
+        }
+    }
+}
+
+/// Legacy wrapper for `celt_anti_collapse` unit tests.
 pub fn celt_anti_collapse(
     mut spec: Vec<f32>,
     energy: [f32],
@@ -789,233 +1761,386 @@ pub fn celt_anti_collapse(
     ch_idx: u64,
     mut rng: u32
 ) {
+    let masks = Vec.with_capacity<u8>(21u64)
+    let pulses = Vec.with_capacity<i32>(21u64)
+    let p1 = Vec.with_capacity<f32>(42u64)
+    let p2 = Vec.with_capacity<f32>(42u64)
     for b in 0u64..21u64 {
         let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
-        let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
-        let width = b1 - b0
-        let n_sub = width >> 3u64
-        if n_sub == 0u64 || b1 > 960u64 { continue }
-        let idx = ch_idx * 21u64 + b
-        let prev_min = if prev1[idx] < prev2[idx] { prev1[idx] } else { prev2[idx] }
-        let ediff = energy[idx] - prev_min
-        if ediff < 0.0f32 { ediff = 0.0f32 }
-        let r = 2.0f32 * std.f64.pow(2.0, (-ediff).to_f64()).to_f32()
-        if r > 0.5f32 { r = 0.5f32 }
-        let r_bin = r / std.f32.sqrt(n_sub.to_f32())
-        let touched = false
-        for m in 0u64..8u64 {
-            let sub_e = 0.0f32
-            for k in 0u64..n_sub {
-                let v = spec[b0 + k * 8u64 + m]
-                sub_e += v * v
+        let n0 = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]).to_u64()
+        let m = 0u8
+        for k in 0u64..8u64 {
+            let nz = false
+            for j in 0u64..n0 {
+                if spec[b0 + j * 8u64 + k] != 0.0f32 { nz = true }
             }
-            if sub_e == 0.0f32 {
-                touched = true
-                for k in 0u64..n_sub {
-                    rng = celt_lcg_rand(rng)
-                    spec[b0 + k * 8u64 + m] = if (rng & 0x80000000u32) != 0u32 { -r_bin } else { r_bin }
+            if nz { m = m | (1u8 << k.to_u8()) }
+        }
+        masks.push(m)
+        pulses.push(0i32)
+        p1.push(prev1[ch_idx * 21u64 + b])
+        p2.push(prev2[ch_idx * 21u64 + b])
+    }
+    for b in 0u64..21u64 { p1.push(p1[b]); p2.push(p2[b]) }
+    let empty1 = Vec.new<f32>()
+    celt_anti_collapse_exact(mut spec, mut empty1, masks.view_of(), 1u64, energy, p1.view_of(), p2.view_of(), pulses.view_of(), rng)
+}
+
+/// Exact `ShooterGame.exe` `opus_pcm_soft_clip` (`0x10280`).
+pub fn opus_pcm_soft_clip(mut pcm: Vec<f32>, frame_size: u64, channels: u64, mut softclip_mem: Vec<f32>) {
+    if channels == 0u64 || frame_size == 0u64 { return }
+    let total = frame_size * channels
+    for i in 0u64..total {
+        let v = pcm[i]
+        pcm[i] = if v > 2.0f32 { 2.0f32 } else if v < -2.0f32 { -2.0f32 } else { v }
+    }
+    for c in 0u64..channels {
+        let a = softclip_mem[c]
+        // Continue applying soft-clipping from previous packet
+        for i in 0u64..frame_size {
+            let idx = i * channels + c
+            let x = pcm[idx]
+            if x * a >= 0.0f32 { break }
+            pcm[idx] = x + a * x * x
+        }
+        let curr = 0u64
+        let x0 = pcm[c]
+        let last_a = 0.0f32
+        while curr < frame_size {
+            let i = curr
+            while i < frame_size {
+                let v = pcm[i * channels + c]
+                if v > 1.0f32 || v < -1.0f32 { break }
+                i += 1u64
+            }
+            if i == frame_size {
+                last_a = 0.0f32
+                break
+            }
+            let peak_pos = i
+            let first_v = pcm[i * channels + c]
+            let maxval = if first_v < 0.0f32 { -first_v } else { first_v }
+            let start = i
+            while start > 0u64 && first_v * pcm[(start - 1u64) * channels + c] >= 0.0f32 {
+                start -= 1u64
+            }
+            let end_i = i
+            while end_i < frame_size {
+                let v = pcm[end_i * channels + c]
+                if v * first_v < 0.0f32 { break }
+                let av = if v < 0.0f32 { -v } else { v }
+                if av > maxval {
+                    maxval = av
+                    peak_pos = end_i
+                }
+                end_i += 1u64
+            }
+            let special = start == 0u64 && first_v * x0 >= 0.0f32
+            let a_cur = (maxval - 1.0f32) / (maxval * maxval)
+            if first_v > 0.0f32 { a_cur = -a_cur }
+            for k in start..end_i {
+                let idx = k * channels + c
+                let v = pcm[idx]
+                pcm[idx] = v + a_cur * v * v
+            }
+            if special && peak_pos >= 2u64 {
+                let offset = x0 - pcm[c]
+                let delta = offset / peak_pos.to_f32()
+                for k in curr..peak_pos {
+                    offset -= delta
+                    let idx = k * channels + c
+                    let v = pcm[idx] + offset
+                    pcm[idx] = if v > 1.0f32 { 1.0f32 } else if v < -1.0f32 { -1.0f32 } else { v }
                 }
             }
+            last_a = a_cur
+            curr = end_i
         }
-        if touched {
-            let e2 = 0.0f32
-            for k in b0..b1 { e2 += spec[k] * spec[k] }
-            if e2 > 1e-12f32 {
-                let inv = 1.0f32 / std.f32.sqrt(e2)
-                for k in b0..b1 { spec[k] = spec[k] * inv }
-            }
-        }
+        softclip_mem[c] = last_a
     }
 }
 
-/// Stateful pure-Blood 48 kHz CELT decoder for ARK's streaming Opus SoundWaves.
+/// Exact `ShooterGame.exe` `opus_decode` (`0xe320`) `FLOAT2INT16` with IEEE-754 round-to-nearest-even (`cvtss2si`).
+pub fn opus_float_to_i16(x: f32) -> i16 {
+    let s = x * 32768.0f32
+    let clamped = if s <= -32768.0f32 {
+        -32768.0f32
+    } else if s >= 32767.0f32 {
+        32767.0f32
+    } else {
+        s
+    }
+    // IEEE-754 round-to-nearest-even (matches x86 `cvtss2si`)
+    let f = std.f64.floor(clamped.to_f64())
+    let diff = clamped.to_f64() - f
+    let r = if diff > 0.5 {
+        f + 1.0
+    } else if diff < 0.5 {
+        f
+    } else {
+        let fi = f.to_i64()
+        if (fi & 1i64) != 0i64 { f + 1.0 } else { f }
+    }
+    r.to_i32().to_i16()
+}
+
+/// Stateful pure-Blood 48 kHz CELT decoder matching `ShooterGame.exe` (`libopus 1.1-beta` float).
 pub struct CeltDecoder48k {
     pub channels: u32
     pub prev_energy: Vec<f32>
+    pub prev_energy1: Vec<f32>
     pub prev_energy2: Vec<f32>
-    pub overlap: Vec<Vec<f32>>
+    pub bg_energy: Vec<f32>
+    pub out_mem: Vec<Vec<f32>>
     pub deemph_mem: Vec<f32>
-    pub pf_buf: Vec<Vec<f32>>
+    pub softclip_mem: Vec<f32>
     pub pf_period: i32
+    pub pf_period_old: i32
     pub pf_gain: f32
+    pub pf_gain_old: f32
     pub pf_tapset: i32
+    pub pf_tapset_old: i32
     pub rng: u32
 }
 
 pub fn CeltDecoder48k.new(channels: u32) -> CeltDecoder48k {
     let ch = if channels >= 2u32 { 2u64 } else { 1u64 }
-    let prev_e = Vec.with_capacity<f32>(21u64 * ch)
-    let prev_e2 = Vec.with_capacity<f32>(21u64 * ch)
-    for _ in 0u64..(21u64 * ch) { prev_e.push(0.0f32); prev_e2.push(0.0f32) }
-    let ov = Vec.with_capacity<Vec<f32>>(ch)
-    let pf = Vec.with_capacity<Vec<f32>>(ch)
+    // `oldEBands`, `oldLogE`, `oldLogE2`, `backgroundLogE` are always 2*21 in libopus
+    let prev_e = Vec.with_capacity<f32>(42u64)
+    let prev_e1 = Vec.with_capacity<f32>(42u64)
+    let prev_e2 = Vec.with_capacity<f32>(42u64)
+    let bg_e = Vec.with_capacity<f32>(42u64)
+    for _ in 0u64..42u64 {
+        prev_e.push(0.0f32)
+        prev_e1.push(-28.0f32)
+        prev_e2.push(-28.0f32)
+        bg_e.push(-28.0f32)
+    }
+    let out_m = Vec.with_capacity<Vec<f32>>(ch)
     let dm = Vec.with_capacity<f32>(ch)
+    let sc = Vec.with_capacity<f32>(ch)
     for _ in 0u64..ch {
-        let o = Vec.with_capacity<f32>(120u64)
-        for _ in 0u64..120u64 { o.push(0.0f32) }
-        ov.push(move o)
-        let p = Vec.with_capacity<f32>(1024u64)
-        for _ in 0u64..1024u64 { p.push(0.0f32) }
-        pf.push(move p)
+        // DECODE_BUFFER_SIZE (2048) + overlap (120) = 2168
+        let m = Vec.with_capacity<f32>(2168u64)
+        for _ in 0u64..2168u64 { m.push(0.0f32) }
+        out_m.push(move m)
         dm.push(0.0f32)
+        sc.push(0.0f32)
     }
     CeltDecoder48k {
         channels: ch.to_u32(),
         prev_energy: move prev_e,
+        prev_energy1: move prev_e1,
         prev_energy2: move prev_e2,
-        overlap: move ov,
+        bg_energy: move bg_e,
+        out_mem: move out_m,
         deemph_mem: move dm,
-        pf_buf: move pf,
+        softclip_mem: move sc,
         pf_period: 0i32,
+        pf_period_old: 0i32,
         pf_gain: 0.0f32,
+        pf_gain_old: 0.0f32,
         pf_tapset: 0i32,
+        pf_tapset_old: 0i32,
         rng: 0u32,
     }
 }
 
-/// Decodes one 20 ms (960-sample/channel) 48 kHz CELT frame into interleaved 16-bit PCM samples.
-/// Executes the full RFC 6716 pipeline: range decoder -> header/coarse energy -> bit allocation ->
-/// fine energy -> PVQ spherical band decoding + exp_rotation + stereo_merge -> anti_collapse ->
-/// energy finalise -> denormalise -> long (960) or transient short (8x120) O(n log n) IMDCT +
-/// overlap-add -> comb_filter pitch postfilter -> de-emphasis.
-pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) -> Vec<i16> {
+/// Decodes one 20 ms (960-sample/channel) 48 kHz CELT frame into interleaved float samples in `[-1, 1]`
+/// (matching `ShooterGame.exe` `celt_decode_with_ec` `0x39db0` before `opus_pcm_soft_clip`).
+pub fn CeltDecoder48k.decode_frame_20ms_f32(mut dec: CeltDecoder48k, frame: [u8]) -> Vec<f32> {
     let ch = dec.channels.to_u64()
     let ec = EcDec.init(frame)
     let total_bits = (frame.len() * 8u64).to_i32()
-    let (hdr, offsets) = decode_celt_frame_header_ec(mut ec, total_bits, dec.channels, dec.prev_energy.clone())
-    let energy = hdr.coarse_energy.clone()
-    let pcm = Vec.with_capacity<i16>(960u64 * ch)
-    if hdr.silence {
-        dec.prev_energy2 = dec.prev_energy.clone()
-        dec.prev_energy = move energy
-        for c in 0u64..ch {
-            for i in 0u64..120u64 { dec.overlap[c][i] = 0.0f32 }
+
+    // Mono: take max of channels 0 and 1 of oldEBands (`celt_decode_with_ec.c` lines 191..232)
+    if ch == 1u64 {
+        for b in 0u64..21u64 {
+            if dec.prev_energy[21u64 + b] > dec.prev_energy[b] {
+                dec.prev_energy[b] = dec.prev_energy[21u64 + b]
+            }
         }
-        dec.pf_period = 0i32
-        dec.pf_gain = 0.0f32
-        dec.pf_tapset = 0i32
-        for _ in 0u64..(960u64 * ch) { pcm.push(0i16) }
-        return pcm
     }
 
-    // 1. Bit allocation (with RFC 6716 live intensity/dual_stereo decoding) & fine energy refinement
-    let total_q3 = std.num.max(0i32, (total_bits << 3i32) - ec.tell_frac() - 1i32)
-    let alloc = celt_compute_allocation_ec(mut ec, total_q3, offsets.view_of(), hdr.alloc_trim, dec.channels.to_i32())
+    let prev_in = Vec.with_capacity<f32>(21u64 * ch)
+    for i in 0u64..(21u64 * ch) { prev_in.push(dec.prev_energy[i]) }
+    let (hdr, offsets, tf_res) = decode_celt_frame_header_ec(mut ec, total_bits, dec.channels, prev_in)
+    let energy = hdr.coarse_energy.clone()
+
+    let total_bits_q3 = total_bits << 3i32
+    let bits_avail = total_bits_q3 - ec.tell_frac() - 1i32
+    let anti_collapse_rsv = if hdr.transient && bits_avail >= ((3i32 + 2i32) << 3i32) { 8i32 } else { 0i32 }
+    let alloc = celt_compute_allocation_ec(mut ec, bits_avail - anti_collapse_rsv, offsets.view_of(), hdr.alloc_trim, dec.channels.to_i32())
     celt_unquant_fine_energy(mut ec, mut energy, alloc.fine_bits.view_of(), ch)
 
-    // 2. PVQ spherical band decoding (quant_all_bands) for all 21 bands with joint stereo_merge
-    dec.rng = ec.rng
     let spec0 = Vec.with_capacity<f32>(960u64)
-    let spec1 = Vec.with_capacity<f32>(960u64)
+    let spec1 = Vec.with_capacity<f32>(if ch >= 2u64 { 960u64 } else { 0u64 })
     for _ in 0u64..960u64 {
         spec0.push(0.0f32)
         if ch >= 2u64 { spec1.push(0.0f32) }
     }
-    for b in 0u64..21u64 {
-        let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
-        let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
-        let width = b1 - b0
-        if width == 0u64 || b1 > 960u64 { continue }
-        let p_q3 = alloc.pulses[b]
-        let rem_bits = (total_bits << 3i32) - ec.tell_frac()
-        let use_q3 = std.num.max(0i32, std.num.min(p_q3, rem_bits))
-        if ch == 1u64 {
-            celt_decode_band_pvq(mut ec, mut spec0, b0, width, use_q3, hdr.spread, mut dec.rng)
-        } else if !alloc.dual_stereo && b.to_i32() >= alloc.intensity {
-            // Intensity stereo: decode mono shape and copy with optional sign inversion
-            celt_decode_band_pvq(mut ec, mut spec0, b0, width, use_q3, hdr.spread, mut dec.rng)
-            let inv_sign = if ec.tell() + 1i32 <= total_bits && ec.dec_bit_logp(1u32) != 0u32 { -1.0f32 } else { 1.0f32 }
-            for k in 0u64..width { spec1[b0 + k] = spec0[b0 + k] * inv_sign }
-        } else if !alloc.dual_stereo {
-            // Joint M/S stereo with RFC 6716 stereo_merge
-            let q_bits = std.num.min(4i32, std.num.max(1i32, use_q3 >> 5i32))
-            let itheta_max = (1u32 << q_bits.to_u32()) + 1u32
-            let itheta = if ec.tell() + q_bits <= total_bits {
-                ec.dec_uint(itheta_max).to_f64() / (itheta_max - 1u32).to_f64()
-            } else { 0.5 }
-            let theta = itheta * 1.5707963267948966
-            let mid_g = std.f64.cos(theta).to_f32()
-            let side_g = std.f64.sin(theta).to_f32()
-            let rem_q3 = std.num.max(0i32, use_q3 - (q_bits << 3i32))
-            let mid_q3 = rem_q3 - (rem_q3 / 3i32)
-            let side_q3 = rem_q3 - mid_q3
-            celt_decode_band_pvq(mut ec, mut spec0, b0, width, mid_q3, hdr.spread, mut dec.rng)
-            celt_decode_band_pvq(mut ec, mut spec1, b0, width, side_q3, hdr.spread, mut dec.rng)
-            for k in 0u64..width { spec1[b0 + k] = spec1[b0 + k] * side_g }
-            celt_stereo_merge(mut spec0, mut spec1, b0, width, mid_g)
-        } else {
-            let half_q3 = use_q3 / 2i32
-            celt_decode_band_pvq(mut ec, mut spec0, b0, width, half_q3, hdr.spread, mut dec.rng)
-            celt_decode_band_pvq(mut ec, mut spec1, b0, width, use_q3 - half_q3, hdr.spread, mut dec.rng)
-        }
-    }
+    let collapse_masks = Vec.with_capacity<u8>(21u64 * ch)
+    for _ in 0u64..(21u64 * ch) { collapse_masks.push(0u8) }
 
-    // 3. Final energy bit refinement + RFC 6716 Section 4.3.5 anti_collapse on transient frames
-    let bits_left = std.num.max(0i32, total_bits - ec.tell())
+    let short_blocks = if hdr.transient { 8i32 } else { 0i32 }
+    celt_quant_all_bands(
+        mut ec,
+        mut spec0,
+        mut spec1,
+        ch,
+        mut collapse_masks,
+        alloc.pulses.view_of(),
+        short_blocks,
+        hdr.spread,
+        alloc.dual_stereo,
+        alloc.intensity,
+        tf_res.view_of(),
+        total_bits_q3 - anti_collapse_rsv,
+        alloc.balance,
+        alloc.coded_bands,
+        mut dec.rng
+    )
+
+    let anti_collapse_on = if anti_collapse_rsv != 0i32 { ec.dec_bits(1u32) != 0u32 } else { false }
+    let bits_left = total_bits - ec.tell()
     celt_unquant_energy_finalise(mut ec, mut energy, alloc.fine_bits.view_of(), alloc.fine_priority.view_of(), bits_left, ch)
-    if hdr.transient {
-        celt_anti_collapse(mut spec0, energy.view_of(), dec.prev_energy.view_of(), dec.prev_energy2.view_of(), 0u64, mut dec.rng)
-        if ch >= 2u64 {
-            celt_anti_collapse(mut spec1, energy.view_of(), dec.prev_energy.view_of(), dec.prev_energy2.view_of(), 1u64, mut dec.rng)
-        }
-    }
-    dec.prev_energy2 = dec.prev_energy.clone()
-    dec.prev_energy = energy.clone()
 
-    // 4. Denormalise bands, IMDCT (960 long or 8x120 transient short), pitch postfilter, de-emphasis
-    let chan_pcm = Vec.with_capacity<Vec<f32>>(ch)
-    for c in 0u64..ch {
-        for b in 0u64..21u64 {
-            let e_db6 = energy[c * 21u64 + b] + CELT_E_MEANS[b]
-            let amp = if e_db6 <= -24.0f32 { 0.0f32 } else { std.f64.pow(2.0, e_db6.to_f64()).to_f32() }
-            let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
-            let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
-            for k in b0..b1 {
-                if k < 960u64 {
-                    if c == 0u64 { spec0[k] = spec0[k] * amp } else { spec1[k] = spec1[k] * amp }
+    if anti_collapse_on {
+        celt_anti_collapse_exact(
+            mut spec0,
+            mut spec1,
+            collapse_masks.view_of(),
+            ch,
+            energy.view_of(),
+            dec.prev_energy1.view_of(),
+            dec.prev_energy2.view_of(),
+            alloc.pulses.view_of(),
+            dec.rng
+        )
+    }
+
+    // Denormalise bands (`denormalise_bands` `0x42c00`), or zero on silence
+    let freq0 = Vec.with_capacity<f32>(960u64)
+    let freq1 = Vec.with_capacity<f32>(if ch >= 2u64 { 960u64 } else { 0u64 })
+    for _ in 0u64..960u64 {
+        freq0.push(0.0f32)
+        if ch >= 2u64 { freq1.push(0.0f32) }
+    }
+    if hdr.silence {
+        for i in 0u64..(21u64 * ch) { energy[i] = -28.0f32 }
+    } else {
+        for c in 0u64..ch {
+            for b in 0u64..21u64 {
+                let g = std.f64.exp((CELT_E_MEANS[b] + energy[c * 21u64 + b]).to_f64() * 0.6931471805599453).to_f32()
+                let b0 = (CELT_EBANDS_48K[b] << 3i32).to_u64()
+                let b1 = (CELT_EBANDS_48K[b + 1u64] << 3i32).to_u64()
+                for k in b0..b1 {
+                    if c == 0u64 { freq0[k] = spec0[k] * g } else { freq1[k] = spec1[k] * g }
                 }
             }
         }
-        let time = if hdr.transient {
-            if c == 0u64 {
-                celt_imdct_short_8x120(spec0.view_of(), mut dec.overlap[c])
-            } else {
-                celt_imdct_short_8x120(spec1.view_of(), mut dec.overlap[c])
+    }
+
+    // Shift `out_mem[c]` left by N=960 (`memmove(out_mem[c], out_mem[c] + 960, (2048 + 120 - 960) * 4)`)
+    let syn_base = 2048u64 - 960u64 // 1088
+    for c in 0u64..ch {
+        for i in 0u64..(2168u64 - 960u64) {
+            dec.out_mem[c][i] = dec.out_mem[c][i + 960u64]
+        }
+        // `celt_synthesis` (`sub_14003b220`): MDCT backward directly into `out_mem[c][syn_base..]`
+        if hdr.transient {
+            for b in 0u64..8u64 {
+                if c == 0u64 {
+                    celt_mdct_backward_into(freq0.view_of(), b, mut dec.out_mem[c], syn_base + b * 120u64, 3u32, 8u64)
+                } else {
+                    celt_mdct_backward_into(freq1.view_of(), b, mut dec.out_mem[c], syn_base + b * 120u64, 3u32, 8u64)
+                }
             }
         } else {
             if c == 0u64 {
-                celt_imdct_overlap_add(spec0.view_of(), 960u64, mut dec.overlap[c])
+                celt_mdct_backward_into(freq0.view_of(), 0u64, mut dec.out_mem[c], syn_base, 0u32, 1u64)
             } else {
-                celt_imdct_overlap_add(spec1.view_of(), 960u64, mut dec.overlap[c])
+                celt_mdct_backward_into(freq1.view_of(), 0u64, mut dec.out_mem[c], syn_base, 0u32, 1u64)
             }
         }
-        // Pitch postfilter (comb_filter with 1024-sample history)
-        let comb_buf = Vec.with_capacity<f32>(1024u64 + 960u64)
-        for i in 0u64..1024u64 { comb_buf.push(dec.pf_buf[c][i]) }
-        for i in 0u64..960u64 { comb_buf.push(time[i]) }
-        celt_comb_filter(mut comb_buf, 960u64, dec.pf_period, hdr.postfilter_period, dec.pf_gain, hdr.postfilter_gain, dec.pf_tapset, hdr.postfilter_tapset)
-        // Save last 1024 samples into pf_buf history
-        for i in 0u64..1024u64 { dec.pf_buf[c][i] = comb_buf[960u64 + i] }
-        // De-emphasis filter: y[n] = x[n] + 0.8500061 * y[n-1]
-        let mem = dec.deemph_mem[c]
-        for i in 0u64..960u64 {
-            mem = comb_buf[1024u64 + i] + 0.8500061f32 * mem
-            time[i] = mem
-        }
-        dec.deemph_mem[c] = mem
-        chan_pcm.push(move time)
+
+        // Two-stage pitch postfilter (`celt_decode_with_ec.c` lines 714..770)
+        let pf_p = std.num.max(15i32, dec.pf_period)
+        let pf_p_old = std.num.max(15i32, dec.pf_period_old)
+        celt_comb_filter_at(mut dec.out_mem[c], syn_base, 120u64, pf_p_old, pf_p, dec.pf_gain_old, dec.pf_gain, dec.pf_tapset_old, dec.pf_tapset, 120u64)
+        celt_comb_filter_at(mut dec.out_mem[c], syn_base + 120u64, 840u64, pf_p, hdr.postfilter_period, dec.pf_gain, hdr.postfilter_gain, dec.pf_tapset, hdr.postfilter_tapset, 120u64)
     }
+
+    // Update postfilter state (LM=3 > 0)
+    dec.pf_period_old = hdr.postfilter_period
     dec.pf_period = hdr.postfilter_period
+    dec.pf_gain_old = hdr.postfilter_gain
     dec.pf_gain = hdr.postfilter_gain
+    dec.pf_tapset_old = hdr.postfilter_tapset
     dec.pf_tapset = hdr.postfilter_tapset
 
-    for i in 0u64..960u64 {
-        for c in 0u64..ch {
-            let s = chan_pcm[c][i] * 32768.0f32
-            let clamped = if s > 32767.0f32 { 32767i32 } else if s < -32768.0f32 { -32768i32 } else { s.to_i32() }
-            pcm.push(clamped.to_i16())
+    // Update energy history (`celt_decode_with_ec.c` lines 777..990)
+    for i in 0u64..(21u64 * ch) { dec.prev_energy[i] = energy[i] }
+    if ch == 1u64 {
+        for b in 0u64..21u64 { dec.prev_energy[21u64 + b] = dec.prev_energy[b] }
+    }
+    if !hdr.transient {
+        for i in 0u64..42u64 {
+            dec.prev_energy2[i] = dec.prev_energy1[i]
+            dec.prev_energy1[i] = dec.prev_energy[i]
+            let bg_next = dec.bg_energy[i] + 0.008f32
+            dec.bg_energy[i] = if dec.prev_energy[i] < bg_next { dec.prev_energy[i] } else { bg_next }
+        }
+    } else {
+        for i in 0u64..42u64 {
+            if dec.prev_energy[i] < dec.prev_energy1[i] {
+                dec.prev_energy1[i] = dec.prev_energy[i]
+            }
         }
     }
+    dec.rng = ec.rng
+
+    // De-emphasis (`sub_14003b350`): `y = mem + x + 1e-30; mem = y * 0.850006103515625; out = y / 32768.0`
+    let out_f32 = Vec.with_capacity<f32>(960u64 * ch)
+    for _ in 0u64..(960u64 * ch) { out_f32.push(0.0f32) }
+    for c in 0u64..ch {
+        let mem = dec.deemph_mem[c]
+        for i in 0u64..960u64 {
+            let y = mem + dec.out_mem[c][syn_base + i] + 1e-30f32
+            mem = y * 0.850006103515625f32
+            out_f32[i * ch + c] = y * 0.000030517578125f32
+        }
+        dec.deemph_mem[c] = mem
+    }
+    out_f32
+}
+
+/// Decodes one complete RFC 6716 Opus packet (1..N 20 ms CELT frames), applies per-packet
+/// `opus_pcm_soft_clip`, and converts to interleaved 16-bit PCM matching `ShooterGame.exe` `opus_decode`.
+pub fn CeltDecoder48k.decode_packet(mut dec: CeltDecoder48k, pkt: [u8]) -> Vec<i16> fails { Ue4Error } {
+    let ch = dec.channels.to_u64()
+    let slices = split_opus_packet(pkt)?
+    let total_frames = slices.len()
+    let total_samples = total_frames * 960u64
+    let fbuf = Vec.with_capacity<f32>(total_samples * ch)
+    for si in 0u64..total_frames {
+        let sl = slices[si]
+        let fp = dec.decode_frame_20ms_f32(pkt[sl.offset..(sl.offset + sl.length)])
+        for k in 0u64..fp.len() { fbuf.push(fp[k]) }
+    }
+    opus_pcm_soft_clip(mut fbuf, total_samples, ch, mut dec.softclip_mem)
+    let pcm = Vec.with_capacity<i16>(fbuf.len())
+    for k in 0u64..fbuf.len() { pcm.push(opus_float_to_i16(fbuf[k])) }
+    pcm
+}
+
+/// Decodes one 20 ms (960-sample/channel) 48 kHz CELT frame into interleaved 16-bit PCM samples.
+pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) -> Vec<i16> {
+    let ch = dec.channels.to_u64()
+    let fbuf = dec.decode_frame_20ms_f32(frame)
+    opus_pcm_soft_clip(mut fbuf, 960u64, ch, mut dec.softclip_mem)
+    let pcm = Vec.with_capacity<i16>(fbuf.len())
+    for k in 0u64..fbuf.len() { pcm.push(opus_float_to_i16(fbuf[k])) }
     pcm
 }
 
@@ -1032,15 +2157,9 @@ pub fn decode_ue4_opus_to_pcm(raw: [u8]) -> (Ue4OpusHeader, Vec<i16>) fails { Ue
         if pcm.len() >= want_samples { break }
         let plen = std.bytes.load_u16_le(stream, ppos).to_u64()
         let pkt = stream[(ppos + 2u64)..(ppos + 2u64 + plen)]
-        let slices = split_opus_packet(pkt)?
-        for si in 0u64..slices.len() {
-            if pcm.len() >= want_samples { break }
-            let sl = slices[si]
-            let frame = pkt[sl.offset..(sl.offset + sl.length)]
-            let fpcm = dec.decode_frame_20ms(frame)
-            let take = std.num.min(fpcm.len(), want_samples - pcm.len())
-            for k in 0u64..take { pcm.push(fpcm[k]) }
-        }
+        let ppcm = dec.decode_packet(pkt)?
+        let take = std.num.min(ppcm.len(), want_samples - pcm.len())
+        for k in 0u64..take { pcm.push(ppcm[k]) }
         ppos += 2u64 + plen
     }
     (meta.header, move pcm)
