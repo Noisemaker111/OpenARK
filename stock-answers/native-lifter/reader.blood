@@ -2543,6 +2543,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
         || cname == "UPrimitiveComponent::GetCollisionEnabled"
         || cname == "USceneComponent::AttachTo"
+        || cname == "USceneComponent::DetachFromParent"
         || cname == "USceneComponent::SetWorldLocation"
         || cname == "USceneComponent::SetWorldRotation"
         || cname == "USceneComponent::SetWorldScale3D"
@@ -2559,21 +2560,32 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "APrimalStructureItemContainer::DrawHUD"
         || cname == "UUI_Hub::GetOrCreateSubMenu"
         || cname == "UWidget::SetIsEnabled"
+        || cname == "USlider::SetValue"
+        || cname == "UTextBlock::SetString"
+        || cname == "UTextBlock::SetText"
+        || cname == "FCanvasTextItem::Draw"
+        || cname == "FCanvasTileItem::Draw"
+        || cname == "FLocalVertexFactory::InitRHI"
+        || cname == "UVictoryCore::GetTwoLetterISOLanguageName"
         || cname == "UObject::SaveConfig"
         || cname.starts_with("FText::AsNumber")
         || cname == "FText::ToString"
         || cname.ends_with("::`vftable'")
+        || cname.ends_with("::GetInitialCapacity")
+        || (cname.starts_with("TSet<") && cname.ends_with("::Rehash"))
+        || (cname.starts_with("TSparseArray<") && cname.ends_with("::RemoveAtUninitialized"))
         || (cname.starts_with("TSet<TPair<FName,FString>,") && cname.ends_with("::Remove"))
         || (cname.starts_with("TSet<TPair<__int64,FActiveSubtitle>,") && cname.ends_with("::Remove"))
         || cname == "UPrimalUI::HighlightedWidgetPressed"
         || cname == "FActorIteratorBase::FActorIteratorBase"
         || (cname.starts_with("TBaseMulticastDelegate_") && (cname.contains("::AddUObject") || cname.contains("::AddStatic") || cname.contains("::AddRaw") || cname.contains("::AddDynamic") || cname.ends_with("::Broadcast")))
         || cname.ends_with("::AddDelegateInstance")
-        || cname == "UAnimInstance::UpdateAnimation"
-        || cname == "UAnimInstance::InitializeAnimation"
+        || cname.starts_with("UAnimInstance::")
+        || cname.starts_with("FAnimationRuntime::")
         || cname == "USkeletalMeshComponent::TickAnimation"
         || cname == "USkeletalMeshComponent::TickPose"
         || cname == "USkeletalMeshComponent::RecalcRequiredBones"
+        || cname == "USkeletalMeshComponent::IsAnyRigidBodyAwake"
         || cname == "USkeletalMesh::FindSocket"
         || cname == "USkeletalMesh::FindSocketAndIndex"
         || cname == "FindObjectWithOuter"
@@ -2589,7 +2601,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "TMulticastScriptDelegate<FWeakObjectPtr>::CompactInvocationList"
         || cname == "TScriptDelegate<FWeakObjectPtr>::ProcessDelegate<UObject>"
         || cname == "AActor::SendExecCommand"
-        || cname == "UShooterGameViewportClient::GetUISceneFromClass"
         || cname == "UUserWidget::RebuildWidget"
         || cname == "UUserWidget::MakeViewportWidget"
         || cname == "UWidget::TakeWidget"
@@ -2625,7 +2636,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UObject::LoadConfig"
         || cname == "AActor::MulticastProperty"
         || cname.starts_with("FRHICommandListImmediate::")
-        || cname == "IOnlineSubsystem::Get"
+        || cname.starts_with("IOnlineSubsystem::")
         || cname == "FString::ReplaceInline"
         || cname == "FPaths::MakePathRelativeTo"
         || cname == "StaticFindObjectFastInternalThreadSafe"
@@ -2677,6 +2688,17 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let z64 = r.arena.const_u64(0u64, 64u32)
         let _ = try { r.store_mem(mut pl, rcx, z64, mut s)? } catch { _ => {} }
         s.set_reg(mut r.arena, REG_RAX, rcx)
+        return true
+    }
+    if cname == "UShooterGameViewportClient::GetUISceneFromClass" {
+        let uisym = r.arena.intern_sym("ui_scene")
+        if !r.base_kinds.contains(uisym) { r.base_kinds.insert(uisym, "UPrimalUI") }
+        let uiptr = r.arena.ptr_sym(uisym, 0i64)
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        s.set_reg(mut r.arena, REG_RAX, uiptr)
         return true
     }
     if cname == "FRemoteConfigAsyncTaskManager::IsFinished" {
@@ -2753,7 +2775,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, pp)
         return true
     }
-    if cname.starts_with("Z_Construct_UPackage_") {
+    if cname.starts_with("Z_Construct_UPackage_") || cname.starts_with("Z_Construct_UClass_") {
         let pid = r.next_heap_id
         r.next_heap_id += 1u32
         let psym = r.arena.intern_sym("pkg_${pid}")
