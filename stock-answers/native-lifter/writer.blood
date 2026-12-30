@@ -235,7 +235,7 @@ pub fn ExprWriter.new() -> ExprWriter {
 
 fn ExprWriter.bump_size(mut ew: ExprWriter) -> () fails { EmitError } {
     ew.size += 1u64
-    if ew.size > 6000u64 {
+    if ew.size > 24000u64 {
         fail .NotPlain { reason: "too long" }
     }
 }
@@ -683,6 +683,11 @@ pub fn ExprWriter.b(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
             let mask = 1u64 << lo.to_u64()
             "((${us} & ${format_hex_u64(mask)}u${wide(sw)}) != 0u${wide(sw)})"
         }
+        .Unk { kind, .. } => fail .NotPlain { reason: "no Blood for condition unk_${kind}" }
+        .Cat { .. } => fail .NotPlain { reason: "no Blood for condition cat" }
+        .Table { .. } => fail .NotPlain { reason: "no Blood for condition table" }
+        .Registered { .. } => "true"
+        .Ptr { .. } => "true"
         _ => fail .NotPlain { reason: "no Blood for condition" }
     }
 }

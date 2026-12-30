@@ -67,7 +67,7 @@ pub fn SymReader.new() -> SymReader {
         gengine_rva: 0u64
         gworld_rva: 0u64
         insns_executed: 0u64
-        max_insns: 40000u64
+        max_insns: 120000u64
     }
 }
 
@@ -250,9 +250,20 @@ fn SymReader.load_typed(
     let bit_hi = bit_lo + bit_w
     let pcs = pl.pieces(cls.clone(), bit_lo, bit_w) catch { _ => return .None }
     if pcs.is_empty() {
-        if off == 0i64 && nbytes == 8u32 && pe.image_size > 0u64 {
-            if syms.vtable_of(cls.clone()) is .Some(vt_rva) {
-                return .Some(r.arena.const_u64(pe.image_base + vt_rva, 64u32))
+        if nbytes == 8u32 && pe.image_size > 0u64 {
+            if off == 0i64 {
+                if syms.vtable_of(cls.clone()) is .Some(vt_rva) {
+                    return .Some(r.arena.const_u64(pe.image_base + vt_rva, 64u32))
+                }
+            } else if off > 0i64 {
+                if pl.base_at_offset(cls.clone(), off.to_u32()) is .Some(base_cls) {
+                    if syms.vtable_of_base(cls.clone(), base_cls.clone()) is .Some(svt_rva) {
+                        return .Some(r.arena.const_u64(pe.image_base + svt_rva, 64u32))
+                    }
+                    if syms.vtable_of(base_cls) is .Some(bvt_rva) {
+                        return .Some(r.arena.const_u64(pe.image_base + bvt_rva, 64u32))
+                    }
+                }
             }
         }
         return .None
@@ -498,8 +509,7 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     // for indexed `TArray` element addressing (`ExprOp.Elem`) and PE `.rdata` table lookups (`ExprOp.Table`).
     let lin = r.arena.linear(addr)
     let tkeys = lin.terms.keys_view()
-    let holder_opt: Option<u32> = .None
-    let holder_count = 0u32
+    let holders = Vec.new<u32>()
     let rest_terms = Vec.new<u32>()
     let rest_ks = Vec.new<i64>()
     let ti = 0u64
@@ -508,13 +518,64 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let tk = lin.terms.lookup(tn) ?? 0i64
         ti += 1u64
         if tk == 1i64 && is_ptr_holder(r.arena, tn) {
-            holder_opt = .Some(tn)
-            holder_count += 1u32
+            holders.push(tn)
         } else {
             rest_terms.push(tn)
             rest_ks.push(tk)
         }
     }
+    // Disambiguate `h=2` (e.g. `base_ptr + loop_var_idx`) by preferring a strong pointer (`Ptr`/`Leaf`/`Elem`)
+    if holders.len() == 2u64 {
+        let h0 = holders[0u64]
+        let h1 = holders[1u64]
+        let s0 = match r.arena.nodes[h0.to_u64()].op { .Ptr { .. } | .Leaf { .. } | .Elem { .. } => true, _ => false }
+        let s1 = match r.arena.nodes[h1.to_u64()].op { .Ptr { .. } | .Leaf { .. } | .Elem { .. } => true, _ => false }
+        if s0 && !s1 {
+            holders = Vec.new<u32>()
+            holders.push(h0)
+            rest_terms.push(h1)
+            rest_ks.push(1i64)
+        } else if s1 && !s0 {
+            holders = Vec.new<u32>()
+            holders.push(h1)
+            rest_terms.push(h0)
+            rest_ks.push(1i64)
+        }
+    }
+    // Disambiguate `h=0, r>=2` (untyped base with k=1 + scaled index with |k|>1)
+    if holders.is_empty() && rest_terms.len() >= 2u64 {
+        let unit_idx: i64 = -1i64
+        let unit_cnt = 0u32
+        let scaled_cnt = 0u32
+        let ui = 0u64
+        while ui < rest_ks.len() {
+            if rest_ks[ui] == 1i64 {
+                unit_idx = ui.to_i64()
+                unit_cnt += 1u32
+            } else if rest_ks[ui] > 1i64 || rest_ks[ui] < -1i64 {
+                scaled_cnt += 1u32
+            }
+            ui += 1u64
+        }
+        if unit_cnt == 1u32 && scaled_cnt >= 1u32 && unit_idx >= 0i64 {
+            let new_rt = Vec.new<u32>()
+            let new_rk = Vec.new<i64>()
+            let uj = 0u64
+            while uj < rest_terms.len() {
+                if uj.to_i64() == unit_idx {
+                    holders.push(rest_terms[uj])
+                } else {
+                    new_rt.push(rest_terms[uj])
+                    new_rk.push(rest_ks[uj])
+                }
+                uj += 1u64
+            }
+            rest_terms = new_rt
+            rest_ks = new_rk
+        }
+    }
+    let holder_count = holders.len().to_u32()
+    let holder_opt: Option<u32> = if holders.len() == 1u64 { .Some(holders[0u64]) } else { .None }
     if holder_count == 1u32 && !rest_terms.is_empty() {
         let .Some(h) = holder_opt else { fail .NotPlain { reason: "reads computed pointer" } }
         let elem_type = ""
@@ -711,7 +772,7 @@ pub fn SymReader.store_mem(mut r: SymReader, mut pl: Places, addr: u32, val: u32
 /// Executes one decoded x86-64 instruction on `s` (mirrors `Reader.step` + `Reader.vector`).
 pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, insn: X86Insn, mut s: SymState) -> () fails { LiftError } {
     r.insns_executed += 1u64
-    if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+    if r.insns_executed > r.max_insns || r.arena.nodes.len() > 65536u64 {
         fail .NotPlain { reason: "instruction budget exceeded" }
     }
     let name = insn.mnem.clone()
@@ -966,21 +1027,65 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
         let a = r.eval_op(pe, syms, mut pl, insn, op0, s, 0u32)?
         let by = r.eval_op(pe, syms, mut pl, insn, op1, s, 8u32)?
         let w = r.arena.width(a)
-        if !r.arena.is_const_any(by) {
-            fail .NotPlain { reason: "variable rotate ${eff_name}" }
+        if r.arena.is_const_any(by) {
+            let k = (r.arena.const_val(by) % w.to_u64()).to_u32()
+            if k == 0u32 { return }
+            let v = if eff_name == "rol" {
+                let hi = r.arena.ext(a, w - k, k)
+                let lo = r.arena.ext(a, 0u32, w - k)
+                r.arena.cat2(hi, lo)
+            } else {
+                let lo = r.arena.ext(a, k, w - k)
+                let hi = r.arena.ext(a, 0u32, k)
+                r.arena.cat2(lo, hi)
+            }
+            s.flags = flags_none()
+            r.put_op(mut pl, insn, op0, mut s, v)?
+            return
         }
-        let k = (r.arena.const_val(by) % w.to_u64()).to_u32()
-        if k == 0u32 { return }
-        let v = if eff_name == "rol" {
-            let hi = r.arena.ext(a, w - k, k)
-            let lo = r.arena.ext(a, 0u32, w - k)
-            r.arena.cat2(hi, lo)
+        let mask_bits: u32 = if w == 64u32 { 6u32 } else if w == 32u32 { 5u32 } else if w == 16u32 { 4u32 } else { 3u32 }
+        let k = r.arena.zext(r.arena.ext(by, 0u32, mask_bits), w)
+        let wc = r.arena.const_u64(w.to_u64(), w)
+        let inv = r.arena.sub(wc, k)
+        let rot = if eff_name == "rol" {
+            let l = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHL, a: a, b: k })
+            let rt = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHR, a: a, b: inv })
+            r.arena.raw_node(w, ExprOp.Binary { op: BOP_OR, a: l, b: rt })
         } else {
-            let lo = r.arena.ext(a, k, w - k)
-            let hi = r.arena.ext(a, 0u32, k)
-            r.arena.cat2(lo, hi)
+            let rt = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHR, a: a, b: k })
+            let l = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHL, a: a, b: inv })
+            r.arena.raw_node(w, ExprOp.Binary { op: BOP_OR, a: rt, b: l })
         }
+        let z = r.arena.const_u64(0u64, w)
+        let is_z = r.arena.same(k, z)
+        let v = r.arena.ite(is_z, a, rot)
         s.flags = flags_none()
+        r.put_op(mut pl, insn, op0, mut s, v)?
+        return
+    }
+    if eff_name == "psrldq" || eff_name == "pslldq" {
+        let a = r.eval_op(pe, syms, mut pl, insn, op0, s, 128u32)?
+        let by = r.eval_op(pe, syms, mut pl, insn, op1, s, 8u32)?
+        if !r.arena.is_const_any(by) {
+            fail .NotPlain { reason: "variable ${eff_name}" }
+        }
+        let nb = r.arena.const_val(by)
+        let v = if nb >= 16u64 {
+            r.arena.const_u64(0u64, 128u32)
+        } else if nb == 0u64 {
+            a
+        } else {
+            let bits = (nb * 8u64).to_u32()
+            let rem = 128u32 - bits
+            if eff_name == "psrldq" {
+                let hi = r.arena.ext(a, bits, rem)
+                r.arena.zext(hi, 128u32)
+            } else {
+                let z = r.arena.const_u64(0u64, bits)
+                let lo = r.arena.ext(a, 0u32, rem)
+                r.arena.cat2(z, lo)
+            }
+        }
         r.put_op(mut pl, insn, op0, mut s, v)?
         return
     }
@@ -1754,6 +1859,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, wp)
         return true
     }
+    if cname == "UActorComponent::GetOwner" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let c_off = r.arena.const_u64(0xc0u64, 64u32)
+        let owner_addr = r.arena.add(rcx, c_off)
+        let owner_v = r.fetch_mem(pe, syms, mut pl, owner_addr, 8u32, s)?
+        s.set_reg(mut r.arena, REG_RAX, owner_v)
+        return true
+    }
     if cname == "UObject::FindFunction" || cname == "UObject::FindFunctionChecked"
         || cname == "UClass::FindFunctionByName" {
         let args = Vec.new<u32>()
@@ -2001,7 +2114,7 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
 
 pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s: SymState, depth: u32) -> SymState fails { LiftError } {
     let at = at_in
-    if depth > 24u32 { fail .NotPlain { reason: "branch depth exceeded" } }
+    if depth > 128u32 { fail .NotPlain { reason: "branch depth exceeded" } }
     let steps = 0u32
     while steps < 512u32 {
         steps += 1u32
@@ -2059,8 +2172,26 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
                     return s
                 }
-                // Indirect tail-call jump (e.g. `jmp qword ptr [rax + slot]`)
+                // Indirect jump: intra-function switch jump table OR indirect tail-call
                 if ins.op0.kind == OP_MEM || ins.op0.kind == OP_REG {
+                    let raw_t = r.eval_op(pe, syms, mut pl, ins, ins.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
+                    let tb = 256i64
+                    let j_ptr = r.arena.given_facts(raw_t, s.facts.clone(), 0u32, false, mut tb)
+                    if r.arena.is_const_any(j_ptr) {
+                        let target = r.arena.const_val(j_ptr)
+                        if cfg.blocks.contains(target) {
+                            at = target
+                            break
+                        }
+                        if target >= cfg.start && target < cfg.end && pe.image_size > 0u64 && cfg.start >= pe.image_base {
+                            if pe.read_rva(cfg.start - pe.image_base, cfg.end - cfg.start) is .Some(fn_code) {
+                                let sub_cfg = build_cfg_at(fn_code.view_of(), cfg.start, target) catch {
+                                    _ => fail .NotPlain { reason: "cannot decode switch target ${format_hex_u64(target)}" }
+                                }
+                                return r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, target, stop, move s, depth + 1u32)?
+                            }
+                        }
+                    }
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
                     return s
                 }

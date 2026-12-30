@@ -830,3 +830,28 @@ pub fn Places.pieces(mut pl: Places, t: str, bit_lo: u32, bit_w: u32) -> Vec<Lea
     }
     out
 }
+
+/// Finds a non-primary base class embedded at non-zero byte offset `target_off` inside `cls`
+/// (used to resolve C++ multiple-inheritance secondary interface vtable pointers).
+pub fn PdbTypeIndex.base_at_offset(mut idx: PdbTypeIndex, cls: str, target_off: u32, depth: u32) -> Option<str> {
+    if depth > 16u32 || target_off == 0u32 { return .None }
+    let lay = idx.layout_of(cls) catch { _ => return .None }
+    let i = 0u64
+    while i < lay.bases.len() {
+        let b = lay.bases[i].clone()
+        if b.off == target_off {
+            return .Some(b.name)
+        }
+        if b.off < target_off {
+            if idx.base_at_offset(b.name, target_off - b.off, depth + 1u32) is .Some(found) {
+                return .Some(found)
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn Places.base_at_offset(mut pl: Places, cls: str, target_off: u32) -> Option<str> {
+    pl.layouts.base_at_offset(cls, target_off, 0u32)
+}

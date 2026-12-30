@@ -34,11 +34,28 @@ pub fn lift_natural_loop(
         fail .NotPlain { reason: "missing loop exits" }
     }
     let exit_items = exits.items_view()
-    // Primary continuation target: post-dominator `meet[head]` if present, else first exit,
-    // else 0 (a loop whose exits are `ret` instructions directly inside the loop body).
-    let primary_exit = match cfg.meet.lookup(head) ?? .None {
-        .Some(m) => if !body.contains(m) { m } else if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
-        .None => if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
+    // Primary continuation target: prefer a direct exit from `head` (the normal loop-condition exit),
+    // else `meet[head]` only if it is an actual loop exit (never skip over exit blocks into an epilogue!),
+    // else first exit, else 0 (a loop whose exits are `ret` instructions directly inside the loop body).
+    let head_exit = 0u64
+    if cfg.blocks.lookup(head) is .Some(hblk) {
+        let hsi = 0u64
+        while hsi < hblk.succs.len() {
+            let hs = hblk.succs[hsi]
+            if exits.contains(hs) {
+                head_exit = hs
+                break
+            }
+            hsi += 1u64
+        }
+    }
+    let primary_exit = if head_exit != 0u64 {
+        head_exit
+    } else {
+        match cfg.meet.lookup(head) ?? .None {
+            .Some(m) => if exits.contains(m) { m } else if !exit_items.is_empty() { exit_items[0u64] } else if !body.contains(m) { m } else { 0u64 }
+            .None => if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
+        }
     }
 
     if primary_exit == head {
@@ -52,7 +69,7 @@ pub fn lift_natural_loop(
     while iters < 32u32 {
         iters += 1u32
         r.insns_executed += 1u64
-        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 65536u64 {
             let _ = r.active_loops.remove(head)
             r.loop_depth -= 1u32
             fail .NotPlain { reason: "instruction budget exceeded" }
@@ -96,17 +113,33 @@ pub fn lift_natural_loop(
     let first = Map.new<u32, u32>()
     let next_map = Map.new<u32, u32>()
     let sym_state = entry_state.clone()
-    let rks = entry_state.regs.keys_view()
+    let all_regs = Set.new<u8>()
+    let erks = entry_state.regs.keys_view()
+    let eri = 0u64
+    while eri < erks.len() {
+        let _ = all_regs.insert(erks[eri])
+        eri += 1u64
+    }
+    let crks = cur_s.regs.keys_view()
+    let cri = 0u64
+    while cri < crks.len() {
+        let _ = all_regs.insert(crks[cri])
+        cri += 1u64
+    }
+    let rks = all_regs.items_view()
     let ri = 0u64
     let slot = 0u32
     while ri < rks.len() {
         let reg = rks[ri]
         ri += 1u64
         if reg == REG_RSP { continue }
-        let v_in = entry_state.regs.lookup(reg) ?? r.arena.unk(64u32)
-        let v_after = cur_s.regs.lookup(reg) ?? v_in
-        if v_in != v_after {
-            let w = r.arena.width(v_in)
+        let full_w: u32 = if reg >= REG_XMM0 { 128u32 } else { 64u32 }
+        let v_in_opt = entry_state.regs.lookup(reg)
+        let v_after_opt = cur_s.regs.lookup(reg)
+        let v_in = v_in_opt ?? r.arena.const_u64(0u64, full_w)
+        let v_after = v_after_opt ?? v_in
+        if v_in_opt is .None || v_in != v_after {
+            let w = r.arena.width(v_after)
             let vid = r.arena.raw_node(w, ExprOp.Var { loop_id: lid, slot: slot })
             slot += 1u32
             var_ids.push(vid)
@@ -148,7 +181,7 @@ fn run_loop_iteration(
     while steps < 256u32 {
         steps += 1u32
         r.insns_executed += 1u64
-        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 65536u64 {
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
         if !first_block && (at == head || exits.contains(at) || !body.contains(at)) {

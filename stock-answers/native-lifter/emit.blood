@@ -152,6 +152,7 @@ pub fn emit_typed_fn(
     let read_seen = Set.new<str>()
     let extra_params = Vec.new<(str, str)>() // (param_name, blood_type)
     let extra_seen = Set.new<str>()
+    let extra_types = Map.new<str, str>()
     let loop_vars = Vec.new<str>()
     let loop_var_seen = Set.new<str>()
 
@@ -212,9 +213,9 @@ pub fn emit_typed_fn(
                     } else {
                         snake(obj_name)
                     }
-                    w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
-                    w.leaf_kinds.insert(leaf_id, fkind.clone())
                     if obj_name == "arg0" {
+                        w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
+                        w.leaf_kinds.insert(leaf_id, fkind.clone())
                         if !seen_names.contains(fname.clone()) {
                             let _ = seen_names.insert(fname.clone())
                             existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
@@ -225,6 +226,13 @@ pub fn emit_typed_fn(
                         }
                     } else if !lm.obj_class.is_empty() {
                         let sub_bclass = mp.register_type(lm.obj_class.clone())
+                        if extra_types.lookup(prefix.clone()) is .Some(prev_t) {
+                            if prev_t != sub_bclass {
+                                prefix = "${prefix}_${snake(lm.obj_class)}"
+                            }
+                        }
+                        w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
+                        w.leaf_kinds.insert(leaf_id, fkind.clone())
                         let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
                         let has_sf = false
                         let sfi = 0u64
@@ -238,8 +246,12 @@ pub fn emit_typed_fn(
                         }
                         if !extra_seen.contains(prefix.clone()) {
                             let _ = extra_seen.insert(prefix.clone())
+                            extra_types.insert(prefix.clone(), sub_bclass.clone())
                             extra_params.push((prefix, sub_bclass))
                         }
+                    } else {
+                        w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
+                        w.leaf_kinds.insert(leaf_id, fkind.clone())
                     }
                     resolved = true
                 }

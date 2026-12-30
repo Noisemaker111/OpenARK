@@ -13,6 +13,7 @@ pub struct SymbolTable {
     pub by_name: Map<str, Vec<SymEntry>>
     pub vtables: Map<str, u64>
     pub vtable_ranks: Map<str, u8>
+    pub secondary_vtables: Map<str, u64>
     pub own_class: Map<u64, str>
     pub gmalloc_rva: u64
     pub gengine_rva: u64
@@ -25,6 +26,7 @@ pub fn SymbolTable.empty() -> SymbolTable {
         by_name: Map.new<str, Vec<SymEntry>>()
         vtables: Map.new<str, u64>()
         vtable_ranks: Map.new<str, u8>()
+        secondary_vtables: Map.new<str, u64>()
         own_class: Map.new<u64, str>()
         gmalloc_rva: 0u64
         gengine_rva: 0u64
@@ -75,6 +77,25 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
             st.vtable_ranks.insert(cls, rank)
         }
     }
+    // Also index secondary vtables (`??_7Class@@6BBase@@@`) by `Class::Base` for multiple-inheritance dispatch
+    if mangled.starts_with("??_7") {
+        let at_opt = mangled.find("@@6B") catch { _ => 0u64 }
+        if at_opt > 4u64 {
+            let mb = std.bytes.of_str(mangled)
+            let cls = std.text.from_utf8_slice(mb.view_of()[4u64..at_opt]) catch { _ => "" }
+            let tail = std.text.from_utf8_slice(mb.view_of()[at_opt + 4u64..mb.len()]) catch { _ => "" }
+            if !cls.is_empty() && tail.len() > 3u64 && tail.ends_with("@@@") {
+                let tb = std.bytes.of_str(tail)
+                let base_cls = std.text.from_utf8_slice(tb.view_of()[0u64..tb.len() - 3u64]) catch { _ => "" }
+                if !base_cls.is_empty() {
+                    let key = "${cls}::${base_cls}"
+                    if !st.secondary_vtables.contains(key.clone()) {
+                        st.secondary_vtables.insert(key, rva)
+                    }
+                }
+            }
+        }
+    }
     let entry = SymEntry { rva: rva, size: size, name: name.clone(), mangled: mangled.clone() }
     if !st.by_rva.contains(rva) {
         st.by_rva.insert(rva, entry.clone())
@@ -86,6 +107,10 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
 
 pub fn SymbolTable.vtable_of(st: SymbolTable, cls: str) -> Option<u64> {
     st.vtables.lookup(cls)
+}
+
+pub fn SymbolTable.vtable_of_base(st: SymbolTable, cls: str, base: str) -> Option<u64> {
+    st.secondary_vtables.lookup("${cls}::${base}")
 }
 
 /// Loads a TSV symbol table (`name\trva_hex\tsize_hex[\tmangled]`).

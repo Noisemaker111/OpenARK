@@ -8,6 +8,7 @@ pub struct BasicBlock {
 
 pub struct FunctionCfg {
     pub start: u64
+    pub end: u64
     pub order: Vec<u64>
     pub blocks: Map<u64, BasicBlock>
     pub meet: Map<u64, Option<u64>>
@@ -33,12 +34,18 @@ fn is_terminator(mnem: str) -> bool {
 /// Discovers basic blocks, post-dominator meet points, and natural loops for a function
 /// at `[start, start + code.len())` in pure Blood (mirrors `Ways` + `ark_flow`).
 pub fn build_cfg(code: [u8], start: u64) -> FunctionCfg fails { CfgError } {
+    build_cfg_at(code, start, start)?
+}
+
+/// Same as `build_cfg`, starting block discovery at `entry` within `[start, start + code.len())`
+/// (used for intra-function indirect switch jump targets).
+pub fn build_cfg_at(code: [u8], start: u64, entry: u64) -> FunctionCfg fails { CfgError } {
     let end = start + code.len()
     let insn_map = Map.new<u64, X86Insn>()
     let heads = Set.new<u64>()
-    let _ = heads.insert(start)
+    let _ = heads.insert(entry)
     let todo = Vec.new<u64>()
-    todo.push(start)
+    todo.push(entry)
 
     // Pass 1: Reachable instruction & leader discovery
     while !todo.is_empty() {
@@ -369,6 +376,7 @@ pub fn build_cfg(code: [u8], start: u64) -> FunctionCfg fails { CfgError } {
 
     FunctionCfg {
         start: start
+        end: end
         order: order
         blocks: blocks
         meet: meet
